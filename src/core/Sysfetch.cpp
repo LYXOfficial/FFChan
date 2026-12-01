@@ -12,6 +12,8 @@
 #include <QDebug>
 #include <QStyleHints>
 #include <QFileDialog>
+#include <QDesktopServices>
+#include <QUrl>
 
 namespace FFChan {
 
@@ -271,6 +273,106 @@ QString Sysfetch::getSystemThemeMode() const
     }
 #endif
     return QStringLiteral("auto"); // fallback
+}
+
+QString Sysfetch::urlToLocalPath(const QUrl &url) const
+{
+    if (url.isLocalFile()) {
+        return QDir::fromNativeSeparators(url.toLocalFile());
+    }
+    const QString s = url.toString();
+    if (s.startsWith(QStringLiteral("file://"))) {
+        return QDir::fromNativeSeparators(QUrl(s).toLocalFile());
+    }
+    return QDir::fromNativeSeparators(s);
+}
+
+QUrl Sysfetch::localPathToUrl(const QString &path) const
+{
+    if (path.isEmpty()) return QUrl();
+    return QUrl::fromLocalFile(QDir::fromNativeSeparators(path));
+}
+
+QString Sysfetch::fileName(const QString &path) const
+{
+    return QFileInfo(path).fileName();
+}
+
+QString Sysfetch::baseName(const QString &path) const
+{
+    return QFileInfo(path).completeBaseName();
+}
+
+QString Sysfetch::dirPath(const QString &path) const
+{
+    return QDir::fromNativeSeparators(QFileInfo(path).absolutePath());
+}
+
+QString Sysfetch::fileExtension(const QString &path) const
+{
+    return QFileInfo(path).suffix().toLower();
+}
+
+QString Sysfetch::joinPath(const QString &dir, const QString &file) const
+{
+    if (dir.isEmpty()) return file;
+    return QDir::fromNativeSeparators(QDir(dir).filePath(file));
+}
+
+bool Sysfetch::pathExists(const QString &path) const
+{
+    return !path.isEmpty() && QFileInfo::exists(path);
+}
+
+bool Sysfetch::openInDefaultApp(const QString &path) const
+{
+    if (path.isEmpty() || !QFileInfo::exists(path)) return false;
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()));
+}
+
+bool Sysfetch::revealInFileManager(const QString &path) const
+{
+    if (path.isEmpty()) return false;
+    QFileInfo info(path);
+    if (!info.exists()) {
+        // Fallback: open parent directory if file doesn't exist yet
+        if (info.dir().exists()) {
+            return QDesktopServices::openUrl(QUrl::fromLocalFile(info.absolutePath()));
+        }
+        return false;
+    }
+
+    const QString absPath = info.absoluteFilePath();
+#if defined(Q_OS_WIN)
+    const QString nativePath = QDir::toNativeSeparators(absPath);
+    if (info.isDir()) {
+        return QProcess::startDetached(QStringLiteral("explorer.exe"), QStringList() << nativePath);
+    }
+    return QProcess::startDetached(QStringLiteral("explorer.exe"),
+                                   QStringList() << QStringLiteral("/select,") + nativePath);
+#elif defined(Q_OS_MAC)
+    if (info.isDir()) {
+        return QProcess::startDetached(QStringLiteral("open"), QStringList() << absPath);
+    }
+    return QProcess::startDetached(QStringLiteral("open"), QStringList() << QStringLiteral("-R") << absPath);
+#else
+    if (!info.isDir()) {
+        // Try FreeDesktop FileManager1 DBus interface to highlight exact file (Dolphin/Nautilus/Thunar)
+        const QString fileUri = QUrl::fromLocalFile(absPath).toString();
+        if (QProcess::startDetached(
+                QStringLiteral("dbus-send"),
+                QStringList() << QStringLiteral("--session")
+                              << QStringLiteral("--dest=org.freedesktop.FileManager1")
+                              << QStringLiteral("--type=method_call")
+                              << QStringLiteral("/org/freedesktop/FileManager1")
+                              << QStringLiteral("org.freedesktop.FileManager1.ShowItems")
+                              << QStringLiteral("array:string:%1").arg(fileUri)
+                              << QStringLiteral("string:"))) {
+            return true;
+        }
+    }
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(info.isDir() ? absPath : info.absolutePath()));
+#endif
 }
 
 } // namespace FFChan

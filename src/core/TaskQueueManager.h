@@ -1,0 +1,120 @@
+#pragma once
+
+#include <QDateTime>
+#include <QObject>
+#include <QProcess>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
+
+namespace FFChan {
+
+class FFmpegService;
+class ImageService;
+class DocumentService;
+
+struct QueueTask {
+  int id = 0;
+  QString title;
+  QString category; // "media", "image", "doc"
+  QString inputPath;
+  QString outputPath;
+  QString status = QStringLiteral("queued"); // queued, running, paused, completed, failed, cancelled
+  double progress = 0.0;
+  double durationSec = 0.0;
+  QString message;
+  QString log;
+  QString createdAt;
+
+  QStringList ffmpegArgs;
+  QVariantMap payloadOpts;
+};
+
+class TaskQueueManager : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(QVariantList tasks READ tasks NOTIFY tasksChanged)
+  Q_PROPERTY(int activeCount READ activeCount NOTIFY tasksChanged)
+  Q_PROPERTY(bool running READ running NOTIFY tasksChanged)
+  Q_PROPERTY(bool paused READ paused NOTIFY tasksChanged)
+  Q_PROPERTY(int runningTaskId READ runningTaskId NOTIFY tasksChanged)
+  Q_PROPERTY(double runningProgress READ currentProgress NOTIFY runningProgressChanged)
+  Q_PROPERTY(double currentProgress READ currentProgress NOTIFY runningProgressChanged)
+  Q_PROPERTY(int logRevision READ logRevision NOTIFY logRevisionChanged)
+  Q_PROPERTY(QString currentTitle READ currentTitle NOTIFY tasksChanged)
+  Q_PROPERTY(QString lastCompletedOutput READ lastCompletedOutput NOTIFY tasksChanged)
+
+public:
+  TaskQueueManager(FFmpegService *ffmpeg,
+                   ImageService *image,
+                   DocumentService *doc,
+                   QObject *parent = nullptr);
+  ~TaskQueueManager() override;
+
+  QVariantList tasks() const;
+  int activeCount() const;
+  bool running() const { return m_runningTaskId > 0; }
+  bool paused() const { return m_paused; }
+  int runningTaskId() const { return m_runningTaskId; }
+  double currentProgress() const;
+  int logRevision() const { return m_logRevision; }
+  QString currentTitle() const;
+  QString lastCompletedOutput() const { return m_lastCompletedOutput; }
+  Q_INVOKABLE QString taskLog(int id) const;
+
+  Q_INVOKABLE int enqueueFFmpegTask(const QString &title,
+                                    const QString &inputPath,
+                                    const QString &outputPath,
+                                    const QStringList &arguments,
+                                    double durationSec = 0.0);
+  Q_INVOKABLE int enqueueImageTask(const QString &title,
+                                   const QString &inputPath,
+                                   const QString &outputPath,
+                                   const QVariantMap &imageOpts);
+  Q_INVOKABLE int enqueueDocumentTask(const QString &title,
+                                      const QString &inputPath,
+                                      const QString &outputPath,
+                                      const QVariantMap &docOpts = {});
+
+  Q_INVOKABLE void pauseTask(int id);
+  Q_INVOKABLE void resumeTask(int id);
+  Q_INVOKABLE void cancelTask(int id);
+  Q_INVOKABLE void removeTask(int id);
+  Q_INVOKABLE void clearFinished();
+
+signals:
+  void tasksChanged();
+  void runningProgressChanged();
+  void logRevisionChanged();
+  void taskEnqueued(int id);
+  void taskCompleted(int id, bool success, const QString &outputPath, const QString &message);
+
+private slots:
+  void onReadyReadStdout();
+  void onReadyReadStderr();
+  void onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
+  void onProcessError(QProcess::ProcessError error);
+
+private:
+  int findTaskIndex(int id) const;
+  void processNext();
+  void runFFmpegTask(QueueTask &task);
+  bool setProcessSuspended(qint64 pid, bool suspend);
+
+  FFmpegService *m_ffmpeg = nullptr;
+  ImageService *m_image = nullptr;
+  DocumentService *m_doc = nullptr;
+
+  QVector<QueueTask> m_tasks;
+  int m_nextId = 1;
+  int m_runningTaskId = 0;
+  bool m_paused = false;
+  bool m_cancelRequested = false;
+  QProcess *m_process = nullptr;
+  QString m_stdoutBuffer;
+  QString m_lastCompletedOutput;
+  int m_logRevision = 0;
+};
+
+} // namespace FFChan

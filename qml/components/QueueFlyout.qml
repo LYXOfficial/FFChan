@@ -1,0 +1,269 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Effects
+
+Popup {
+    id: flyout
+
+    // Persist expanded log task IDs OUTSIDE Repeater so live progress ticks never collapse open logs!
+    property var expandedLogIds: ({})
+
+    function isLogExpanded(taskId) {
+        return expandedLogIds[taskId] === true
+    }
+
+    function toggleLog(taskId) {
+        let copy = Object.assign({}, expandedLogIds)
+        copy[taskId] = !copy[taskId]
+        expandedLogIds = copy
+    }
+
+    width: 420
+    implicitHeight: Math.min(520, contentCol.implicitHeight + 28)
+    padding: 14
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 170; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutExpo }
+        }
+    }
+
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 110; easing.type: Easing.InQuad }
+            NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 110; easing.type: Easing.InQuad }
+        }
+    }
+
+    background: Item {
+        Rectangle {
+            id: cardBg
+            anchors.fill: parent
+            radius: 16
+            color: theme.surfaceColor
+            border.width: 1
+            border.color: theme.borderColor
+            visible: false
+        }
+        MultiEffect {
+            source: cardBg
+            anchors.fill: cardBg
+            shadowEnabled: true
+            shadowColor: theme.dark ? Qt.rgba(0, 0, 0, 0.58) : Qt.rgba(0, 0, 0, 0.18)
+            shadowBlur: 0.85
+            shadowVerticalOffset: 8
+            shadowHorizontalOffset: 0
+            autoPaddingEnabled: true
+        }
+    }
+
+    ColumnLayout {
+        id: contentCol
+        width: flyout.availableWidth
+        spacing: 10
+
+        // Header
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            FaIcon { name: "tasks"; size: 14; color: theme.accentTextColor }
+            Label {
+                text: (i18n.locale, i18n.tr("queue.title"))
+                color: theme.textColor
+                font.pixelSize: 14
+                font.weight: Font.Bold
+            }
+            Label {
+                text: taskQueue.activeCount > 0 ? ("· " + taskQueue.activeCount) : ""
+                color: theme.accentTextColor
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+
+            Item { Layout.fillWidth: true }
+
+            PillButton {
+                visible: taskQueue.tasks.length > 0
+                iconName: "broom"
+                text: (i18n.locale, i18n.tr("queue.clearFinished"))
+                verticalPadding: 4; horizontalPadding: 10
+                onClicked: taskQueue.clearFinished()
+            }
+        }
+
+        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+        // Empty state (clean centered text only, no redundant icon)
+        Item {
+            visible: taskQueue.tasks.length === 0
+            Layout.fillWidth: true
+            implicitHeight: 84
+
+            Label {
+                anchors.centerIn: parent
+                text: (i18n.locale, i18n.tr("queue.emptyTitle"))
+                color: theme.mutedTextColor
+                font.pixelSize: 13
+                font.weight: Font.Medium
+            }
+        }
+
+        // Task list
+        ScrollView {
+            visible: taskQueue.tasks.length > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(410, listCol.implicitHeight + 6)
+            contentWidth: availableWidth
+            clip: true
+
+            ColumnLayout {
+                id: listCol
+                width: parent.width
+                spacing: 8
+
+                Repeater {
+                    model: taskQueue.tasks
+                    delegate: Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: itemCol.implicitHeight + 20
+                        radius: 11
+                        color: theme.subtleColor
+                        border.width: 1
+                        border.color: modelData.status === "running" ? theme.accentBorderColor : theme.borderColor
+
+                        ColumnLayout {
+                            id: itemCol
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 7
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                FaIcon {
+                                    name: modelData.category === "media" ? "film"
+                                          : modelData.category === "image" ? "image"
+                                          : "file-alt"
+                                    size: 13
+                                    color: theme.accentTextColor
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: modelData.title
+                                        color: theme.textColor
+                                        font.pixelSize: 12; font.weight: Font.DemiBold
+                                        elide: Text.ElideMiddle
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        readonly property real liveProg: (modelData.id === taskQueue.runningTaskId) ? taskQueue.runningProgress : modelData.progress
+                                        text: (i18n.locale, i18n.tr("status." + modelData.status))
+                                              + ((modelData.status === "running" || modelData.status === "paused") ? (" · " + Math.round(liveProg * 100) + "%") : "")
+                                              + (modelData.message && modelData.message.length > 0 ? (" · " + modelData.message) : "")
+                                        color: modelData.status === "completed" ? "#2EB872"
+                                               : modelData.status === "failed" ? "#E54D42"
+                                               : modelData.status === "paused" ? "#E59400"
+                                               : modelData.status === "running" ? theme.accentTextColor
+                                               : theme.mutedTextColor
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                // Pause / Resume
+                                PillButton {
+                                    visible: modelData.status === "running" || modelData.status === "queued"
+                                    iconName: "pause"
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: taskQueue.pauseTask(modelData.id)
+                                }
+                                PillButton {
+                                    visible: modelData.status === "paused"
+                                    iconName: "play"
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: taskQueue.resumeTask(modelData.id)
+                                }
+
+                                // Instant Cancel
+                                PillButton {
+                                    visible: modelData.status === "running" || modelData.status === "queued" || modelData.status === "paused"
+                                    iconName: "stop"
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: taskQueue.cancelTask(modelData.id)
+                                }
+
+                                // Log Toggle (persists stably across progress updates!)
+                                PillButton {
+                                    visible: (taskQueue.logRevision >= 0) && taskQueue.taskLog(modelData.id).length > 0
+                                    iconName: "terminal"
+                                    active: flyout.isLogExpanded(modelData.id)
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: flyout.toggleLog(modelData.id)
+                                }
+
+                                // Open & Reveal on completion
+                                PillButton {
+                                    visible: modelData.status === "completed" && sysfetch.pathExists(modelData.outputPath)
+                                    iconName: "external-link-alt"
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: sysfetch.openInDefaultApp(modelData.outputPath)
+                                }
+                                PillButton {
+                                    visible: modelData.status === "completed" && sysfetch.pathExists(modelData.outputPath)
+                                    iconName: "folder-open"
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: sysfetch.revealInFileManager(modelData.outputPath)
+                                }
+
+                                // Remove finished item
+                                PillButton {
+                                    visible: modelData.status === "completed" || modelData.status === "failed" || modelData.status === "cancelled"
+                                    iconName: "times"
+                                    verticalPadding: 4; horizontalPadding: 7
+                                    onClicked: taskQueue.removeTask(modelData.id)
+                                }
+                            }
+
+                            AppProgressBar {
+                                Layout.fillWidth: true
+                                visible: modelData.status === "running" || modelData.status === "paused"
+                                value: (modelData.id === taskQueue.runningTaskId) ? taskQueue.runningProgress : modelData.progress
+                                paused: modelData.status === "paused"
+                            }
+
+                            ScrollView {
+                                visible: flyout.isLogExpanded(modelData.id)
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 110
+                                clip: true
+
+                                TextArea {
+                                    readOnly: true
+                                    text: (taskQueue.logRevision >= 0) ? taskQueue.taskLog(modelData.id) : ""
+                                    color: theme.textColor
+                                    font.family: "monospace"
+                                    font.pixelSize: 10
+                                    wrapMode: TextEdit.Wrap
+                                    background: Rectangle {
+                                        radius: 7
+                                        color: theme.inputColor
+                                        border.width: 1; border.color: theme.borderColor
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

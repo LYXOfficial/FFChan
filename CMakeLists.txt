@@ -1,22 +1,64 @@
-cmake_minimum_required(VERSION 3.19)
-project(qt_quick_app LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.21)
+project(FFChan VERSION 0.2.0 LANGUAGES CXX)
+
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type (Release, MinSizeRel, Debug, RelWithDebInfo)" FORCE)
+endif()
+
 set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-# Generate QML LSP/QLS ini so tools like qmllint and the QML language server can find imports
-set(QT_QML_GENERATE_QMLLS_INI ON CACHE BOOL "Generate QML LS ini")
+option(FFCHAN_ENABLE_LTO "Enable Link-Time Optimization (IPO/LTO) in Release/MinSizeRel builds" ON)
 
+# Silence Qt6 QML policy noise and disable unnecessary QML tooling overhead
+find_package(Qt6 COMPONENTS Quick QuickControls2 Widgets Qml Multimedia ShaderTools REQUIRED)
+find_package(Qt6 COMPONENTS Pdf QUIET)
 
-find_package(Qt6 COMPONENTS Quick QuickControls2 Widgets Qml REQUIRED)
-
-# Fetch QtAwesome (provides Font Awesome icons for Qt)
 include(FetchContent)
+
+# ZLIB: prefer system package, fallback to FetchContent (handy for clean Windows CI builds)
+find_package(ZLIB QUIET)
+if(NOT ZLIB_FOUND)
+  set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+  FetchContent_Declare(
+    zlib
+    GIT_REPOSITORY https://github.com/madler/zlib.git
+    GIT_TAG        v1.3.1
+    GIT_SHALLOW    TRUE
+  )
+  FetchContent_MakeAvailable(zlib)
+  if(TARGET zlibstatic AND NOT TARGET ZLIB::ZLIB)
+    add_library(ZLIB::ZLIB ALIAS zlibstatic)
+  endif()
+endif()
+
+# yaml-cpp: prefer system package, fallback to FetchContent
+find_package(yaml-cpp QUIET)
+if(NOT yaml-cpp_FOUND)
+  set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+  set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
+  set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(
+    yaml-cpp
+    GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
+    GIT_TAG        0.8.0
+    GIT_SHALLOW    TRUE
+  )
+  FetchContent_MakeAvailable(yaml-cpp)
+endif()
+
+# QtAwesome (Font Awesome vector icon provider)
 FetchContent_Declare(
-	QtAwesome
-	GIT_REPOSITORY https://github.com/gamecreature/QtAwesome.git
-	GIT_TAG        main
+  QtAwesome
+  GIT_REPOSITORY https://github.com/gamecreature/QtAwesome.git
+  GIT_TAG        main
+  GIT_SHALLOW    TRUE
 )
 FetchContent_MakeAvailable(QtAwesome)
 

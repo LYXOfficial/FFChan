@@ -1,0 +1,208 @@
+name: Nightly Build
+
+on:
+  schedule:
+    # Run daily at 18:00 UTC (02:00 UTC+8)
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '6.8.3'
+
+jobs:
+  build-windows:
+    name: Windows ${{ matrix.label }} (MSVC)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: x64
+            runner: windows-latest
+            qt_host: windows
+            qt_arch: win64_msvc2022_64
+            msvc_arch: x64
+            artifact: FFChan-nightly-windows-x64
+            dist_dir: FFChan-Windows-x64
+          - label: arm64
+            runner: windows-11-arm
+            qt_host: windows_arm64
+            qt_arch: win64_msvc2022_arm64
+            msvc_arch: arm64
+            artifact: FFChan-nightly-windows-arm64
+            dist_dir: FFChan-Windows-arm64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: ${{ matrix.qt_host }}
+          target: desktop
+          arch: ${{ matrix.qt_arch }}
+          modules: qtmultimedia qtpdf qtshadertools
+          cache: true
+
+      - name: Setup MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      - name: Configure CMake (MinSizeRel)
+        run: |
+          cmake -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=MinSizeRel `
+            -DFFCHAN_ENABLE_LTO=ON
+
+      - name: Build FFChan
+        run: cmake --build build --parallel
+
+      - name: Package slim portable ZIP
+        shell: pwsh
+        run: |
+          $dist = "dist\${{ matrix.dist_dir }}"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item "build\src\FFChan.exe" "$dist\FFChan.exe"
+          Copy-Item "LICENSE.md" "$dist\LICENSE.md" -ErrorAction SilentlyContinue
+
+          windeployqt --qmldir qml `
+            --release `
+            --no-translations `
+            --no-compiler-runtime `
+            --no-system-d3d-compiler `
+            --no-opengl-sw `
+            "$dist\FFChan.exe"
+
+          # Trim unused heavy QML themes/plugins to keep bundle slim
+          $unusedQml = @(
+            "$dist\qml\QtQuick\Controls\FluentWinUI3",
+            "$dist\qml\QtQuick\Controls\Imagine",
+            "$dist\qml\QtQuick\Controls\Material",
+            "$dist\qml\QtQuick\Controls\Universal",
+            "$dist\qml\QtQuick\Controls\Fusion",
+            "$dist\qml\QtQuick\Controls\Windows",
+            "$dist\qml\QtQuick\Controls\macOS"
+          )
+          foreach ($p in $unusedQml) {
+            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
+          }
+
+          Compress-Archive -Path "$dist\*" -DestinationPath "${{ matrix.artifact }}.zip" -CompressionLevel Optimal
+          Get-Item "${{ matrix.artifact }}.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,2)}}
+
+      - name: Upload Windows nightly artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}.zip
+          retention-days: 14
+
+  build-linux:
+    name: Linux ${{ matrix.label }} (GCC)
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: x64
+            runner: ubuntu-24.04
+            qt_host: linux
+            qt_arch: linux_gcc_64
+            artifact: FFChan-nightly-linux-x64
+            dist_dir: FFChan-Linux-x64
+          - label: arm64
+            runner: ubuntu-24.04-arm
+            qt_host: linux_arm64
+            qt_arch: linux_gcc_arm64
+            artifact: FFChan-nightly-linux-arm64
+            dist_dir: FFChan-Linux-arm64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
+            libyaml-cpp-dev zlib1g-dev \
+            libxcb-cursor0 libegl1
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: ${{ matrix.qt_host }}
+          target: desktop
+          arch: ${{ matrix.qt_arch }}
+          modules: qtmultimedia qtpdf qtshadertools
+          cache: true
+
+      - name: Configure CMake (MinSizeRel)
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DFFCHAN_ENABLE_LTO=ON
+
+      - name: Build FFChan
+        run: cmake --build build --parallel
+
+      - name: Package Linux portable tarball
+        run: |
+          DIST="dist/${{ matrix.dist_dir }}"
+          mkdir -p "$DIST"
+          cp build/src/FFChan "$DIST/FFChan"
+          cp icon.png "$DIST/ffchan.png"
+          cp packaging/ffchan.desktop "$DIST/ffchan.desktop"
+          [ -f LICENSE.md ] && cp LICENSE.md "$DIST/"
+          strip --strip-all "$DIST/FFChan" || true
+          ls -lh "$DIST/FFChan"
+          tar -C dist -czf "${{ matrix.artifact }}.tar.gz" "${{ matrix.dist_dir }}"
+          ls -lh "${{ matrix.artifact }}.tar.gz"
+
+      - name: Upload Linux nightly artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}.tar.gz
+          retention-days: 14
+
+  publish-nightly:
+    name: Publish Rolling Nightly Release
+    needs: [build-windows, build-linux]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all nightly artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish rolling nightly release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: "FFChan Nightly (${{ github.run_number }})"
+          prerelease: true
+          make_latest: false
+          body: |
+            Automated nightly build from commit `${{ github.sha }}`.
+
+            - **Windows x64**: `FFChan-nightly-windows-x64.zip`
+            - **Windows ARM64**: `FFChan-nightly-windows-arm64.zip`
+            - **Linux x64**: `FFChan-nightly-linux-x64.tar.gz`
+            - **Linux ARM64**: `FFChan-nightly-linux-arm64.tar.gz`
+          files: |
+            artifacts/*.zip
+            artifacts/*.tar.gz

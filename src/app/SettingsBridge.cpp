@@ -1,5 +1,5 @@
-#include "SettingsBridge.h"
-#include "Settings.h"
+#include "app/SettingsBridge.h"
+#include "app/Settings.h"
 #include <QDebug>
 
 SettingsBridge::SettingsBridge(QObject *parent)

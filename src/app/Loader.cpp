@@ -1,0 +1,118 @@
+#include "app/Loader.h"
+#include "app/Settings.h"
+#include "app/SettingsBridge.h"
+#include "core/Sysfetch.h"
+#include "core/TaskQueueManager.h"
+#include "core/ThemeManager.h"
+#include "core/Translator.h"
+#include "services/DocumentService.h"
+#include "services/FFmpegService.h"
+#include "services/ImageService.h"
+#include "QtAwesome.h"
+#include "QtAwesomeQuickImageProvider.h"
+
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QQmlContext>
+#include <QUrl>
+
+namespace FFChan {
+
+bool loadConfigIfExists(const QString &cfgPath, QSettings &settings) {
+  if (!QFile::exists(cfgPath)) return false;
+  FFChan::SettingsManager manager;
+  return manager.loadYaml(cfgPath, settings);
+}
+
+bool prepareSettings(const QString &cfgPath) {
+  bool existed = QFile::exists(cfgPath);
+  initializeSettings(cfgPath);
+  return existed;
+}
+
+bool prepareEngine(QQmlApplicationEngine &engine) {
+  QString cfgPath = QDir::current().filePath("config.yaml");
+  bool existed = prepareSettings(cfgPath);
+  if (existed) {
+    engine.load(QUrl(QStringLiteral("qrc:/qml/MainWindow.qml")));
+  } else {
+    engine.load(QUrl(QStringLiteral("qrc:/qml/Wizard.qml")));
+  }
+  return !engine.rootObjects().isEmpty();
+}
+
+int initializeAndRunEngine() {
+  const QString cfgPath = QDir::current().filePath("config.yaml");
+  const bool configExisted = prepareSettings(cfgPath);
+
+  QQmlApplicationEngine engine;
+
+  // Core services
+  Translator translator;
+  translator.setLocale(getSetting("language", "en"));
+  engine.rootContext()->setContextProperty(
+      "appVersion", QStringLiteral("v%1.%2").arg(FFCHAN_VERSION_MAJOR).arg(FFCHAN_VERSION_MINOR));
+  engine.rootContext()->setContextProperty("i18n", &translator);
+
+  Sysfetch sysfetch;
+  engine.rootContext()->setContextProperty("sysfetch", &sysfetch);
+
+  SettingsBridge settingsBridge;
+  engine.rootContext()->setContextProperty("settings", &settingsBridge);
+
+  ThemeManager themeManager;
+  themeManager.setColor(QColor(getSetting("theme/color", "#39c5bb")));
+  themeManager.setMode(getSetting("theme/mode", "auto"));
+  themeManager.applyTheme();
+  engine.rootContext()->setContextProperty("theme", &themeManager);
+
+  // Domain services
+  FFmpegService ffmpegService;
+  ffmpegService.refreshVersion();
+  engine.rootContext()->setContextProperty("ffmpeg", &ffmpegService);
+
+  ImageService imageService;
+  engine.rootContext()->setContextProperty("imageService", &imageService);
+  engine.addImageProvider("imgpreview", new ImagePreviewProvider(&imageService));
+
+  DocumentService docService;
+  engine.rootContext()->setContextProperty("docService", &docService);
+
+  // Global task queue
+  TaskQueueManager taskQueue(&ffmpegService, &imageService, &docService);
+  engine.rootContext()->setContextProperty("taskQueue", &taskQueue);
+
+  // FontAwesome icon provider
+  fa::QtAwesome *awesome = new fa::QtAwesome(qApp);
+  awesome->initFontAwesome();
+  engine.addImageProvider("fa", new QtAwesomeQuickImageProvider(awesome));
+
+  QObject::connect(
+      &settingsBridge, &SettingsBridge::settingChanged,
+      [&translator, &themeManager, &ffmpegService](const QString &key, const QVariant &value) {
+        if (key == "language") {
+          translator.setLocale(value.toString());
+        } else if (key == "theme/color") {
+          themeManager.setColor(QColor(value.toString()));
+        } else if (key == "theme/mode") {
+          themeManager.setMode(value.toString());
+        } else if (key == "ffmpeg-path") {
+          ffmpegService.refreshVersion();
+        }
+      });
+
+  if (configExisted) {
+    engine.load(QUrl(QStringLiteral("qrc:/qml/MainWindow.qml")));
+  } else {
+    engine.load(QUrl(QStringLiteral("qrc:/qml/Wizard.qml")));
+  }
+
+  if (engine.rootObjects().isEmpty()) {
+    return -1;
+  }
+
+  return QCoreApplication::exec();
+}
+
+} // namespace FFChan

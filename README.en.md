@@ -1,0 +1,37 @@
+<div align="center">
+
+<img src="./icon.png" width="128" alt="FFChan" />
+
+# FFChan
+
+Successor to Alckan — a local media, image, and document utility built with C++23 / Qt6 / QtQuick.
+
+[中文](./README.md) | English
+
+</div>
+
+> **Note: This project is currently under active development. UI, behavior, and details change frequently; the feature descriptions below are for reference only.**
+
+## What It Does
+
+- **Audio & Video**: Common and niche container/codec transcoding, hardware acceleration probed against your actual GPU (VA-API / AMF / NVENC / QSV), single-range trimming, live GPU preview for color/filters/rotation/interactive crop, real-time audio mixing audition (5-band EQ, reverb, compressor, limiter, loudnorm), independent video/audio reverse, frame extraction, and video-to-GIF. Exotic formats that Qt Multimedia cannot play directly automatically build a compatible preview proxy in the background.
+- **Images**: Static images and multi-frame GIF/WebP (frame picker, animated vs. static export, GIF palette & dithering options), scaling algorithms, cropping, rotation & rounded corners, region matting, filters/color adjustments, side-by-side compare, and custom multi-size ICO export.
+- **Documents**: Local conversion and page-to-image export across common office formats, plain text, Markdown, and PDF without requiring LibreOffice (uses LibreOffice/Pandoc as optional backends when installed).
+- **Task Queue**: Background queue with progress tracking, pause/resume/cancel, and command logs.
+
+## Downloads & Building
+
+- **Nightly Builds**: Pre-built Windows (x64 / ARM64) and Linux (x64 / ARM64) packages are published under the `nightly` tag in GitHub Releases.
+- **Build from Source**: See [BUILDING.en.md](./BUILDING.en.md). `ffmpeg` and `ffprobe` are required at runtime (either in `PATH` or configured in Settings).
+
+```bash
+# Linux
+make && make run
+
+# Windows (Visual Studio Developer Command Prompt)
+nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
+```
+
+## License
+
+Licensed under the [MIT License](./LICENSE.md).

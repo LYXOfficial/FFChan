@@ -1,327 +1,264 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
-import QtQuick.Controls.FluentWinUI3 2.15
-import QtQuick.Window 2.15
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "components"
 
 ApplicationWindow {
     id: wizardWindow
-    // Fixed-size, non-maximizable wizard window
+
+    property int step: 0
+    property var scannedPaths: []
+    property string selectedFFmpeg: ""
+    property bool ffmpegOk: false
+
     flags: Qt.Window
     visible: true
-    width: 320
-    height: 280
-    minimumWidth: width
-    maximumWidth: width
-    minimumHeight: height
-    maximumHeight: height
-    title: " "
-    Column {
-        topPadding: 24
-        spacing: 12
-        Image {
-            source: "qrc:/icon.png"
-            width: 96
-            height: 96
-            fillMode: Image.PreserveAspectFit
-            anchors.horizontalCenter: parent.horizontalCenter
-        }
-        Rectangle {
-            height: 1
-            width: 250
-            color: "#d0d0d0"
-            anchors.horizontalCenter: parent.horizontalCenter
-        }
+    width: 520
+    height: 460
+    minimumWidth: 480
+    minimumHeight: 420
+    title: "FFChan"
+    color: theme.canvasColor
 
-        StackView {
-            id: stack
-            width: 320
-            height: 120
-            initialItem: welcomePage
+    Component.onCompleted: {
+        scannedPaths = sysfetch.getFFmpegPath()
+        selectedFFmpeg = settings.get("ffmpeg-path", "")
+        if (selectedFFmpeg.length === 0 && scannedPaths.length > 0) {
+            selectedFFmpeg = scannedPaths[0]
         }
+        verifyCurrent()
     }
 
-    Component {
-        id: welcomePage
-        Page {
-            Column {
-                anchors.centerIn: parent
-                spacing: 12
-                Label {
-                    text: (i18n.locale, i18n.tr("wizard.welcome"))
-                    horizontalAlignment: Text.AlignHCenter
-                    font.pointSize: 16
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-                Label {
-                    text: (i18n.locale, i18n.tr("wizard.intro"))
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    width: parent.width
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
+    function verifyCurrent() {
+        ffmpegOk = selectedFFmpeg.length > 0 && sysfetch.verifyFFmpeg(selectedFFmpeg)
+    }
 
-                Button {
-                    text: (i18n.locale, i18n.tr("wizard.next"))
-                    icon.source: "image://fa/arrow-right"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    onClicked: stack.push(languagePage)
+    function finishWizard() {
+        settings.set("ffmpeg-path", selectedFFmpeg)
+        const comp = Qt.createComponent("qrc:/qml/MainWindow.qml")
+        function launch() {
+            const win = comp.createObject(null)
+            if (win) {
+                win.visible = true
+                wizardWindow.close()
+            }
+        }
+        if (comp.status === Component.Ready) launch()
+        else comp.statusChanged.connect(function() { if (comp.status === Component.Ready) launch() })
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 28
+        spacing: 18
+
+        // Header with borderless logo + Step Indicator Dots
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+
+            Image {
+                Layout.preferredWidth: 42; Layout.preferredHeight: 42
+                sourceSize: Qt.size(84, 84)
+                source: "qrc:/icon.png"
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Label { text: "FFChan"; color: theme.textColor; font.pixelSize: 18; font.weight: Font.Bold }
+                Label { text: (i18n.locale, i18n.tr("app.tagline")); color: theme.mutedTextColor; font.pixelSize: 12 }
+            }
+
+            RowLayout {
+                spacing: 6
+                Repeater {
+                    model: 3
+                    delegate: Rectangle {
+                        width: wizardWindow.step === index ? 20 : 8
+                        height: 8; radius: 4
+                        color: wizardWindow.step === index ? theme.accentTextColor : theme.borderColor
+                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutExpo } }
+                    }
                 }
             }
         }
-    }
 
-    Component {
-        id: languagePage
-        Page {
-            Column {
-                anchors.centerIn: parent
-                spacing: 6
+        // Main Step Content Card
+        Card {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentPadding: 22
+            contentSpacing: 14
 
-                Label {
-                    text: (i18n.locale, i18n.tr("wizard.language"))
-                    horizontalAlignment: Text.AlignHCenter
-                    font.pointSize: 14
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-                ComboBox {
+            // STEP 0: Welcome & Language
+            ColumnLayout {
+                visible: wizardWindow.step === 0
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 14
+
+                Label { text: (i18n.locale, i18n.tr("wizard.welcome")); color: theme.textColor; font.pixelSize: 18; font.weight: Font.Bold }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("wizard.intro")); color: theme.mutedTextColor; font.pixelSize: 13 }
+
+                Item { Layout.preferredHeight: 6 }
+
+                Label { text: (i18n.locale, i18n.tr("wizard.language")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                AppComboBox {
+                    Layout.fillWidth: true
                     model: {
-                        let arr = [];
+                        let arr = []
                         for (let i = 0; i < i18n.availableLocales.length; i++) {
-                            arr.push(i18n.availableLocales[i]);
+                            const loc = i18n.availableLocales[i]
+                            arr.push((i18n.locale, i18n.tr("language." + loc)) + " · " + loc)
                         }
-                        return arr.map(locale => `${(i18n.locale, i18n.tr("language." + locale))} (${locale})`);
+                        return arr
                     }
-                    currentValue: `${(i18n.locale, i18n.tr("language." + i18n.locale))} (${i18n.locale})`
-                    onCurrentIndexChanged: () => {
-                        i18n.setLocale(i18n.availableLocales[currentIndex]);
-                        settings.set("language", i18n.availableLocales[currentIndex]);
-                    }
-                    width: 180
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    currentIndex: Math.max(0, i18n.availableLocales.indexOf(i18n.locale))
+                    onActivated: (idx) => settings.set("language", i18n.availableLocales[idx])
                 }
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 12
-                    Button {
-                        text: (i18n.locale, i18n.tr("wizard.back"))
-                        onClicked: stack.pop()
-                        icon.source: "image://fa/arrow-left"
-                    }
-                    Button {
-                        text: (i18n.locale, i18n.tr("wizard.next"))
-                        // onClicked: stack.push(themePage)
-                        onClicked: stack.push(scanPage)
-                        icon.source: "image://fa/arrow-right"
-                    }
-                }
-            }
-        }
-    }
-    // Component {
-    //     id: themePage
-    //     Page {
-    //         Column {
-    //             anchors.centerIn: parent
-    //             spacing: 6
 
-    //             Label {
-    //                 text: (i18n.locale, i18n.tr("wizard.theme"))
-    //                 horizontalAlignment: Text.AlignHCenter
-    //                 font.pointSize: 14
-    //                 anchors.horizontalCenter: parent.horizontalCenter
-    //             }
-    //             GroupBox {
-    //                 title: (i18n.locale, i18n.tr("wizard.theme.mode"))
-    //                 anchors.horizontalCenter: parent.horizontalCenter
-    //                 Row {
-    //                     anchors.horizontalCenter: parent.horizontalCenter
-    //                     spacing: 12
-    //                     Button {
-    //                         text: (i18n.locale, i18n.tr("wizard.theme.mode.light"))
-    //                         flat: theme.mode !== "light"
-    //                         onClicked: () => {
-    //                             settings.set("theme/mode", "light");
-    //                             theme.setMode("light");
-    //                         }
-    //                         icon.source: "image://fa/sun"
-    //                     }
-    //                     Button {
-    //                         text: (i18n.locale, i18n.tr("wizard.theme.mode.dark"))
-    //                         flat: theme.mode !== "dark"
-    //                         onClicked: () => {
-    //                             settings.set("theme/mode", "dark");
-    //                             theme.setMode("dark");
-    //                         }
-    //                         icon.source: "image://fa/moon"
-    //                     }
-    //                     Button {
-    //                         text: (i18n.locale, i18n.tr("wizard.theme.mode.auto"))
-    //                         flat: theme.mode !== "auto"
-    //                         onClicked: () => {
-    //                             settings.set("theme/mode", "auto");
-    //                             theme.setMode("auto");
-    //                         }
-    //                         icon.source: "image://fa/adjust"
-    //                     }
-    //                 }
-    //             }
-    //             Row {
-    //                 anchors.horizontalCenter: parent.horizontalCenter
-    //                 spacing: 12
-    //                 Button {
-    //                     text: (i18n.locale, i18n.tr("wizard.back"))
-    //                     onClicked: stack.pop()
-    //                     icon.source: "image://fa/arrow-left"
-    //                 }
-    //                 Button {
-    //                     text: (i18n.locale, i18n.tr("wizard.next"))
-    //                     onClicked: stack.push(themePage)
-    //                     icon.source: "image://fa/arrow-right"
-    //                 }
-    //             }
-    //         }
-    //     }
-    // }
-    Component {
-        id: scanPage
-        Page {
-            Column {
-                anchors.centerIn: parent
-                spacing: 6
+                Item { Layout.fillHeight: true }
+            }
+
+            // STEP 1: Clear FFmpeg Configuration & Auto-Scan
+            ColumnLayout {
+                visible: wizardWindow.step === 1
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: (i18n.locale, i18n.tr("wizard.ffmpegPath")); color: theme.textColor; font.pixelSize: 16; font.weight: Font.Bold }
+                    Item { Layout.fillWidth: true }
+                    Label {
+                        text: wizardWindow.ffmpegOk ? (i18n.locale, i18n.tr("home.ffmpegReady")) : (i18n.locale, i18n.tr("wizard.ffmpegPath.invalidFFmpeg"))
+                        color: wizardWindow.ffmpegOk ? "#2EB872" : "#E54D42"
+                        font.pixelSize: 12; font.weight: Font.DemiBold
+                    }
+                }
+
                 Label {
-                    text: (i18n.locale, i18n.tr("wizard.ffmpegPath"))
-                    horizontalAlignment: Text.AlignHCenter
-                    font.pointSize: 14
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: (i18n.locale, i18n.tr("wizard.ffmpegExplain"))
+                    color: theme.mutedTextColor; font.pixelSize: 12
                 }
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 6
-                    ComboBox {
-                        id: ffmpegPathComboBox
-                        editable: true
-                        width: 200
-                        currentValue: settings.get("ffmpeg-path")[0] ?? sysfetch.getFFmpegPath()[0]
-                        model: {
-                            if (!sysfetch.getFFmpegPath().length)
-                                return [(locale, i18n.tr("wizard.ffmpegPath.noFFmpeg"))];
-                            var arr = [];
-                            for (var i = 0; i < sysfetch.getFFmpegPath().length; i++) {
-                                arr.push(sysfetch.getFFmpegPath()[i]);
-                            }
-                            return arr;
-                        }
-                        onCurrentValueChanged: {
-                            nextButton.enabled = true;
-                        }
-                        Text {
-                            text: (i18n.locale, i18n.tr("wizard.ffmpegPath.hint"))
-                            color: "gray"
-                            anchors.fill: ffmpegPathComboBox.contentItem
-                            verticalAlignment: Text.AlignVCenter
-                            horizontalAlignment: Text.AlignLeft
-                            visible: ffmpegPathComboBox.contentItem.text === "" && !ffmpegPathComboBox.contentItem.activeFocus
-                            padding: 4
-                        }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    AppTextField {
+                        Layout.fillWidth: true
+                        text: wizardWindow.selectedFFmpeg
+                        placeholderText: Qt.platform.os === "windows" ? "C:/ffmpeg/bin/ffmpeg.exe" : "/usr/bin/ffmpeg"
+                        onTextEdited: { wizardWindow.selectedFFmpeg = text; wizardWindow.verifyCurrent() }
                     }
-                    Button {
+                    PillButton {
+                        iconName: "folder-open"
+                        text: (i18n.locale, i18n.tr("common.browse"))
                         onClicked: {
-                            var path = sysfetch.openFile("ffmpeg*", (i18n.locale, i18n.tr("wizard.ffmpegPath.browse")));
-                            if (path) {
-                                ffmpegPathComboBox.model.push(path);
-                                ffmpegPathComboBox.currentValue = path;
+                            const p = sysfetch.openFile(Qt.platform.os === "windows" ? "ffmpeg.exe (ffmpeg.exe);;All (*)" : "ffmpeg*", (i18n.locale, i18n.tr("wizard.ffmpegPath.browse")))
+                            if (p && p.length > 0) { wizardWindow.selectedFFmpeg = p; wizardWindow.verifyCurrent() }
+                        }
+                    }
+                }
+
+                // Auto-scanned candidate pills
+                ColumnLayout {
+                    visible: wizardWindow.scannedPaths.length > 0
+                    Layout.fillWidth: true; spacing: 6
+                    Label { text: (i18n.locale, i18n.tr("wizard.ffmpegPath.hint")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    Flow {
+                        Layout.fillWidth: true; spacing: 6
+                        Repeater {
+                            model: wizardWindow.scannedPaths
+                            delegate: PillButton {
+                                text: modelData
+                                active: wizardWindow.selectedFFmpeg === modelData
+                                verticalPadding: 4; horizontalPadding: 10
+                                onClicked: { wizardWindow.selectedFFmpeg = modelData; wizardWindow.verifyCurrent() }
                             }
                         }
-                        width: ffmpegPathComboBox.height
-                        height: ffmpegPathComboBox.height
-                        leftPadding: ffmpegPathComboBox.height - 24
-                        rightPadding: ffmpegPathComboBox.height - 24
-                        icon.source: "image://fa/folder-open"
-                    }
-                    BusyIndicator {
-                        width: 20
                     }
                 }
-                Text {
-                    text: (i18n.locale, i18n.tr("wizard.ffmpegPath.invalidFFmpeg"))
-                    color: "red"
-                    visible: !nextButton.enabled
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 12
-                    Button {
-                        text: (i18n.locale, i18n.tr("wizard.back"))
-                        onClicked: stack.pop()
-                        icon.source: "image://fa/arrow-left"
-                    }
-                    Button {
-                        id: nextButton
-                        text: (i18n.locale, i18n.tr("wizard.next"))
-                        onClicked: () => {
-                            if (sysfetch.verifyFFmpeg(ffmpegPathComboBox.currentText)) {
-                                settings.set("ffmpeg-path", ffmpegPathComboBox.currentText);
-                                stack.push(finalPage);
-                            } else {
-                                ffmpegPathComboBox.forceActiveFocus();
-                                nextButton.enabled = false;
-                            }
-                        }
-                        icon.source: "image://fa/arrow-right"
+
+                // Helpful OS install tip when not found
+                Rectangle {
+                    visible: !wizardWindow.ffmpegOk
+                    Layout.fillWidth: true
+                    implicitHeight: tipLbl.implicitHeight + 16
+                    radius: 10
+                    color: theme.subtleColor
+                    Label {
+                        id: tipLbl
+                        anchors.fill: parent; anchors.margins: 8
+                        wrapMode: Text.WordWrap
+                        color: theme.mutedTextColor; font.pixelSize: 11
+                        text: Qt.platform.os === "windows"
+                              ? "Windows 安装提示：在终端运行 winget install Gyan.FFmpeg，或下载解压后选择 bin/ffmpeg.exe。"
+                              : "Linux 安装提示：使用包管理器安装（如 pacman -S ffmpeg / apt install ffmpeg），然后点击重新扫描。"
                     }
                 }
+
+                Item { Layout.fillHeight: true }
+            }
+
+            // STEP 2: Ready to Launch
+            ColumnLayout {
+                visible: wizardWindow.step === 2
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 12
+
+                Item { Layout.fillHeight: true }
+                FaIcon { Layout.alignment: Qt.AlignHCenter; name: "check-circle"; size: 42; color: "#2EB872" }
+                Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.finish")); color: theme.textColor; font.pixelSize: 20; font.weight: Font.Bold }
+                Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.finish.hint")); color: theme.mutedTextColor; font.pixelSize: 13 }
+                Item { Layout.fillHeight: true }
             }
         }
-    }
-    Component {
-        id: finalPage
-        Page {
-            Column {
-                anchors.centerIn: parent
-                spacing: 12
-                Label {
-                    text: (i18n.locale, i18n.tr("wizard.finish"))
-                    horizontalAlignment: Text.AlignHCenter
-                    font.pointSize: 16
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-                Label {
-                    text: (i18n.locale, i18n.tr("wizard.finish.hint"))
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 12
-                    Button {
-                        text: (i18n.locale, i18n.tr("wizard.back"))
-                        onClicked: stack.pop()
-                        icon.source: "image://fa/arrow-left"
+
+        // Navigation Footer
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+
+            PillButton {
+                visible: wizardWindow.step > 0
+                iconName: "arrow-left"
+                text: (i18n.locale, i18n.tr("wizard.back"))
+                onClicked: wizardWindow.step--
+            }
+
+            Item { Layout.fillWidth: true }
+
+            PillButton {
+                visible: wizardWindow.step === 1
+                iconName: "sync"
+                text: (i18n.locale, i18n.tr("wizard.rescan"))
+                onClicked: {
+                    wizardWindow.scannedPaths = sysfetch.getFFmpegPath()
+                    if (wizardWindow.scannedPaths.length > 0 && !wizardWindow.ffmpegOk) {
+                        wizardWindow.selectedFFmpeg = wizardWindow.scannedPaths[0]
                     }
-                    Button {
-                        text: (i18n.locale, i18n.tr("wizard.finish"))
-                        icon.source: "image://fa/check"
-                        onClicked: {
-                            var comp = Qt.createComponent("qrc:/qml/MainWindow.qml");
-                            function createAndClose() {
-                                var mainWin = comp.createObject(null);
-                                if (mainWin) {
-                                    mainWin.visible = true;
-                                    wizardWindow.close();
-                                }
-                            }
-                            if (comp.status === Component.Ready) {
-                                createAndClose();
-                            } else {
-                                comp.statusChanged.connect(function() {
-                                    if (comp.status === Component.Ready) createAndClose();
-                                });
-                            }
-                        }
-                    }
+                    wizardWindow.verifyCurrent()
                 }
+            }
+
+            PillButton {
+                primary: true
+                visible: wizardWindow.step < 2
+                enabled: wizardWindow.step !== 1 || wizardWindow.ffmpegOk
+                iconName: "arrow-right"
+                text: (i18n.locale, i18n.tr("wizard.next"))
+                onClicked: wizardWindow.step++
+            }
+
+            PillButton {
+                primary: true
+                visible: wizardWindow.step === 2
+                iconName: "check"
+                text: (i18n.locale, i18n.tr("wizard.finish"))
+                onClicked: wizardWindow.finishWizard()
             }
         }
     }

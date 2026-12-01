@@ -1,0 +1,132 @@
+# Building FFChan
+
+[中文](./BUILDING.md) | English
+
+This guide covers building FFChan from source on Linux (x64 / ARM64) and Windows (x64 / ARM64).
+
+---
+
+## Requirements
+
+- **Compiler**: C++23 capable (GCC 13+, Clang 17+, or MSVC 2022 17.8+)
+- **Build Tools**: CMake 3.21+, Ninja recommended
+- **Qt 6** (6.8+ recommended):
+  - Required modules: `Qt6Quick`, `Qt6QuickControls2`, `Qt6Qml`, `Qt6Widgets`, `Qt6Multimedia`, `Qt6ShaderTools` (provides `qsb`)
+  - Optional module: `Qt6Pdf` (enables built-in PDF rendering/image export; skipped cleanly if absent)
+- **C++ Libraries**: `zlib`, `yaml-cpp` (system packages preferred; automatically fetched via CMake `FetchContent` if not found), `QtAwesome` (fetched via `FetchContent`)
+- **Runtime Tools**: `ffmpeg` and `ffprobe` in `PATH` (or set manually in Settings); optional `libreoffice` / `pandoc` for extended document conversion
+
+---
+
+## Linux (x64 / ARM64)
+
+### 1. Install Dependencies
+
+**Ubuntu 24.04 / Debian**
+
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+  build-essential cmake ninja-build pkg-config git \
+  qt6-base-dev qt6-declarative-dev qt6-multimedia-dev \
+  qt6-shadertools-dev qt6-pdf-dev \
+  qml6-module-qtquick-controls qml6-module-qtquick-effects \
+  qml6-module-qtquick-layouts qml6-module-qtmultimedia \
+  libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
+  libyaml-cpp-dev zlib1g-dev ffmpeg
+```
+
+**Arch Linux**
+
+```bash
+sudo pacman -S --needed \
+  base-devel cmake ninja git \
+  qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg \
+  qt6-shadertools qt6-webengine \
+  yaml-cpp zlib ffmpeg
+```
+
+### 2. Build with Makefile
+
+```bash
+# Default MinSizeRel + LTO (~1.5 MB stripped single binary)
+make
+
+# Run
+make run
+
+# Create portable tarball in dist/
+make package
+```
+
+Useful options:
+
+```bash
+make release                         # Release build
+make debug                           # Debug build (LTO=OFF)
+make QT_DIR=/opt/Qt/6.8.3/gcc_64     # Custom Qt6 prefix
+make OFFLINE=1                       # Offline rebuild (skip FetchContent updates)
+make clean                           # Clean compiled artifacts (keep _deps cache)
+make distclean                       # Remove build/ and dist/ completely
+```
+
+### 3. Direct CMake Build
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DFFCHAN_ENABLE_LTO=ON
+cmake --build build --parallel
+./build/src/FFChan
+```
+
+---
+
+## Windows (x64 / ARM64)
+
+### 1. Prerequisites
+
+1. **Visual Studio 2022** with the *Desktop development with C++* workload (include the ARM64 MSVC build tools for ARM64 builds).
+2. **CMake** and **Ninja** (via Visual Studio Installer or `winget install Kitware.CMake Ninja-build.Ninja`).
+3. **Qt 6.8+** (via Qt Online Installer or `aqtinstall`):
+   - x64: `msvc2022_64` + `Qt Multimedia` + `Qt Shader Tools` (optional `Qt PDF`)
+   - ARM64: `msvc2022_arm64` + `Qt Multimedia` + `Qt Shader Tools` (optional `Qt PDF`)
+4. **FFmpeg** on `PATH` (e.g. `winget install Gyan.FFmpeg`).
+
+### 2. Build with NMake (Recommended)
+
+Open **x64 Native Tools Command Prompt for VS 2022** (or **ARM64 Native Tools Command Prompt** for ARM64):
+
+```bat
+:: x64
+nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
+
+:: ARM64
+nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_arm64
+
+:: Run
+nmake -f Makefile.win run
+
+:: Deploy slim portable bundle via windeployqt
+nmake -f Makefile.win package QT_DIR=C:\Qt\6.8.3\msvc2022_64
+```
+
+### 3. MSYS2 / Git Bash or Direct CMake
+
+```powershell
+# PowerShell (inside VS developer environment)
+cmake -B build -G Ninja `
+  -DCMAKE_BUILD_TYPE=MinSizeRel `
+  -DFFCHAN_ENABLE_LTO=ON `
+  -DCMAKE_PREFIX_PATH="C:\Qt\6.8.3\msvc2022_64"
+
+cmake --build build --parallel
+.\build\src\FFChan.exe
+```
+
+---
+
+## Troubleshooting
+
+- **Offline configure fails**: The first configure downloads `QtAwesome` (and `zlib`/`yaml-cpp` on Windows) via `FetchContent`. Pass `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON` (or `make OFFLINE=1`) for offline reconfigures.
+- **No video/audio playback on Linux**: Ensure the Qt6 Multimedia FFmpeg plugin (e.g. `qt6-multimedia-ffmpeg` on Arch) and the `ffmpeg` CLI are installed.
+- **Linux VA-API not detected**: Verify `/dev/dri/renderD128` exists, your user belongs to the `video`/`render` groups, and Mesa VA-API drivers are installed.
+- **Nightly CI**: [nightly.yml](.github/workflows/nightly.yml) builds `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64` daily and updates the rolling `nightly` release.

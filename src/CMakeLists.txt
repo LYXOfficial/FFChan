@@ -1,56 +1,111 @@
 set(SOURCES
   main.cpp
-  Settings.cpp
-  Settings.h
-  Loader.cpp
-  Loader.h
-  Translator.cpp
-  Translator.h
-  Sysfetch.cpp
-  Sysfetch.h
-  SettingsBridge.cpp
-  SettingsBridge.h
-  ThemeManager.cpp
-  ThemeManager.h
+  app/Loader.cpp
+  app/Loader.h
+  app/Settings.cpp
+  app/Settings.h
+  app/SettingsBridge.cpp
+  app/SettingsBridge.h
+  core/Sysfetch.cpp
+  core/Sysfetch.h
+  core/TaskQueueManager.cpp
+  core/TaskQueueManager.h
+  core/ThemeManager.cpp
+  core/ThemeManager.h
+  core/Translator.cpp
+  core/Translator.h
+  core/ZipMini.h
+  services/AudioPreviewEngine.cpp
+  services/AudioPreviewEngine.h
+  services/DocumentService.cpp
+  services/DocumentService.h
+  services/FFmpegService.cpp
+  services/FFmpegService.h
+  services/ImageService.cpp
+  services/ImageService.h
 )
 
-qt_add_qml_module(qt_quick_app_qml
-  URI FFChan
-  VERSION 1.0
-  OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/src/FFChan
-  QML_FILES
-    ../qml/MainWindow.qml
-    ../qml/Wizard.qml
-)
-
-# On Windows, if the user provided an icon.ico in project root, include a resource
-# file so the generated executable has that icon. The rc references ../icon.ico.
-if (WIN32)
-  if(EXISTS ${CMAKE_SOURCE_DIR}/icon.ico)
-    message(STATUS "Found icon.ico; adding Windows resources for executable icon.")
-    list(APPEND SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/icon.rc)
-  else()
-    message(STATUS "No icon.ico found in project root; Windows executable will not have bundled icon.")
-  endif()
+if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/icon.ico")
+  message(STATUS "Embedding Windows application icon from icon.ico")
+  list(APPEND SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/icon.rc")
 endif()
 
-qt_add_executable(qt_quick_app
+qt_add_executable(FFChan
   ${SOURCES}
   qml.qrc
 )
 
-target_link_libraries(qt_quick_app PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Qml Qt6::Widgets)
+qt_add_shaders(FFChan "ffchan_shaders"
+  PREFIX "/shaders"
+  BASE "${CMAKE_SOURCE_DIR}/shaders"
+  FILES "${CMAKE_SOURCE_DIR}/shaders/video_fx.frag"
+)
 
-# Link QtAwesome if available from FetchContent
-if (TARGET QtAwesome)
-  target_link_libraries(qt_quick_app PRIVATE QtAwesome)
-elseif(TARGET QtAwesome::QtAwesome)
-  target_link_libraries(qt_quick_app PRIVATE QtAwesome::QtAwesome)
+set_target_properties(FFChan PROPERTIES
+  OUTPUT_NAME "FFChan"
+  WIN32_EXECUTABLE TRUE
+  MACOSX_BUNDLE TRUE
+)
+
+target_include_directories(FFChan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+target_link_libraries(FFChan PRIVATE
+  Qt6::Quick
+  Qt6::QuickControls2
+  Qt6::Qml
+  Qt6::Widgets
+  Qt6::Multimedia
+  ZLIB::ZLIB
+)
+
+if(TARGET Qt6::Pdf)
+  target_link_libraries(FFChan PRIVATE Qt6::Pdf)
+  target_compile_definitions(FFChan PRIVATE FFCHAN_HAS_QT_PDF=1)
 endif()
 
-find_package(yaml-cpp REQUIRED)
-target_link_libraries(qt_quick_app PRIVATE yaml-cpp::yaml-cpp)
-
-if (WIN32)
-  set_target_properties(qt_quick_app PROPERTIES WIN32_EXECUTABLE TRUE)
+if(TARGET QtAwesome::QtAwesome)
+  target_link_libraries(FFChan PRIVATE QtAwesome::QtAwesome)
+elseif(TARGET QtAwesome)
+  target_link_libraries(FFChan PRIVATE QtAwesome)
 endif()
+
+if(TARGET yaml-cpp::yaml-cpp)
+  target_link_libraries(FFChan PRIVATE yaml-cpp::yaml-cpp)
+elseif(TARGET yaml-cpp)
+  target_link_libraries(FFChan PRIVATE yaml-cpp)
+endif()
+
+if(WIN32)
+  target_link_libraries(FFChan PRIVATE dxgi)
+endif()
+
+# Size & Performance Optimizations for Release / MinSizeRel builds
+if(MSVC)
+  target_compile_options(FFChan PRIVATE
+    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/Gy /Gw /DNDEBUG>
+  )
+  target_link_options(FFChan PRIVATE
+    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/OPT:REF /OPT:ICF /INCREMENTAL:NO>
+  )
+else()
+  target_compile_options(FFChan PRIVATE
+    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-ffunction-sections -fdata-sections -fvisibility=hidden -DNDEBUG>
+  )
+  target_link_options(FFChan PRIVATE
+    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-Wl,--gc-sections -Wl,--as-needed -s>
+  )
+endif()
+
+# Enable LTO/IPO when supported in Release/MinSizeRel
+if(FFCHAN_ENABLE_LTO)
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
+  if(ipo_supported)
+    set_property(TARGET FFChan PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+    set_property(TARGET FFChan PROPERTY INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
+  endif()
+endif()
+
+target_compile_definitions(FFChan PRIVATE
+  FFCHAN_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+  FFCHAN_VERSION_MINOR=${PROJECT_VERSION_MINOR})

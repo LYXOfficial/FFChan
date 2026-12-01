@@ -1,0 +1,2464 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtMultimedia
+import "../components"
+
+ColumnLayout {
+    id: convertPage
+    spacing: 0
+
+    property bool isActivePage: false
+    property var confirmDialog: null
+
+    property int studioMode: 0 // 0 = Transcode, 1 = Extract Frames, 2 = Video to GIF
+    property int inspectorTab: 0 // 0 = Video, 1 = Audio, 2 = Mixing, 3 = Video FX, 4 = Trim & Splice
+
+    property string inputPath: ""
+    property string outputPath: ""
+    property string batchOutputDir: ""
+    property string validationError: ""
+    property string lastExportedPath: ""
+    property bool hasUnsavedChanges: false
+    property var mediaInfo: ({ valid: false, hasVideo: false, hasAudio: false, duration: 0 })
+
+    // True 1:1 Pixel Video Zoom & Pan
+    property bool videoAutoFit: true
+    property real videoZoom: 1.0
+    property real videoPanX: 0
+    property real videoPanY: 0
+    property bool pendingFirstFrame: false
+
+    // Video FX & Reverse state
+    property int vRotateDeg: 0
+    property bool vFlipH: false
+    property bool vFlipV: false
+    property bool reverseVideo: false
+    property bool reverseAudio: false
+    property int vBrightness: 0
+    property int vContrast: 0
+    property int vSaturation: 0
+    property string vFilterPreset: "none"
+    property int vBlurRadius: 0
+    property int vSharpen: 0
+    property string aspectMode: "pad"
+    property color padColor: "#000000"
+
+    // 5-Band Audio EQ gains (-12..+12 dB) for 60, 230, 910, 3600, 14000 Hz
+    property var eqBands: [0, 0, 0, 0, 0]
+
+    // Mixing: Simple Reverb & Dynamics state
+    property string reverbPreset: "none"
+    property int reverbWet: 35
+    property int reverbDelayMs: 60
+    property double reverbDecay: 0.40
+
+    property bool compEnabled: false
+    property double compThresholdDb: -18
+    property double compRatio: 4.0
+    property int compAttackMs: 20
+    property int compReleaseMs: 250
+    property double compMakeupDb: 2.0
+
+    property bool limiterEnabled: false
+    property double limiterCeilingDb: -1.0
+
+    property bool loudnormEnabled: false
+    property double loudnormI: -14.0
+
+    // Single-segment Trim & Preview Pipeline state
+    property double startSec: 0
+    property double endSec: 0
+    property bool mixPreviewEnabled: true
+    property bool showOriginalVideo: false
+    property string compatProxyPath: ""
+    property string posterImagePath: ""
+    property bool compatFallbackTried: false
+    property bool videoFrameReady: false
+    property bool showingReversePreview: false
+    property string reversePreviewPath: ""
+    property int savedPosBeforeReverse: 0
+    property int pendingSeekMs: -1
+    property bool useHwAccel: ffmpeg.hwAccelAvailable
+
+    readonly property bool bypassVisualFx: showingReversePreview || showOriginalVideo
+    readonly property string activePlaybackPath: showingReversePreview
+                                                 ? reversePreviewPath
+                                                 : (compatProxyPath.length > 0 ? compatProxyPath : inputPath)
+    readonly property real sourceDispW: videoSurface.sourceRect.width > 0
+                                        ? videoSurface.sourceRect.width
+                                        : Number(mediaInfo.displayWidth || mediaInfo.width || 0)
+    readonly property real sourceDispH: videoSurface.sourceRect.height > 0
+                                        ? videoSurface.sourceRect.height
+                                        : Number(mediaInfo.displayHeight || mediaInfo.height || 0)
+    readonly property bool audioMixActive: inputPath.length > 0 && mediaInfo.hasAudio === true &&
+                                           !showingReversePreview && !showOriginalVideo && mixPreviewEnabled &&
+                                           hasActiveMixingFx() &&
+                                           selectedAudioCodecId() !== "none" && selectedAudioCodecId() !== "copy"
+    readonly property int vFilterModeInt: vFilterPreset === "grayscale" ? 1
+                                          : vFilterPreset === "sepia" ? 2
+                                          : vFilterPreset === "invert" ? 3
+                                          : vFilterPreset === "cool" ? 4
+                                          : vFilterPreset === "warm" ? 5 : 0
+
+    property bool batchFrameMode: false
+    property double frameTimestampSec: 0
+    property bool previewMuted: false
+
+    property var containerList: ffmpeg.availableContainers()
+    property var videoCodecOptions: []
+    property var audioCodecOptions: []
+    property var scaleAlgoOptions: ffmpeg.scalingAlgorithms()
+    property bool syncingCodecs: false
+
+    readonly property bool allowVideoTools: !mediaInfo.valid || mediaInfo.hasVideo === true
+
+    readonly property var resPresets: [
+        { label: "保持原分辨率", w: 0, h: 0 },
+        { label: "4K · 3840×2160", w: 3840, h: 2160 },
+        { label: "2K · 2560×1440", w: 2560, h: 1440 },
+        { label: "1080p · 1920×1080", w: 1920, h: 1080 },
+        { label: "720p · 1280×720", w: 1280, h: 720 },
+        { label: "480p · 854×480", w: 854, h: 480 },
+        { label: "自定义尺寸", w: -1, h: -1 }
+    ]
+    readonly property var fpsOptions: [
+        { label: "保持原帧率", val: 0 },
+        { label: "23.976 fps", val: 23.976 },
+        { label: "24 fps", val: 24 },
+        { label: "25 fps", val: 25 },
+        { label: "29.97 fps", val: 29.97 },
+        { label: "30 fps", val: 30 },
+        { label: "59.94 fps", val: 59.94 },
+        { label: "60 fps", val: 60 },
+        { label: "120 fps", val: 120 },
+        { label: "自定义帧率", val: -1 }
+    ]
+    readonly property var presetOptions: ["auto", "ultrafast", "veryfast", "fast", "medium", "slow", "veryslow"]
+    readonly property var pixFmtOptions: ["auto", "yuv420p", "yuv420p10le", "yuv444p"]
+    readonly property var audioBitrateOptions: [
+        { label: "64 kbps", val: 64 },
+        { label: "96 kbps", val: 96 },
+        { label: "128 kbps", val: 128 },
+        { label: "192 kbps", val: 192 },
+        { label: "256 kbps", val: 256 },
+        { label: "320 kbps", val: 320 },
+        { label: "自定义码率", val: -1 }
+    ]
+    readonly property var sampleRateOptions: [
+        { label: "保持原样", val: 0 },
+        { label: "8000 Hz · 电话", val: 8000 },
+        { label: "16000 Hz · 语音", val: 16000 },
+        { label: "22050 Hz", val: 22050 },
+        { label: "32000 Hz", val: 32000 },
+        { label: "44100 Hz · CD 标准", val: 44100 },
+        { label: "48000 Hz · 影视标准", val: 48000 },
+        { label: "88200 Hz", val: 88200 },
+        { label: "96000 Hz · Hi-Res", val: 96000 },
+        { label: "176400 Hz", val: 176400 },
+        { label: "192000 Hz · 母带", val: 192000 },
+        { label: "自定义采样率", val: -1 }
+    ]
+    readonly property var channelOptions: [
+        { label: "保持原声道", val: 0 },
+        { label: "单声道", val: 1 },
+        { label: "立体声", val: 2 },
+        { label: "5.1 环绕声", val: 6 }
+    ]
+    readonly property var frameFormats: ["png", "jpg", "webp"]
+    readonly property var eqLabels: ["60Hz", "230Hz", "910Hz", "3.6k", "14k"]
+    readonly property var eqPresets: [
+        { label: "平坦", bands: [0, 0, 0, 0, 0] },
+        { label: "低音增强", bands: [5, 3, 0, 0, 1] },
+        { label: "人声清晰", bands: [-2, 1, 3.5, 4, 1.5] },
+        { label: "明亮通透", bands: [0, 0, 1, 3, 5] }
+    ]
+    readonly property var reverbPresets: [
+        { id: "none", label: "关闭" },
+        { id: "room", label: "小房间" },
+        { id: "hall", label: "音乐厅" },
+        { id: "plate", label: "板式" },
+        { id: "cathedral", label: "大教堂" },
+        { id: "custom", label: "自定义" }
+    ]
+    readonly property var vFilterList: [
+        { id: "none", label: "原画" },
+        { id: "grayscale", label: "黑白灰度" },
+        { id: "sepia", label: "复古暖褐" },
+        { id: "invert", label: "反色" },
+        { id: "cool", label: "冷调" },
+        { id: "warm", label: "暖调" }
+    ]
+
+    Shortcut {
+        sequence: "Space"
+        enabled: convertPage.isActivePage && convertPage.inputPath.length > 0 && !(Window.activeFocusItem instanceof TextInput)
+        onActivated: convertPage.togglePlayback()
+    }
+
+    Connections {
+        target: taskQueue
+        function onTaskCompleted(id, success, outPath, msg) {
+            if (success && outPath.length > 0 && (outPath === convertPage.outputPath || outPath === convertPage.batchOutputDir)) {
+                convertPage.lastExportedPath = outPath
+                convertPage.hasUnsavedChanges = false
+            }
+        }
+    }
+
+    Connections {
+        target: ffmpeg
+        function onPreviewReady(filePath, success, error) {
+            if (success && filePath.length > 0) {
+                convertPage.savedPosBeforeReverse = Math.max(0, mediaPlayer.position)
+                convertPage.reversePreviewPath = filePath
+                convertPage.showingReversePreview = true
+                convertPage.validationError = ""
+                ffmpeg.stopLiveMixAudio()
+                mediaPlayer.stop()
+                pendingFirstFrame = false
+                mediaPlayer.source = sysfetch.localPathToUrl(filePath)
+                mediaPlayer.play()
+            } else if (!success && error.length > 0) {
+                convertPage.validationError = error
+            }
+        }
+        function onCompatProxyPosterReady(imagePath) {
+            if (convertPage.inputPath.length > 0 && imagePath.length > 0) {
+                convertPage.posterImagePath = imagePath
+                if (convertPage.videoAutoFit) {
+                    Qt.callLater(convertPage.resetVideoView)
+                }
+            }
+        }
+        function onCompatProxyReady(proxyPath, success, error) {
+            if (convertPage.inputPath.length === 0) return
+            if (success && proxyPath.length > 0) {
+                convertPage.compatProxyPath = proxyPath
+                convertPage.validationError = ""
+                convertPage.loadPlaybackSource(proxyPath, 0, false)
+            } else if (!success) {
+                convertPage.validationError = error.length > 0 ? error : (i18n.locale, i18n.tr("convert.compatProxyFailed"))
+            }
+        }
+    }
+
+    onIsActivePageChanged: {
+        if (!isActivePage) {
+            pendingFirstFrame = false
+            firstFrameTimer.stop()
+            ffmpeg.stopLiveMixAudio()
+            if (mediaPlayer.playbackState === MediaPlayer.PlayingState) {
+                mediaPlayer.pause()
+            }
+        }
+    }
+
+    onVRotateDegChanged: {
+        if (videoAutoFit) {
+            videoZoom = computeVideoFitScale(videoViewport.width, videoViewport.height)
+        }
+    }
+
+    onShowOriginalVideoChanged: {
+        if (videoAutoFit) {
+            videoZoom = computeVideoFitScale(videoViewport.width, videoViewport.height)
+        }
+    }
+
+    onSourceDispWChanged: if (videoAutoFit) videoZoom = computeVideoFitScale(videoViewport.width, videoViewport.height)
+    onSourceDispHChanged: if (videoAutoFit) videoZoom = computeVideoFitScale(videoViewport.width, videoViewport.height)
+
+    Component.onCompleted: {
+        syncCodecsForContainer(false)
+    }
+
+    function setEqBand(idx, val) {
+        let arr = eqBands.slice()
+        arr[idx] = Math.round(val * 2) / 2
+        eqBands = arr
+        hasUnsavedChanges = true
+    }
+
+    function hasActiveMixingFx() {
+        if (reverbPreset !== "none" || compEnabled || limiterEnabled || loudnormEnabled) return true
+        for (let i = 0; i < eqBands.length; i++) {
+            if (Math.abs(eqBands[i]) > 0.05) return true
+        }
+        return false
+    }
+
+    function currentMixOpts() {
+        return {
+            inputPath: inputPath,
+            volumeDb: Math.round(volumeSlider.value * 2) / 2,
+            eqBands: eqBands,
+            reverbPreset: reverbPreset,
+            reverbWet: reverbWet,
+            reverbDelayMs: reverbDelayMs,
+            reverbDecay: reverbDecay,
+            compEnabled: compEnabled,
+            compThresholdDb: compThresholdDb,
+            compRatio: compRatio,
+            compAttackMs: compAttackMs,
+            compReleaseMs: compReleaseMs,
+            compMakeupDb: compMakeupDb,
+            limiterEnabled: limiterEnabled,
+            limiterCeilingDb: limiterCeilingDb,
+            loudnormEnabled: loudnormEnabled,
+            loudnormI: loudnormI
+        }
+    }
+
+    function effectiveMixOutVolume() {
+        return previewMuted ? 0.0 : Math.max(0.0, Math.min(1.0, previewVolSlider.value))
+    }
+
+    function syncLiveMixAudio(overridePosMs) {
+        if (mediaPlayer.playbackState === MediaPlayer.PlayingState && !pendingFirstFrame && audioMixActive) {
+            const posMs = (overridePosMs !== undefined && overridePosMs >= 0) ? overridePosMs : mediaPlayer.position
+            ffmpeg.startLiveMixAudio(currentMixOpts(), Math.max(0, posMs / 1000.0), effectiveMixOutVolume())
+        } else {
+            ffmpeg.stopLiveMixAudio()
+        }
+    }
+
+    function seekToMs(ms, immediate) {
+        if (playerDurMs <= 0 || inputPath.length === 0) return
+        const clamped = Math.max(0, Math.min(Math.round(playerDurMs), Math.round(ms)))
+        if (immediate) {
+            seekDebounce.stop()
+            pendingSeekMs = -1
+            mediaPlayer.position = clamped
+            if (studioMode === 1 && !batchFrameMode) {
+                frameTimestampSec = Number((clamped / 1000.0).toFixed(2))
+            }
+            if (mediaPlayer.playbackState === MediaPlayer.PlayingState && audioMixActive) {
+                syncLiveMixAudio(clamped)
+            }
+        } else {
+            pendingSeekMs = clamped
+            if (!seekDebounce.running) seekDebounce.start()
+        }
+    }
+
+    function loadPlaybackSource(path, resumePosMs, autoPlay) {
+        ffmpeg.stopLiveMixAudio()
+        firstFrameTimer.stop()
+        mediaPlayer.stop()
+        videoFrameReady = false
+        pendingFirstFrame = (!autoPlay && mediaInfo.hasVideo === true)
+        mediaPlayer.source = path.length > 0 ? sysfetch.localPathToUrl(path) : ""
+        if (path.length === 0) return
+        if (resumePosMs > 0) {
+            mediaPlayer.position = resumePosMs
+        }
+        if (autoPlay || pendingFirstFrame) {
+            mediaPlayer.play()
+            if (pendingFirstFrame) firstFrameTimer.restart()
+        }
+    }
+
+    function renderReversePreview() {
+        if (inputPath.length === 0) return
+        const posSec = showingReversePreview ? (savedPosBeforeReverse / 1000.0) : Math.max(0, mediaPlayer.position / 1000.0)
+        const total = Number(mediaInfo.duration || 0)
+        const pStart = (total > 2 && posSec > total - 1.5) ? 0 : posSec
+        ffmpeg.renderPreviewClip({
+            inputPath: inputPath,
+            audioOnlyPreview: !mediaInfo.hasVideo,
+            hasVideo: mediaInfo.hasVideo === true,
+            hasAudio: mediaInfo.hasAudio === true,
+            previewStartSec: pStart,
+            previewDurationSec: 8.0,
+            cropX: parseInt(vCropX.text) || 0,
+            cropY: parseInt(vCropY.text) || 0,
+            cropW: parseInt(vCropW.text) || 0,
+            cropH: parseInt(vCropH.text) || 0,
+            rotateDeg: vRotateDeg,
+            flipH: vFlipH,
+            flipV: vFlipV,
+            reverseVideo: reverseVideo,
+            reverseAudio: reverseAudio,
+            brightness: vBrightness,
+            contrast: vContrast,
+            saturation: vSaturation,
+            filterPreset: vFilterPreset,
+            blurRadius: vBlurRadius,
+            sharpen: vSharpen,
+            volumeDb: Math.round(volumeSlider.value * 2) / 2,
+            eqBands: eqBands,
+            reverbPreset: reverbPreset,
+            reverbWet: reverbWet,
+            reverbDelayMs: reverbDelayMs,
+            reverbDecay: reverbDecay,
+            compEnabled: compEnabled,
+            compThresholdDb: compThresholdDb,
+            compRatio: compRatio,
+            compAttackMs: compAttackMs,
+            compReleaseMs: compReleaseMs,
+            compMakeupDb: compMakeupDb,
+            limiterEnabled: limiterEnabled,
+            limiterCeilingDb: limiterCeilingDb,
+            loudnormEnabled: loudnormEnabled,
+            loudnormI: loudnormI
+        })
+    }
+
+    function exitReversePreview() {
+        if (!showingReversePreview) return
+        showingReversePreview = false
+        const target = compatProxyPath.length > 0 ? compatProxyPath : inputPath
+        if (target.length > 0) {
+            loadPlaybackSource(target, savedPosBeforeReverse, false)
+        }
+    }
+
+    function computeVideoFitScale(vw, vh) {
+        const sw = sourceDispW
+        const sh = sourceDispH
+        if (sw <= 0 || sh <= 0 || vw <= 20 || vh <= 20) return 1.0
+        const swapped = !bypassVisualFx && (Math.abs(vRotateDeg) % 180) === 90
+        const dw = swapped ? sh : sw
+        const dh = swapped ? sw : sh
+        return Math.min(vw / dw, vh / dh)
+    }
+
+    function resetVideoView() {
+        videoAutoFit = true; videoPanX = 0; videoPanY = 0
+        videoZoom = computeVideoFitScale(videoViewport.width, videoViewport.height)
+    }
+
+    function setVideoZoom(z) {
+        videoAutoFit = false
+        videoZoom = Math.max(0.08, Math.min(8.0, z))
+    }
+
+    function isAspectMismatch() {
+        const sz = resolvedTargetSize()
+        const sw = sourceDispW
+        const sh = sourceDispH
+        if (sz.w <= 0 || sz.h <= 0 || sw <= 0 || sh <= 0) return false
+        return Math.abs((sz.w / sz.h) - (sw / sh)) > 0.015
+    }
+
+    function togglePlayback() {
+        if (inputPath.length === 0 || ffmpeg.compatProxyBusy) return
+        pendingFirstFrame = false
+        firstFrameTimer.stop()
+        if (mediaPlayer.playbackState === MediaPlayer.PlayingState) {
+            mediaPlayer.pause()
+            ffmpeg.stopLiveMixAudio()
+        } else {
+            if (mediaPlayer.mediaStatus === MediaPlayer.EndOfMedia) {
+                mediaPlayer.position = 0
+            }
+            mediaPlayer.play()
+        }
+    }
+
+    function currentContainer() { return containerList[containerBox.currentIndex] || "mp4" }
+    function selectedVideoCodecId() { const o = videoCodecOptions[videoCodecBox.currentIndex]; return o ? o.id : "none" }
+    function selectedAudioCodecId() { const o = audioCodecOptions[audioCodecBox.currentIndex]; return o ? o.id : "none" }
+    function selectedScaleAlgoId() { const o = scaleAlgoOptions[scaleAlgoBox.currentIndex]; return o ? o.id : "lanczos" }
+
+    function resolvedFps() {
+        const opt = fpsOptions[fpsBox.currentIndex]
+        if (!opt || opt.val === 0) return 0
+        if (opt.val < 0) return parseFloat(customFpsField.text) || 0
+        return opt.val
+    }
+
+    function resolvedAudioBitrate() {
+        const opt = audioBitrateOptions[aBitrateBox.currentIndex]
+        if (!opt) return 192
+        if (opt.val < 0) return parseInt(customABitrateField.text) || 192
+        return opt.val
+    }
+
+    function resolvedSampleRate() {
+        const opt = sampleRateOptions[sampleRateBox.currentIndex]
+        if (!opt || opt.val === 0) return 0
+        if (opt.val < 0) return parseInt(customSampleRateField.text) || 0
+        return opt.val
+    }
+
+    function findCodecIndex(options, id) {
+        for (let i = 0; i < options.length; i++) if (options[i].id === id) return i
+        return -1
+    }
+
+    function syncCodecsForContainer(preserveIfValid) {
+        syncingCodecs = true
+        const cont = currentContainer()
+        const prevV = preserveIfValid ? selectedVideoCodecId() : ""
+        const prevA = preserveIfValid ? selectedAudioCodecId() : ""
+
+        const vList = ffmpeg.compatibleVideoCodecs(cont)
+        const aList = ffmpeg.compatibleAudioCodecs(cont)
+        videoCodecOptions = vList
+        audioCodecOptions = aList
+
+        let vIdx = 0
+        if (ffmpeg.isAudioOnlyContainer(cont) || (mediaInfo.valid && !mediaInfo.hasVideo)) {
+            const noneIdx = findCodecIndex(vList, "none")
+            vIdx = noneIdx >= 0 ? noneIdx : 0
+        } else if (prevV.length > 0) {
+            let idx = findCodecIndex(vList, prevV)
+            if (prevV === "copy" && mediaInfo.valid && !ffmpeg.canStreamCopy(cont, mediaInfo.videoCodec || "", true)) idx = 0
+            vIdx = idx >= 0 ? idx : 0
+        }
+        videoCodecBox.currentIndex = Math.max(0, Math.min(vIdx, vList.length - 1))
+
+        let aIdx = 0
+        if (mediaInfo.valid && !mediaInfo.hasAudio) {
+            const noneIdx = findCodecIndex(aList, "none")
+            aIdx = noneIdx >= 0 ? noneIdx : 0
+        } else if (prevA.length > 0) {
+            let idx = findCodecIndex(aList, prevA)
+            if (prevA === "copy" && mediaInfo.valid && !ffmpeg.canStreamCopy(cont, mediaInfo.audioCodec || "", false)) idx = 0
+            aIdx = idx >= 0 ? idx : 0
+        }
+        audioCodecBox.currentIndex = Math.max(0, Math.min(aIdx, aList.length - 1))
+
+        syncingCodecs = false
+        updateOutputSuggestion()
+    }
+
+    function requestLoadInputFile(path) {
+        if (!path || path.length === 0) return
+        if (inputPath.length > 0 && hasUnsavedChanges && confirmDialog) {
+            confirmDialog.ask(
+                (i18n.locale, i18n.tr("confirm.discardTitle")),
+                (i18n.locale, i18n.tr("confirm.discardMediaBody")),
+                (i18n.locale, i18n.tr("confirm.discardAction")),
+                function() { loadInputFile(path) }
+            )
+        } else {
+            loadInputFile(path)
+        }
+    }
+
+    function loadInputFile(path) {
+        if (!path || path.length === 0) return
+        if (!ffmpeg.isMediaFile(path)) {
+            validationError = (i18n.locale, i18n.tr("convert.errNotMedia"))
+            return
+        }
+        validationError = ""
+        lastExportedPath = ""
+        hasUnsavedChanges = false
+        showingReversePreview = false
+        reversePreviewPath = ""
+        compatProxyPath = ""
+        posterImagePath = ""
+        compatFallbackTried = false
+        videoFrameReady = false
+        mixPreviewEnabled = true
+        showOriginalVideo = false
+        ffmpeg.stopLiveMixAudio()
+        ffmpeg.cancelCompatProxy()
+        ffmpeg.cancelPreview()
+        inputPath = path
+        mediaInfo = ffmpeg.probeMedia(path)
+        startSec = 0; endSec = 0; frameTimestampSec = 0
+        vRotateDeg = 0; vFlipH = false; vFlipV = false
+        reverseVideo = false; reverseAudio = false
+        vBrightness = 0; vContrast = 0; vSaturation = 0
+        vFilterPreset = "none"; vBlurRadius = 0; vSharpen = 0
+        eqBands = [0, 0, 0, 0, 0]
+        volumeSlider.value = 0
+        reverbPreset = "none"; reverbWet = 35; reverbDelayMs = 60; reverbDecay = 0.40
+        compEnabled = false; compThresholdDb = -18; compRatio = 4.0; compAttackMs = 20; compReleaseMs = 250; compMakeupDb = 2.0
+        limiterEnabled = false; limiterCeilingDb = -1.0
+        loudnormEnabled = false; loudnormI = -14.0
+        vCropX.text = "0"; vCropY.text = "0"; vCropW.text = "0"; vCropH.text = "0"
+
+        const dw = Number(mediaInfo.displayWidth || mediaInfo.width || 0)
+        const dh = Number(mediaInfo.displayHeight || mediaInfo.height || 0)
+        if (mediaInfo.hasVideo && dw > 0 && dh > 0) {
+            customWidthField.text = String(dw)
+            customHeightField.text = String(dh)
+        } else {
+            customWidthField.text = "1920"
+            customHeightField.text = "1080"
+        }
+
+        // Disable Frames/GIF modes and Video FX tab automatically for audio-only inputs
+        if (mediaInfo.valid && !mediaInfo.hasVideo) {
+            if (studioMode !== 0) studioMode = 0
+            if (inspectorTab === 3) inspectorTab = 1
+        }
+
+        if (mediaInfo.valid && !mediaInfo.hasVideo && mediaInfo.hasAudio) {
+            if (!ffmpeg.isAudioOnlyContainer(currentContainer())) {
+                const mp3Idx = containerList.indexOf("mp3")
+                if (mp3Idx >= 0) containerBox.currentIndex = mp3Idx
+            }
+        }
+        syncCodecsForContainer(true)
+        batchOutputDir = sysfetch.dirPath(path)
+        updateOutputSuggestion()
+
+        // Exotic/niche containers & codecs: auto-generate universal seekable preview proxy + instant poster frame
+        if (ffmpeg.needsCompatProxy(path, mediaInfo)) {
+            compatFallbackTried = true
+            mediaPlayer.stop()
+            mediaPlayer.source = ""
+            ffmpeg.prepareCompatProxy(path, mediaInfo)
+        } else {
+            loadPlaybackSource(path, 0, false)
+        }
+
+        resetVideoView()
+        Qt.callLater(resetVideoView)
+    }
+
+    function clearLoadedFile() {
+        ffmpeg.stopLiveMixAudio()
+        ffmpeg.cancelCompatProxy()
+        ffmpeg.cancelPreview()
+        firstFrameTimer.stop()
+        seekDebounce.stop()
+        liveMixDebounce.stop()
+        mediaPlayer.stop()
+        mediaPlayer.source = ""
+        pendingFirstFrame = false
+        videoFrameReady = false
+        showOriginalVideo = false
+        showingReversePreview = false
+        reversePreviewPath = ""
+        compatProxyPath = ""
+        posterImagePath = ""
+        compatFallbackTried = false
+        inputPath = ""; outputPath = ""; lastExportedPath = ""; validationError = ""
+        hasUnsavedChanges = false
+        mediaInfo = ({ valid: false, hasVideo: false, hasAudio: false, duration: 0 })
+    }
+
+    function applyPreset(presetId) {
+        studioMode = 0
+        if (presetId === "mp4_h264") {
+            containerBox.currentIndex = containerList.indexOf("mp4"); syncCodecsForContainer(false)
+            videoCodecBox.currentIndex = Math.max(0, findCodecIndex(videoCodecOptions, "libx264"))
+            audioCodecBox.currentIndex = Math.max(0, findCodecIndex(audioCodecOptions, "aac"))
+            crfSlider.value = 23
+        } else if (presetId === "mkv_h265") {
+            containerBox.currentIndex = containerList.indexOf("mkv"); syncCodecsForContainer(false)
+            videoCodecBox.currentIndex = Math.max(0, findCodecIndex(videoCodecOptions, "libx265"))
+            audioCodecBox.currentIndex = Math.max(0, findCodecIndex(audioCodecOptions, "aac"))
+            crfSlider.value = 26
+        } else if (presetId === "remux") {
+            containerBox.currentIndex = containerList.indexOf("mkv"); syncCodecsForContainer(false)
+            videoCodecBox.currentIndex = Math.max(0, findCodecIndex(videoCodecOptions, "copy"))
+            audioCodecBox.currentIndex = Math.max(0, findCodecIndex(audioCodecOptions, "copy"))
+        } else if (presetId === "audio_mp3") {
+            containerBox.currentIndex = containerList.indexOf("mp3"); syncCodecsForContainer(false)
+        } else if (presetId === "extract_frame" && allowVideoTools) {
+            studioMode = 1
+        }
+        updateOutputSuggestion()
+    }
+
+    function updateOutputSuggestion() {
+        if (inputPath.length === 0) return
+        if (studioMode === 0) outputPath = ffmpeg.suggestOutputPath(inputPath, currentContainer(), "_out")
+        else if (studioMode === 1) outputPath = ffmpeg.suggestOutputPath(inputPath, frameFormats[frameFmtBox.currentIndex] || "png", "_frame")
+        else if (studioMode === 2) outputPath = ffmpeg.suggestOutputPath(inputPath, "gif", "_clip")
+    }
+
+    function resolvedTargetSize() {
+        const preset = resPresets[resPresetBox.currentIndex]
+        if (!preset || preset.w === 0) return { w: 0, h: 0 }
+        if (preset.w > 0) return { w: preset.w, h: preset.h }
+        return { w: parseInt(customWidthField.text) || 0, h: parseInt(customHeightField.text) || 0 }
+    }
+
+    function currentArgs() {
+        if (inputPath.length === 0) return []
+        if (studioMode === 0) {
+            if (outputPath.length === 0) return []
+            const sz = resolvedTargetSize()
+            return ffmpeg.buildTranscodeArgs({
+                inputPath: inputPath,
+                outputPath: outputPath,
+                container: currentContainer(),
+                videoCodec: selectedVideoCodecId(),
+                audioCodec: selectedAudioCodecId(),
+                useHwAccel: useHwAccel,
+                rateMode: rateModeBox.currentIndex === 1 ? "bitrate" : "crf",
+                crf: Math.round(crfSlider.value),
+                videoBitrateKbps: parseInt(vBitrateField.text) || 4000,
+                preset: presetOptions[speedPresetBox.currentIndex] || "auto",
+                width: sz.w,
+                height: sz.h,
+                scaleAlgo: selectedScaleAlgoId(),
+                aspectMode: aspectMode,
+                padColor: padColor.toString(),
+                cropX: parseInt(vCropX.text) || 0,
+                cropY: parseInt(vCropY.text) || 0,
+                cropW: parseInt(vCropW.text) || 0,
+                cropH: parseInt(vCropH.text) || 0,
+                rotateDeg: vRotateDeg,
+                flipH: vFlipH,
+                flipV: vFlipV,
+                reverseVideo: reverseVideo,
+                reverseAudio: reverseAudio,
+                brightness: vBrightness,
+                contrast: vContrast,
+                saturation: vSaturation,
+                filterPreset: vFilterPreset,
+                blurRadius: vBlurRadius,
+                sharpen: vSharpen,
+                fps: resolvedFps(),
+                pixFmt: pixFmtOptions[pixFmtBox.currentIndex] || "auto",
+                audioBitrateKbps: resolvedAudioBitrate(),
+                sampleRate: resolvedSampleRate(),
+                channels: channelOptions[channelsBox.currentIndex].val,
+                volumeDb: Math.round(volumeSlider.value * 2) / 2,
+                eqBands: eqBands,
+                reverbPreset: reverbPreset,
+                reverbWet: reverbWet,
+                reverbDelayMs: reverbDelayMs,
+                reverbDecay: reverbDecay,
+                compEnabled: compEnabled,
+                compThresholdDb: compThresholdDb,
+                compRatio: compRatio,
+                compAttackMs: compAttackMs,
+                compReleaseMs: compReleaseMs,
+                compMakeupDb: compMakeupDb,
+                limiterEnabled: limiterEnabled,
+                limiterCeilingDb: limiterCeilingDb,
+                loudnormEnabled: loudnormEnabled,
+                loudnormI: loudnormI,
+                startTime: startSec,
+                endTime: endSec,
+                faststart: faststartSwitch.checked,
+                stripMetadata: stripMetaSwitch.checked,
+                extraArgs: extraArgsField.text
+            })
+        } else if (studioMode === 1) {
+            const ext = frameFormats[frameFmtBox.currentIndex] || "png"
+            const fw = parseInt(frameWField.text) || 0
+            const fh = parseInt(frameHField.text) || 0
+            const algo = (scaleAlgoOptions[frameScaleBox.currentIndex] || { id: "lanczos" }).id
+            if (batchFrameMode) {
+                if (batchOutputDir.length === 0) return []
+                return ffmpeg.buildBatchFramesArgs(inputPath, batchOutputDir, framePrefixField.text || "frame", ext, parseFloat(batchFpsField.text) || 1.0, startSec, endSec, fw, fh, algo)
+            } else {
+                if (outputPath.length === 0) return []
+                return ffmpeg.buildExtractFrameArgs(inputPath, outputPath, frameTimestampSec, fw, fh, algo, Math.round(frameQualitySlider.value))
+            }
+        } else {
+            if (outputPath.length === 0) return []
+            const algo = (scaleAlgoOptions[gifScaleBox.currentIndex] || { id: "lanczos" }).id
+            return ffmpeg.buildGifArgs(inputPath, outputPath, startSec, endSec, Math.round(gifFpsSlider.value), parseInt(gifWidthField.text) || 480, algo)
+        }
+    }
+
+    function effectiveDuration() {
+        const total = Number(mediaInfo.duration || 0)
+        if (endSec > startSec && endSec > 0) return endSec - startSec
+        if (startSec > 0 && total > startSec) return total - startSec
+        return total
+    }
+
+    function enqueueCurrentTask() {
+        const args = currentArgs()
+        if (args.length === 0) return
+        const target = (studioMode === 1 && batchFrameMode) ? batchOutputDir : outputPath
+        const label = studioMode === 0
+                      ? (sysfetch.fileName(inputPath) + " → " + currentContainer().toUpperCase())
+                      : studioMode === 1
+                        ? (sysfetch.fileName(inputPath) + " · 提取帧")
+                        : (sysfetch.fileName(inputPath) + " → GIF")
+        const dur = (studioMode === 1 && !batchFrameMode) ? 0 : effectiveDuration()
+        taskQueue.enqueueFFmpegTask(label, inputPath, target, args, dur)
+    }
+
+    function browseInput() {
+        const chosen = sysfetch.openFile(
+            "Media Files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.f4v *.ts *.m2ts *.mts *.m4v *.3gp *.3g2 *.ogv *.wmv *.asf *.mpg *.mpeg *.vob *.mxf *.rmvb *.rm *.divx *.nut *.y4m *.wtv *.gif *.mp3 *.wav *.flac *.aac *.m4a *.m4b *.ogg *.oga *.opus *.ac3 *.eac3 *.aiff *.aif *.wma *.wv *.ape *.mka *.amr *.caf *.au *.dts *.mpc *.tak *.tta *.dsf *.dff);;All Files (*)",
+            (i18n.locale, i18n.tr("convert.selectInput"))
+        )
+        requestLoadInputFile(chosen)
+    }
+
+    // Safety timer for first-frame decode & silent codec fallback on niche formats
+    Timer {
+        id: firstFrameTimer
+        interval: 2200
+        repeat: false
+        onTriggered: {
+            if (convertPage.pendingFirstFrame) {
+                convertPage.pendingFirstFrame = false
+                mediaPlayer.pause()
+                // If Qt MediaPlayer produced no video frame for a valid video, transparently build FFmpeg compat proxy!
+                if (convertPage.mediaInfo.hasVideo && !convertPage.videoFrameReady &&
+                    !convertPage.compatFallbackTried && !convertPage.showingReversePreview &&
+                    convertPage.inputPath.length > 0) {
+                    convertPage.compatFallbackTried = true
+                    mediaPlayer.stop()
+                    ffmpeg.prepareCompatProxy(convertPage.inputPath, convertPage.mediaInfo)
+                }
+            }
+        }
+    }
+
+    // Smooth seek debouncer so dragging timeline never spams FFmpeg decode seeks
+    Timer {
+        id: seekDebounce
+        interval: 45
+        repeat: false
+        onTriggered: {
+            if (convertPage.pendingSeekMs >= 0) {
+                const target = convertPage.pendingSeekMs
+                convertPage.pendingSeekMs = -1
+                mediaPlayer.position = target
+                if (convertPage.studioMode === 1 && !convertPage.batchFrameMode) {
+                    convertPage.frameTimestampSec = Number((target / 1000.0).toFixed(2))
+                }
+                if (mediaPlayer.playbackState === MediaPlayer.PlayingState && convertPage.audioMixActive) {
+                    convertPage.syncLiveMixAudio(target)
+                }
+            }
+        }
+    }
+
+    // Real-time live audio mixing update (150ms debounce, zero video interruption!)
+    Timer {
+        id: liveMixDebounce
+        interval: 150
+        repeat: false
+        onTriggered: convertPage.syncLiveMixAudio()
+    }
+
+    function scheduleMixUpdate() {
+        if (inputPath.length === 0 || !mediaInfo.hasAudio) return
+        if (mediaPlayer.playbackState === MediaPlayer.PlayingState && !pendingFirstFrame) {
+            liveMixDebounce.restart()
+        }
+    }
+
+    onAudioMixActiveChanged: syncLiveMixAudio()
+    onPreviewMutedChanged: ffmpeg.setLiveMixVolume(effectiveMixOutVolume())
+    onEqBandsChanged: scheduleMixUpdate()
+    onReverbPresetChanged: scheduleMixUpdate()
+    onReverbWetChanged: if (reverbPreset !== "none") scheduleMixUpdate()
+    onReverbDelayMsChanged: if (reverbPreset === "custom") scheduleMixUpdate()
+    onReverbDecayChanged: if (reverbPreset === "custom") scheduleMixUpdate()
+    onCompEnabledChanged: scheduleMixUpdate()
+    onCompThresholdDbChanged: if (compEnabled) scheduleMixUpdate()
+    onCompRatioChanged: if (compEnabled) scheduleMixUpdate()
+    onCompAttackMsChanged: if (compEnabled) scheduleMixUpdate()
+    onCompReleaseMsChanged: if (compEnabled) scheduleMixUpdate()
+    onCompMakeupDbChanged: if (compEnabled) scheduleMixUpdate()
+    onLimiterEnabledChanged: scheduleMixUpdate()
+    onLimiterCeilingDbChanged: if (limiterEnabled) scheduleMixUpdate()
+    onLoudnormEnabledChanged: scheduleMixUpdate()
+    onLoudnormIChanged: if (loudnormEnabled) scheduleMixUpdate()
+
+    readonly property double playerDurMs: mediaPlayer.duration > 0
+                                          ? mediaPlayer.duration
+                                          : Math.round(Number(convertPage.mediaInfo.duration || 0) * 1000)
+
+    MediaPlayer {
+        id: mediaPlayer
+        videoOutput: videoSurface
+        audioOutput: AudioOutput {
+            // Live Master Volume preview when playing dry source; muted when AudioPreviewEngine streams live FX!
+            volume: Math.max(0, Math.min(1.0, previewVolSlider.value * (convertPage.bypassVisualFx ? 1.0 : Math.pow(10, volumeSlider.value / 20.0))))
+            muted: convertPage.previewMuted || convertPage.pendingFirstFrame || convertPage.audioMixActive
+        }
+        onPlaybackStateChanged: {
+            if (playbackState === MediaPlayer.PlayingState && !convertPage.pendingFirstFrame) {
+                convertPage.syncLiveMixAudio()
+            } else {
+                ffmpeg.stopLiveMixAudio()
+            }
+        }
+        onMediaStatusChanged: {
+            if (convertPage.pendingFirstFrame &&
+                (mediaStatus === MediaPlayer.BufferedMedia || mediaStatus === MediaPlayer.LoadedMedia) &&
+                videoSurface.sourceRect.width > 0) {
+                convertPage.videoFrameReady = true
+                convertPage.pendingFirstFrame = false
+                firstFrameTimer.stop()
+                mediaPlayer.pause()
+            }
+            if (mediaStatus === MediaPlayer.InvalidMedia &&
+                !convertPage.compatFallbackTried && !convertPage.showingReversePreview &&
+                convertPage.inputPath.length > 0) {
+                convertPage.compatFallbackTried = true
+                convertPage.pendingFirstFrame = false
+                firstFrameTimer.stop()
+                ffmpeg.prepareCompatProxy(convertPage.inputPath, convertPage.mediaInfo)
+            }
+        }
+        onErrorOccurred: (err, errStr) => {
+            if (!convertPage.compatFallbackTried && !convertPage.showingReversePreview &&
+                convertPage.inputPath.length > 0 && convertPage.mediaInfo.valid) {
+                convertPage.compatFallbackTried = true
+                convertPage.pendingFirstFrame = false
+                firstFrameTimer.stop()
+                ffmpeg.prepareCompatProxy(convertPage.inputPath, convertPage.mediaInfo)
+            }
+        }
+        onPositionChanged: {
+            if (convertPage.pendingFirstFrame && position > 0 &&
+                (videoSurface.sourceRect.width > 0 || !convertPage.mediaInfo.hasVideo)) {
+                convertPage.videoFrameReady = videoSurface.sourceRect.width > 0
+                convertPage.pendingFirstFrame = false
+                firstFrameTimer.stop()
+                mediaPlayer.pause()
+                if (position > 200) mediaPlayer.position = 0
+                return
+            }
+            if (!seekSlider.pressed && convertPage.playerDurMs > 0) {
+                seekSlider.value = Math.max(0.0, Math.min(1.0, position / convertPage.playerDurMs))
+            }
+        }
+    }
+
+    ColorPickerPopup {
+        id: padColorPicker
+        onColorAccepted: (c) => { convertPage.padColor = c; convertPage.hasUnsavedChanges = true }
+    }
+
+    // Top Mode Bar (Frames & GIF strictly disabled for audio-only files; rightMargin clears floating Queue FAB!)
+    Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: 62
+        color: theme.surfaceColor
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 22
+            anchors.rightMargin: 156
+            spacing: 10
+
+            Label { text: (i18n.locale, i18n.tr("convert.title")); color: theme.textColor; font.pixelSize: 16; font.weight: Font.Bold }
+            Item { Layout.preferredWidth: 8 }
+
+            PillButton { iconName: "exchange-alt"; text: (i18n.locale, i18n.tr("convert.mode.transcode")); active: convertPage.studioMode === 0; verticalPadding: 6; onClicked: { convertPage.studioMode = 0; convertPage.updateOutputSuggestion() } }
+            PillButton { iconName: "camera"; enabled: convertPage.allowVideoTools; text: (i18n.locale, i18n.tr("convert.mode.frames")); active: convertPage.studioMode === 1; verticalPadding: 6; onClicked: { convertPage.studioMode = 1; convertPage.updateOutputSuggestion() } }
+            PillButton { iconName: "film"; enabled: convertPage.allowVideoTools; text: (i18n.locale, i18n.tr("convert.mode.gif")); active: convertPage.studioMode === 2; verticalPadding: 6; onClicked: { convertPage.studioMode = 2; convertPage.updateOutputSuggestion() } }
+
+            Item { Layout.fillWidth: true }
+
+            PillButton { visible: convertPage.inputPath.length > 0; iconName: "times"; text: (i18n.locale, i18n.tr("common.clear")); verticalPadding: 5; onClicked: convertPage.clearLoadedFile() }
+            PillButton { visible: convertPage.inputPath.length > 0; iconName: "folder-open"; text: (i18n.locale, i18n.tr("common.replace")); verticalPadding: 5; onClicked: convertPage.browseInput() }
+        }
+    }
+
+    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+    // Main Split Studio
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: 0
+
+        // LEFT: Preview Player + Visual Multi-Segment Timeline Editor
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 12
+
+                Rectangle {
+                    visible: convertPage.validationError.length > 0
+                    Layout.fillWidth: true; implicitHeight: 36; radius: 10
+                    color: Qt.rgba(0.90, 0.30, 0.25, 0.14)
+                    border.width: 1; border.color: Qt.rgba(0.90, 0.30, 0.25, 0.45)
+                    RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 8
+                        FaIcon { name: "exclamation-circle"; size: 13; color: "#E54D42" }
+                        Label { Layout.fillWidth: true; text: convertPage.validationError; color: "#E54D42"; font.pixelSize: 12 }
+                    }
+                }
+
+                Rectangle {
+                    id: videoViewport
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: 14
+                    color: (convertPage.inputPath.length > 0 && convertPage.mediaInfo.hasVideo) ? "#0E1015" : theme.subtleColor
+                    border.width: 1; border.color: theme.borderColor
+                    clip: true
+
+                    onWidthChanged: if (convertPage.videoAutoFit) convertPage.videoZoom = convertPage.computeVideoFitScale(width, height)
+                    onHeightChanged: if (convertPage.videoAutoFit) convertPage.videoZoom = convertPage.computeVideoFitScale(width, height)
+
+                    ColumnLayout {
+                        visible: convertPage.inputPath.length === 0
+                        anchors.centerIn: parent
+                        spacing: 10
+                        Rectangle {
+                            Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 54; Layout.preferredHeight: 54; radius: 27
+                            color: theme.accentSoftColor
+                            FaIcon { anchors.centerIn: parent; name: "play-circle"; size: 22; color: theme.accentTextColor }
+                        }
+                        Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("convert.dropTitle")); color: theme.textColor; font.pixelSize: 15; font.weight: Font.DemiBold }
+                        Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("convert.dropSubtitle")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                        PillButton { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4; iconName: "folder-open"; text: (i18n.locale, i18n.tr("common.browse")); onClicked: convertPage.browseInput() }
+                    }
+
+                    // Background Pan, Wheel-Zoom & Click-to-Play (z: 1 so interactive crop handles inside videoStage win when active!)
+                    MouseArea {
+                        anchors.fill: parent
+                        z: 1
+                        enabled: convertPage.inputPath.length > 0
+                        cursorShape: convertPage.mediaInfo.hasVideo ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
+                        property real sx: 0; property real sy: 0; property real px0: 0; property real py0: 0; property bool dragged: false
+
+                        onWheel: (wheel) => {
+                            if (!convertPage.mediaInfo.hasVideo) return
+                            convertPage.setVideoZoom(convertPage.videoZoom * (wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)))
+                        }
+                        onPressed: (m) => { sx = m.x; sy = m.y; px0 = convertPage.videoPanX; py0 = convertPage.videoPanY; dragged = false }
+                        onPositionChanged: (m) => {
+                            if (!pressed || !convertPage.mediaInfo.hasVideo) return
+                            if (Math.abs(m.x - sx) > 4 || Math.abs(m.y - sy) > 4) dragged = true
+                            if (dragged) { convertPage.videoPanX = px0 + (m.x - sx); convertPage.videoPanY = py0 + (m.y - sy) }
+                        }
+                        onReleased: { if (!dragged) convertPage.togglePlayback() }
+                    }
+
+                    // Bounded-FBO 60 FPS GPU Video Stage (Zoom + Flip in outer container, Rotate + FX + Crop in inner!)
+                    Item {
+                        id: videoStage
+                        z: 2
+                        visible: convertPage.inputPath.length > 0 && convertPage.mediaInfo.hasVideo
+                        readonly property real rawW: Math.max(1, convertPage.sourceDispW || videoViewport.width)
+                        readonly property real rawH: Math.max(1, convertPage.sourceDispH || videoViewport.height)
+                        // Cap internal VideoOutput FBO at <= 1920px so zooming 4K to 800% NEVER reallocates or explodes GPU memory!
+                        readonly property real baseScale: Math.min(1.0, 1920.0 / Math.max(1, rawW, rawH))
+                        readonly property real baseW: Math.max(1, Math.round(rawW * baseScale))
+                        readonly property real baseH: Math.max(1, Math.round(rawH * baseScale))
+                        readonly property real zoomRatio: convertPage.videoZoom / baseScale
+
+                        width: baseW
+                        height: baseH
+                        x: (videoViewport.width - width) / 2 + convertPage.videoPanX
+                        y: (videoViewport.height - height) / 2 + convertPage.videoPanY
+
+                        // Outer screen-space Flip + Zoom (applied AFTER inner rotation to match FFmpeg transpose -> hflip/vflip!)
+                        transform: Scale {
+                            origin.x: videoStage.width / 2
+                            origin.y: videoStage.height / 2
+                            xScale: videoStage.zoomRatio * ((!convertPage.bypassVisualFx && convertPage.vFlipH) ? -1 : 1)
+                            yScale: videoStage.zoomRatio * ((!convertPage.bypassVisualFx && convertPage.vFlipV) ? -1 : 1)
+                        }
+
+                        Item {
+                            id: videoInner
+                            anchors.fill: parent
+                            rotation: convertPage.bypassVisualFx ? 0 : convertPage.vRotateDeg
+
+                            // Unified 60 FPS GPU Shader Video FX directly on VideoOutput (always-on bounded layer = instant updates even when paused!)
+                            VideoOutput {
+                                id: videoSurface
+                                anchors.fill: parent
+                                fillMode: VideoOutput.Stretch
+                                onSourceRectChanged: {
+                                    if (sourceRect.width > 0 && sourceRect.height > 0) {
+                                        convertPage.videoFrameReady = true
+                                        if (convertPage.pendingFirstFrame) {
+                                            convertPage.pendingFirstFrame = false
+                                            firstFrameTimer.stop()
+                                            mediaPlayer.pause()
+                                        }
+                                    }
+                                }
+                                layer.enabled: true
+                                layer.smooth: true
+                                layer.effect: ShaderEffect {
+                                    fragmentShader: "qrc:/shaders/video_fx.frag.qsb"
+                                    property real uBrightness: convertPage.bypassVisualFx ? 0.0 : (convertPage.vBrightness / 100.0)
+                                    property real uContrast: convertPage.bypassVisualFx ? 1.0 : Math.max(0.1, 1.0 + convertPage.vContrast / 100.0)
+                                    property real uSaturation: convertPage.bypassVisualFx ? 1.0 : Math.max(0.0, 1.0 + convertPage.vSaturation / 100.0)
+                                    property real uFilterMode: convertPage.bypassVisualFx ? 0 : convertPage.vFilterModeInt
+                                    property real uBlur: convertPage.bypassVisualFx ? 0.0 : convertPage.vBlurRadius
+                                    property real uSharpen: convertPage.bypassVisualFx ? 0.0 : (convertPage.vSharpen / 100.0)
+                                    property size uTexelSize: Qt.size(1.0 / Math.max(1, videoStage.baseW), 1.0 / Math.max(1, videoStage.baseH))
+                                }
+                            }
+
+                            // Instant Poster Frame shown immediately while a niche format compat proxy is building
+                            Image {
+                                visible: !convertPage.videoFrameReady && convertPage.posterImagePath.length > 0
+                                anchors.fill: parent
+                                source: convertPage.posterImagePath.length > 0 ? sysfetch.localPathToUrl(convertPage.posterImagePath) : ""
+                                fillMode: Image.Stretch
+                                smooth: true
+                                cache: false
+                                layer.enabled: visible
+                                layer.smooth: true
+                                layer.effect: ShaderEffect {
+                                    fragmentShader: "qrc:/shaders/video_fx.frag.qsb"
+                                    property real uBrightness: convertPage.bypassVisualFx ? 0.0 : (convertPage.vBrightness / 100.0)
+                                    property real uContrast: convertPage.bypassVisualFx ? 1.0 : Math.max(0.1, 1.0 + convertPage.vContrast / 100.0)
+                                    property real uSaturation: convertPage.bypassVisualFx ? 1.0 : Math.max(0.0, 1.0 + convertPage.vSaturation / 100.0)
+                                    property real uFilterMode: convertPage.bypassVisualFx ? 0 : convertPage.vFilterModeInt
+                                    property real uBlur: convertPage.bypassVisualFx ? 0.0 : convertPage.vBlurRadius
+                                    property real uSharpen: convertPage.bypassVisualFx ? 0.0 : (convertPage.vSharpen / 100.0)
+                                    property size uTexelSize: Qt.size(1.0 / Math.max(1, videoStage.baseW), 1.0 / Math.max(1, videoStage.baseH))
+                                }
+                            }
+
+                            // Interactive Real-Time Video Crop Box Overlay (dimmed mask + drag + 4 aspect-lockable handles!)
+                            Item {
+                                id: videoCropOverlay
+                                readonly property int cw: parseInt(vCropW.text) || 0
+                                readonly property int ch: parseInt(vCropH.text) || 0
+                                readonly property int cx: parseInt(vCropX.text) || 0
+                                readonly property int cy: parseInt(vCropY.text) || 0
+                                readonly property real sw: Math.max(1, convertPage.sourceDispW)
+                                readonly property real sh: Math.max(1, convertPage.sourceDispH)
+                                readonly property bool editable: convertPage.inspectorTab === 3 && convertPage.studioMode === 0
+                                visible: !convertPage.bypassVisualFx && cw > 0 && ch > 0
+                                anchors.fill: parent
+
+                                readonly property real rx: Math.max(0, Math.min(width, (cx / sw) * width))
+                                readonly property real ry: Math.max(0, Math.min(height, (cy / sh) * height))
+                                readonly property real rw: Math.max(4, Math.min(width - rx, (cw / sw) * width))
+                                readonly property real rh: Math.max(4, Math.min(height - ry, (ch / sh) * height))
+                                readonly property real invScale: 1.0 / Math.max(0.15, videoStage.zoomRatio)
+
+                                function applyCropPx(nx, ny, nw, nh) {
+                                    const maxW = Math.round(sw)
+                                    const maxH = Math.round(sh)
+                                    const cW = Math.max(16, Math.min(maxW, Math.round(nw)))
+                                    const cH = Math.max(16, Math.min(maxH, Math.round(nh)))
+                                    const cX = Math.max(0, Math.min(maxW - cW, Math.round(nx)))
+                                    const cY = Math.max(0, Math.min(maxH - cH, Math.round(ny)))
+                                    vCropX.text = String(cX)
+                                    vCropY.text = String(cY)
+                                    vCropW.text = String(cW)
+                                    vCropH.text = String(cH)
+                                    convertPage.hasUnsavedChanges = true
+                                }
+
+                                // Dimmed outer mask
+                                Rectangle { x: 0; y: 0; width: parent.width; height: parent.ry; color: Qt.rgba(0, 0, 0, 0.58) }
+                                Rectangle { x: 0; y: parent.ry + parent.rh; width: parent.width; height: Math.max(0, parent.height - parent.ry - parent.rh); color: Qt.rgba(0, 0, 0, 0.58) }
+                                Rectangle { x: 0; y: parent.ry; width: parent.rx; height: parent.rh; color: Qt.rgba(0, 0, 0, 0.58) }
+                                Rectangle { x: parent.rx + parent.rw; y: parent.ry; width: Math.max(0, parent.width - parent.rx - parent.rw); height: parent.rh; color: Qt.rgba(0, 0, 0, 0.58) }
+
+                                // Crop border + rule-of-thirds + draggable body
+                                Rectangle {
+                                    x: parent.rx; y: parent.ry; width: parent.rw; height: parent.rh
+                                    color: "transparent"
+                                    border.width: Math.max(1, 2 * videoCropOverlay.invScale)
+                                    border.color: theme.color
+
+                                    Rectangle { x: parent.width / 3; y: 0; width: Math.max(1, videoCropOverlay.invScale); height: parent.height; color: Qt.rgba(1, 1, 1, 0.30) }
+                                    Rectangle { x: parent.width * 2 / 3; y: 0; width: Math.max(1, videoCropOverlay.invScale); height: parent.height; color: Qt.rgba(1, 1, 1, 0.30) }
+                                    Rectangle { x: 0; y: parent.height / 3; width: parent.width; height: Math.max(1, videoCropOverlay.invScale); color: Qt.rgba(1, 1, 1, 0.30) }
+                                    Rectangle { x: 0; y: parent.height * 2 / 3; width: parent.width; height: Math.max(1, videoCropOverlay.invScale); color: Qt.rgba(1, 1, 1, 0.30) }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: videoCropOverlay.editable
+                                        cursorShape: Qt.SizeAllCursor
+                                        property real startX: 0; property real startY: 0
+                                        property real initCx: 0; property real initCy: 0
+                                        onPressed: (m) => {
+                                            const p = mapToItem(videoCropOverlay, m.x, m.y)
+                                            startX = p.x; startY = p.y
+                                            initCx = videoCropOverlay.cx; initCy = videoCropOverlay.cy
+                                        }
+                                        onPositionChanged: (m) => {
+                                            if (!pressed) return
+                                            const p = mapToItem(videoCropOverlay, m.x, m.y)
+                                            const dxPx = ((p.x - startX) / videoCropOverlay.width) * videoCropOverlay.sw
+                                            const dyPx = ((p.y - startY) / videoCropOverlay.height) * videoCropOverlay.sh
+                                            videoCropOverlay.applyCropPx(initCx + dxPx, initCy + dyPx, videoCropOverlay.cw, videoCropOverlay.ch)
+                                        }
+                                    }
+                                }
+
+                                // 4 Corner Resize Handles (hold Ctrl / Shift / Alt to lock current aspect ratio)
+                                Repeater {
+                                    model: [
+                                        { id: "tl", cx: 0, cy: 0, cur: Qt.SizeFDiagCursor },
+                                        { id: "tr", cx: 1, cy: 0, cur: Qt.SizeBDiagCursor },
+                                        { id: "bl", cx: 0, cy: 1, cur: Qt.SizeBDiagCursor },
+                                        { id: "br", cx: 1, cy: 1, cur: Qt.SizeFDiagCursor }
+                                    ]
+                                    delegate: Rectangle {
+                                        visible: videoCropOverlay.editable
+                                        readonly property real hSz: Math.max(10, 14 * videoCropOverlay.invScale)
+                                        width: hSz; height: hSz; radius: hSz / 2
+                                        color: theme.color
+                                        border.width: Math.max(1, 2 * videoCropOverlay.invScale)
+                                        border.color: "#FFFFFF"
+                                        x: videoCropOverlay.rx + modelData.cx * videoCropOverlay.rw - width / 2
+                                        y: videoCropOverlay.ry + modelData.cy * videoCropOverlay.rh - height / 2
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            anchors.margins: -4 * videoCropOverlay.invScale
+                                            cursorShape: modelData.cur
+                                            property real startX: 0; property real startY: 0
+                                            property real iX: 0; property real iY: 0; property real iW: 0; property real iH: 0
+                                            property real iRatio: 1.0
+                                            onPressed: (m) => {
+                                                const p = mapToItem(videoCropOverlay, m.x, m.y)
+                                                startX = p.x; startY = p.y
+                                                iX = videoCropOverlay.cx; iY = videoCropOverlay.cy
+                                                iW = videoCropOverlay.cw; iH = videoCropOverlay.ch
+                                                iRatio = iH > 0 ? (iW / iH) : 1.0
+                                            }
+                                            onPositionChanged: (m) => {
+                                                if (!pressed) return
+                                                const p = mapToItem(videoCropOverlay, m.x, m.y)
+                                                const dx = ((p.x - startX) / videoCropOverlay.width) * videoCropOverlay.sw
+                                                const dy = ((p.y - startY) / videoCropOverlay.height) * videoCropOverlay.sh
+                                                const lockAspect = (m.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier)) !== 0
+                                                let nx = iX, ny = iY, nw = iW, nh = iH
+                                                if (modelData.id === "br") {
+                                                    nw = Math.max(16, Math.min(videoCropOverlay.sw - iX, iW + dx))
+                                                    nh = lockAspect ? (nw / iRatio) : Math.max(16, Math.min(videoCropOverlay.sh - iY, iH + dy))
+                                                    if (lockAspect && iY + nh > videoCropOverlay.sh) { nh = videoCropOverlay.sh - iY; nw = nh * iRatio }
+                                                } else if (modelData.id === "tl") {
+                                                    nw = Math.max(16, Math.min(iX + iW, iW - dx))
+                                                    nh = lockAspect ? (nw / iRatio) : Math.max(16, Math.min(iY + iH, iH - dy))
+                                                    if (lockAspect && nh > iY + iH) { nh = iY + iH; nw = nh * iRatio }
+                                                    nx = iX + iW - nw; ny = iY + iH - nh
+                                                } else if (modelData.id === "tr") {
+                                                    nw = Math.max(16, Math.min(videoCropOverlay.sw - iX, iW + dx))
+                                                    nh = lockAspect ? (nw / iRatio) : Math.max(16, Math.min(iY + iH, iH - dy))
+                                                    if (lockAspect && nh > iY + iH) { nh = iY + iH; nw = nh * iRatio }
+                                                    ny = iY + iH - nh
+                                                } else if (modelData.id === "bl") {
+                                                    nw = Math.max(16, Math.min(iX + iW, iW - dx))
+                                                    nh = lockAspect ? (nw / iRatio) : Math.max(16, Math.min(videoCropOverlay.sh - iY, iH + dy))
+                                                    if (lockAspect && iY + nh > videoCropOverlay.sh) { nh = videoCropOverlay.sh - iY; nw = nh * iRatio }
+                                                    nx = iX + iW - nw
+                                                }
+                                                videoCropOverlay.applyCropPx(nx, ny, nw, nh)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: convertPage.inputPath.length > 0 && !convertPage.mediaInfo.hasVideo
+                        z: 2
+                        anchors.centerIn: parent
+                        spacing: 10
+                        Rectangle {
+                            Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 72; Layout.preferredHeight: 72; radius: 20
+                            color: theme.accentSoftColor; border.width: 1; border.color: theme.accentBorderColor
+                            FaIcon { anchors.centerIn: parent; name: "music"; size: 28; color: theme.accentTextColor }
+                        }
+                        Label { Layout.alignment: Qt.AlignHCenter; Layout.maximumWidth: 320; text: sysfetch.fileName(convertPage.inputPath); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideMiddle }
+                        Label {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: (convertPage.mediaInfo.audioCodec || "").toUpperCase()
+                                  + (convertPage.mediaInfo.sampleRate ? (" · " + convertPage.mediaInfo.sampleRate + " Hz") : "")
+                                  + (convertPage.mediaInfo.channels ? (" · " + convertPage.mediaInfo.channels + "ch") : "")
+                            color: theme.mutedTextColor; font.pixelSize: 12
+                        }
+                    }
+
+                    // Unified Non-Intrusive Preview Status Pill (Top-Left: Compat Proxy / Live Mix / Reverse Clip)
+                    Rectangle {
+                        visible: ffmpeg.compatProxyBusy || convertPage.compatProxyPath.length > 0 ||
+                                 convertPage.showingReversePreview || ffmpeg.previewBusy ||
+                                 (convertPage.audioMixActive && ffmpeg.liveMixActive)
+                        z: 30
+                        anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 10
+                        height: 34; width: fxBannerRow.implicitWidth + 18; radius: 17
+                        color: theme.surfaceColor
+                        border.width: 1; border.color: theme.accentBorderColor
+
+                        RowLayout {
+                            id: fxBannerRow
+                            anchors.centerIn: parent; spacing: 8
+                            FaIcon {
+                                name: (ffmpeg.compatProxyBusy || ffmpeg.previewBusy) ? "sync"
+                                      : convertPage.showingReversePreview ? "history"
+                                      : (convertPage.audioMixActive && ffmpeg.liveMixActive) ? "sliders-h" : "check-circle"
+                                size: 12; color: theme.accentTextColor
+                            }
+                            Label {
+                                text: ffmpeg.compatProxyBusy
+                                      ? ((i18n.locale, i18n.tr("convert.compatProxyBuilding")) + (ffmpeg.compatProxyProgress > 0.01 ? (" " + Math.round(ffmpeg.compatProxyProgress * 100) + "%") : ""))
+                                      : ffmpeg.previewBusy
+                                        ? (i18n.locale, i18n.tr("convert.previewRendering"))
+                                        : convertPage.showingReversePreview
+                                          ? (i18n.locale, i18n.tr("convert.reversePreviewActive"))
+                                          : (convertPage.audioMixActive && ffmpeg.liveMixActive)
+                                            ? (i18n.locale, i18n.tr("convert.liveMixBadge"))
+                                            : (i18n.locale, i18n.tr("convert.compatProxyActive"))
+                                color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold
+                            }
+                            PillButton {
+                                visible: convertPage.showingReversePreview && !ffmpeg.previewBusy
+                                text: (i18n.locale, i18n.tr("convert.backToSource"))
+                                verticalPadding: 3; horizontalPadding: 8
+                                onClicked: convertPage.exitReversePreview()
+                            }
+                        }
+                    }
+
+                    // Elevated Original Video Toggle + Zoom & Reset Bar (Top-Right, always clickable above MouseArea!)
+                    Rectangle {
+                        visible: convertPage.inputPath.length > 0 && convertPage.mediaInfo.hasVideo
+                        z: 30
+                        anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 10
+                        height: 36; width: vZoomRow.implicitWidth + 12; radius: 18
+                        color: theme.surfaceColor
+                        border.width: 1; border.color: theme.borderColor
+
+                        RowLayout {
+                            id: vZoomRow
+                            anchors.centerIn: parent; spacing: 4
+                            PillButton {
+                                iconName: "eye"
+                                text: (i18n.locale, i18n.tr("convert.showOriginal"))
+                                active: convertPage.showOriginalVideo
+                                verticalPadding: 4; horizontalPadding: 9
+                                onClicked: {
+                                    if (convertPage.showingReversePreview) convertPage.exitReversePreview()
+                                    convertPage.showOriginalVideo = !convertPage.showOriginalVideo
+                                }
+                            }
+                            Rectangle {
+                                Layout.preferredWidth: 1
+                                Layout.preferredHeight: 16
+                                Layout.leftMargin: 2; Layout.rightMargin: 2
+                                color: theme.borderColor
+                            }
+                            PillButton { iconName: "search-minus"; verticalPadding: 4; horizontalPadding: 8; onClicked: convertPage.setVideoZoom(convertPage.videoZoom / 1.25) }
+                            PillButton {
+                                text: Math.round(convertPage.videoZoom * 100) + "%"
+                                active: Math.abs(convertPage.videoZoom - 1.0) < 0.01
+                                verticalPadding: 4; horizontalPadding: 8
+                                onClicked: { convertPage.setVideoZoom(1.0); convertPage.videoPanX = 0; convertPage.videoPanY = 0 }
+                            }
+                            PillButton { iconName: "search-plus"; verticalPadding: 4; horizontalPadding: 8; onClicked: convertPage.setVideoZoom(convertPage.videoZoom * 1.25) }
+                            PillButton {
+                                iconName: "compress"
+                                active: convertPage.videoAutoFit && convertPage.videoPanX === 0 && convertPage.videoPanY === 0
+                                verticalPadding: 4; horizontalPadding: 8
+                                onClicked: convertPage.resetVideoView()
+                            }
+                        }
+                    }
+                }
+
+                // Transport + Clean Single-Range Trim Bar + Live Mix A/B Toggle
+                Card {
+                    Layout.fillWidth: true
+                    visible: convertPage.inputPath.length > 0
+                    contentPadding: 12; contentSpacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 10
+                        PillButton {
+                            primary: true; horizontalPadding: 12; verticalPadding: 6
+                            enabled: !ffmpeg.compatProxyBusy
+                            iconName: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "pause" : "play"
+                            onClicked: convertPage.togglePlayback()
+                        }
+                        Label {
+                            text: ffmpeg.formatTime((seekSlider.pressed ? (seekSlider.value * convertPage.playerDurMs) : mediaPlayer.position) / 1000.0)
+                            color: theme.textColor; font.family: "monospace"; font.pixelSize: 12
+                        }
+                        AppSlider {
+                            id: seekSlider; Layout.fillWidth: true; from: 0; to: 1
+                            enabled: !ffmpeg.compatProxyBusy && convertPage.playerDurMs > 0
+                            onMoved: convertPage.seekToMs(value * convertPage.playerDurMs, false)
+                            onPressedChanged: {
+                                if (!pressed && convertPage.playerDurMs > 0) {
+                                    convertPage.seekToMs(value * convertPage.playerDurMs, true)
+                                }
+                            }
+                        }
+                        Label { text: ffmpeg.formatTime(convertPage.playerDurMs / 1000.0); color: theme.mutedTextColor; font.family: "monospace"; font.pixelSize: 12 }
+                        PillButton { horizontalPadding: 9; verticalPadding: 6; iconName: convertPage.previewMuted ? "volume-mute" : "volume-up"; onClicked: convertPage.previewMuted = !convertPage.previewMuted }
+                        AppSlider {
+                            id: previewVolSlider; Layout.preferredWidth: 68; from: 0; to: 1; value: 0.8
+                            onValueChanged: ffmpeg.setLiveMixVolume(convertPage.effectiveMixOutVolume())
+                        }
+                    }
+
+                    // Clean Single-Range Visual Timeline (supports click AND smooth drag scrubbing!)
+                    Rectangle {
+                        id: visualTimeline
+                        visible: !convertPage.showingReversePreview
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 20
+                        radius: 6
+                        color: theme.subtleColor
+                        border.width: 1; border.color: theme.borderColor
+                        clip: true
+
+                        readonly property double totalDur: Math.max(0.1, convertPage.playerDurMs / 1000.0)
+
+                        Rectangle {
+                            visible: convertPage.startSec > 0 || convertPage.endSec > 0
+                            x: (convertPage.startSec / visualTimeline.totalDur) * parent.width
+                            width: Math.max(4, (((convertPage.endSec > convertPage.startSec ? convertPage.endSec : visualTimeline.totalDur) - convertPage.startSec) / visualTimeline.totalDur) * parent.width)
+                            height: parent.height
+                            color: theme.accentSoftColor
+                            border.width: 1; border.color: theme.accentTextColor
+                        }
+
+                        Rectangle {
+                            width: 2; height: parent.height
+                            color: theme.accentTextColor
+                            x: Math.max(0, Math.min(parent.width - 2, ((mediaPlayer.position / 1000.0) / visualTimeline.totalDur) * parent.width))
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: !ffmpeg.compatProxyBusy && convertPage.playerDurMs > 0
+                            cursorShape: Qt.PointingHandCursor
+                            function scrubAt(mx, immediate) {
+                                const ratio = Math.max(0.0, Math.min(1.0, mx / Math.max(1, width)))
+                                seekSlider.value = ratio
+                                convertPage.seekToMs(ratio * convertPage.playerDurMs, immediate)
+                            }
+                            onPressed: (m) => scrubAt(m.x, true)
+                            onPositionChanged: (m) => { if (pressed) scrubAt(m.x, false) }
+                            onReleased: (m) => scrubAt(m.x, true)
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        PillButton { visible: !convertPage.showingReversePreview; horizontalPadding: 9; verticalPadding: 5; iconName: "step-backward"; text: (i18n.locale, i18n.tr("convert.setStart")); onClicked: { convertPage.startSec = Number((mediaPlayer.position / 1000.0).toFixed(2)); convertPage.hasUnsavedChanges = true } }
+                        PillButton { visible: !convertPage.showingReversePreview; horizontalPadding: 9; verticalPadding: 5; iconName: "step-forward"; text: (i18n.locale, i18n.tr("convert.setEnd")); onClicked: { convertPage.endSec = Number((mediaPlayer.position / 1000.0).toFixed(2)); convertPage.hasUnsavedChanges = true } }
+                        PillButton {
+                            visible: !convertPage.showingReversePreview && (convertPage.startSec > 0 || convertPage.endSec > 0)
+                            horizontalPadding: 9; verticalPadding: 5; iconName: "undo"; text: (i18n.locale, i18n.tr("convert.clearTrim"))
+                            onClicked: { convertPage.startSec = 0; convertPage.endSec = 0 }
+                        }
+                        Item { Layout.fillWidth: true }
+                        // Live Audio Mixing A/B Bypass Toggle (switches instantly without interrupting video!)
+                        PillButton {
+                            visible: convertPage.studioMode === 0 && !convertPage.showingReversePreview && convertPage.mediaInfo.hasAudio === true && convertPage.hasActiveMixingFx()
+                            active: convertPage.mixPreviewEnabled
+                            horizontalPadding: 9; verticalPadding: 5
+                            iconName: "headphones"
+                            text: convertPage.mixPreviewEnabled
+                                  ? (i18n.locale, i18n.tr("mix.liveOn"))
+                                  : (i18n.locale, i18n.tr("mix.liveBypass"))
+                            onClicked: convertPage.mixPreviewEnabled = !convertPage.mixPreviewEnabled
+                        }
+                        // Reverse Preview Clip button (only shown when non-streamable Reverse is enabled)
+                        PillButton {
+                            visible: convertPage.studioMode === 0 && (convertPage.reverseVideo || convertPage.reverseAudio || convertPage.showingReversePreview)
+                            active: convertPage.showingReversePreview
+                            enabled: !ffmpeg.previewBusy
+                            horizontalPadding: 10; verticalPadding: 5
+                            iconName: convertPage.showingReversePreview ? "undo" : "history"
+                            text: ffmpeg.previewBusy
+                                  ? (i18n.locale, i18n.tr("convert.previewRendering"))
+                                  : (convertPage.showingReversePreview ? (i18n.locale, i18n.tr("convert.backToSource")) : (i18n.locale, i18n.tr("convert.previewReverse")))
+                            onClicked: {
+                                if (convertPage.showingReversePreview) convertPage.exitReversePreview()
+                                else convertPage.renderReversePreview()
+                            }
+                        }
+                        PillButton {
+                            visible: convertPage.mediaInfo.hasVideo && !convertPage.showingReversePreview
+                            active: convertPage.studioMode === 1
+                            horizontalPadding: 9; verticalPadding: 5; iconName: "camera"; text: (i18n.locale, i18n.tr("convert.captureFrame"))
+                            onClicked: { convertPage.frameTimestampSec = Number((mediaPlayer.position / 1000.0).toFixed(2)); convertPage.batchFrameMode = false; convertPage.studioMode = 1; convertPage.updateOutputSuggestion() }
+                        }
+                    }
+                }
+
+                // Technical Probe Info Strip
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: convertPage.mediaInfo.valid === true
+                    spacing: 12
+                    Label { Layout.fillWidth: true; text: sysfetch.fileName(convertPage.inputPath); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold; elide: Text.ElideMiddle }
+                    Label { visible: convertPage.mediaInfo.hasVideo; text: (convertPage.mediaInfo.width || 0) + "×" + (convertPage.mediaInfo.height || 0) + (convertPage.mediaInfo.fps ? (" · " + Number(convertPage.mediaInfo.fps).toFixed(2) + "fps") : ""); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    Label { visible: (convertPage.mediaInfo.videoCodec || "").length > 0; text: "V: " + convertPage.mediaInfo.videoCodec; color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.Medium }
+                    Label { visible: (convertPage.mediaInfo.audioCodec || "").length > 0; text: "A: " + convertPage.mediaInfo.audioCodec; color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.Medium }
+                }
+            }
+        }
+
+        Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.borderColor }
+
+        // RIGHT: 4-Tab Pro Media Inspector
+        Rectangle {
+            Layout.preferredWidth: 364
+            Layout.fillHeight: true
+            color: theme.surfaceColor
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
+
+                Flow {
+                    visible: convertPage.studioMode === 0
+                    Layout.fillWidth: true
+                    Layout.margins: 12
+                    spacing: 6
+                    PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "video"; text: (i18n.locale, i18n.tr("convert.tab.video")); active: convertPage.inspectorTab === 0; onClicked: convertPage.inspectorTab = 0 }
+                    PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "volume-up"; text: (i18n.locale, i18n.tr("convert.tab.audio")); active: convertPage.inspectorTab === 1; onClicked: convertPage.inspectorTab = 1 }
+                    PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "sliders-h"; text: (i18n.locale, i18n.tr("convert.tab.mix")); active: convertPage.inspectorTab === 2; onClicked: convertPage.inspectorTab = 2 }
+                    PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "swatchbook"; enabled: convertPage.allowVideoTools; text: (i18n.locale, i18n.tr("convert.tab.fx")); active: convertPage.inspectorTab === 3; onClicked: convertPage.inspectorTab = 3 }
+                    PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "cut"; text: (i18n.locale, i18n.tr("convert.tab.output")); active: convertPage.inspectorTab === 4; onClicked: convertPage.inspectorTab = 4 }
+                }
+
+                Rectangle { visible: convertPage.studioMode === 0; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: availableWidth
+                    clip: true
+
+                    ColumnLayout {
+                        width: parent.width
+                        spacing: 14
+                        Item { Layout.preferredHeight: 2 }
+
+                        // ================= MODE 0: TRANSCODE =================
+                        ColumnLayout {
+                            visible: convertPage.studioMode === 0
+                            opacity: visible ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                            Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                            spacing: 14
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("convert.outputFormat")); color: theme.mutedTextColor; font.pixelSize: 12; font.weight: Font.Medium }
+                                    Item { Layout.fillWidth: true }
+                                    Label { visible: ffmpeg.isAudioOnlyContainer(convertPage.currentContainer()); text: (i18n.locale, i18n.tr("convert.audioOnlyTag")); color: theme.accentTextColor; font.pixelSize: 11 }
+                                }
+                                AppComboBox { id: containerBox; Layout.fillWidth: true; model: convertPage.containerList; onCurrentIndexChanged: convertPage.syncCodecsForContainer(true) }
+                            }
+
+                            // --- Sub-tab 0: Video & Hardware Accel ---
+                            ColumnLayout {
+                                visible: convertPage.inspectorTab === 0
+                                opacity: visible ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Layout.fillWidth: true; spacing: 12
+
+                                // Hardware Acceleration Toggle (API is configured in Settings; here is just ON/OFF + live HW encoder status!)
+                                Card {
+                                    Layout.fillWidth: true
+                                    visible: !ffmpeg.isAudioOnlyContainer(convertPage.currentContainer())
+                                    subtle: true
+                                    contentPadding: 10; contentSpacing: 4
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 2
+                                            Label { text: (i18n.locale, i18n.tr("convert.hwAccelToggle")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                            Label {
+                                                readonly property string activeApi: ffmpeg.activeHwApi()
+                                                readonly property string resolvedEnc: ffmpeg.resolveHwEncoder(convertPage.selectedVideoCodecId(), activeApi)
+                                                readonly property bool isHwEnc: resolvedEnc !== convertPage.selectedVideoCodecId()
+                                                text: !ffmpeg.hwAccelAvailable
+                                                      ? (i18n.locale, i18n.tr("settings.hwNone"))
+                                                      : !convertPage.useHwAccel
+                                                        ? (i18n.locale, i18n.tr("convert.hwAccelOff"))
+                                                        : (activeApi.toUpperCase() + " · " + (isHwEnc ? resolvedEnc : (i18n.locale, i18n.tr("convert.hwDecodeOnly"))))
+                                                color: (convertPage.useHwAccel && ffmpeg.hwAccelAvailable) ? theme.accentTextColor : theme.mutedTextColor
+                                                font.pixelSize: 11
+                                            }
+                                        }
+                                        AppSwitch {
+                                            enabled: ffmpeg.hwAccelAvailable
+                                            checked: convertPage.useHwAccel && ffmpeg.hwAccelAvailable
+                                            onToggled: convertPage.useHwAccel = checked
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.videoCodec")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppComboBox { id: videoCodecBox; Layout.fillWidth: true; model: convertPage.videoCodecOptions; textRole: "label"; enabled: !ffmpeg.isAudioOnlyContainer(convertPage.currentContainer()) }
+                                }
+
+                                readonly property bool encodingVideo: {
+                                    const vc = convertPage.selectedVideoCodecId()
+                                    return vc !== "none" && vc !== "copy" && !ffmpeg.isAudioOnlyContainer(convertPage.currentContainer())
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo; Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.rateControl")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppComboBox { id: rateModeBox; Layout.fillWidth: true; model: ["CRF 恒定质量", "目标码率 kbps"] }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo && rateModeBox.currentIndex === 0; Layout.fillWidth: true; spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("convert.crf")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Item { Layout.fillWidth: true }
+                                        Label {
+                                            text: Math.round(crfSlider.value) + " · " + (Math.round(crfSlider.value) <= 19 ? (i18n.locale, i18n.tr("convert.crf.high")) : Math.round(crfSlider.value) <= 25 ? (i18n.locale, i18n.tr("convert.crf.balanced")) : (i18n.locale, i18n.tr("convert.crf.compact")))
+                                            color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold
+                                        }
+                                    }
+                                    AppSlider { id: crfSlider; Layout.fillWidth: true; from: 14; to: 35; stepSize: 1; value: 23; onMoved: convertPage.hasUnsavedChanges = true }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo && rateModeBox.currentIndex === 1; Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.videoBitrate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField { id: vBitrateField; Layout.fillWidth: true; text: "4000"; validator: IntValidator { bottom: 100; top: 200000 } }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo; Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.resolution")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppComboBox { id: resPresetBox; Layout.fillWidth: true; model: convertPage.resPresets; textRole: "label"; onActivated: convertPage.hasUnsavedChanges = true }
+                                }
+
+                                RowLayout {
+                                    visible: parent.encodingVideo && resPresetBox.currentIndex === convertPage.resPresets.length - 1
+                                    Layout.fillWidth: true; spacing: 8
+                                    AppTextField {
+                                        id: customWidthField; Layout.fillWidth: true; text: "1920"; placeholderText: "宽"
+                                        validator: IntValidator { bottom: 0; top: 15360 }
+                                        onTextEdited: convertPage.hasUnsavedChanges = true
+                                    }
+                                    Label { text: "×"; color: theme.mutedTextColor }
+                                    AppTextField {
+                                        id: customHeightField; Layout.fillWidth: true; text: "1080"; placeholderText: "高"
+                                        validator: IntValidator { bottom: 0; top: 8640 }
+                                        onTextEdited: convertPage.hasUnsavedChanges = true
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo && resPresetBox.currentIndex > 0 && convertPage.isAspectMismatch()
+                                    Layout.fillWidth: true; spacing: 6
+                                    Label { text: (i18n.locale, i18n.tr("convert.aspectFit")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 6
+                                        PillButton { text: (i18n.locale, i18n.tr("convert.aspectStretch")); active: convertPage.aspectMode === "stretch"; horizontalPadding: 9; verticalPadding: 4; onClicked: convertPage.aspectMode = "stretch" }
+                                        PillButton { text: (i18n.locale, i18n.tr("convert.aspectCrop")); active: convertPage.aspectMode === "crop"; horizontalPadding: 9; verticalPadding: 4; onClicked: convertPage.aspectMode = "crop" }
+                                        PillButton { text: (i18n.locale, i18n.tr("convert.aspectPad")); active: convertPage.aspectMode === "pad"; horizontalPadding: 9; verticalPadding: 4; onClicked: convertPage.aspectMode = "pad" }
+                                        Rectangle {
+                                            visible: convertPage.aspectMode === "pad"
+                                            Layout.preferredWidth: 22; Layout.preferredHeight: 22; radius: 6
+                                            color: convertPage.padColor; border.width: 1; border.color: theme.borderColor
+                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: padColorPicker.openWithColor(convertPage.padColor) }
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo && resPresetBox.currentIndex > 0; Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppComboBox { id: scaleAlgoBox; Layout.fillWidth: true; model: convertPage.scaleAlgoOptions; textRole: "label" }
+                                }
+
+                                RowLayout {
+                                    visible: parent.encodingVideo; Layout.fillWidth: true; spacing: 8
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 5
+                                        Label { text: (i18n.locale, i18n.tr("convert.fps")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        AppComboBox { id: fpsBox; Layout.fillWidth: true; model: convertPage.fpsOptions; textRole: "label" }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 5
+                                        Label { text: (i18n.locale, i18n.tr("convert.encoderPreset")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        AppComboBox { id: speedPresetBox; Layout.fillWidth: true; model: convertPage.presetOptions; currentIndex: 4 }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo && fpsBox.currentIndex === convertPage.fpsOptions.length - 1
+                                    Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.customFps")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField {
+                                        id: customFpsField; Layout.fillWidth: true; text: "29.97"; placeholderText: "23.976 / 29.97 / 60"
+                                        validator: DoubleValidator { bottom: 0.1; top: 240.0; decimals: 3 }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo; Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.pixFmt")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppComboBox { id: pixFmtBox; Layout.fillWidth: true; model: convertPage.pixFmtOptions }
+                                }
+                            }
+
+                            // --- Sub-tab 1: Audio Codec, Bitrate, Sample Rate & Channels ---
+                            ColumnLayout {
+                                visible: convertPage.inspectorTab === 1
+                                opacity: visible ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Layout.fillWidth: true; spacing: 12
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.audioCodec")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppComboBox { id: audioCodecBox; Layout.fillWidth: true; model: convertPage.audioCodecOptions; textRole: "label" }
+                                }
+
+                                readonly property bool encodingAudio: convertPage.selectedAudioCodecId() !== "none" && convertPage.selectedAudioCodecId() !== "copy"
+
+                                ColumnLayout {
+                                    visible: parent.encodingAudio; Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.audioBitrate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppComboBox { id: aBitrateBox; Layout.fillWidth: true; model: convertPage.audioBitrateOptions; textRole: "label"; currentIndex: 3 }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingAudio && aBitrateBox.currentIndex === convertPage.audioBitrateOptions.length - 1
+                                    Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.customAudioBitrate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField { id: customABitrateField; Layout.fillWidth: true; text: "256"; placeholderText: "32 ~ 1536 kbps"; validator: IntValidator { bottom: 32; top: 1536 } }
+                                }
+
+                                RowLayout {
+                                    visible: parent.encodingAudio; Layout.fillWidth: true; spacing: 8
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 5
+                                        Label { text: (i18n.locale, i18n.tr("convert.sampleRate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        AppComboBox { id: sampleRateBox; Layout.fillWidth: true; model: convertPage.sampleRateOptions; textRole: "label" }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 5
+                                        Label { text: (i18n.locale, i18n.tr("convert.channels")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        AppComboBox { id: channelsBox; Layout.fillWidth: true; model: convertPage.channelOptions; textRole: "label" }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingAudio && sampleRateBox.currentIndex === convertPage.sampleRateOptions.length - 1
+                                    Layout.fillWidth: true; spacing: 5
+                                    Label { text: (i18n.locale, i18n.tr("convert.customSampleRate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField { id: customSampleRateField; Layout.fillWidth: true; text: "48000"; placeholderText: "8000 ~ 384000 Hz"; validator: IntValidator { bottom: 8000; top: 384000 } }
+                                }
+                            }
+
+                            // --- Sub-tab 2: Mixing (Volume, 5-Band EQ, Simple Reverb, Dynamics) ---
+                            ColumnLayout {
+                                id: mixTabCol
+                                visible: convertPage.inspectorTab === 2
+                                opacity: visible ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Layout.fillWidth: true; spacing: 12
+
+                                readonly property bool encodingAudio: convertPage.selectedAudioCodecId() !== "none" && convertPage.selectedAudioCodecId() !== "copy"
+
+                                RowLayout {
+                                    visible: convertPage.inputPath.length > 0 && mixTabCol.encodingAudio
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    PillButton {
+                                        Layout.fillWidth: true
+                                        primary: mediaPlayer.playbackState === MediaPlayer.PlayingState
+                                        enabled: !ffmpeg.compatProxyBusy
+                                        iconName: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "pause" : "play"
+                                        text: mediaPlayer.playbackState === MediaPlayer.PlayingState
+                                              ? (i18n.locale, i18n.tr("mix.pauseAudition"))
+                                              : (i18n.locale, i18n.tr("mix.auditionBtn"))
+                                        onClicked: {
+                                            if (mediaPlayer.playbackState !== MediaPlayer.PlayingState) {
+                                                convertPage.mixPreviewEnabled = true
+                                            }
+                                            convertPage.togglePlayback()
+                                        }
+                                    }
+                                    PillButton {
+                                        active: convertPage.mixPreviewEnabled
+                                        horizontalPadding: 10
+                                        iconName: "headphones"
+                                        text: convertPage.mixPreviewEnabled
+                                              ? (i18n.locale, i18n.tr("mix.liveOn"))
+                                              : (i18n.locale, i18n.tr("mix.liveBypass"))
+                                        onClicked: convertPage.mixPreviewEnabled = !convertPage.mixPreviewEnabled
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: !mixTabCol.encodingAudio
+                                    Layout.fillWidth: true
+                                    implicitHeight: mixWarnLbl.implicitHeight + 16
+                                    radius: 10
+                                    color: Qt.rgba(0.95, 0.65, 0.15, 0.14)
+                                    border.width: 1; border.color: Qt.rgba(0.95, 0.65, 0.15, 0.40)
+                                    Label {
+                                        id: mixWarnLbl
+                                        anchors.fill: parent; anchors.margins: 8
+                                        wrapMode: Text.WordWrap
+                                        text: (i18n.locale, i18n.tr("mix.needEncodeHint"))
+                                        color: theme.textColor; font.pixelSize: 11
+                                    }
+                                }
+
+                                // 1. Master Volume & 5-Band Equalizer
+                                Card {
+                                    Layout.fillWidth: true
+                                    enabled: mixTabCol.encodingAudio
+                                    opacity: enabled ? 1.0 : 0.55
+                                    subtle: true
+                                    contentPadding: 12; contentSpacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("convert.eqTitle")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                        Item { Layout.fillWidth: true }
+                                        PillButton {
+                                            text: (i18n.locale, i18n.tr("common.reset"))
+                                            verticalPadding: 3; horizontalPadding: 8
+                                            onClicked: { convertPage.eqBands = [0, 0, 0, 0, 0]; volumeSlider.value = 0 }
+                                        }
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true; spacing: 5
+                                        Repeater {
+                                            model: convertPage.eqPresets
+                                            delegate: PillButton {
+                                                text: modelData.label
+                                                verticalPadding: 3; horizontalPadding: 8
+                                                onClicked: { convertPage.eqBands = modelData.bands.slice(); convertPage.hasUnsavedChanges = true }
+                                            }
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 3
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Label { text: (i18n.locale, i18n.tr("convert.volumeGain")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            Item { Layout.fillWidth: true }
+                                            Label { text: (volumeSlider.value > 0 ? "+" : "") + (Math.round(volumeSlider.value * 2) / 2).toFixed(1) + " dB"; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                        }
+                                        AppSlider { id: volumeSlider; Layout.fillWidth: true; from: -20; to: 20; stepSize: 0.5; value: 0; onMoved: { convertPage.hasUnsavedChanges = true; convertPage.scheduleMixUpdate() } }
+                                    }
+
+                                    Repeater {
+                                        model: 5
+                                        delegate: RowLayout {
+                                            Layout.fillWidth: true; spacing: 8
+                                            Label { Layout.preferredWidth: 40; text: convertPage.eqLabels[index]; color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            AppSlider {
+                                                Layout.fillWidth: true; from: -12; to: 12; stepSize: 0.5
+                                                value: convertPage.eqBands[index]
+                                                onMoved: convertPage.setEqBand(index, value)
+                                            }
+                                            Label {
+                                                Layout.preferredWidth: 40; horizontalAlignment: Text.AlignRight
+                                                text: (convertPage.eqBands[index] > 0 ? "+" : "") + convertPage.eqBands[index].toFixed(1)
+                                                color: theme.textColor; font.pixelSize: 11; font.family: "monospace"
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 2. Simple Reverb (简易混响)
+                                Card {
+                                    Layout.fillWidth: true
+                                    enabled: mixTabCol.encodingAudio
+                                    opacity: enabled ? 1.0 : 0.55
+                                    subtle: true
+                                    contentPadding: 12; contentSpacing: 9
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("mix.reverbTitle")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                        Item { Layout.fillWidth: true }
+                                        PillButton {
+                                            visible: convertPage.reverbPreset !== "none"
+                                            text: (i18n.locale, i18n.tr("common.reset"))
+                                            verticalPadding: 3; horizontalPadding: 8
+                                            onClicked: { convertPage.reverbPreset = "none"; convertPage.reverbWet = 35; convertPage.reverbDelayMs = 60; convertPage.reverbDecay = 0.40 }
+                                        }
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true; spacing: 6
+                                        Repeater {
+                                            model: convertPage.reverbPresets
+                                            delegate: PillButton {
+                                                text: modelData.label
+                                                active: convertPage.reverbPreset === modelData.id
+                                                verticalPadding: 4; horizontalPadding: 9
+                                                onClicked: { convertPage.reverbPreset = modelData.id; convertPage.hasUnsavedChanges = true }
+                                            }
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        visible: convertPage.reverbPreset !== "none"
+                                        Layout.fillWidth: true; spacing: 3
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Label { text: (i18n.locale, i18n.tr("mix.reverbWet")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            Item { Layout.fillWidth: true }
+                                            Label { text: convertPage.reverbWet + "%"; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                        }
+                                        AppSlider { Layout.fillWidth: true; from: 5; to: 100; stepSize: 1; value: convertPage.reverbWet; onMoved: { convertPage.reverbWet = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                    }
+
+                                    ColumnLayout {
+                                        visible: convertPage.reverbPreset === "custom"
+                                        Layout.fillWidth: true; spacing: 3
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Label { text: (i18n.locale, i18n.tr("mix.reverbDelay")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            Item { Layout.fillWidth: true }
+                                            Label { text: convertPage.reverbDelayMs + " ms"; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                        }
+                                        AppSlider { Layout.fillWidth: true; from: 15; to: 250; stepSize: 5; value: convertPage.reverbDelayMs; onMoved: { convertPage.reverbDelayMs = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                    }
+
+                                    ColumnLayout {
+                                        visible: convertPage.reverbPreset === "custom"
+                                        Layout.fillWidth: true; spacing: 3
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Label { text: (i18n.locale, i18n.tr("mix.reverbDecay")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            Item { Layout.fillWidth: true }
+                                            Label { text: Math.round(convertPage.reverbDecay * 100) + "%"; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                        }
+                                        AppSlider { Layout.fillWidth: true; from: 0.05; to: 0.85; stepSize: 0.05; value: convertPage.reverbDecay; onMoved: { convertPage.reverbDecay = Math.round(value * 20) / 20; convertPage.hasUnsavedChanges = true } }
+                                    }
+                                }
+
+                                // 3. Dynamics (压缩器 / 限制器 / 响度标准化)
+                                Card {
+                                    Layout.fillWidth: true
+                                    enabled: mixTabCol.encodingAudio
+                                    opacity: enabled ? 1.0 : 0.55
+                                    subtle: true
+                                    contentPadding: 12; contentSpacing: 10
+
+                                    Label { text: (i18n.locale, i18n.tr("mix.dynamicsTitle")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+
+                                    // Compressor
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("mix.compressor")); color: theme.textColor; font.pixelSize: 12 }
+                                        AppSwitch { checked: convertPage.compEnabled; onToggled: { convertPage.compEnabled = checked; convertPage.hasUnsavedChanges = true } }
+                                    }
+
+                                    ColumnLayout {
+                                        visible: convertPage.compEnabled
+                                        Layout.fillWidth: true; spacing: 6
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 2
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                Label { text: (i18n.locale, i18n.tr("mix.threshold")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                Item { Layout.fillWidth: true }
+                                                Label { text: convertPage.compThresholdDb.toFixed(0) + " dB"; color: theme.textColor; font.pixelSize: 11; font.family: "monospace" }
+                                            }
+                                            AppSlider { Layout.fillWidth: true; from: -40; to: 0; stepSize: 1; value: convertPage.compThresholdDb; onMoved: { convertPage.compThresholdDb = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 2
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                Label { text: (i18n.locale, i18n.tr("mix.ratio")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                Item { Layout.fillWidth: true }
+                                                Label { text: convertPage.compRatio.toFixed(1) + ":1"; color: theme.textColor; font.pixelSize: 11; font.family: "monospace" }
+                                            }
+                                            AppSlider { Layout.fillWidth: true; from: 1.5; to: 20; stepSize: 0.5; value: convertPage.compRatio; onMoved: { convertPage.compRatio = Math.round(value * 2) / 2; convertPage.hasUnsavedChanges = true } }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true; spacing: 8
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; spacing: 2
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Label { text: (i18n.locale, i18n.tr("mix.attack")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                    Item { Layout.fillWidth: true }
+                                                    Label { text: convertPage.compAttackMs + "ms"; color: theme.textColor; font.pixelSize: 10; font.family: "monospace" }
+                                                }
+                                                AppSlider { Layout.fillWidth: true; from: 5; to: 100; stepSize: 5; value: convertPage.compAttackMs; onMoved: { convertPage.compAttackMs = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; spacing: 2
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Label { text: (i18n.locale, i18n.tr("mix.release")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                    Item { Layout.fillWidth: true }
+                                                    Label { text: convertPage.compReleaseMs + "ms"; color: theme.textColor; font.pixelSize: 10; font.family: "monospace" }
+                                                }
+                                                AppSlider { Layout.fillWidth: true; from: 50; to: 500; stepSize: 25; value: convertPage.compReleaseMs; onMoved: { convertPage.compReleaseMs = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 2
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                Label { text: (i18n.locale, i18n.tr("mix.makeup")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                Item { Layout.fillWidth: true }
+                                                Label { text: "+" + convertPage.compMakeupDb.toFixed(1) + " dB"; color: theme.textColor; font.pixelSize: 11; font.family: "monospace" }
+                                            }
+                                            AppSlider { Layout.fillWidth: true; from: 0; to: 18; stepSize: 0.5; value: convertPage.compMakeupDb; onMoved: { convertPage.compMakeupDb = Math.round(value * 2) / 2; convertPage.hasUnsavedChanges = true } }
+                                        }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+                                    // Limiter
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("mix.limiter")); color: theme.textColor; font.pixelSize: 12 }
+                                        AppSwitch { checked: convertPage.limiterEnabled; onToggled: { convertPage.limiterEnabled = checked; convertPage.hasUnsavedChanges = true } }
+                                    }
+
+                                    ColumnLayout {
+                                        visible: convertPage.limiterEnabled
+                                        Layout.fillWidth: true; spacing: 2
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Label { text: (i18n.locale, i18n.tr("mix.ceiling")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            Item { Layout.fillWidth: true }
+                                            Label { text: convertPage.limiterCeilingDb.toFixed(1) + " dB"; color: theme.textColor; font.pixelSize: 11; font.family: "monospace" }
+                                        }
+                                        AppSlider { Layout.fillWidth: true; from: -12; to: 0; stepSize: 0.5; value: convertPage.limiterCeilingDb; onMoved: { convertPage.limiterCeilingDb = Math.round(value * 2) / 2; convertPage.hasUnsavedChanges = true } }
+                                    }
+
+                                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+                                    // Loudness Normalization
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("mix.loudnorm")); color: theme.textColor; font.pixelSize: 12 }
+                                        AppSwitch { checked: convertPage.loudnormEnabled; onToggled: { convertPage.loudnormEnabled = checked; convertPage.hasUnsavedChanges = true } }
+                                    }
+
+                                    ColumnLayout {
+                                        visible: convertPage.loudnormEnabled
+                                        Layout.fillWidth: true; spacing: 2
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Label { text: (i18n.locale, i18n.tr("mix.targetLufs")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            Item { Layout.fillWidth: true }
+                                            Label { text: convertPage.loudnormI.toFixed(1) + " LUFS"; color: theme.textColor; font.pixelSize: 11; font.family: "monospace" }
+                                        }
+                                        AppSlider { Layout.fillWidth: true; from: -24; to: -9; stepSize: 0.5; value: convertPage.loudnormI; onMoved: { convertPage.loudnormI = Math.round(value * 2) / 2; convertPage.hasUnsavedChanges = true } }
+                                    }
+                                }
+                            }
+
+                            // --- Sub-tab 3: Video FX (Rotate, Flip, Crop, Color, Filters) ---
+                            ColumnLayout {
+                                visible: convertPage.inspectorTab === 3
+                                opacity: visible ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Layout.fillWidth: true; spacing: 12
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    Label { text: (i18n.locale, i18n.tr("pictures.tab.transform")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    Flow {
+                                        Layout.fillWidth: true; spacing: 6
+                                        PillButton { text: "0°"; active: convertPage.vRotateDeg === 0; horizontalPadding: 10; verticalPadding: 4; onClicked: { convertPage.vRotateDeg = 0; convertPage.hasUnsavedChanges = true } }
+                                        PillButton { text: "+90°"; active: convertPage.vRotateDeg === 90; horizontalPadding: 10; verticalPadding: 4; onClicked: { convertPage.vRotateDeg = 90; convertPage.hasUnsavedChanges = true } }
+                                        PillButton { text: "180°"; active: convertPage.vRotateDeg === 180; horizontalPadding: 10; verticalPadding: 4; onClicked: { convertPage.vRotateDeg = 180; convertPage.hasUnsavedChanges = true } }
+                                        PillButton { text: "-90°"; active: convertPage.vRotateDeg === -90; horizontalPadding: 10; verticalPadding: 4; onClicked: { convertPage.vRotateDeg = -90; convertPage.hasUnsavedChanges = true } }
+                                        PillButton { iconName: "arrows-alt-h"; text: (i18n.locale, i18n.tr("pictures.flipH")); active: convertPage.vFlipH; horizontalPadding: 10; verticalPadding: 4; onClicked: { convertPage.vFlipH = !convertPage.vFlipH; convertPage.hasUnsavedChanges = true } }
+                                        PillButton { iconName: "arrows-alt-v"; text: (i18n.locale, i18n.tr("pictures.flipV")); active: convertPage.vFlipV; horizontalPadding: 10; verticalPadding: 4; onClicked: { convertPage.vFlipV = !convertPage.vFlipV; convertPage.hasUnsavedChanges = true } }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("convert.videoCrop")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Item { Layout.fillWidth: true }
+                                        PillButton {
+                                            visible: convertPage.sourceDispW > 0 && convertPage.sourceDispH > 0
+                                            active: (parseInt(vCropW.text) || 0) > 0 && (parseInt(vCropH.text) || 0) > 0
+                                            iconName: "crop-alt"
+                                            verticalPadding: 3; horizontalPadding: 8
+                                            text: ((parseInt(vCropW.text) || 0) > 0 && (parseInt(vCropH.text) || 0) > 0)
+                                                  ? (i18n.locale, i18n.tr("convert.clearCropBox"))
+                                                  : (i18n.locale, i18n.tr("convert.enableCropBox"))
+                                            onClicked: {
+                                                if ((parseInt(vCropW.text) || 0) > 0 && (parseInt(vCropH.text) || 0) > 0) {
+                                                    vCropX.text = "0"; vCropY.text = "0"; vCropW.text = "0"; vCropH.text = "0"
+                                                } else {
+                                                    const sw = Math.round(convertPage.sourceDispW)
+                                                    const sh = Math.round(convertPage.sourceDispH)
+                                                    const cw = Math.max(16, Math.round(sw * 0.7))
+                                                    const ch = Math.max(16, Math.round(sh * 0.7))
+                                                    vCropX.text = String(Math.round((sw - cw) / 2))
+                                                    vCropY.text = String(Math.round((sh - ch) / 2))
+                                                    vCropW.text = String(cw)
+                                                    vCropH.text = String(ch)
+                                                }
+                                                convertPage.hasUnsavedChanges = true
+                                            }
+                                        }
+                                    }
+                                    GridLayout {
+                                        Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 6
+                                        AppTextField { id: vCropX; Layout.fillWidth: true; text: "0"; placeholderText: "X"; validator: IntValidator { bottom: 0; top: 15360 } onTextEdited: convertPage.hasUnsavedChanges = true }
+                                        AppTextField { id: vCropY; Layout.fillWidth: true; text: "0"; placeholderText: "Y"; validator: IntValidator { bottom: 0; top: 8640 } onTextEdited: convertPage.hasUnsavedChanges = true }
+                                        AppTextField { id: vCropW; Layout.fillWidth: true; text: "0"; placeholderText: "宽 0=不裁剪"; validator: IntValidator { bottom: 0; top: 15360 } onTextEdited: convertPage.hasUnsavedChanges = true }
+                                        AppTextField { id: vCropH; Layout.fillWidth: true; text: "0"; placeholderText: "高 0=不裁剪"; validator: IntValidator { bottom: 0; top: 8640 } onTextEdited: convertPage.hasUnsavedChanges = true }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    Label { text: (i18n.locale, i18n.tr("pictures.filterPresets")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    Flow {
+                                        Layout.fillWidth: true; spacing: 6
+                                        Repeater {
+                                            model: convertPage.vFilterList
+                                            delegate: PillButton {
+                                                text: modelData.label
+                                                active: convertPage.vFilterPreset === modelData.id
+                                                horizontalPadding: 10; verticalPadding: 4
+                                                onClicked: { convertPage.vFilterPreset = modelData.id; convertPage.hasUnsavedChanges = true }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("pictures.brightness")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Item { Layout.fillWidth: true }
+                                        Label { text: convertPage.vBrightness; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    }
+                                    AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: convertPage.vBrightness; onMoved: { convertPage.vBrightness = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("pictures.contrast")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Item { Layout.fillWidth: true }
+                                        Label { text: convertPage.vContrast; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    }
+                                    AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: convertPage.vContrast; onMoved: { convertPage.vContrast = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("pictures.saturation")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Item { Layout.fillWidth: true }
+                                        Label { text: convertPage.vSaturation; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    }
+                                    AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: convertPage.vSaturation; onMoved: { convertPage.vSaturation = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("pictures.blur")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Item { Layout.fillWidth: true }
+                                        Label { text: convertPage.vBlurRadius; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    }
+                                    AppSlider { Layout.fillWidth: true; from: 0; to: 20; stepSize: 1; value: convertPage.vBlurRadius; onMoved: { convertPage.vBlurRadius = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("pictures.sharpen")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Item { Layout.fillWidth: true }
+                                        Label { text: convertPage.vSharpen + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    }
+                                    AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: convertPage.vSharpen; onMoved: { convertPage.vSharpen = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                }
+                            }
+
+                            // --- Sub-tab 4: Single-Segment Trim, Independent Reverse & Advanced ---
+                            ColumnLayout {
+                                visible: convertPage.inspectorTab === 4
+                                opacity: visible ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                Layout.fillWidth: true; spacing: 12
+
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.startTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        AppTextField { Layout.fillWidth: true; text: convertPage.startSec > 0 ? String(convertPage.startSec) : ""; placeholderText: "0.0 s"; onEditingFinished: convertPage.startSec = parseFloat(text) || 0 }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.endTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        AppTextField { Layout.fillWidth: true; text: convertPage.endSec > 0 ? String(convertPage.endSec) : ""; placeholderText: "0.0 s"; onEditingFinished: convertPage.endSec = parseFloat(text) || 0 }
+                                    }
+                                }
+
+                                // Independent Video & Audio Reverse toggles
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.reverseVideo")); color: theme.textColor; font.pixelSize: 13 }
+                                    AppSwitch { checked: convertPage.reverseVideo; onToggled: { convertPage.reverseVideo = checked; convertPage.hasUnsavedChanges = true } }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.reverseAudio")); color: theme.textColor; font.pixelSize: 13 }
+                                    AppSwitch { checked: convertPage.reverseAudio; onToggled: { convertPage.reverseAudio = checked; convertPage.hasUnsavedChanges = true } }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.faststart")); color: theme.textColor; font.pixelSize: 13 }
+                                    AppSwitch { id: faststartSwitch; checked: true }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.stripMeta")); color: theme.textColor; font.pixelSize: 13 }
+                                    AppSwitch { id: stripMetaSwitch; checked: false }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("convert.extraArgs")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField { id: extraArgsField; Layout.fillWidth: true; placeholderText: "-tune animation" }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                Label { text: (i18n.locale, i18n.tr("convert.outputPath")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    AppTextField { Layout.fillWidth: true; text: convertPage.outputPath; placeholderText: (i18n.locale, i18n.tr("convert.outputPlaceholder")); onTextEdited: convertPage.outputPath = text }
+                                    PillButton {
+                                        iconName: "folder-open"; horizontalPadding: 10
+                                        onClicked: {
+                                            const folder = sysfetch.openFolder("*", (i18n.locale, i18n.tr("convert.selectOutputDir")))
+                                            if (folder && folder.length > 0 && convertPage.inputPath.length > 0) {
+                                                convertPage.outputPath = sysfetch.joinPath(folder, sysfetch.baseName(convertPage.inputPath) + "_out." + convertPage.currentContainer())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ================= MODE 1: EXTRACT FRAMES =================
+                        ColumnLayout {
+                            visible: convertPage.studioMode === 1
+                            opacity: visible ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                            Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 8
+                                PillButton { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("frames.single")); active: !convertPage.batchFrameMode; onClicked: convertPage.batchFrameMode = false }
+                                PillButton { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("frames.batch")); active: convertPage.batchFrameMode; onClicked: convertPage.batchFrameMode = true }
+                            }
+                            ColumnLayout {
+                                visible: !convertPage.batchFrameMode; Layout.fillWidth: true; spacing: 5
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("frames.timestamp")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    Item { Layout.fillWidth: true }
+                                    PillButton { horizontalPadding: 8; verticalPadding: 4; text: (i18n.locale, i18n.tr("frames.usePlayhead")); onClicked: convertPage.frameTimestampSec = Number((mediaPlayer.position / 1000.0).toFixed(2)) }
+                                }
+                                AppTextField {
+                                    Layout.fillWidth: true
+                                    text: String(convertPage.frameTimestampSec)
+                                    onEditingFinished: {
+                                        const sec = Math.max(0, parseFloat(text) || 0)
+                                        convertPage.frameTimestampSec = sec
+                                        convertPage.seekToMs(sec * 1000.0, true)
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                visible: convertPage.batchFrameMode; Layout.fillWidth: true; spacing: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("frames.fps")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField { id: batchFpsField; Layout.fillWidth: true; text: "1"; validator: DoubleValidator { bottom: 0.01; top: 120; decimals: 3 } }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("frames.prefix")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField { id: framePrefixField; Layout.fillWidth: true; text: "frame" }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                Label { text: (i18n.locale, i18n.tr("pictures.outputFormat")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                AppComboBox { id: frameFmtBox; Layout.fillWidth: true; model: ["PNG", "JPG", "WebP"]; onCurrentIndexChanged: convertPage.updateOutputSuggestion() }
+                            }
+                            ColumnLayout {
+                                visible: !convertPage.batchFrameMode && frameFmtBox.currentIndex > 0; Layout.fillWidth: true; spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("pictures.quality")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    Item { Layout.fillWidth: true }
+                                    Label { text: Math.round(frameQualitySlider.value) + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                }
+                                AppSlider { id: frameQualitySlider; Layout.fillWidth: true; from: 10; to: 100; stepSize: 1; value: 92 }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                Label { text: (i18n.locale, i18n.tr("pictures.resize")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    AppTextField { id: frameWField; Layout.fillWidth: true; text: "0"; placeholderText: "宽" }
+                                    Label { text: "×"; color: theme.mutedTextColor }
+                                    AppTextField { id: frameHField; Layout.fillWidth: true; text: "0"; placeholderText: "高" }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                AppComboBox { id: frameScaleBox; Layout.fillWidth: true; model: convertPage.scaleAlgoOptions; textRole: "label" }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                Label { text: convertPage.batchFrameMode ? (i18n.locale, i18n.tr("frames.outputDir")) : (i18n.locale, i18n.tr("convert.outputPath")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    AppTextField {
+                                        Layout.fillWidth: true
+                                        text: convertPage.batchFrameMode ? convertPage.batchOutputDir : convertPage.outputPath
+                                        onTextEdited: { if (convertPage.batchFrameMode) convertPage.batchOutputDir = text; else convertPage.outputPath = text }
+                                    }
+                                    PillButton {
+                                        iconName: "folder-open"; horizontalPadding: 10
+                                        onClicked: {
+                                            const folder = sysfetch.openFolder("*", (i18n.locale, i18n.tr("convert.selectOutputDir")))
+                                            if (folder && folder.length > 0) {
+                                                if (convertPage.batchFrameMode) convertPage.batchOutputDir = folder
+                                                else convertPage.outputPath = sysfetch.joinPath(folder, "frame." + (convertPage.frameFormats[frameFmtBox.currentIndex] || "png"))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ================= MODE 2: GIF =================
+                        ColumnLayout {
+                            visible: convertPage.studioMode === 2
+                            opacity: visible ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                            Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 8
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("convert.startTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField { Layout.fillWidth: true; text: convertPage.startSec > 0 ? String(convertPage.startSec) : ""; placeholderText: "0.0 s"; onEditingFinished: convertPage.startSec = parseFloat(text) || 0 }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true; spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("convert.endTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    AppTextField { Layout.fillWidth: true; text: convertPage.endSec > 0 ? String(convertPage.endSec) : ""; placeholderText: "0.0 s"; onEditingFinished: convertPage.endSec = parseFloat(text) || 0 }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("gif.fps")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    Item { Layout.fillWidth: true }
+                                    Label { text: Math.round(gifFpsSlider.value) + " fps"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                }
+                                AppSlider { id: gifFpsSlider; Layout.fillWidth: true; from: 5; to: 30; stepSize: 1; value: 15 }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                Label { text: (i18n.locale, i18n.tr("gif.width")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                AppTextField { id: gifWidthField; Layout.fillWidth: true; text: "480"; validator: IntValidator { bottom: 64; top: 3840 } }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                AppComboBox { id: gifScaleBox; Layout.fillWidth: true; model: convertPage.scaleAlgoOptions; textRole: "label" }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 5
+                                Label { text: (i18n.locale, i18n.tr("convert.outputPath")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                AppTextField { Layout.fillWidth: true; text: convertPage.outputPath; onTextEdited: convertPage.outputPath = text }
+                            }
+                        }
+
+                        Item { Layout.preferredHeight: 14 }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+    Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: dockCol.implicitHeight + 20
+        color: theme.surfaceColor
+
+        ColumnLayout {
+            id: dockCol
+            anchors.fill: parent
+            anchors.leftMargin: 22; anchors.rightMargin: 22; anchors.topMargin: 10; anchors.bottomMargin: 10
+            spacing: 7
+
+            AppProgressBar {
+                Layout.fillWidth: true
+                visible: taskQueue.running
+                value: taskQueue.currentProgress
+                paused: taskQueue.paused
+            }
+
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: 2
+                    Label {
+                        Layout.fillWidth: true
+                        text: convertPage.currentArgs().length > 0 ? ffmpeg.formatCommand(convertPage.currentArgs()) : (i18n.locale, i18n.tr("convert.commandPlaceholder"))
+                        color: theme.mutedTextColor; font.family: "monospace"; font.pixelSize: 11; elide: Text.ElideMiddle
+                    }
+                    Label {
+                        visible: taskQueue.running || convertPage.lastExportedPath.length > 0
+                        text: taskQueue.running
+                              ? (taskQueue.currentTitle + " · " + Math.round(taskQueue.currentProgress * 100) + "%")
+                              : ((i18n.locale, i18n.tr("status.completed")) + " · " + sysfetch.fileName(convertPage.lastExportedPath))
+                        color: taskQueue.running ? theme.accentTextColor : "#2EB872"
+                        font.pixelSize: 11; font.weight: Font.Medium; elide: Text.ElideRight
+                    }
+                }
+
+                PillButton { visible: convertPage.lastExportedPath.length > 0 && sysfetch.pathExists(convertPage.lastExportedPath); iconName: "external-link-alt"; text: (i18n.locale, i18n.tr("common.openFile")); verticalPadding: 6; onClicked: sysfetch.openInDefaultApp(convertPage.lastExportedPath) }
+                PillButton { visible: convertPage.lastExportedPath.length > 0 && sysfetch.pathExists(convertPage.lastExportedPath); iconName: "folder-open"; text: (i18n.locale, i18n.tr("common.revealFile")); verticalPadding: 6; onClicked: sysfetch.revealInFileManager(convertPage.lastExportedPath) }
+                PillButton { primary: true; enabled: convertPage.currentArgs().length > 0; iconName: "plus"; text: (i18n.locale, i18n.tr("queue.addAndRun")); horizontalPadding: 18; onClicked: convertPage.enqueueCurrentTask() }
+            }
+        }
+    }
+}

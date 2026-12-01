@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FFChan
+Comment=FFChan Media Studio
+Exec=FFChan
+Icon=ffchan
+Categories=AudioVideo;Graphics;Office;Utility;
+Terminal=false
+StartupWMClass=ffchan

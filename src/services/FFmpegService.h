@@ -1,0 +1,180 @@
+#pragma once
+
+#include <QObject>
+#include <QProcess>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+namespace FFChan {
+
+class AudioPreviewEngine;
+
+/**
+ * @brief Backend service managing FFmpeg/FFprobe execution, codec compatibility,
+ *        pro transcoding, video frame extraction, GIF export, and progress parsing.
+ */
+class FFmpegService : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+  Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
+  Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+  Q_PROPERTY(QString ffmpegVersion READ ffmpegVersion NOTIFY ffmpegVersionChanged)
+  Q_PROPERTY(QStringList gpuVendors READ gpuVendors NOTIFY hwEncodersChanged)
+  Q_PROPERTY(QStringList hwEncoders READ hwEncoders NOTIFY hwEncodersChanged)
+  Q_PROPERTY(bool hwAccelAvailable READ hwAccelAvailable NOTIFY hwEncodersChanged)
+  Q_PROPERTY(bool previewBusy READ previewBusy NOTIFY previewBusyChanged)
+  Q_PROPERTY(bool liveMixActive READ liveMixActive NOTIFY liveMixActiveChanged)
+  Q_PROPERTY(bool compatProxyBusy READ compatProxyBusy NOTIFY compatProxyBusyChanged)
+  Q_PROPERTY(double compatProxyProgress READ compatProxyProgress NOTIFY compatProxyProgressChanged)
+  Q_PROPERTY(QString logs READ logs NOTIFY logsChanged)
+
+public:
+  explicit FFmpegService(QObject *parent = nullptr);
+  ~FFmpegService() override;
+
+  bool running() const { return m_running; }
+  double progress() const { return m_progress; }
+  QString status() const { return m_status; }
+  QString ffmpegVersion() const { return m_ffmpegVersion; }
+  QStringList gpuVendors() const { return m_gpuVendors; }
+  QStringList hwEncoders() const { return m_hwEncoders; }
+  bool hwAccelAvailable() const { return !m_hwEncoders.isEmpty() || !m_availableHwApis.isEmpty(); }
+  bool previewBusy() const { return m_previewBusy; }
+  bool liveMixActive() const;
+  bool compatProxyBusy() const { return m_compatProxyBusy; }
+  double compatProxyProgress() const { return m_compatProxyProgress; }
+  QString logs() const { return m_logs; }
+
+  Q_INVOKABLE QString ffmpegPath() const;
+  Q_INVOKABLE QString ffprobePath() const;
+  Q_INVOKABLE void refreshVersion();
+  Q_INVOKABLE QVariantList hwAccelModes() const;
+  Q_INVOKABLE QString activeHwApi() const;
+  Q_INVOKABLE QString resolveHwEncoder(const QString &videoCodec, const QString &api = QString()) const;
+
+  // Real-time synced audio mixing engine (keeps VideoOutput untouched & full timeline!)
+  Q_INVOKABLE void startLiveMixAudio(const QVariantMap &opts, double startSec, double volume);
+  Q_INVOKABLE void stopLiveMixAudio();
+  Q_INVOKABLE void setLiveMixVolume(double volume);
+
+  // Automatic niche/exotic format compatible preview proxy
+  Q_INVOKABLE bool needsCompatProxy(const QString &filePath, const QVariantMap &info) const;
+  Q_INVOKABLE void prepareCompatProxy(const QString &filePath, const QVariantMap &info);
+  Q_INVOKABLE void cancelCompatProxy();
+
+  // Optional short clip preview (for non-streamable Reverse Video/Audio audition)
+  Q_INVOKABLE void renderPreviewClip(const QVariantMap &opts);
+  Q_INVOKABLE void cancelPreview();
+
+  // Probing, validation & compatibility helpers
+  Q_INVOKABLE bool isMediaFile(const QString &filePath) const;
+  Q_INVOKABLE bool isImageFile(const QString &filePath) const;
+  Q_INVOKABLE bool isDocumentFile(const QString &filePath) const;
+  Q_INVOKABLE QVariantMap probeMedia(const QString &filePath) const;
+  Q_INVOKABLE QStringList availableContainers() const;
+  Q_INVOKABLE bool isAudioOnlyContainer(const QString &container) const;
+  Q_INVOKABLE QVariantList compatibleVideoCodecs(const QString &container) const;
+  Q_INVOKABLE QVariantList compatibleAudioCodecs(const QString &container) const;
+  Q_INVOKABLE bool canStreamCopy(const QString &container,
+                                 const QString &sourceCodec,
+                                 bool isVideo) const;
+  Q_INVOKABLE QVariantList scalingAlgorithms() const;
+
+  // Command builders
+  Q_INVOKABLE QStringList buildTranscodeArgs(const QVariantMap &opts) const;
+  Q_INVOKABLE QStringList buildExtractFrameArgs(const QString &inputPath,
+                                                const QString &outputPath,
+                                                double timestampSec,
+                                                int width,
+                                                int height,
+                                                const QString &scaleAlgo,
+                                                int quality) const;
+  Q_INVOKABLE QStringList buildBatchFramesArgs(const QString &inputPath,
+                                               const QString &outputDir,
+                                               const QString &prefix,
+                                               const QString &format,
+                                               double fps,
+                                               double startSec,
+                                               double endSec,
+                                               int width,
+                                               int height,
+                                               const QString &scaleAlgo) const;
+  Q_INVOKABLE QStringList buildGifArgs(const QString &inputPath,
+                                       const QString &outputPath,
+                                       double startSec,
+                                       double endSec,
+                                       int fps,
+                                       int width,
+                                       const QString &scaleAlgo) const;
+
+  Q_INVOKABLE QString formatCommand(const QStringList &arguments) const;
+  Q_INVOKABLE QString suggestOutputPath(const QString &inputPath,
+                                        const QString &extension,
+                                        const QString &suffix = QStringLiteral("_out")) const;
+  Q_INVOKABLE QString formatTime(double seconds) const;
+
+  // Task execution
+  Q_INVOKABLE bool startTask(const QStringList &arguments, double durationSeconds = 0.0);
+  Q_INVOKABLE void cancelTask();
+  Q_INVOKABLE void clearLogs();
+
+signals:
+  void runningChanged();
+  void progressChanged();
+  void statusChanged();
+  void ffmpegVersionChanged();
+  void hwEncodersChanged();
+  void previewBusyChanged();
+  void liveMixActiveChanged();
+  void compatProxyBusyChanged();
+  void compatProxyProgressChanged();
+  void logsChanged();
+  void taskFinished(bool success, const QString &status);
+  void previewReady(const QString &filePath, bool success, const QString &error);
+  void compatProxyPosterReady(const QString &imagePath);
+  void compatProxyReady(const QString &proxyPath, bool success, const QString &error);
+
+private slots:
+  void onReadyReadStandardOutput();
+  void onReadyReadStandardError();
+  void onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
+  void onProcessError(QProcess::ProcessError error);
+
+private:
+  void setRunning(bool running);
+  void setProgress(double progress);
+  void setStatus(const QString &status);
+  void appendLog(const QString &text);
+  void parseProgressLine(const QString &line);
+  void cleanupTempFiles();
+  QStringList buildVideoFilters(const QVariantMap &opts, bool forPreview, bool appendVaapiUpload) const;
+  QStringList buildAudioFilters(const QVariantMap &opts, bool forPreview) const;
+
+  QProcess *m_process = nullptr;
+  QProcess *m_previewProc = nullptr;
+  QProcess *m_proxyProc = nullptr;
+  QProcess *m_posterProc = nullptr;
+  AudioPreviewEngine *m_audioEngine = nullptr;
+  bool m_running = false;
+  bool m_cancelRequested = false;
+  bool m_previewBusy = false;
+  bool m_compatProxyBusy = false;
+  double m_compatProxyProgress = 0.0;
+  double m_proxyDurationSec = 0.0;
+  QString m_proxyStdoutBuf;
+  double m_progress = 0.0;
+  double m_durationSeconds = 0.0;
+  QString m_status = QStringLiteral("idle");
+  QString m_ffmpegVersion;
+  QStringList m_gpuVendors;
+  QStringList m_availableHwApis;
+  QStringList m_hwEncoders;
+  QStringList m_tempFiles;
+  int m_previewSeq = 0;
+  QString m_logs;
+  QString m_stdoutBuffer;
+};
+
+} // namespace FFChan

@@ -1,0 +1,73 @@
+# FFChan Windows NMake Makefile (Visual Studio Developer Command Prompt, x64 & ARM64)
+# Usage:
+#   nmake -f Makefile.win
+#   nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
+#   nmake -f Makefile.win package
+
+BUILD_DIR  = build
+DIST_DIR   = dist
+BUILD_TYPE = MinSizeRel
+LTO        = ON
+OFFLINE    = 0
+QT_DIR     =
+CMAKE      = cmake
+BIN        = $(BUILD_DIR)\src\FFChan.exe
+
+CMAKE_FLAGS = -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) -DFFCHAN_ENABLE_LTO=$(LTO)
+
+!IF "$(QT_DIR)" != ""
+CMAKE_FLAGS = $(CMAKE_FLAGS) -DCMAKE_PREFIX_PATH="$(QT_DIR)"
+!ENDIF
+
+!IF "$(OFFLINE)" == "1"
+CMAKE_FLAGS = $(CMAKE_FLAGS) -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+!ENDIF
+
+all: build
+
+help:
+	@echo FFChan Windows Build Targets (NMake)
+	@echo.
+	@echo   nmake -f Makefile.win              Configure and build (MinSizeRel, LTO=ON)
+	@echo   nmake -f Makefile.win release      Build Release configuration
+	@echo   nmake -f Makefile.win debug        Build Debug configuration (LTO=OFF)
+	@echo   nmake -f Makefile.win run          Build and run FFChan.exe
+	@echo   nmake -f Makefile.win package      Deploy portable bundle via windeployqt
+	@echo   nmake -f Makefile.win clean        Clean compiled outputs
+	@echo   nmake -f Makefile.win distclean    Remove build\ and dist\ directories
+	@echo.
+	@echo Options:
+	@echo   QT_DIR=C:\Qt\6.8.3\msvc2022_64     (or msvc2022_arm64 on Windows ARM64)
+	@echo   BUILD_TYPE=MinSizeRel^|Release^|Debug
+	@echo   LTO=ON^|OFF
+	@echo   OFFLINE=1
+
+configure:
+	$(CMAKE) $(CMAKE_FLAGS)
+
+build: configure
+	$(CMAKE) --build $(BUILD_DIR) --parallel
+
+release:
+	$(MAKE) /NOLOGO -f Makefile.win build BUILD_TYPE=Release QT_DIR="$(QT_DIR)" OFFLINE=$(OFFLINE)
+
+debug:
+	$(MAKE) /NOLOGO -f Makefile.win build BUILD_TYPE=Debug LTO=OFF QT_DIR="$(QT_DIR)" OFFLINE=$(OFFLINE)
+
+run: build
+	$(BIN)
+
+package: build
+	@if not exist "$(DIST_DIR)\FFChan-Windows" mkdir "$(DIST_DIR)\FFChan-Windows"
+	copy /Y "$(BIN)" "$(DIST_DIR)\FFChan-Windows\FFChan.exe"
+	@if exist "LICENSE.md" copy /Y "LICENSE.md" "$(DIST_DIR)\FFChan-Windows\LICENSE.md"
+	windeployqt --qmldir qml --release --no-translations --no-compiler-runtime --no-system-d3d-compiler --no-opengl-sw "$(DIST_DIR)\FFChan-Windows\FFChan.exe"
+	@for %%D in (FluentWinUI3 Imagine Material Universal Fusion Windows macOS) do @if exist "$(DIST_DIR)\FFChan-Windows\qml\QtQuick\Controls\%%D" rmdir /S /Q "$(DIST_DIR)\FFChan-Windows\qml\QtQuick\Controls\%%D"
+	@echo Portable package ready at $(DIST_DIR)\FFChan-Windows
+
+clean:
+	@if exist "$(BUILD_DIR)" $(CMAKE) --build $(BUILD_DIR) --target clean
+
+distclean:
+	@if exist "$(BUILD_DIR)" rmdir /S /Q "$(BUILD_DIR)"
+	@if exist "$(DIST_DIR)" rmdir /S /Q "$(DIST_DIR)"

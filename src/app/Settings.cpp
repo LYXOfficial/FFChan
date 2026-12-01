@@ -1,7 +1,7 @@
 
 // Settings.cpp — implementation
-#include "Settings.h"
-#include "Sysfetch.h"
+#include "app/Settings.h"
+#include "core/Sysfetch.h"
 #include <QDir>
 #include <QFile>
 #include <QTextStream>
@@ -57,6 +57,11 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
           QString::fromStdString(config["language"].as<std::string>());
       qsettings.setValue("language", lang);
     }
+    if (config["ffmpeg"]) {
+      YAML::Node ff = config["ffmpeg"];
+      if (ff["hwaccel"]) qsettings.setValue("ffmpeg/hwaccel", QString::fromStdString(ff["hwaccel"].as<std::string>()));
+      if (ff["vaapi-device"]) qsettings.setValue("ffmpeg/vaapi-device", QString::fromStdString(ff["vaapi-device"].as<std::string>()));
+    }
 
     return true;
   } catch (const YAML::Exception &e) {
@@ -97,6 +102,14 @@ bool SettingsManager::saveYaml(const QString &path,
           << qsettings.value("language").toString().toStdString();
     }
 
+    out << YAML::Key << "ffmpeg";
+    out << YAML::BeginMap;
+    out << YAML::Key << "hwaccel" << YAML::Value
+        << qsettings.value("ffmpeg/hwaccel", "none").toString().toStdString();
+    out << YAML::Key << "vaapi-device" << YAML::Value
+        << qsettings.value("ffmpeg/vaapi-device", "/dev/dri/renderD128").toString().toStdString();
+    out << YAML::EndMap;
+
     out << YAML::EndMap;
 
     QFile file(path);
@@ -134,7 +147,8 @@ void initializeSettings(const QString &configPath) {
     g_settings->setValue("theme/mode", "auto");
   }
   if (!g_settings->contains("ffmpeg-path")) {
-    g_settings->setValue("ffmpeg-path", sysfetch->getFFmpegPath()[0]);
+    const QStringList found = sysfetch->getFFmpegPath();
+    g_settings->setValue("ffmpeg-path", found.isEmpty() ? QString() : found.first());
   }
   if (!g_settings->contains("language")) {
     g_settings->setValue("language", sysfetch->getSystemLanguage());

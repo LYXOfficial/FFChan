@@ -1,0 +1,1882 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+
+RowLayout {
+    id: picturesPage
+    spacing: 0
+
+    property var confirmDialog: null
+
+    // 6 clean tabs: 0=Format/Scale/ICO, 1=Crop, 2=Rotate/Corner, 3=Matting, 4=Filters, 5=Color
+    property int inspectorTab: 0
+    property string inputPath: ""
+    property string outputPath: ""
+    property string lastExportedPath: ""
+    property int formatIndex: 0
+    property bool compareSideBySide: false
+    property bool hasUnsavedChanges: false
+
+    // Viewport Zoom (1.0 = true 1:1 pixel on screen) & Pan
+    property bool autoFit: true
+    property real zoomScale: 1.0
+    property real panX: 0
+    property real panY: 0
+
+    // Interactive tools: "none", "eyedropper", "keepBrush", "removeBrush"
+    property string canvasTool: "none"
+    property int brushSizePx: 18
+
+    // Independent Crop (separate from Matting!)
+    property bool cropEnabled: false
+    property real cropX: 0.0
+    property real cropY: 0.0
+    property real cropW: 1.0
+    property real cropH: 1.0
+
+    // PPT Region Box for Matting
+    property bool useRegionBox: false
+    property real regionX: 0.08
+    property real regionY: 0.08
+    property real regionW: 0.84
+    property real regionH: 0.84
+    property bool showPptOverlay: true
+
+    // Transform & Corner
+    property real rotateDeg: 0
+    property bool flipH: false
+    property bool flipV: false
+    property int cornerRadius: 0
+
+    // Matting
+    property string mattingMode: "none"
+    property color keyColor: "#ffffff"
+    property int mattingTolerance: 22
+    property int mattingFeather: 10
+
+    // Alpha replacement for non-alpha formats (JPG/BMP/PPM)
+    property string alphaFillMode: "color" // "color" or "checker"
+    property color alphaFillColor: "#ffffff"
+
+    // Filters
+    property string filterPreset: "none"
+    property int blurRadius: 0
+    property int sharpen: 0
+    property color tintColor: "#f5b1c3"
+    property int tintStrength: 0
+    property int vignette: 0
+
+    // Color
+    property int brightness: 0
+    property int contrast: 0
+    property int saturation: 0
+    property int hueShift: 0
+
+    // Resize, Custom ICO & Per-Format Detailed Encoding Options
+    property bool keepAspect: true
+    property bool userEditedExportSize: false
+    property bool exportAnimated: true
+    property var formatModel: imageService.availableFormats()
+    property var scaleAlgoOptions: ffmpeg.scalingAlgorithms()
+    property var icoSizesList: [16, 32, 48, 64, 128, 256]
+
+    // GIF color palette & dithering options
+    property string gifStatsMode: "diff" // "full", "diff", "single"
+    property int gifMaxColors: 256
+    property string gifDither: "bayer" // "bayer", "floyd_steinberg", "sierra2_4a", "heckbert", "none"
+    property int gifBayerScale: 3
+    property bool gifReserveTransparent: true
+    property int gifLoop: 0
+
+    // PNG / WebP / JPG / AVIF / TIFF / TGA / JP2 / EXR options
+    property int pngCompression: 6
+    property string pngColorMode: "auto" // "auto", "rgb24", "indexed8"
+    property bool webpLossless: false
+    property int webpMethod: 4
+    property string jpgSubsampling: "420" // "420", "422", "444"
+    property bool jpgProgressive: false
+    property int avifSpeed: 6
+    property int avifBitDepth: 8
+    property string tiffCompression: "deflate"
+    property bool tgaRle: true
+    property bool jp2Lossless: false
+    property string exrCompression: "zip1"
+
+    readonly property var gifStatsOptions: [
+        { id: "full", label: "全局统一 · 防闪烁" },
+        { id: "diff", label: "动态差异 · 动图均衡" },
+        { id: "single", label: "逐帧独立 · 色彩最准" }
+    ]
+    readonly property var gifDitherOptions: [
+        { id: "bayer", label: "Bayer 有序" },
+        { id: "floyd_steinberg", label: "Floyd-Steinberg 误差扩散" },
+        { id: "sierra2_4a", label: "Sierra2-4A 细腻" },
+        { id: "heckbert", label: "Heckbert" },
+        { id: "none", label: "无抖动 · 纯色像素" }
+    ]
+    readonly property var pngColorOptions: [
+        { id: "auto", label: "自动 RGBA" },
+        { id: "rgb24", label: "24位 RGB · 去透明" },
+        { id: "indexed8", label: "8位 索引色 · 极小体积" }
+    ]
+    readonly property var jpgSubOptions: [
+        { id: "420", label: "4:2:0 · 标准最小" },
+        { id: "422", label: "4:2:2 · 均衡" },
+        { id: "444", label: "4:4:4 · 无色度损失" }
+    ]
+    readonly property var tiffCompOptions: [
+        { id: "deflate", label: "Deflate · 通用无损" },
+        { id: "lzw", label: "LZW · 兼容无损" },
+        { id: "packbits", label: "PackBits" },
+        { id: "raw", label: "无压缩" }
+    ]
+    readonly property var exrCompOptions: [
+        { id: "zip1", label: "ZIP1 · 无损" },
+        { id: "piz", label: "PIZ · 小波无损" },
+        { id: "rle", label: "RLE" },
+        { id: "none", label: "无压缩" }
+    ]
+
+    // ColorPicker target tag: "tint", "keyColor", "alphaFill"
+    property string colorPickerTarget: ""
+
+    readonly property var presetFilterList: [
+        { id: "none", label: "原图" },
+        { id: "grayscale", label: "黑白灰度" },
+        { id: "sepia", label: "复古暖褐" },
+        { id: "invert", label: "负片反色" },
+        { id: "cool", label: "胶片冷调" },
+        { id: "warm", label: "暖阳色调" },
+        { id: "vintage", label: "复古褪色" },
+        { id: "cyber", label: "赛博霓虹" }
+    ]
+
+    function currentFormat() {
+        return formatModel[formatIndex] || "png"
+    }
+
+    function supportsAnimatedFormat() {
+        const f = currentFormat()
+        return f === "gif" || f === "webp"
+    }
+
+    function isNonAlphaFormat() {
+        const f = currentFormat()
+        return f === "jpg" || f === "jpeg" || f === "bmp" || f === "ppm"
+               || (f === "gif" && !gifReserveTransparent)
+               || (f === "png" && pngColorMode === "rgb24")
+    }
+
+    function computeFitScale(viewW, viewH) {
+        if (imageService.sourceWidth <= 0 || imageService.sourceHeight <= 0 || viewW <= 40 || viewH <= 40)
+            return 1.0
+        const availW = Math.max(40, viewW - 28)
+        const availH = Math.max(40, viewH - 28)
+        return Math.min(availW / imageService.sourceWidth, availH / imageService.sourceHeight)
+    }
+
+    function resetViewToFit() {
+        autoFit = true
+        panX = 0
+        panY = 0
+        const vw = singleViewport.width > 40 ? singleViewport.width : (previewFrame.width - 20)
+        const vh = singleViewport.height > 40 ? singleViewport.height : (previewFrame.height - 120)
+        zoomScale = computeFitScale(vw, vh)
+    }
+
+    function setZoom(newScale) {
+        autoFit = false
+        zoomScale = Math.max(0.05, Math.min(16.0, newScale))
+    }
+
+    Connections {
+        target: taskQueue
+        function onTaskCompleted(id, success, outPath, msg) {
+            if (success && outPath.length > 0 && outPath === picturesPage.outputPath) {
+                picturesPage.lastExportedPath = outPath
+                picturesPage.hasUnsavedChanges = false
+            }
+        }
+    }
+
+    Timer {
+        id: previewDebounce
+        interval: 24
+        repeat: false
+        onTriggered: {
+            if (picturesPage.inputPath.length > 0) {
+                imageService.updatePreview(picturesPage.buildOptions())
+            }
+        }
+    }
+
+    function schedulePreview(markDirty) {
+        if (markDirty !== false && inputPath.length > 0) hasUnsavedChanges = true
+        if (inputPath.length > 0) previewDebounce.restart()
+    }
+
+    function selectedScaleAlgoId() {
+        const opt = scaleAlgoOptions[scaleAlgoBox.currentIndex]
+        return opt ? opt.id : "lanczos"
+    }
+
+    function addIcoSize(sz) {
+        const val = parseInt(sz)
+        if (isNaN(val) || val < 16 || val > 256 || icoSizesList.indexOf(val) !== -1) return
+        let arr = icoSizesList.slice()
+        arr.push(val)
+        arr.sort(function(a, b) { return a - b })
+        icoSizesList = arr
+        hasUnsavedChanges = true
+    }
+
+    function removeIcoSize(sz) {
+        let arr = icoSizesList.filter(function(item) { return item !== sz })
+        if (arr.length > 0) { icoSizesList = arr; hasUnsavedChanges = true }
+    }
+
+    function applyCropRatio(ratio) {
+        if (ratio <= 0) {
+            cropX = 0; cropY = 0; cropW = 1; cropH = 1; cropEnabled = false
+        } else {
+            cropEnabled = true
+            const imgRatio = imageService.sourceHeight > 0 ? (imageService.sourceWidth / imageService.sourceHeight) : 1.0
+            if (imgRatio > ratio) {
+                cropH = 1.0
+                cropW = Math.min(1.0, ratio / imgRatio)
+                cropX = (1.0 - cropW) / 2.0
+                cropY = 0.0
+            } else {
+                cropW = 1.0
+                cropH = Math.min(1.0, imgRatio / ratio)
+                cropX = 0.0
+                cropY = (1.0 - cropH) / 2.0
+            }
+        }
+        schedulePreview(true)
+    }
+
+    function effectiveBaseWidth() {
+        if (imageService.sourceWidth <= 0) return 0
+        return cropEnabled ? Math.max(1, Math.round(cropW * imageService.sourceWidth)) : imageService.sourceWidth
+    }
+
+    function effectiveBaseHeight() {
+        if (imageService.sourceHeight <= 0) return 0
+        return cropEnabled ? Math.max(1, Math.round(cropH * imageService.sourceHeight)) : imageService.sourceHeight
+    }
+
+    function syncExportSizeToCrop() {
+        if (imageService.sourceWidth <= 0) return
+        userEditedExportSize = false
+        widthField.text = String(effectiveBaseWidth())
+        heightField.text = String(effectiveBaseHeight())
+    }
+
+    onCropEnabledChanged: syncExportSizeToCrop()
+    onCropWChanged: if (cropEnabled) syncExportSizeToCrop()
+    onCropHChanged: if (cropEnabled) syncExportSizeToCrop()
+
+    function buildOptions() {
+        return {
+            outputPath: outputPath,
+            format: currentFormat(),
+            quality: Math.round(qualitySlider.value),
+            // Only resize on export if user explicitly edited output size; otherwise export exact cropped dimensions!
+            width: userEditedExportSize ? (parseInt(widthField.text) || 0) : 0,
+            height: userEditedExportSize ? (parseInt(heightField.text) || 0) : 0,
+            scaleAlgo: selectedScaleAlgoId(),
+            cropEnabled: cropEnabled,
+            cropX: cropX,
+            cropY: cropY,
+            cropW: cropW,
+            cropH: cropH,
+            editingCropOverlay: inspectorTab === 1 && cropEnabled,
+            rotateDeg: rotateDeg,
+            flipH: flipH,
+            flipV: flipV,
+            cornerRadius: cornerRadius,
+            mattingMode: mattingMode,
+            useRegionBox: useRegionBox,
+            regionX: regionX,
+            regionY: regionY,
+            regionW: regionW,
+            regionH: regionH,
+            showPptOverlay: showPptOverlay && inspectorTab === 3,
+            keyColor: keyColor.toString(),
+            mattingTolerance: mattingTolerance,
+            mattingFeather: mattingFeather,
+            alphaFillMode: alphaFillMode,
+            alphaFillColor: alphaFillColor.toString(),
+            filterPreset: filterPreset,
+            blurRadius: blurRadius,
+            sharpen: sharpen,
+            tintColor: tintColor.toString(),
+            tintStrength: tintStrength,
+            vignette: vignette,
+            brightness: brightness,
+            contrast: contrast,
+            saturation: saturation,
+            hueShift: hueShift,
+            icoSizes: icoSizesList,
+            exportAnimated: imageService.isAnimated && supportsAnimatedFormat() && exportAnimated,
+            selectedFrame: imageService.currentFrame,
+            gifStatsMode: gifStatsMode,
+            gifMaxColors: gifMaxColors,
+            gifDither: gifDither,
+            gifBayerScale: gifBayerScale,
+            gifReserveTransparent: gifReserveTransparent,
+            gifLoop: gifLoop,
+            pngCompression: pngCompression,
+            pngColorMode: pngColorMode,
+            webpLossless: webpLossless,
+            webpMethod: webpMethod,
+            jpgSubsampling: jpgSubsampling,
+            jpgProgressive: jpgProgressive,
+            avifSpeed: avifSpeed,
+            avifBitDepth: avifBitDepth,
+            tiffCompression: tiffCompression,
+            tgaRle: tgaRle,
+            jp2Lossless: jp2Lossless,
+            exrCompression: exrCompression
+        }
+    }
+
+    function requestLoadInputFile(path) {
+        if (!path || path.length === 0) return
+        if (inputPath.length > 0 && hasUnsavedChanges && confirmDialog) {
+            confirmDialog.ask(
+                (i18n.locale, i18n.tr("confirm.discardTitle")),
+                (i18n.locale, i18n.tr("confirm.discardImageBody")),
+                (i18n.locale, i18n.tr("confirm.discardAction")),
+                function() { loadInputFile(path) }
+            )
+        } else {
+            loadInputFile(path)
+        }
+    }
+
+    function loadInputFile(path) {
+        if (!path || path.length === 0) return
+        if (imageService.loadImage(path)) {
+            inputPath = path
+            lastExportedPath = ""
+            if (imageService.isAnimated && inspectorTab === 3) {
+                inspectorTab = 0
+            }
+            resetEdits(false)
+            // Target format & dimensions automatically follow imported image!
+            let ext = sysfetch.fileExtension(path)
+            if (ext === "jpeg") ext = "jpg"
+            const idx = formatModel.indexOf(ext)
+            if (idx >= 0) formatIndex = idx
+            syncExportSizeToCrop()
+            updateOutputSuggestion()
+            resetViewToFit()
+            Qt.callLater(resetViewToFit)
+            hasUnsavedChanges = false
+            schedulePreview(false)
+        }
+    }
+
+    function clearLoadedFile() {
+        inputPath = ""
+        outputPath = ""
+        lastExportedPath = ""
+        hasUnsavedChanges = false
+        imageService.clearImage()
+        resetEdits(false)
+    }
+
+    function selectFormat(ext) {
+        const idx = formatModel.indexOf(ext.toLowerCase())
+        if (idx >= 0) {
+            formatIndex = idx
+            updateOutputSuggestion()
+        }
+    }
+
+    function updateOutputSuggestion() {
+        if (inputPath.length > 0) {
+            const fmt = currentFormat()
+            outputPath = ffmpeg.suggestOutputPath(inputPath, fmt, fmt === "ico" ? "_icon" : "_edited")
+        }
+    }
+
+    function resetEdits(doPreview) {
+        cropEnabled = false; cropX = 0; cropY = 0; cropW = 1; cropH = 1
+        rotateDeg = 0; flipH = false; flipV = false; cornerRadius = 0
+        mattingMode = "none"; useRegionBox = false
+        regionX = 0.08; regionY = 0.08; regionW = 0.84; regionH = 0.84
+        keyColor = "#ffffff"; mattingTolerance = 22; mattingFeather = 10
+        alphaFillMode = "color"; alphaFillColor = "#ffffff"
+        filterPreset = "none"; blurRadius = 0; sharpen = 0; tintStrength = 0; vignette = 0
+        brightness = 0; contrast = 0; saturation = 0; hueShift = 0
+        canvasTool = "none"
+        imageService.clearStrokes()
+        syncExportSizeToCrop()
+        if (doPreview !== false) {
+            hasUnsavedChanges = false
+            schedulePreview(false)
+        }
+    }
+
+    function browseInput() {
+        const chosen = sysfetch.openFile(
+            "Images (*.png *.jpg *.jpeg *.webp *.avif *.bmp *.gif *.tiff *.tif *.tga *.ico *.ppm *.jp2 *.qoi *.hdr *.exr *.heic);;All Files (*)",
+            (i18n.locale, i18n.tr("pictures.selectInput"))
+        )
+        requestLoadInputFile(chosen)
+    }
+
+    onInspectorTabChanged: {
+        if (inspectorTab !== 3 && (canvasTool === "keepBrush" || canvasTool === "removeBrush" || canvasTool === "eyedropper")) {
+            canvasTool = "none"
+        }
+        schedulePreview(false)
+    }
+
+    // Shared Custom Color Picker Popup
+    ColorPickerPopup {
+        id: imgColorPicker
+        onColorAccepted: (chosen) => {
+            if (picturesPage.colorPickerTarget === "tint") {
+                picturesPage.tintColor = chosen
+                if (picturesPage.tintStrength === 0) picturesPage.tintStrength = 30
+            } else if (picturesPage.colorPickerTarget === "keyColor") {
+                picturesPage.keyColor = chosen
+                if (picturesPage.mattingMode === "none") picturesPage.mattingMode = "flood"
+            } else if (picturesPage.colorPickerTarget === "alphaFill") {
+                picturesPage.alphaFillColor = chosen
+                picturesPage.alphaFillMode = "color"
+            }
+            picturesPage.schedulePreview(true)
+        }
+    }
+
+    // ================= LEFT: INTERACTIVE ZOOM/PAN CANVAS =================
+    Item {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+
+        Rectangle {
+            id: previewFrame
+            anchors.fill: parent
+            anchors.margins: 18
+            radius: 16
+            color: theme.subtleColor
+            border.width: 1
+            border.color: theme.borderColor
+            clip: true
+
+            // Empty drop prompt
+            ColumnLayout {
+                visible: picturesPage.inputPath.length === 0
+                anchors.centerIn: parent
+                spacing: 12
+
+                Rectangle {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: 56; Layout.preferredHeight: 56; radius: 28
+                    color: theme.accentSoftColor
+                    FaIcon { anchors.centerIn: parent; name: "image"; size: 22; color: theme.accentTextColor }
+                }
+                Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("pictures.dropTitle")); color: theme.textColor; font.pixelSize: 15; font.weight: Font.DemiBold }
+                Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("pictures.dropSubtitle")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                PillButton { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4; iconName: "folder-open"; text: (i18n.locale, i18n.tr("common.browse")); onClicked: picturesPage.browseInput() }
+                Label {
+                    visible: !imageService.lastSuccess && imageService.lastMessage.length > 0
+                    Layout.alignment: Qt.AlignHCenter
+                    text: imageService.lastMessage
+                    color: "#E54D42"
+                    font.pixelSize: 12
+                }
+            }
+
+            // -------- SINGLE INTERACTIVE VIEWPORT (Zoom + Pan + Seamless Checker Behind Image Only!) --------
+            Item {
+                id: singleViewport
+                visible: picturesPage.inputPath.length > 0 && !picturesPage.compareSideBySide
+                anchors.fill: parent
+                anchors.topMargin: 52
+                anchors.bottomMargin: 56
+                clip: true
+
+                onWidthChanged: if (picturesPage.autoFit && width > 40 && height > 40) picturesPage.zoomScale = picturesPage.computeFitScale(width, height)
+                onHeightChanged: if (picturesPage.autoFit && width > 40 && height > 40) picturesPage.zoomScale = picturesPage.computeFitScale(width, height)
+
+                readonly property real dispW: Math.max(1, imageService.sourceWidth * picturesPage.zoomScale)
+                readonly property real dispH: Math.max(1, imageService.sourceHeight * picturesPage.zoomScale)
+
+                // Mouse Wheel Zoom + Left-Drag Pan (when no brush/eyedropper is active)
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    cursorShape: picturesPage.canvasTool !== "none" ? Qt.CrossCursor
+                                 : (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
+
+                    property real dragStartX: 0
+                    property real dragStartY: 0
+                    property real initPanX: 0
+                    property real initPanY: 0
+
+                    onWheel: (wheel) => {
+                        const factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
+                        picturesPage.setZoom(picturesPage.zoomScale * factor)
+                    }
+
+                    onPressed: (mouse) => {
+                        if (picturesPage.canvasTool === "none") {
+                            dragStartX = mouse.x
+                            dragStartY = mouse.y
+                            initPanX = picturesPage.panX
+                            initPanY = picturesPage.panY
+                        }
+                    }
+
+                    onPositionChanged: (mouse) => {
+                        if (pressed && picturesPage.canvasTool === "none") {
+                            picturesPage.panX = initPanX + (mouse.x - dragStartX)
+                            picturesPage.panY = initPanY + (mouse.y - dragStartY)
+                        }
+                    }
+                }
+
+                // Image Container (centered + panX/panY, exact true-pixel scale!)
+                Item {
+                    id: imgStage
+                    width: singleViewport.dispW
+                    height: singleViewport.dispH
+                    x: (singleViewport.width - width) / 2 + picturesPage.panX
+                    y: (singleViewport.height - height) / 2 + picturesPage.panY
+
+                    // Seamless Checkerboard ONLY behind the image bounds (zero gaps, soft dark/light tones!)
+                    Canvas {
+                        id: seamlessChecker
+                        anchors.fill: parent
+                        property bool darkMode: theme.dark
+                        onDarkModeChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onHeightChanged: requestPaint()
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            const step = 12
+                            const c1 = theme.dark ? "#2A2D36" : "#FFFFFF"
+                            const c2 = theme.dark ? "#333743" : "#E8ECF4"
+                            // Fill solid base first -> zero subpixel hairline seams at any HiDPI scale!
+                            ctx.fillStyle = c1
+                            ctx.fillRect(0, 0, width, height)
+                            ctx.fillStyle = c2
+                            for (let y = 0; y < height; y += step) {
+                                const rowOdd = Math.floor(y / step) % 2
+                                for (let x = (rowOdd ? step : 0); x < width; x += step * 2) {
+                                    ctx.fillRect(x, y, step, step)
+                                }
+                            }
+                        }
+                    }
+
+                    Image {
+                        id: previewImg
+                        anchors.fill: parent
+                        fillMode: Image.PreserveAspectFit
+                        smooth: picturesPage.zoomScale < 2.5
+                        cache: false
+                        source: picturesPage.inputPath.length > 0
+                                ? ("image://imgpreview/processed?rev=" + imageService.previewRevision)
+                                : ""
+                    }
+
+                    // Brush & Eyedropper interaction directly on the image coordinates
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: picturesPage.canvasTool !== "none"
+                        cursorShape: Qt.CrossCursor
+
+                        onPressed: (mouse) => {
+                            const nx = Math.max(0, Math.min(1, mouse.x / width))
+                            const ny = Math.max(0, Math.min(1, mouse.y / height))
+                            if (picturesPage.canvasTool === "eyedropper") {
+                                picturesPage.keyColor = imageService.pickColorAt(nx, ny)
+                                if (picturesPage.mattingMode === "none") picturesPage.mattingMode = "flood"
+                                picturesPage.canvasTool = "none"
+                                picturesPage.schedulePreview(true)
+                            } else if (picturesPage.canvasTool === "keepBrush" || picturesPage.canvasTool === "removeBrush") {
+                                const rNorm = picturesPage.brushSizePx / Math.max(80, Math.min(width, height))
+                                imageService.beginStroke(picturesPage.canvasTool === "keepBrush", nx, ny, rNorm)
+                            }
+                        }
+
+                        onPositionChanged: (mouse) => {
+                            if (!pressed) return
+                            if (picturesPage.canvasTool === "keepBrush" || picturesPage.canvasTool === "removeBrush") {
+                                imageService.addStrokePoint(Math.max(0, Math.min(1, mouse.x / width)),
+                                                            Math.max(0, Math.min(1, mouse.y / height)))
+                            }
+                        }
+
+                        onReleased: {
+                            if (picturesPage.canvasTool === "keepBrush" || picturesPage.canvasTool === "removeBrush") {
+                                picturesPage.schedulePreview(true)
+                            }
+                        }
+                    }
+
+                    // Independent Interactive CROP Overlay (Tab 1) — with Dimmed Non-Cropped Mask + Rule-of-Thirds Grid!
+                    Item {
+                        visible: picturesPage.inspectorTab === 1 && picturesPage.cropEnabled
+                        anchors.fill: parent
+
+                        readonly property real rx: picturesPage.cropX * width
+                        readonly property real ry: picturesPage.cropY * height
+                        readonly property real rw: picturesPage.cropW * width
+                        readonly property real rh: picturesPage.cropH * height
+
+                        // 4 dimmed mask curtains darkening the non-cropped regions
+                        Rectangle { x: 0; y: 0; width: parent.width; height: Math.max(0, parent.ry); color: Qt.rgba(0, 0, 0, 0.56) }
+                        Rectangle { x: 0; y: parent.ry + parent.rh; width: parent.width; height: Math.max(0, parent.height - parent.ry - parent.rh); color: Qt.rgba(0, 0, 0, 0.56) }
+                        Rectangle { x: 0; y: parent.ry; width: Math.max(0, parent.rx); height: parent.rh; color: Qt.rgba(0, 0, 0, 0.56) }
+                        Rectangle { x: parent.rx + parent.rw; y: parent.ry; width: Math.max(0, parent.width - parent.rx - parent.rw); height: parent.rh; color: Qt.rgba(0, 0, 0, 0.56) }
+
+                        Rectangle {
+                            x: parent.rx
+                            y: parent.ry
+                            width: parent.rw
+                            height: parent.rh
+                            color: "transparent"
+                            border.width: 2
+                            border.color: theme.color
+
+                            // Subtle rule-of-thirds guides inside active crop window
+                            Rectangle { x: parent.width / 3; y: 0; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.35) }
+                            Rectangle { x: parent.width * 2 / 3; y: 0; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.35) }
+                            Rectangle { x: 0; y: parent.height / 3; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.35) }
+                            Rectangle { x: 0; y: parent.height * 2 / 3; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.35) }
+
+                            // Drag entire crop box
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.SizeAllCursor
+                                property real sx: 0; property real sy: 0
+                                onPressed: (m) => { sx = m.x; sy = m.y }
+                                onPositionChanged: (m) => {
+                                    if (!pressed) return
+                                    const dx = (m.x - sx) / imgStage.width
+                                    const dy = (m.y - sy) / imgStage.height
+                                    picturesPage.cropX = Math.max(0, Math.min(1.0 - picturesPage.cropW, picturesPage.cropX + dx))
+                                    picturesPage.cropY = Math.max(0, Math.min(1.0 - picturesPage.cropH, picturesPage.cropY + dy))
+                                    picturesPage.hasUnsavedChanges = true
+                                }
+                            }
+
+                            // Top-left crop handle (Hold Ctrl / Shift / Alt to preserve current crop aspect ratio!)
+                            Rectangle {
+                                width: 14; height: 14; radius: 7; x: -7; y: -7
+                                color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.SizeFDiagCursor
+                                    property real lockRatio: 1.0
+                                    onPressed: {
+                                        lockRatio = (picturesPage.cropW * imgStage.width) / Math.max(1, picturesPage.cropH * imgStage.height)
+                                    }
+                                    onPositionChanged: (m) => {
+                                        if (!pressed) return
+                                        const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
+                                        const rightEdge = picturesPage.cropX + picturesPage.cropW
+                                        const bottomEdge = picturesPage.cropY + picturesPage.cropH
+                                        let nx = Math.max(0, Math.min(rightEdge - 0.05, picturesPage.cropX + m.x / imgStage.width))
+                                        let ny = Math.max(0, Math.min(bottomEdge - 0.05, picturesPage.cropY + m.y / imgStage.height))
+                                        let nw = rightEdge - nx
+                                        let nh = bottomEdge - ny
+                                        if (keepProp && lockRatio > 0.01) {
+                                            nh = Math.max(0.05, Math.min(bottomEdge, (nw * imgStage.width) / (lockRatio * imgStage.height)))
+                                            nw = Math.max(0.05, Math.min(rightEdge, (nh * imgStage.height * lockRatio) / imgStage.width))
+                                            nx = rightEdge - nw
+                                            ny = bottomEdge - nh
+                                        }
+                                        picturesPage.cropX = nx; picturesPage.cropY = ny
+                                        picturesPage.cropW = nw; picturesPage.cropH = nh
+                                        picturesPage.hasUnsavedChanges = true
+                                    }
+                                }
+                            }
+
+                            // Top-right crop handle
+                            Rectangle {
+                                width: 14; height: 14; radius: 7; x: parent.width - 7; y: -7
+                                color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.SizeBDiagCursor
+                                    property real lockRatio: 1.0
+                                    onPressed: {
+                                        lockRatio = (picturesPage.cropW * imgStage.width) / Math.max(1, picturesPage.cropH * imgStage.height)
+                                    }
+                                    onPositionChanged: (m) => {
+                                        if (!pressed) return
+                                        const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
+                                        const bottomEdge = picturesPage.cropY + picturesPage.cropH
+                                        let nw = Math.max(0.05, Math.min(1.0 - picturesPage.cropX, picturesPage.cropW + m.x / imgStage.width))
+                                        let ny = Math.max(0, Math.min(bottomEdge - 0.05, picturesPage.cropY + m.y / imgStage.height))
+                                        let nh = bottomEdge - ny
+                                        if (keepProp && lockRatio > 0.01) {
+                                            nh = Math.max(0.05, Math.min(bottomEdge, (nw * imgStage.width) / (lockRatio * imgStage.height)))
+                                            nw = Math.max(0.05, Math.min(1.0 - picturesPage.cropX, (nh * imgStage.height * lockRatio) / imgStage.width))
+                                            ny = bottomEdge - nh
+                                        }
+                                        picturesPage.cropY = ny; picturesPage.cropW = nw; picturesPage.cropH = nh
+                                        picturesPage.hasUnsavedChanges = true
+                                    }
+                                }
+                            }
+
+                            // Bottom-left crop handle
+                            Rectangle {
+                                width: 14; height: 14; radius: 7; x: -7; y: parent.height - 7
+                                color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.SizeBDiagCursor
+                                    property real lockRatio: 1.0
+                                    onPressed: {
+                                        lockRatio = (picturesPage.cropW * imgStage.width) / Math.max(1, picturesPage.cropH * imgStage.height)
+                                    }
+                                    onPositionChanged: (m) => {
+                                        if (!pressed) return
+                                        const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
+                                        const rightEdge = picturesPage.cropX + picturesPage.cropW
+                                        let nx = Math.max(0, Math.min(rightEdge - 0.05, picturesPage.cropX + m.x / imgStage.width))
+                                        let nw = rightEdge - nx
+                                        let nh = Math.max(0.05, Math.min(1.0 - picturesPage.cropY, picturesPage.cropH + m.y / imgStage.height))
+                                        if (keepProp && lockRatio > 0.01) {
+                                            nh = Math.max(0.05, Math.min(1.0 - picturesPage.cropY, (nw * imgStage.width) / (lockRatio * imgStage.height)))
+                                            nw = Math.max(0.05, Math.min(rightEdge, (nh * imgStage.height * lockRatio) / imgStage.width))
+                                            nx = rightEdge - nw
+                                        }
+                                        picturesPage.cropX = nx; picturesPage.cropW = nw; picturesPage.cropH = nh
+                                        picturesPage.hasUnsavedChanges = true
+                                    }
+                                }
+                            }
+
+                            // Bottom-right crop handle
+                            Rectangle {
+                                width: 14; height: 14; radius: 7; x: parent.width - 7; y: parent.height - 7
+                                color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.SizeFDiagCursor
+                                    property real lockRatio: 1.0
+                                    onPressed: {
+                                        lockRatio = (picturesPage.cropW * imgStage.width) / Math.max(1, picturesPage.cropH * imgStage.height)
+                                    }
+                                    onPositionChanged: (m) => {
+                                        if (!pressed) return
+                                        const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
+                                        let nw = Math.max(0.05, Math.min(1.0 - picturesPage.cropX, picturesPage.cropW + m.x / imgStage.width))
+                                        let nh = Math.max(0.05, Math.min(1.0 - picturesPage.cropY, picturesPage.cropH + m.y / imgStage.height))
+                                        if (keepProp && lockRatio > 0.01) {
+                                            nh = Math.max(0.05, Math.min(1.0 - picturesPage.cropY, (nw * imgStage.width) / (lockRatio * imgStage.height)))
+                                            nw = Math.max(0.05, Math.min(1.0 - picturesPage.cropX, (nh * imgStage.height * lockRatio) / imgStage.width))
+                                        }
+                                        picturesPage.cropW = nw; picturesPage.cropH = nh
+                                        picturesPage.hasUnsavedChanges = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // PPT-Style Matting Bounding Box Overlay (Tab 3)
+                    Rectangle {
+                        visible: picturesPage.inspectorTab === 3 && picturesPage.useRegionBox
+                        x: picturesPage.regionX * parent.width
+                        y: picturesPage.regionY * parent.height
+                        width: picturesPage.regionW * parent.width
+                        height: picturesPage.regionH * parent.height
+                        color: "transparent"
+                        border.width: 2
+                        border.color: theme.accentTextColor
+
+                        Rectangle {
+                            width: 14; height: 14; radius: 7; x: -7; y: -7
+                            color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.SizeFDiagCursor
+                                onPositionChanged: (m) => {
+                                    if (!pressed) return
+                                    const nx = Math.max(0, Math.min(picturesPage.regionX + picturesPage.regionW - 0.1, picturesPage.regionX + m.x / imgStage.width))
+                                    const ny = Math.max(0, Math.min(picturesPage.regionY + picturesPage.regionH - 0.1, picturesPage.regionY + m.y / imgStage.height))
+                                    picturesPage.regionW += (picturesPage.regionX - nx)
+                                    picturesPage.regionH += (picturesPage.regionY - ny)
+                                    picturesPage.regionX = nx; picturesPage.regionY = ny
+                                    picturesPage.schedulePreview(true)
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: 14; height: 14; radius: 7; x: parent.width - 7; y: parent.height - 7
+                            color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.SizeFDiagCursor
+                                onPositionChanged: (m) => {
+                                    if (!pressed) return
+                                    picturesPage.regionW = Math.max(0.1, Math.min(1.0 - picturesPage.regionX, picturesPage.regionW + m.x / imgStage.width))
+                                    picturesPage.regionH = Math.max(0.1, Math.min(1.0 - picturesPage.regionY, picturesPage.regionH + m.y / imgStage.height))
+                                    picturesPage.schedulePreview(true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // -------- SIDE-BY-SIDE ORIGINAL VS EDITED COMPARISON --------
+            RowLayout {
+                visible: picturesPage.inputPath.length > 0 && picturesPage.compareSideBySide
+                anchors.fill: parent
+                anchors.topMargin: 56
+                anchors.bottomMargin: 60
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 12
+
+                // Left: Original
+                Rectangle {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    radius: 12; color: theme.surfaceColor
+                    border.width: 1; border.color: theme.borderColor
+                    clip: true
+
+                    Image {
+                        anchors.fill: parent; anchors.margins: 12; anchors.topMargin: 32
+                        fillMode: Image.PreserveAspectFit; smooth: true; cache: false
+                        source: picturesPage.inputPath.length > 0 ? ("image://imgpreview/original?rev=" + imageService.previewRevision) : ""
+                    }
+                    Rectangle {
+                        anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 8
+                        radius: 6; height: 22; width: origLbl.implicitWidth + 14
+                        color: theme.subtleColor
+                        Label { id: origLbl; anchors.centerIn: parent; text: (i18n.locale, i18n.tr("pictures.originalLabel")); color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                    }
+                }
+
+                // Right: Processed
+                Rectangle {
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    radius: 12; color: theme.surfaceColor
+                    border.width: 1; border.color: theme.accentBorderColor
+                    clip: true
+
+                    Image {
+                        anchors.fill: parent; anchors.margins: 12; anchors.topMargin: 32
+                        fillMode: Image.PreserveAspectFit; smooth: true; cache: false
+                        source: picturesPage.inputPath.length > 0 ? ("image://imgpreview/processed?rev=" + imageService.previewRevision) : ""
+                    }
+                    Rectangle {
+                        anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 8
+                        radius: 6; height: 22; width: edLbl.implicitWidth + 14
+                        color: theme.accentSoftColor
+                        Label { id: edLbl; anchors.centerIn: parent; text: (i18n.locale, i18n.tr("pictures.editedLabel")); color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                    }
+                }
+            }
+
+            // Top Floating Canvas Bar (Side-by-Side Compare, Brushes, Zoom Controls, Reset)
+            RowLayout {
+                visible: picturesPage.inputPath.length > 0
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 10
+                spacing: 6
+
+                PillButton {
+                    iconName: "columns"
+                    text: (i18n.locale, i18n.tr("pictures.compareOriginal"))
+                    active: picturesPage.compareSideBySide
+                    verticalPadding: 5; horizontalPadding: 10
+                    onClicked: picturesPage.compareSideBySide = !picturesPage.compareSideBySide
+                }
+
+                PillButton {
+                    visible: !picturesPage.compareSideBySide && picturesPage.inspectorTab === 3 && !imageService.isAnimated
+                    iconName: "paint-brush"
+                    text: (i18n.locale, i18n.tr("pictures.brushKeep"))
+                    active: picturesPage.canvasTool === "keepBrush"
+                    verticalPadding: 5; horizontalPadding: 10
+                    onClicked: {
+                        picturesPage.canvasTool = (picturesPage.canvasTool === "keepBrush") ? "none" : "keepBrush"
+                    }
+                }
+
+                PillButton {
+                    visible: !picturesPage.compareSideBySide && picturesPage.inspectorTab === 3 && !imageService.isAnimated
+                    iconName: "eraser"
+                    text: (i18n.locale, i18n.tr("pictures.brushRemove"))
+                    active: picturesPage.canvasTool === "removeBrush"
+                    verticalPadding: 5; horizontalPadding: 10
+                    onClicked: {
+                        picturesPage.canvasTool = (picturesPage.canvasTool === "removeBrush") ? "none" : "removeBrush"
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                PillButton {
+                    iconName: "undo"
+                    text: (i18n.locale, i18n.tr("common.reset"))
+                    verticalPadding: 5; horizontalPadding: 10
+                    onClicked: picturesPage.resetEdits(true)
+                }
+            }
+
+            // Dedicated Floating Zoom & Reset Toolbar (Bottom-Right above metadata bar, never clipped!)
+            Rectangle {
+                visible: picturesPage.inputPath.length > 0 && !picturesPage.compareSideBySide
+                z: 30
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.rightMargin: 12
+                anchors.bottomMargin: 60
+                height: 36
+                width: zoomPillRow.implicitWidth + 12
+                radius: 18
+                color: theme.surfaceColor
+                border.width: 1; border.color: theme.borderColor
+
+                RowLayout {
+                    id: zoomPillRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    PillButton { iconName: "search-minus"; verticalPadding: 4; horizontalPadding: 8; onClicked: picturesPage.setZoom(picturesPage.zoomScale / 1.25) }
+                    PillButton {
+                        text: Math.round(picturesPage.zoomScale * 100) + "%"
+                        active: Math.abs(picturesPage.zoomScale - 1.0) < 0.01
+                        verticalPadding: 4; horizontalPadding: 9
+                        onClicked: { picturesPage.setZoom(1.0); picturesPage.panX = 0; picturesPage.panY = 0 }
+                    }
+                    PillButton { iconName: "search-plus"; verticalPadding: 4; horizontalPadding: 8; onClicked: picturesPage.setZoom(picturesPage.zoomScale * 1.25) }
+                    PillButton {
+                        iconName: "compress"
+                        active: picturesPage.autoFit && picturesPage.panX === 0 && picturesPage.panY === 0
+                        verticalPadding: 4; horizontalPadding: 8
+                        onClicked: picturesPage.resetViewToFit()
+                    }
+                }
+            }
+
+            // Bottom Metadata Bar (with Clear + Replace)
+            Rectangle {
+                visible: picturesPage.inputPath.length > 0
+                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                anchors.margins: 10
+                height: 42; radius: 12
+                color: theme.surfaceColor
+                border.width: 1; border.color: theme.borderColor
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14; anchors.rightMargin: 8
+                    spacing: 8
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: sysfetch.fileName(picturesPage.inputPath)
+                        color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold
+                        elide: Text.ElideMiddle
+                    }
+
+                    Label {
+                        text: imageService.sourceWidth + "×" + imageService.sourceHeight
+                              + (imageService.isAnimated ? (" · " + imageService.frameCount + " 帧动图") : "")
+                        color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.Medium
+                    }
+
+                    PillButton {
+                        iconName: "times"
+                        text: (i18n.locale, i18n.tr("common.clear"))
+                        verticalPadding: 4; horizontalPadding: 9
+                        onClicked: picturesPage.clearLoadedFile()
+                    }
+
+                    PillButton {
+                        iconName: "folder-open"
+                        text: (i18n.locale, i18n.tr("common.replace"))
+                        verticalPadding: 4; horizontalPadding: 9
+                        onClicked: picturesPage.browseInput()
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.borderColor }
+
+    // ================= RIGHT: 6-TAB PRO IMAGE INSPECTOR =================
+    Rectangle {
+        Layout.preferredWidth: 360
+        Layout.fillHeight: true
+        color: theme.surfaceColor
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            // Generous Top Spacer so inspector tabs NEVER collide with the Top-Right Floating Queue FAB!
+            Item { Layout.preferredHeight: 66 }
+
+            Flow {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12; Layout.rightMargin: 12; Layout.bottomMargin: 10
+                spacing: 6
+
+                Repeater {
+                    model: [
+                        { key: "pictures.tab.format", icon: "expand-arrows-alt" },
+                        { key: "pictures.tab.crop", icon: "crop-alt" },
+                        { key: "pictures.tab.transform", icon: "redo" },
+                        { key: "pictures.tab.matting", icon: "magic" },
+                        { key: "pictures.tab.filters", icon: "swatchbook" },
+                        { key: "pictures.tab.color", icon: "sliders-h" }
+                    ]
+                    delegate: PillButton {
+                        verticalPadding: 5; horizontalPadding: 9
+                        iconName: modelData.icon
+                        text: (i18n.locale, i18n.tr(modelData.key))
+                        enabled: !(index === 3 && imageService.isAnimated)
+                        active: picturesPage.inspectorTab === index
+                        onClicked: picturesPage.inspectorTab = index
+                    }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                clip: true
+
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 14
+
+                    Item { Layout.preferredHeight: 2 }
+
+                    // --- TAB 0: FORMAT, ALPHA REPLACEMENT, RESIZE, SCALING ALGO, ICO ---
+                    ColumnLayout {
+                        visible: picturesPage.inspectorTab === 0
+                        opacity: visible ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                        spacing: 14
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            Label { text: (i18n.locale, i18n.tr("pictures.outputFormat")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 6
+                                Repeater {
+                                    model: picturesPage.formatModel
+                                    delegate: PillButton {
+                                        text: modelData.toUpperCase()
+                                        active: picturesPage.formatIndex === index
+                                        horizontalPadding: 10; verticalPadding: 4
+                                        onClicked: { picturesPage.formatIndex = index; picturesPage.updateOutputSuggestion() }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Animated Image Mode & Frame Picker (shown whenever source is multi-frame GIF/WebP!)
+                        Card {
+                            visible: imageService.isAnimated
+                            Layout.fillWidth: true
+                            subtle: true
+                            contentPadding: 11; contentSpacing: 9
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.animControl")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                Item { Layout.fillWidth: true }
+                                Label {
+                                    text: (imageService.currentFrame + 1) + " / " + imageService.frameCount
+                                    color: theme.accentTextColor; font.family: "monospace"; font.pixelSize: 11; font.weight: Font.DemiBold
+                                }
+                            }
+
+                            // Static vs Animated choice for dual-capable formats (GIF / WebP)
+                            RowLayout {
+                                visible: picturesPage.supportsAnimatedFormat()
+                                Layout.fillWidth: true; spacing: 6
+                                PillButton {
+                                    Layout.fillWidth: true
+                                    iconName: "film"
+                                    text: (i18n.locale, i18n.tr("pictures.exportAnimated"))
+                                    active: picturesPage.exportAnimated
+                                    verticalPadding: 5
+                                    onClicked: { picturesPage.exportAnimated = true; picturesPage.hasUnsavedChanges = true }
+                                }
+                                PillButton {
+                                    Layout.fillWidth: true
+                                    iconName: "image"
+                                    text: (i18n.locale, i18n.tr("pictures.exportStaticFrame"))
+                                    active: !picturesPage.exportAnimated
+                                    verticalPadding: 5
+                                    onClicked: {
+                                        picturesPage.exportAnimated = false
+                                        imageService.setAnimPlaying(false)
+                                        picturesPage.hasUnsavedChanges = true
+                                    }
+                                }
+                            }
+
+                            // Frame playback & exact frame scrubber
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 8
+                                PillButton {
+                                    horizontalPadding: 9; verticalPadding: 4
+                                    iconName: imageService.animPlaying ? "pause" : "play"
+                                    onClicked: imageService.setAnimPlaying(!imageService.animPlaying)
+                                }
+                                AppSlider {
+                                    Layout.fillWidth: true
+                                    from: 0; to: Math.max(1, imageService.frameCount - 1); stepSize: 1
+                                    value: imageService.currentFrame
+                                    onMoved: imageService.setCurrentFrame(Math.round(value))
+                                }
+                            }
+
+                            Label {
+                                visible: !picturesPage.supportsAnimatedFormat() || !picturesPage.exportAnimated
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                text: (i18n.locale, i18n.tr("pictures.staticFrameHint")) + " #" + (imageService.currentFrame + 1)
+                                color: theme.mutedTextColor; font.pixelSize: 11
+                            }
+                        }
+
+                        // ==================== PER-FORMAT DETAILED PARAMETERS ====================
+
+                        // 1. GIF Detailed Color & Palette Card
+                        Card {
+                            visible: picturesPage.currentFormat() === "gif"
+                            Layout.fillWidth: true
+                            subtle: true; contentPadding: 11; contentSpacing: 9
+
+                            Label { text: (i18n.locale, i18n.tr("pictures.gifParams")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+
+                            ColumnLayout {
+                                visible: imageService.isAnimated && picturesPage.exportAnimated
+                                Layout.fillWidth: true; spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.gifPaletteMode")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppComboBox {
+                                    Layout.fillWidth: true; model: picturesPage.gifStatsOptions; textRole: "label"; currentIndex: 1
+                                    onActivated: (idx) => { picturesPage.gifStatsMode = picturesPage.gifStatsOptions[idx].id; picturesPage.hasUnsavedChanges = true }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("pictures.gifMaxColors")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    Item { Layout.fillWidth: true }
+                                    Label { text: picturesPage.gifMaxColors + " 色"; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                }
+                                AppSlider { Layout.fillWidth: true; from: 16; to: 256; stepSize: 16; value: picturesPage.gifMaxColors; onMoved: { picturesPage.gifMaxColors = Math.round(value); picturesPage.hasUnsavedChanges = true } }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.gifDither")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppComboBox {
+                                    Layout.fillWidth: true; model: picturesPage.gifDitherOptions; textRole: "label"; currentIndex: 0
+                                    onActivated: (idx) => { picturesPage.gifDither = picturesPage.gifDitherOptions[idx].id; picturesPage.hasUnsavedChanges = true }
+                                }
+                            }
+
+                            ColumnLayout {
+                                visible: picturesPage.gifDither === "bayer"
+                                Layout.fillWidth: true; spacing: 3
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("pictures.gifBayerScale")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    Item { Layout.fillWidth: true }
+                                    Label { text: picturesPage.gifBayerScale; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                }
+                                AppSlider { Layout.fillWidth: true; from: 0; to: 5; stepSize: 1; value: picturesPage.gifBayerScale; onMoved: { picturesPage.gifBayerScale = Math.round(value); picturesPage.hasUnsavedChanges = true } }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.gifReserveAlpha")); color: theme.textColor; font.pixelSize: 12 }
+                                AppSwitch { checked: picturesPage.gifReserveTransparent; onToggled: { picturesPage.gifReserveTransparent = checked; picturesPage.hasUnsavedChanges = true } }
+                            }
+
+                            RowLayout {
+                                visible: imageService.isAnimated && picturesPage.exportAnimated
+                                Layout.fillWidth: true; spacing: 8
+                                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.animLoop")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppTextField {
+                                    Layout.preferredWidth: 88; text: String(picturesPage.gifLoop)
+                                    validator: IntValidator { bottom: 0; top: 999 }
+                                    onEditingFinished: { picturesPage.gifLoop = parseInt(text) || 0; picturesPage.hasUnsavedChanges = true }
+                                }
+                            }
+                        }
+
+                        // 2. PNG Detailed Options
+                        Card {
+                            visible: picturesPage.currentFormat() === "png"
+                            Layout.fillWidth: true
+                            subtle: true; contentPadding: 11; contentSpacing: 9
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.pngColorMode")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppComboBox {
+                                    Layout.fillWidth: true; model: picturesPage.pngColorOptions; textRole: "label"; currentIndex: 0
+                                    onActivated: (idx) => { picturesPage.pngColorMode = picturesPage.pngColorOptions[idx].id; picturesPage.hasUnsavedChanges = true }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 3
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("pictures.pngCompression")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    Item { Layout.fillWidth: true }
+                                    Label { text: picturesPage.pngCompression; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                }
+                                AppSlider { Layout.fillWidth: true; from: 0; to: 9; stepSize: 1; value: picturesPage.pngCompression; onMoved: { picturesPage.pngCompression = Math.round(value); picturesPage.hasUnsavedChanges = true } }
+                            }
+                        }
+
+                        // 3. WebP Detailed Options
+                        Card {
+                            visible: picturesPage.currentFormat() === "webp"
+                            Layout.fillWidth: true
+                            subtle: true; contentPadding: 11; contentSpacing: 9
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.lossless")); color: theme.textColor; font.pixelSize: 12 }
+                                AppSwitch { checked: picturesPage.webpLossless; onToggled: { picturesPage.webpLossless = checked; picturesPage.hasUnsavedChanges = true } }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 3
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("pictures.webpMethod")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    Item { Layout.fillWidth: true }
+                                    Label { text: picturesPage.webpMethod; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                }
+                                AppSlider { Layout.fillWidth: true; from: 0; to: 6; stepSize: 1; value: picturesPage.webpMethod; onMoved: { picturesPage.webpMethod = Math.round(value); picturesPage.hasUnsavedChanges = true } }
+                            }
+                            RowLayout {
+                                visible: imageService.isAnimated && picturesPage.exportAnimated
+                                Layout.fillWidth: true; spacing: 8
+                                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.animLoop")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppTextField {
+                                    Layout.preferredWidth: 88; text: String(picturesPage.gifLoop)
+                                    validator: IntValidator { bottom: 0; top: 999 }
+                                    onEditingFinished: { picturesPage.gifLoop = parseInt(text) || 0; picturesPage.hasUnsavedChanges = true }
+                                }
+                            }
+                        }
+
+                        // 4. JPG Detailed Options
+                        Card {
+                            visible: picturesPage.currentFormat() === "jpg"
+                            Layout.fillWidth: true
+                            subtle: true; contentPadding: 11; contentSpacing: 9
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.jpgSubsampling")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppComboBox {
+                                    Layout.fillWidth: true; model: picturesPage.jpgSubOptions; textRole: "label"; currentIndex: 0
+                                    onActivated: (idx) => { picturesPage.jpgSubsampling = picturesPage.jpgSubOptions[idx].id; picturesPage.hasUnsavedChanges = true }
+                                }
+                            }
+                            RowLayout {
+                                visible: picturesPage.jpgSubsampling === "420"
+                                Layout.fillWidth: true
+                                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.jpgProgressive")); color: theme.textColor; font.pixelSize: 12 }
+                                AppSwitch { checked: picturesPage.jpgProgressive; onToggled: { picturesPage.jpgProgressive = checked; picturesPage.hasUnsavedChanges = true } }
+                            }
+                        }
+
+                        // 5. AVIF Detailed Options
+                        Card {
+                            visible: picturesPage.currentFormat() === "avif"
+                            Layout.fillWidth: true
+                            subtle: true; contentPadding: 11; contentSpacing: 9
+
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 3
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("pictures.avifSpeed")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    Item { Layout.fillWidth: true }
+                                    Label { text: picturesPage.avifSpeed; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                }
+                                AppSlider { Layout.fillWidth: true; from: 0; to: 8; stepSize: 1; value: picturesPage.avifSpeed; onMoved: { picturesPage.avifSpeed = Math.round(value); picturesPage.hasUnsavedChanges = true } }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.bitDepth")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                PillButton { text: "8-bit"; active: picturesPage.avifBitDepth === 8; verticalPadding: 3; horizontalPadding: 9; onClicked: picturesPage.avifBitDepth = 8 }
+                                PillButton { text: "10-bit"; active: picturesPage.avifBitDepth === 10; verticalPadding: 3; horizontalPadding: 9; onClicked: picturesPage.avifBitDepth = 10 }
+                            }
+                        }
+
+                        // 6. TIFF / TGA / JP2 / EXR Detailed Options
+                        ColumnLayout {
+                            visible: picturesPage.currentFormat() === "tiff"
+                            Layout.fillWidth: true; spacing: 5
+                            Label { text: (i18n.locale, i18n.tr("pictures.compressionAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            AppComboBox {
+                                Layout.fillWidth: true; model: picturesPage.tiffCompOptions; textRole: "label"; currentIndex: 0
+                                onActivated: (idx) => { picturesPage.tiffCompression = picturesPage.tiffCompOptions[idx].id; picturesPage.hasUnsavedChanges = true }
+                            }
+                        }
+
+                        RowLayout {
+                            visible: picturesPage.currentFormat() === "tga"
+                            Layout.fillWidth: true
+                            Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.tgaRle")); color: theme.textColor; font.pixelSize: 12 }
+                            AppSwitch { checked: picturesPage.tgaRle; onToggled: { picturesPage.tgaRle = checked; picturesPage.hasUnsavedChanges = true } }
+                        }
+
+                        RowLayout {
+                            visible: picturesPage.currentFormat() === "jp2"
+                            Layout.fillWidth: true
+                            Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.lossless")); color: theme.textColor; font.pixelSize: 12 }
+                            AppSwitch { checked: picturesPage.jp2Lossless; onToggled: { picturesPage.jp2Lossless = checked; picturesPage.hasUnsavedChanges = true } }
+                        }
+
+                        ColumnLayout {
+                            visible: picturesPage.currentFormat() === "exr"
+                            Layout.fillWidth: true; spacing: 5
+                            Label { text: (i18n.locale, i18n.tr("pictures.compressionAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            AppComboBox {
+                                Layout.fillWidth: true; model: picturesPage.exrCompOptions; textRole: "label"; currentIndex: 0
+                                onActivated: (idx) => { picturesPage.exrCompression = picturesPage.exrCompOptions[idx].id; picturesPage.hasUnsavedChanges = true }
+                            }
+                        }
+
+                        // Transparent Alpha Replacement (shown when converting to non-alpha JPG/BMP/PPM/no-alpha GIF/RGB24 PNG)
+                        ColumnLayout {
+                            visible: picturesPage.isNonAlphaFormat()
+                            Layout.fillWidth: true; spacing: 8
+
+                            Label { text: (i18n.locale, i18n.tr("pictures.alphaFill")); color: theme.mutedTextColor; font.pixelSize: 12 }
+
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                PillButton {
+                                    text: (i18n.locale, i18n.tr("pictures.alphaSolid"))
+                                    active: picturesPage.alphaFillMode === "color"
+                                    verticalPadding: 5; horizontalPadding: 10
+                                    onClicked: { picturesPage.alphaFillMode = "color"; picturesPage.hasUnsavedChanges = true }
+                                }
+                                PillButton {
+                                    text: (i18n.locale, i18n.tr("pictures.alphaChecker"))
+                                    active: picturesPage.alphaFillMode === "checker"
+                                    verticalPadding: 5; horizontalPadding: 10
+                                    onClicked: { picturesPage.alphaFillMode = "checker"; picturesPage.hasUnsavedChanges = true }
+                                }
+                                Item { Layout.fillWidth: true }
+                                Rectangle {
+                                    visible: picturesPage.alphaFillMode === "color"
+                                    Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 7
+                                    color: picturesPage.alphaFillColor
+                                    border.width: 1; border.color: theme.borderColor
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            picturesPage.colorPickerTarget = "alphaFill"
+                                            imgColorPicker.openWithColor(picturesPage.alphaFillColor)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Custom Multi-Size ICO Builder
+                        ColumnLayout {
+                            visible: picturesPage.currentFormat() === "ico"
+                            Layout.fillWidth: true; spacing: 8
+                            Label { text: (i18n.locale, i18n.tr("pictures.icoSizes")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 6
+                                Repeater {
+                                    model: picturesPage.icoSizesList
+                                    delegate: PillButton {
+                                        text: modelData + "×" + modelData + " ×"
+                                        active: true; horizontalPadding: 10; verticalPadding: 4
+                                        onClicked: picturesPage.removeIcoSize(modelData)
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                AppTextField {
+                                    id: customIcoField; Layout.fillWidth: true
+                                    placeholderText: "16 ~ 256"
+                                    validator: IntValidator { bottom: 16; top: 256 }
+                                    onAccepted: { picturesPage.addIcoSize(text); text = "" }
+                                }
+                                PillButton { iconName: "plus"; text: (i18n.locale, i18n.tr("common.add")); onClicked: { picturesPage.addIcoSize(customIcoField.text); customIcoField.text = "" } }
+                            }
+                        }
+
+                        ColumnLayout {
+                            visible: (["webp", "jpg", "avif"].indexOf(picturesPage.currentFormat()) !== -1 && !(picturesPage.currentFormat() === "webp" && picturesPage.webpLossless))
+                                     || (picturesPage.currentFormat() === "jp2" && !picturesPage.jp2Lossless)
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.quality")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: Math.round(qualitySlider.value) + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { id: qualitySlider; Layout.fillWidth: true; from: 10; to: 100; stepSize: 1; value: 88 }
+                        }
+
+                        ColumnLayout {
+                            visible: picturesPage.currentFormat() !== "ico"
+                            Layout.fillWidth: true; spacing: 8
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.resize")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: (i18n.locale, i18n.tr("pictures.keepAspect")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppSwitch { checked: picturesPage.keepAspect; onToggled: picturesPage.keepAspect = checked }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 8
+                                AppTextField {
+                                    id: widthField; Layout.fillWidth: true; text: "0"; placeholderText: "宽"
+                                    validator: IntValidator { bottom: 0; top: 16384 }
+                                    onTextEdited: {
+                                        picturesPage.hasUnsavedChanges = true
+                                        picturesPage.userEditedExportSize = true
+                                        const bw = picturesPage.effectiveBaseWidth()
+                                        const bh = picturesPage.effectiveBaseHeight()
+                                        if (picturesPage.keepAspect && bw > 0 && bh > 0) {
+                                            const w = parseInt(text) || 0
+                                            heightField.text = w > 0 ? String(Math.round(w * bh / bw)) : "0"
+                                        }
+                                    }
+                                }
+                                Label { text: "×"; color: theme.mutedTextColor }
+                                AppTextField {
+                                    id: heightField; Layout.fillWidth: true; text: "0"; placeholderText: "高"
+                                    validator: IntValidator { bottom: 0; top: 16384 }
+                                    onTextEdited: {
+                                        picturesPage.hasUnsavedChanges = true
+                                        picturesPage.userEditedExportSize = true
+                                        const bw = picturesPage.effectiveBaseWidth()
+                                        const bh = picturesPage.effectiveBaseHeight()
+                                        if (picturesPage.keepAspect && bw > 0 && bh > 0) {
+                                            const h = parseInt(text) || 0
+                                            widthField.text = h > 0 ? String(Math.round(h * bw / bh)) : "0"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 5
+                            Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            AppComboBox { id: scaleAlgoBox; Layout.fillWidth: true; model: picturesPage.scaleAlgoOptions; textRole: "label" }
+                        }
+                    }
+
+                    // --- TAB 1: INDEPENDENT CROP (Separate from Matting!) ---
+                    ColumnLayout {
+                        visible: picturesPage.inspectorTab === 1
+                        opacity: visible ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                        spacing: 14
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.enableCrop")); color: theme.textColor; font.pixelSize: 13; font.weight: Font.Medium }
+                            AppSwitch {
+                                checked: picturesPage.cropEnabled
+                                onToggled: {
+                                    picturesPage.cropEnabled = checked
+                                    if (checked && picturesPage.cropW >= 0.99 && picturesPage.cropH >= 0.99) {
+                                        picturesPage.cropX = 0.1; picturesPage.cropY = 0.1; picturesPage.cropW = 0.8; picturesPage.cropH = 0.8
+                                    }
+                                    picturesPage.schedulePreview(true)
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            Label { text: (i18n.locale, i18n.tr("pictures.cropRatios")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 6
+                                PillButton { text: "不裁剪"; active: !picturesPage.cropEnabled; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(0) }
+                                PillButton { text: "1:1"; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(1.0) }
+                                PillButton { text: "16:9"; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(16.0 / 9.0) }
+                                PillButton { text: "4:3"; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(4.0 / 3.0) }
+                                PillButton { text: "3:2"; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(1.5) }
+                                PillButton { text: "9:16"; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(9.0 / 16.0) }
+                            }
+                        }
+
+                        Label {
+                            visible: picturesPage.cropEnabled && imageService.sourceWidth > 0
+                            text: (i18n.locale, i18n.tr("pictures.cropResult")) + ": "
+                                  + Math.round(picturesPage.cropW * imageService.sourceWidth) + " × "
+                                  + Math.round(picturesPage.cropH * imageService.sourceHeight) + " px"
+                            color: theme.accentTextColor
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: (i18n.locale, i18n.tr("pictures.cropTip"))
+                            color: theme.mutedTextColor
+                            font.pixelSize: 11
+                        }
+                    }
+
+                    // --- TAB 2: ROTATE, FLIP, ROUNDED CORNERS ---
+                    ColumnLayout {
+                        visible: picturesPage.inspectorTab === 2
+                        opacity: visible ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                        spacing: 14
+
+                        Flow {
+                            Layout.fillWidth: true; spacing: 6
+                            PillButton { iconName: "undo"; text: "-90°"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.rotateDeg = ((picturesPage.rotateDeg - 90 + 180) % 360 + 360) % 360 - 180; picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "redo"; text: "+90°"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.rotateDeg = ((picturesPage.rotateDeg + 90 + 180) % 360 + 360) % 360 - 180; picturesPage.schedulePreview(true) } }
+                            PillButton { text: "180°"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.rotateDeg = picturesPage.rotateDeg === 180 ? 0 : 180; picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "arrows-alt-h"; text: (i18n.locale, i18n.tr("pictures.flipH")); active: picturesPage.flipH; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.flipH = !picturesPage.flipH; picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "arrows-alt-v"; text: (i18n.locale, i18n.tr("pictures.flipV")); active: picturesPage.flipV; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.flipV = !picturesPage.flipV; picturesPage.schedulePreview(true) } }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.angle")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: Math.round(picturesPage.rotateDeg) + "°"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: -180; to: 180; stepSize: 1; value: picturesPage.rotateDeg; onMoved: { picturesPage.rotateDeg = value; picturesPage.schedulePreview(true) } }
+                        }
+
+                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.cornerRadius")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.cornerRadius + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 0; to: 50; stepSize: 1; value: picturesPage.cornerRadius; onMoved: { picturesPage.cornerRadius = Math.round(value); picturesPage.schedulePreview(true) } }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 6
+                                PillButton { text: (i18n.locale, i18n.tr("pictures.cornerNone")); active: picturesPage.cornerRadius === 0; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cornerRadius = 0; picturesPage.schedulePreview(true) } }
+                                PillButton { text: "12%"; active: picturesPage.cornerRadius === 12; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cornerRadius = 12; picturesPage.schedulePreview(true) } }
+                                PillButton { text: "24%"; active: picturesPage.cornerRadius === 24; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cornerRadius = 24; picturesPage.schedulePreview(true) } }
+                                PillButton { iconName: "circle"; text: (i18n.locale, i18n.tr("pictures.cornerCircle")); active: picturesPage.cornerRadius === 50; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cornerRadius = 50; picturesPage.schedulePreview(true) } }
+                            }
+                        }
+                    }
+
+                    // --- TAB 3: PPT-STYLE MATTING ---
+                    ColumnLayout {
+                        visible: picturesPage.inspectorTab === 3
+                        opacity: visible ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                        spacing: 12
+
+                        Flow {
+                            Layout.fillWidth: true; spacing: 6
+                            PillButton { text: (i18n.locale, i18n.tr("pictures.mattingOff")); active: picturesPage.mattingMode === "none"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "none"; picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "object-group"; text: (i18n.locale, i18n.tr("pictures.mattingPpt")); active: picturesPage.mattingMode === "ppt"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "ppt"; picturesPage.useRegionBox = true; picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "magic"; text: (i18n.locale, i18n.tr("pictures.mattingFlood")); active: picturesPage.mattingMode === "flood"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "flood"; picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "fill-drip"; text: (i18n.locale, i18n.tr("pictures.mattingGlobal")); active: picturesPage.mattingMode === "global"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "global"; picturesPage.schedulePreview(true) } }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.regionBox")); color: theme.textColor; font.pixelSize: 13 }
+                            AppSwitch { checked: picturesPage.useRegionBox; onToggled: { picturesPage.useRegionBox = checked; picturesPage.schedulePreview(true) } }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.pptOverlay")); color: theme.textColor; font.pixelSize: 13 }
+                            AppSwitch { checked: picturesPage.showPptOverlay; onToggled: { picturesPage.showPptOverlay = checked; picturesPage.schedulePreview(false) } }
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true; spacing: 6
+                            PillButton { iconName: "paint-brush"; text: (i18n.locale, i18n.tr("pictures.brushKeep")); active: picturesPage.canvasTool === "keepBrush"; horizontalPadding: 10; verticalPadding: 5; onClicked: picturesPage.canvasTool = (picturesPage.canvasTool === "keepBrush") ? "none" : "keepBrush" }
+                            PillButton { iconName: "eraser"; text: (i18n.locale, i18n.tr("pictures.brushRemove")); active: picturesPage.canvasTool === "removeBrush"; horizontalPadding: 10; verticalPadding: 5; onClicked: picturesPage.canvasTool = (picturesPage.canvasTool === "removeBrush") ? "none" : "removeBrush" }
+                            PillButton { iconName: "undo"; enabled: imageService.strokeCount > 0; text: (i18n.locale, i18n.tr("pictures.undoStroke")); horizontalPadding: 10; verticalPadding: 5; onClicked: { imageService.undoStroke(); picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "trash"; enabled: imageService.strokeCount > 0; text: (i18n.locale, i18n.tr("pictures.clearStrokes")); horizontalPadding: 10; verticalPadding: 5; onClicked: { imageService.clearStrokes(); picturesPage.schedulePreview(true) } }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.brushSize")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.brushSizePx + " px"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 6; to: 60; stepSize: 1; value: picturesPage.brushSizePx; onMoved: picturesPage.brushSizePx = Math.round(value) }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 8
+                            Label { text: (i18n.locale, i18n.tr("pictures.keyColor")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            Rectangle {
+                                Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
+                                color: picturesPage.keyColor; border.width: 1; border.color: theme.borderColor
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: { picturesPage.colorPickerTarget = "keyColor"; imgColorPicker.openWithColor(picturesPage.keyColor) }
+                                }
+                            }
+                            Item { Layout.fillWidth: true }
+                            PillButton { iconName: "eye-dropper"; text: (i18n.locale, i18n.tr("pictures.eyedropper")); active: picturesPage.canvasTool === "eyedropper"; horizontalPadding: 9; verticalPadding: 4; onClicked: picturesPage.canvasTool = (picturesPage.canvasTool === "eyedropper") ? "none" : "eyedropper" }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.tolerance")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.mattingTolerance; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: picturesPage.mattingTolerance; onMoved: { picturesPage.mattingTolerance = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.feather")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.mattingFeather; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 0; to: 40; stepSize: 1; value: picturesPage.mattingFeather; onMoved: { picturesPage.mattingFeather = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+                    }
+
+                    // --- TAB 4: DEDICATED FILTERS (with Custom ColorPickerPopup for Tint!) ---
+                    ColumnLayout {
+                        visible: picturesPage.inspectorTab === 4
+                        opacity: visible ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                        spacing: 14
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            Label { text: (i18n.locale, i18n.tr("pictures.filterPresets")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 6
+                                Repeater {
+                                    model: picturesPage.presetFilterList
+                                    delegate: PillButton {
+                                        text: modelData.label
+                                        active: picturesPage.filterPreset === modelData.id
+                                        horizontalPadding: 10; verticalPadding: 5
+                                        onClicked: { picturesPage.filterPreset = modelData.id; picturesPage.schedulePreview(true) }
+                                    }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.blur")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.blurRadius; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 0; to: 20; stepSize: 1; value: picturesPage.blurRadius; onMoved: { picturesPage.blurRadius = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.sharpen")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.sharpen + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: picturesPage.sharpen; onMoved: { picturesPage.sharpen = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Label { text: (i18n.locale, i18n.tr("pictures.tint")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Rectangle {
+                                    Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 7
+                                    color: picturesPage.tintColor
+                                    border.width: 1; border.color: theme.borderColor
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: { picturesPage.colorPickerTarget = "tint"; imgColorPicker.openWithColor(picturesPage.tintColor) }
+                                    }
+                                }
+                                PillButton {
+                                    iconName: "palette"
+                                    text: (i18n.locale, i18n.tr("common.customColor"))
+                                    verticalPadding: 4; horizontalPadding: 9
+                                    onClicked: { picturesPage.colorPickerTarget = "tint"; imgColorPicker.openWithColor(picturesPage.tintColor) }
+                                }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.tintStrength + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: picturesPage.tintStrength; onMoved: { picturesPage.tintStrength = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.vignette")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.vignette + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: picturesPage.vignette; onMoved: { picturesPage.vignette = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+                    }
+
+                    // --- TAB 5: COLOR ADJUSTMENTS ---
+                    ColumnLayout {
+                        visible: picturesPage.inspectorTab === 5
+                        opacity: visible ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
+                        spacing: 14
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.brightness")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.brightness; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: picturesPage.brightness; onMoved: { picturesPage.brightness = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.contrast")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.contrast; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: picturesPage.contrast; onMoved: { picturesPage.contrast = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.saturation")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.saturation; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: picturesPage.saturation; onMoved: { picturesPage.saturation = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.hue")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.hueShift + "°"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: -180; to: 180; stepSize: 1; value: picturesPage.hueShift; onMoved: { picturesPage.hueShift = Math.round(value); picturesPage.schedulePreview(true) } }
+                        }
+                    }
+
+                    Item { Layout.preferredHeight: 10 }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+            // Pinned Export Footer
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: 14
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 6
+                    AppTextField {
+                        Layout.fillWidth: true
+                        text: picturesPage.outputPath
+                        placeholderText: (i18n.locale, i18n.tr("convert.outputPlaceholder"))
+                        onTextEdited: picturesPage.outputPath = text
+                    }
+                    PillButton {
+                        iconName: "folder-open"; horizontalPadding: 10
+                        onClicked: {
+                            const folder = sysfetch.openFolder("*", (i18n.locale, i18n.tr("convert.selectOutputDir")))
+                            if (folder && folder.length > 0 && picturesPage.inputPath.length > 0) {
+                                picturesPage.outputPath = sysfetch.joinPath(folder, sysfetch.baseName(picturesPage.inputPath) + "_edited." + picturesPage.currentFormat())
+                            }
+                        }
+                    }
+                }
+
+                RowLayout {
+                    visible: picturesPage.lastExportedPath.length > 0 && sysfetch.pathExists(picturesPage.lastExportedPath)
+                    Layout.fillWidth: true; spacing: 6
+                    PillButton { Layout.fillWidth: true; verticalPadding: 5; iconName: "external-link-alt"; text: (i18n.locale, i18n.tr("common.openFile")); onClicked: sysfetch.openInDefaultApp(picturesPage.lastExportedPath) }
+                    PillButton { Layout.fillWidth: true; verticalPadding: 5; iconName: "folder-open"; text: (i18n.locale, i18n.tr("common.revealFile")); onClicked: sysfetch.revealInFileManager(picturesPage.lastExportedPath) }
+                }
+
+                PillButton {
+                    Layout.fillWidth: true
+                    primary: true
+                    enabled: picturesPage.inputPath.length > 0 && picturesPage.outputPath.length > 0
+                    iconName: picturesPage.currentFormat() === "ico" ? "icons" : "save"
+                    text: picturesPage.currentFormat() === "ico"
+                          ? (i18n.locale, i18n.tr("pictures.exportIco"))
+                          : (i18n.locale, i18n.tr("pictures.export"))
+                    onClicked: {
+                        taskQueue.enqueueImageTask(
+                            sysfetch.fileName(picturesPage.inputPath) + " → " + picturesPage.currentFormat().toUpperCase(),
+                            picturesPage.inputPath,
+                            picturesPage.outputPath,
+                            picturesPage.buildOptions()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
