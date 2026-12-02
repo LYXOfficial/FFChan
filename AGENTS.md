@@ -121,16 +121,17 @@ make check         # lint + test
   - `tests/fixtures/generate_fixtures.sh`：用 lavfi 本地生成 sample_h264/hevc/mpeg2/wmv/vp9、10-bit、yuv444、旋转元数据、音频、GIF/WebP、文档等素材。
   - `tests/support/ffchan_test.h`：`fixturePath` / `runProcess` / `probeJson` / `generateTestClip` 等公共辅助。
 - **构建产物**：`build-tests/`（Debug、ccache、离线复用 `build/_deps/qtawesome-src`）。并发构建请用 `tools/test/build_tests.sh`（内部 `flock`），单测运行可用 `tools/test/run_test.sh <正则>`。
-- **CMake 开关**：`-DFFCHAN_BUILD_TESTS=ON`（测试树）、`-DFFCHAN_STRICT_WARNINGS=ON`（`-Wall -Wextra -Wpedantic`）。应用代码已拆成 `ffchan_core` 静态库（除 `main.cpp` 外的全部组件），可执行文件与所有测试链接同一份代码；测试目标由 `tests/CMakeLists.txt` 的 glob 自动发现。
-- **当前基线**：修复前 `make test` 会因 `.agents/ISSUES.md` 中登记的缺陷而失败（这是有意保留的红色基线）；`make lint` 也会因 3 个编译告警 + 16 个 clang-tidy 告警失败。修复完成后应达到 `make test` / `make lint` 全绿。
+- **CMake 开关**：`-DFFCHAN_BUILD_TESTS=ON`（测试树）、`-DFFCHAN_STRICT_WARNINGS=ON`（`-Wall -Wextra -Wpedantic`）、`-DFFCHAN_BUNDLE_YAMLCPP=ON/OFF`（默认 ON：静态构建 yaml-cpp，保证 Linux 便携包不依赖发行版 libyaml-cpp soname；OFF 用系统包）。应用代码已拆成 `ffchan_core` 静态库（除 `main.cpp` 外的全部组件），可执行文件与所有测试链接同一份代码；测试目标由 `tests/CMakeLists.txt` 的 glob 自动发现。
+- **当前基线（7d89ffa）**：第一轮 `.agents/ISSUES.md` 已全部修复，基线 10/10 测试 + lint 7/7 全绿。第二轮 `tst_round2_features` 因 `.agents/ISSUES_ROUND2.md` 中 2 个真实缺陷（反向预览、1×1 GIF）保持失败，修复后应变绿；新增 feature/回归用例请放 `tests/unit/tst_*.cpp`。
 - **lint 组成**（`tools/lint/run_lint.py`，详见 `.clang-tidy`）：
   - `qmllint` + `qmlformat` 解析全部 QML；`i18n` 校验 en/zh_CN 键集合、动态前缀与 QML 引用；`qml.qrc` 资源覆盖；shell `bash -n`。
   - C++：基于 `compile_commands.json` 的 `g++ -Wall -Wextra -Wpedantic -fsyntax-only` 告警 + `clang-tidy`（bugprone/clang-analyzer/performance）。`clang-format` 漂移仅报告，`--strict-format` 才阻断。
 - **注意事项**：
+  - **测试绝不能从真实扬声器发声**：GUI/手动/音频相关测试必须先 `source tests/support/quiet-audio.env`（ctest 已自动注入 `PULSE_SERVER`/`PIPEWIRE_REMOTE`/`ALSA_CONFIG_PATH`，已验证 Qt 默认音频设备为 null）。
   - 全局 shell 可能预设 `QT_QPA_PLATFORM=wayland`；ctest 已为测试设置 `offscreen` + `QT_QUICK_BACKEND=software` + `QT_FORCE_STDERR_LOGGING=1`。直接运行测试二进制时请显式覆盖。
   - GUI 手动/截图测试必须使用**自建 Xvfb**（如 `Xvfb :97 -screen 0 1600x1000x24`，`DISPLAY=:97 QT_QPA_PLATFORM=xcb`）；同时清空 `DBUS_SESSION_BUS_ADDRESS`、`WAYLAND_DISPLAY`、`XDG_CURRENT_DESKTOP` 并设 `QT_QPA_PLATFORMTHEME=none`，否则 `QFileDialog` 会经 xdg-desktop-portal 弹到用户真实桌面。
   - 视频预览需要 OpenGL/RHI，`QT_QUICK_BACKEND=software` 下 `VideoOutput` 会一直黑屏，只能用于无视频的 QML 冒烟/截图。
-  - CI：`.github/workflows/ci.yml`（Linux 测试 + lint，Windows 构建 + unit）。测试失败/告警的修复记录统一写到 `.agents/`（见 `.agents/ISSUES.md`）。
+  - CI：`.github/workflows/ci.yml`（Linux 测试 + lint，Windows 构建 + unit）。测试失败/告警的修复记录统一写到 `.agents/`（见 `.agents/ISSUES.md`、`.agents/ISSUES_ROUND2.md`；方法论见 `.agents/TEST_METHODOLOGY.md`）。
 
 ---
 
@@ -142,6 +143,12 @@ make check         # lint + test
 - **实时混音试听**：当 5 段 EQ、多级 `aecho` 混响、压缩器、限制器、响度标准化开启并播放时，静音 `mediaPlayer.audioOutput`，由 `AudioPreviewEngine` 拉起 `ffmpeg -re -ss <pos> -i <input> -vn -af <filters> -f s16le -ar 48000 -ac 2 pipe:1` 直输 `QAudioSink`，画面与完整时间轴完全不中断。
 - **小众格式兼容预览**：`FFmpegService::needsCompatProxy()` 识别 Qt `MediaPlayer` 易失败的冷门容器/编码/像素格式（如 `.rmvb`、`.mxf`、`.vob`、`.ts`、`.wmv`、`.flv`、`.wv`、`.ape`、`.dts`、`.ac3`、10-bit / `yuv444` 等），先在 `<120ms` 内抽首帧展示，同时后台生成可定位代理（已是 H.264/yuv420p 时直接 `-c:v copy` 快速重封装，否则 `ultrafast` 960p 转码）。`MediaPlayer.onErrorOccurred` 与 2.2 秒无帧超时也会自动触发该回退。最终导出始终直读原始 `inputPath`。
 - **原视频切换**：`showOriginalVideo` 一键临时旁路全部画面特效、旋转翻转、裁剪遮罩与实时混音，不做分屏对照。
+
+### FFmpeg 路径解析（内置优先）
+- 查找顺序：`<app-dir>/ffmpeg/`（或 `<app-dir>` / `bin/`）的内置 `ffmpeg(.exe)` → 设置里的 `ffmpeg-path` → 系统 `PATH`。
+- 默认 `ffmpeg/use-bundled=true`；设置页可关闭“优先使用内置 FFmpeg”。手动选择路径会自动关闭该开关。
+- Windows nightly 会打包固定版本的 BtbN FFmpeg n8.1.3 GPL shared（`ffmpeg/` 子目录，含 DLL 与许可证）；见 `packaging/FFMPEG_BUNDLE.md`。
+- 内置 FFmpeg 是独立进程，不链接进 MIT 的 FFChan；分发时须遵守 GPL 并提供对应源码。
 
 ### 硬件加速（`FFmpegService.cpp`）
 - 硬件加速 API 仅在**设置页**（`SettingsPage.qml`）选择，转码页（`ConvertPage.qml`）只保留单一开关并展示实际解析到的硬编器名称。

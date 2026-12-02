@@ -22,6 +22,8 @@ set(FFCHAN_CORE_SOURCES
   services/FFmpegService.h
   services/ImageService.cpp
   services/ImageService.h
+  services/LinuxFFmpegSetup.cpp
+  services/LinuxFFmpegSetup.h
 )
 
 # Reusable static library with every application component except main().

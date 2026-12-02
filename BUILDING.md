@@ -13,8 +13,9 @@
 - **Qt 6**（推荐 6.8+）：
   - 必需模块：`Qt6Quick`、`Qt6QuickControls2`、`Qt6Qml`、`Qt6Widgets`、`Qt6Multimedia`、`Qt6ShaderTools`（提供 `qsb` 着色器编译器）
   - 可选模块：`Qt6Pdf`（启用内置 PDF 渲染/转图；缺失时自动降级跳过）
-- **C++ 依赖**：`zlib`、`yaml-cpp`（优先使用系统库，找不到时由 CMake `FetchContent` 自动拉取）、`QtAwesome`（自动拉取）
-- **运行时外部工具**：系统 PATH 中有 `ffmpeg` 与 `ffprobe`（也可在程序设置页手动指定路径）；办公文档高级转换可选安装 `libreoffice` 或 `pandoc`
+- **FFmpeg 运行时**：Windows nightly 默认在 `ffmpeg/` 子目录打包固定版本（n8.1.3 GPL shared），程序优先使用它；也可在设置中改用系统 FFmpeg。见 `packaging/FFMPEG_BUNDLE.md`。
+- **C++ 依赖**：`zlib`（优先系统库）、`yaml-cpp`（默认由 CMake `FetchContent` 静态构建，保证便携包不绑定发行版 soname；`-DFFCHAN_BUNDLE_YAMLCPP=OFF` 可改用系统包）、`QtAwesome`（自动拉取）
+- **运行时外部工具**：系统 PATH 中有 `ffmpeg` 与 `ffprobe`（也可在程序设置页手动指定路径）；办公文档高级转换可选安装 `libreoffice` 或 `pandoc`；PDF 文本抽取可选 `poppler-utils`（`pdftotext`），JPEG 4:4:4 渐进式可选 `libjpeg-turbo-progs`（`jpegtran`）。
 
 ---
 
@@ -92,7 +93,7 @@ make check         # lint + test
 
 - 测试目标由 `tests/CMakeLists.txt` 自动发现；`build-tests/` 与主 `build/` 互相独立，可用 `TEST_BUILD_DIR` 覆盖。
 - `tests/e2e/*.sh` 仅 Linux 启用；Windows 可用 `nmake -f Makefile.win test` 运行 unit（`-LE e2e`）。
-- 离线环境会复用 `build/_deps/qtawesome-src`，无需重新下载 QtAwesome。
+- 离线环境会复用 `build/_deps/` 下的 yaml-cpp / QtAwesome 源码缓存；干净离线构建可加 `-DFFCHAN_BUNDLE_YAMLCPP=OFF` 使用系统 yaml-cpp。
 
 ---
 

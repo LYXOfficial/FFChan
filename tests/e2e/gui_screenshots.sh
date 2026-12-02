@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+
+# Keep all automated GUI audio silent (never touch the real speakers).
+source "$(cd "$(dirname "$0")/.." && pwd)/support/quiet-audio.env"
 # GUI screenshot harness for FFChan.
 #
 # Boots the real application inside a private Xvfb display owned by this

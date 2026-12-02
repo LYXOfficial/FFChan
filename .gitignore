@@ -9,3 +9,8 @@ tests/fixtures/media
 core.*
 __pycache__/
 *.pyc
+history.json
+
+# Test screenshots are local artifacts, not repository content
+.agents/screenshots/
+.agents/screenshots-round2/

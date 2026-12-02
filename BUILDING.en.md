@@ -13,8 +13,9 @@ This guide covers building FFChan from source on Linux (x64 / ARM64) and Windows
 - **Qt 6** (6.8+ recommended):
   - Required modules: `Qt6Quick`, `Qt6QuickControls2`, `Qt6Qml`, `Qt6Widgets`, `Qt6Multimedia`, `Qt6ShaderTools` (provides `qsb`)
   - Optional module: `Qt6Pdf` (enables built-in PDF rendering/image export; skipped cleanly if absent)
-- **C++ Libraries**: `zlib`, `yaml-cpp` (system packages preferred; automatically fetched via CMake `FetchContent` if not found), `QtAwesome` (fetched via `FetchContent`)
-- **Runtime Tools**: `ffmpeg` and `ffprobe` in `PATH` (or set manually in Settings); optional `libreoffice` / `pandoc` for extended document conversion
+- **FFmpeg runtime**: Windows nightlies bundle a pinned FFmpeg (n8.1.3 GPL shared) under `ffmpeg/` and prefer it; Settings can use a system FFmpeg instead. See `packaging/FFMPEG_BUNDLE.md`.
+- **C++ Libraries**: `zlib` (system preferred), `yaml-cpp` (statically built via `FetchContent` by default so portable packages do not depend on the distro soname; `-DFFCHAN_BUNDLE_YAMLCPP=OFF` uses the system package), `QtAwesome` (fetched via `FetchContent`)
+- **Runtime Tools**: `ffmpeg` and `ffprobe` in `PATH` (or set manually in Settings); optional `libreoffice` / `pandoc` for extended document conversion; optional `poppler-utils` (`pdftotext`) for PDF text extraction and `libjpeg-turbo-progs` (`jpegtran`) for 4:4:4 progressive JPEG
 
 ---
 
@@ -95,7 +96,7 @@ make check         # lint + test
   independent from the main `build/` tree (`TEST_BUILD_DIR` overrides it).
 - `tests/e2e/*.sh` runs on Linux only; on Windows use `nmake -f Makefile.win test`
   for unit tests (`-LE e2e`).
-- Offline builds reuse `build/_deps/qtawesome-src`.
+- Offline builds reuse the `build/_deps/` yaml-cpp / QtAwesome source caches; for clean offline builds use `-DFFCHAN_BUNDLE_YAMLCPP=OFF` with a system yaml-cpp.
 
 ---
 

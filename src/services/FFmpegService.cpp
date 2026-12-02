@@ -2,13 +2,16 @@
 #include "services/AudioPreviewEngine.h"
 #include "app/Settings.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QtMath>
 
 #if defined(Q_OS_WIN)
@@ -81,13 +84,53 @@ void FFmpegService::cleanupTempFiles() {
   m_tempFiles = remaining;
 }
 
+QString FFmpegService::bundledFfmpegPath() const {
+#if defined(Q_OS_WIN)
+  const QString ffName = QStringLiteral("ffmpeg.exe");
+#else
+  const QString ffName = QStringLiteral("ffmpeg");
+#endif
+  const QString appDir = QCoreApplication::applicationDirPath();
+  const QStringList dirs{
+      QDir(appDir).filePath(QStringLiteral("ffmpeg")),
+      appDir,
+      QDir(appDir).filePath(QStringLiteral("bin")),
+      QDir(appDir).filePath(QStringLiteral("ffmpeg/bin")),
+  };
+  for (const QString &dir : dirs) {
+    const QString candidate = QDir(dir).filePath(ffName);
+    const QFileInfo fi(candidate);
+    if (fi.exists() && fi.isFile() &&
+#if defined(Q_OS_WIN)
+        true
+#else
+        fi.isExecutable()
+#endif
+    ) {
+      return fi.absoluteFilePath();
+    }
+  }
+  return QString();
+}
+
 QString FFmpegService::ffmpegPath() const {
-  QString path = getSetting("ffmpeg-path");
-  return path.isEmpty() ? QStringLiteral("ffmpeg") : path;
+  // 1) Prefer the FFmpeg shipped with the app unless the user explicitly
+  //    disabled it (ffmpeg/use-bundled=false) or wants a custom path.
+  if (getSetting(QStringLiteral("ffmpeg/use-bundled"), QStringLiteral("true")) !=
+      QStringLiteral("false")) {
+    QString bundled = bundledFfmpegPath();
+    if (!bundled.isEmpty()) return bundled;
+  }
+  // 2) User-configured path, 3) system PATH.
+  QString configured = getSetting(QStringLiteral("ffmpeg-path"));
+  if (!configured.isEmpty()) return configured;
+  const QString found = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+  return found.isEmpty() ? QStringLiteral("ffmpeg") : found;
 }
 
 QString FFmpegService::ffprobePath() const {
-  QFileInfo ffInfo(ffmpegPath());
+  const QString ff = ffmpegPath();
+  QFileInfo ffInfo(ff);
   if (ffInfo.isAbsolute()) {
     QString suffix = ffInfo.suffix();
     QString probeName = suffix.isEmpty()
@@ -98,7 +141,19 @@ QString FFmpegService::ffprobePath() const {
       return candidate;
     }
   }
-  return QStringLiteral("ffprobe");
+  // Bundled apps always ship ffprobe next to ffmpeg; use it even if the
+  // configured path above is a bare command name.
+  const QString bundled = bundledFfmpegPath();
+  if (!bundled.isEmpty()) {
+    const QFileInfo bi(bundled);
+    const QString probeName = bi.suffix().isEmpty()
+                                  ? QStringLiteral("ffprobe")
+                                  : QStringLiteral("ffprobe.%1").arg(bi.suffix());
+    const QString candidate = bi.dir().filePath(probeName);
+    if (QFileInfo::exists(candidate)) return candidate;
+  }
+  const QString found = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
+  return found.isEmpty() ? QStringLiteral("ffprobe") : found;
 }
 
 void FFmpegService::refreshVersion() {
@@ -245,9 +300,9 @@ void FFmpegService::refreshVersion() {
     apis << QStringLiteral("qsv");
     candidates << QStringLiteral("h264_qsv") << QStringLiteral("hevc_qsv") << QStringLiteral("av1_qsv") << QStringLiteral("vp9_qsv");
   }
-  if (hwaccelsOut.contains(QStringLiteral("vulkan"))) {
-    apis << QStringLiteral("vulkan");
-  }
+  // NOTE: Vulkan Video is decode-only in practice; there is no verified
+  // Vulkan encoder here. Exposing it in the hardware-encode API list made the
+  // UI claim hardware encoding while silently falling back to CPU.
 #endif
 
   QStringList detected;
@@ -287,7 +342,6 @@ QVariantList FFmpegService::hwAccelModes() const {
     else if (api == "cuda") list << makeOption("cuda", "NVIDIA CUDA / NVENC");
     else if (api == "qsv") list << makeOption("qsv", "Intel QuickSync · QSV");
     else if (api == "d3d11va") list << makeOption("d3d11va", "Direct3D 11 · Windows");
-    else if (api == "vulkan") list << makeOption("vulkan", "Vulkan Video");
     else if (api == "videotoolbox") list << makeOption("videotoolbox", "Apple VideoToolbox");
   }
   return list;
@@ -839,9 +893,9 @@ QStringList FFmpegService::buildVideoFilters(const QVariantMap &opts,
   if (opts.value("flipH", false).toBool()) vfilters << QStringLiteral("hflip");
   if (opts.value("flipV", false).toBool()) vfilters << QStringLiteral("vflip");
 
-  // 3. Scale + Aspect Ratio Fit Mode (in preview cap at 640px wide & force even dimensions for x264/yuv420p!)
+  // 3. Scale + Aspect Ratio Fit Mode (in preview cap at 640px wide & force even dimensions >= 2 for x264/yuv420p!)
   if (forPreview) {
-    vfilters << QStringLiteral("scale='min(640,trunc(iw/2)*2)':-2:flags=bilinear");
+    vfilters << QStringLiteral("scale='max(2,min(640,trunc(iw/2)*2))':-2:flags=bilinear");
   } else {
     const int w = opts.value("width", 0).toInt();
     const int h = opts.value("height", 0).toInt();
@@ -903,10 +957,18 @@ QStringList FFmpegService::buildVideoFilters(const QVariantMap &opts,
   }
 
   if (opts.value("reverseVideo", false).toBool()) {
-    const double startTime = qMax(0.0, opts.value("startTime", 0.0).toDouble());
-    const double endTime = opts.value("endTime", 0.0).toDouble();
-    if (!forPreview && endTime > startTime && endTime > 0.0) {
-      vfilters << QStringLiteral("trim=duration=%1").arg(endTime - startTime, 0, 'f', 3)
+    double trimDur = 0.0;
+    if (forPreview) {
+      trimDur = qBound(1.0, opts.value("previewDurationSec", 8.0).toDouble(), 15.0);
+    } else {
+      const double startTime = qMax(0.0, opts.value("startTime", 0.0).toDouble());
+      const double endTime = opts.value("endTime", 0.0).toDouble();
+      if (endTime > startTime && endTime > 0.0) {
+        trimDur = endTime - startTime;
+      }
+    }
+    if (trimDur > 0.0) {
+      vfilters << QStringLiteral("trim=duration=%1").arg(trimDur, 0, 'f', 3)
                << QStringLiteral("setpts=PTS-STARTPTS");
     }
     vfilters << QStringLiteral("reverse");
@@ -1015,10 +1077,18 @@ QStringList FFmpegService::buildAudioFilters(const QVariantMap &opts, bool forPr
 
   // 7. Reverse Audio
   if (opts.value("reverseAudio", false).toBool()) {
-    const double startTime = qMax(0.0, opts.value("startTime", 0.0).toDouble());
-    const double endTime = opts.value("endTime", 0.0).toDouble();
-    if (!forPreview && endTime > startTime && endTime > 0.0) {
-      afilters << QStringLiteral("atrim=duration=%1").arg(endTime - startTime, 0, 'f', 3)
+    double trimDur = 0.0;
+    if (forPreview) {
+      trimDur = qBound(1.0, opts.value("previewDurationSec", 8.0).toDouble(), 15.0);
+    } else {
+      const double startTime = qMax(0.0, opts.value("startTime", 0.0).toDouble());
+      const double endTime = opts.value("endTime", 0.0).toDouble();
+      if (endTime > startTime && endTime > 0.0) {
+        trimDur = endTime - startTime;
+      }
+    }
+    if (trimDur > 0.0) {
+      afilters << QStringLiteral("atrim=duration=%1").arg(trimDur, 0, 'f', 3)
                << QStringLiteral("asetpts=PTS-STARTPTS");
     }
     afilters << QStringLiteral("areverse");
@@ -1043,6 +1113,9 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
 
   const bool useHwAccel = opts.value("useHwAccel", false).toBool() && keepVideo && rawVideoCodec != "copy";
 
+  const bool isGifInput =
+      QFileInfo(inputPath).suffix().compare(QStringLiteral("gif"), Qt::CaseInsensitive) == 0;
+
   // Automatically resolve hardware encoder from the API configured in Settings!
   const QString hwApi = useHwAccel ? activeHwApi() : QString();
   QString videoCodec = useHwAccel ? resolveHwEncoder(rawVideoCodec, hwApi) : rawVideoCodec;
@@ -1050,8 +1123,8 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
   bool vaapiSmallFallback = false;
 
   // VA-API hardware encoders require minimum dimensions of 128x128; fall back
-  // to software when explicit target/crop dimensions are below 128.
-  if (usingVaapiEnc && useHwAccel && rawVideoCodec != videoCodec) {
+  // to software when explicit target/crop dimensions or GIF source dimensions are below 128.
+  if (usingVaapiEnc) {
     const int targetW = opts.value("width", 0).toInt();
     const int targetH = opts.value("height", 0).toInt();
     const int cropW = opts.value("cropW", 0).toInt();
@@ -1059,8 +1132,25 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
     const bool smallScale = (targetW > 0 && targetW < 128) || (targetH > 0 && targetH < 128);
     const bool smallCrop = (targetW <= 0 && targetH <= 0 && cropW > 0 && cropH > 0 &&
                             (cropW < 128 || cropH < 128));
-    if (smallScale || smallCrop) {
-      videoCodec = rawVideoCodec;
+    bool smallGifSource = false;
+    if (isGifInput && targetW <= 0 && targetH <= 0 && cropW <= 0 && cropH <= 0) {
+      const QSize gifSize = QImageReader(inputPath).size();
+      if (gifSize.isValid() && (gifSize.width() < 128 || gifSize.height() < 128)) {
+        smallGifSource = true;
+      }
+    }
+    if (smallScale || smallCrop || smallGifSource) {
+      if (rawVideoCodec != videoCodec) {
+        videoCodec = rawVideoCodec;
+      } else if (videoCodec == "hevc_vaapi") {
+        videoCodec = QStringLiteral("libx265");
+      } else if (videoCodec == "av1_vaapi") {
+        videoCodec = QStringLiteral("libsvtav1");
+      } else if (videoCodec == "vp9_vaapi") {
+        videoCodec = QStringLiteral("libvpx-vp9");
+      } else {
+        videoCodec = QStringLiteral("libx264");
+      }
       usingVaapiEnc = false;
       vaapiSmallFallback = true;
     }
@@ -1085,8 +1175,6 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
     }
   }
 
-  const bool isGifInput =
-      QFileInfo(inputPath).suffix().compare(QStringLiteral("gif"), Qt::CaseInsensitive) == 0;
   const bool hasTrimDur = (endTime > startTime && endTime > 0.0);
   const int loopCount = qBound(1, opts.value("loopCount", 1).toInt(), 100);
 
@@ -1196,7 +1284,7 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
                             (targetW <= 0 && targetH <= 0 &&
                              ((cropW > 0 && (cropW % 2) != 0) || (cropH > 0 && (cropH % 2) != 0)));
         if (oddDim || (isGifInput && targetW <= 0 && targetH <= 0)) {
-          vfilters << QStringLiteral("scale=trunc(iw/2)*2:trunc(ih/2)*2");
+          vfilters << QStringLiteral("scale='max(2,trunc(iw/2)*2)':'max(2,trunc(ih/2)*2)'");
         }
       }
       if (!vfilters.isEmpty()) {
@@ -1453,7 +1541,7 @@ void FFmpegService::prepareCompatProxy(const QString &filePath, const QVariantMa
            << QStringLiteral("-preset") << QStringLiteral("ultrafast")
            << QStringLiteral("-crf") << QStringLiteral("26")
            << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p")
-           << QStringLiteral("-vf") << QStringLiteral("scale='min(960,trunc(iw/2)*2)':-2:flags=bilinear");
+           << QStringLiteral("-vf") << QStringLiteral("scale='max(2,min(960,trunc(iw/2)*2))':-2:flags=bilinear");
     }
   } else {
     args << QStringLiteral("-vn");

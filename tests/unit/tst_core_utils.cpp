@@ -183,18 +183,24 @@ void TestCoreUtils::zipMini_rejectsGarbage() {
 
 void TestCoreUtils::sysfetch_pathHelpers() {
   Sysfetch sys;
-  const QString path = QStringLiteral("/tmp/ffchan dir/clip.final.mp4");
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  // Use a real temp directory so the test is valid on Linux, Windows and macOS
+  // (the previous hard-coded /tmp/... expectations only worked on POSIX).
+  const QString path = QDir(dir.path()).filePath(QStringLiteral("ffchan dir/clip.final.mp4"));
+  const auto norm = [](const QString &p) { return QDir::fromNativeSeparators(p); };
+
   QCOMPARE(sys.fileName(path), QStringLiteral("clip.final.mp4"));
   QCOMPARE(sys.baseName(path), QStringLiteral("clip.final"));
-  QCOMPARE(sys.dirPath(path), QStringLiteral("/tmp/ffchan dir"));
+  QCOMPARE(sys.dirPath(path), norm(QFileInfo(path).absolutePath()));
   QCOMPARE(sys.fileExtension(path), QStringLiteral("mp4"));
-  QCOMPARE(sys.joinPath(QStringLiteral("/tmp"), QStringLiteral("a.mp4")),
-           QStringLiteral("/tmp/a.mp4"));
-  QVERIFY(sys.pathExists(FFChanTest::sourceDir()));
-  QVERIFY(!sys.pathExists(QStringLiteral("/definitely/not/here")));
+  QCOMPARE(sys.joinPath(dir.path(), QStringLiteral("a.mp4")),
+           norm(QDir(dir.path()).filePath(QStringLiteral("a.mp4"))));
+  QVERIFY(sys.pathExists(dir.path()));
+  QVERIFY(!sys.pathExists(QDir(dir.path()).filePath(QStringLiteral("missing.txt"))));
 
-  QCOMPARE(sys.urlToLocalPath(QUrl::fromLocalFile(path)), path);
-  QCOMPARE(sys.localPathToUrl(path).toLocalFile(), path);
+  QCOMPARE(sys.urlToLocalPath(QUrl::fromLocalFile(path)), norm(path));
+  QCOMPARE(norm(sys.localPathToUrl(path).toLocalFile()), norm(path));
 }
 
 QTEST_MAIN(TestCoreUtils)

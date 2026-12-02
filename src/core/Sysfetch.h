@@ -26,6 +26,7 @@ public:
   Q_INVOKABLE QString openFolder(const QString &filter) const;
   Q_INVOKABLE QString openFolder(const QString &filter, const QString &title) const;
   Q_INVOKABLE QString openFolder(const QString &filter, const QString &title, const QString &defaultPath) const;
+  Q_INVOKABLE QString saveFile(const QString &filter, const QString &title, const QString &defaultPath = QString()) const;
 
   // Cross-platform (Linux / Windows / macOS) path & shell integration helpers
   Q_INVOKABLE QString urlToLocalPath(const QUrl &url) const;

@@ -23,6 +23,9 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QImageWriter>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMap>
 #include <QPainter>
 #include <QProcess>
@@ -69,6 +72,16 @@ QImage readImageFile(const QString &path, QString *error = nullptr) {
   QImage img = reader.read();
   if (img.isNull() && error) *error = reader.errorString();
   return img;
+}
+
+QSize ffprobeImageSize(const QString &path) {
+  const QByteArray json = FFChanTest::probeJson(path);
+  const QJsonDocument doc = QJsonDocument::fromJson(json);
+  const QJsonArray streams = doc.object().value(QStringLiteral("streams")).toArray();
+  if (streams.isEmpty()) return {};
+  const QJsonObject s = streams.first().toObject();
+  return QSize(s.value(QStringLiteral("width")).toInt(),
+               s.value(QStringLiteral("height")).toInt());
 }
 
 bool ffmpegHasEncoder(const QString &name) {
@@ -989,10 +1002,16 @@ void TestImageExtreme::qualityExtremes() {
                                 .arg(speed)
                                 .arg(svc.lastMessage())));
     QVERIFY(elapsed < kExtremeExportBudgetMs);
+    // Qt < 6.12 official builds do not ship the AVIF image plugin. The export
+    // itself is produced by FFmpeg, so validate it with ffprobe instead of
+    // failing merely because the test host cannot read AVIF through Qt.
     const QImage img = readImageFile(out);
-    QVERIFY2(!img.isNull(), qPrintable(QStringLiteral("avifSpeed=%1 输出无法读取").arg(speed)));
-    QCOMPARE(img.size(), QSize(32, 24));
-    qInfo() << "avif speed" << speed << "elapsedMs=" << elapsed;
+    const QSize size = img.isNull() ? ffprobeImageSize(out) : img.size();
+    QVERIFY2(size.isValid(), qPrintable(QStringLiteral("avifSpeed=%1 输出无法读取（Qt/ffprobe 均失败）")
+                                            .arg(speed)));
+    QCOMPARE(size, QSize(32, 24));
+    qInfo() << "avif speed" << speed << "elapsedMs=" << elapsed
+            << "validatedBy=" << (img.isNull() ? "ffprobe" : "Qt");
   }
 }
 

@@ -20,6 +20,7 @@
 #include <QTemporaryFile>
 #include <QTextDocument>
 #include <QTextStream>
+#include <QUrl>
 #include <QXmlStreamReader>
 #include <QtMath>
 #include <algorithm>
@@ -513,6 +514,370 @@ bool writeMinimalXlsx(const QString &outPath, const QList<QStringList> &rows) {
   return ZipMini::writeAllEntries(outPath, files);
 }
 
+QString stripLatexMathExpr(const QString &expr) {
+  QString s = expr;
+  static const QRegularExpression fracRe(QStringLiteral("\\\\d?frac\\{([^{}]*)\\}\\{([^{}]*)\\}"));
+  for (int pass = 0; pass < 3; ++pass) {
+    const QString prev = s;
+    s.replace(fracRe, QStringLiteral("(\\1)/(\\2)"));
+    if (s == prev) break;
+  }
+  static const QRegularExpression sqrtRe(QStringLiteral("\\\\sqrt(?:\\[[^\\]]*\\])?\\{([^{}]*)\\}"));
+  s.replace(sqrtRe, QStringLiteral("sqrt(\\1)"));
+
+  // Common math operators/symbols to readable Unicode
+  s.replace(QStringLiteral("\\times"), QStringLiteral("×"));
+  s.replace(QStringLiteral("\\cdot"), QStringLiteral("·"));
+  s.replace(QStringLiteral("\\pm"), QStringLiteral("±"));
+  s.replace(QStringLiteral("\\leq"), QStringLiteral("≤"));
+  s.replace(QStringLiteral("\\le "), QStringLiteral("≤ "));
+  s.replace(QStringLiteral("\\geq"), QStringLiteral("≥"));
+  s.replace(QStringLiteral("\\ge "), QStringLiteral("≥ "));
+  s.replace(QStringLiteral("\\neq"), QStringLiteral("≠"));
+  s.replace(QStringLiteral("\\approx"), QStringLiteral("≈"));
+  s.replace(QStringLiteral("\\infty"), QStringLiteral("∞"));
+  s.replace(QStringLiteral("\\rightarrow"), QStringLiteral("→"));
+  s.replace(QStringLiteral("\\to "), QStringLiteral("→ "));
+
+  // Strip sizing/spacing commands
+  static const QRegularExpression spacingRe(
+      QStringLiteral("\\\\(?:left|right|bigl?|bigr?|Bigl?|Bigr?|qquad|quad|displaystyle|textstyle)\\b"));
+  s.remove(spacingRe);
+  s.replace(QStringLiteral("\\,"), QStringLiteral(" "));
+  s.replace(QStringLiteral("\\;"), QStringLiteral(" "));
+  s.replace(QStringLiteral("\\!"), QString());
+
+  // Unwrap \text{...}, \mathrm{...}, \mathbf{...}, etc.
+  static const QRegularExpression cmdArgRe(QStringLiteral("\\\\[a-zA-Z]+\\{([^{}]*)\\}"));
+  for (int pass = 0; pass < 4; ++pass) {
+    const QString prev = s;
+    s.replace(cmdArgRe, QStringLiteral("\\1"));
+    if (s == prev) break;
+  }
+  // Drop remaining leading backslashes on Greek letters / commands (\alpha -> alpha)
+  static const QRegularExpression bareCmdRe(QStringLiteral("\\\\([a-zA-Z]+)"));
+  s.replace(bareCmdRe, QStringLiteral("\\1"));
+  s.remove(QLatin1Char('{'));
+  s.remove(QLatin1Char('}'));
+  return s.simplified();
+}
+
+QString stripMarkdownToPlainText(const QString &md) {
+  QString src = md;
+  src.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+  // Strip YAML frontmatter (--- ... ---) at top of file
+  static const QRegularExpression frontmatterRe(QStringLiteral("\\A---\\n[\\s\\S]*?\\n---\\n?"));
+  src.remove(frontmatterRe);
+
+  // Strip embedded LaTeX math ($$...$$, \[...\], \(...\), $...$) before Markdown parsing
+  auto replaceMath = [](QString &text, const QRegularExpression &re) {
+    QString result;
+    int lastPos = 0;
+    QRegularExpressionMatchIterator it = re.globalMatch(text);
+    while (it.hasNext()) {
+      const QRegularExpressionMatch m = it.next();
+      result += text.mid(lastPos, m.capturedStart() - lastPos);
+      result += stripLatexMathExpr(m.captured(1));
+      lastPos = m.capturedEnd();
+    }
+    result += text.mid(lastPos);
+    text = std::move(result);
+  };
+  static const QRegularExpression displayDollarRe(QStringLiteral("\\$\\$([\\s\\S]+?)\\$\\$"));
+  static const QRegularExpression displayBracketRe(QStringLiteral("\\\\\\[([\\s\\S]+?)\\\\\\]"));
+  static const QRegularExpression inlineParenRe(QStringLiteral("\\\\\\((.+?)\\\\\\)"));
+  static const QRegularExpression inlineDollarRe(QStringLiteral("(?<!\\\\)\\$([^\\$\\n]+?)(?<!\\\\)\\$"));
+  replaceMath(src, displayDollarRe);
+  replaceMath(src, displayBracketRe);
+  replaceMath(src, inlineParenRe);
+  replaceMath(src, inlineDollarRe);
+  src.replace(QStringLiteral("\\$"), QStringLiteral("$"));
+
+  QTextDocument doc;
+  doc.setMarkdown(src);
+  QString out = doc.toPlainText();
+  // Remove Qt object replacement chars (images/rules) and any residual inline HTML tags
+  out.remove(QChar(0xFFFC));
+  static const QRegularExpression htmlTagRe(QStringLiteral("<[^>]+>"));
+  out.remove(htmlTagRe);
+  static const QRegularExpression multiBlankRe(QStringLiteral("\\n{3,}"));
+  out.replace(multiBlankRe, QStringLiteral("\n\n"));
+  return out.trimmed() + QLatin1Char('\n');
+}
+
+bool extractEpubToHtmlAndText(const QString &epubPath, QString &htmlOut, QString &plainOut) {
+  QMap<QString, QByteArray> entries;
+  if (!ZipMini::readAllEntries(epubPath, entries)) return false;
+
+  // 1. Locate OPF package document from META-INF/container.xml
+  QString opfPath;
+  if (entries.contains(QStringLiteral("META-INF/container.xml"))) {
+    QXmlStreamReader xr(entries.value(QStringLiteral("META-INF/container.xml")));
+    while (!xr.atEnd()) {
+      xr.readNext();
+      if (xr.isStartElement() && xr.name() == QLatin1String("rootfile")) {
+        opfPath = xr.attributes().value(QStringLiteral("full-path")).toString();
+        if (!opfPath.isEmpty()) break;
+      }
+    }
+  }
+  if (opfPath.isEmpty()) {
+    for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
+      if (it.key().endsWith(QStringLiteral(".opf"), Qt::CaseInsensitive)) {
+        opfPath = it.key();
+        break;
+      }
+    }
+  }
+
+  // 2. Parse manifest + spine for chapter reading order
+  QStringList chapterPaths;
+  if (!opfPath.isEmpty() && entries.contains(opfPath)) {
+    const int slash = opfPath.lastIndexOf(QLatin1Char('/'));
+    const QString baseDir = (slash >= 0) ? opfPath.left(slash + 1) : QString();
+    QMap<QString, QString> manifest;
+    QStringList spineIds;
+    QXmlStreamReader xr(entries.value(opfPath));
+    while (!xr.atEnd()) {
+      xr.readNext();
+      if (xr.isStartElement()) {
+        if (xr.name() == QLatin1String("item")) {
+          const QString id = xr.attributes().value(QStringLiteral("id")).toString();
+          const QString href = xr.attributes().value(QStringLiteral("href")).toString();
+          if (!id.isEmpty() && !href.isEmpty()) {
+            manifest.insert(id, QUrl::fromPercentEncoding(href.toUtf8()));
+          }
+        } else if (xr.name() == QLatin1String("itemref")) {
+          const QString idref = xr.attributes().value(QStringLiteral("idref")).toString();
+          if (!idref.isEmpty()) spineIds << idref;
+        }
+      }
+    }
+    for (const QString &id : spineIds) {
+      if (manifest.contains(id)) {
+        const QString rel = baseDir + manifest.value(id);
+        if (entries.contains(rel)) chapterPaths << rel;
+      }
+    }
+  }
+
+  // Fallback: collect all XHTML/HTML entries sorted by path
+  if (chapterPaths.isEmpty()) {
+    for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
+      const QString k = it.key().toLower();
+      if (k.endsWith(QStringLiteral(".xhtml")) || k.endsWith(QStringLiteral(".html")) ||
+          k.endsWith(QStringLiteral(".htm"))) {
+        chapterPaths << it.key();
+      }
+    }
+  }
+  if (chapterPaths.isEmpty()) return false;
+
+  static const QRegularExpression bodyRe(
+      QStringLiteral("<body[^>]*>([\\s\\S]*?)</body>"), QRegularExpression::CaseInsensitiveOption);
+  static const QRegularExpression scriptStyleRe(
+      QStringLiteral("<(?:script|style)[^>]*>[\\s\\S]*?</(?:script|style)>"),
+      QRegularExpression::CaseInsensitiveOption);
+  static const QRegularExpression imgTagRe(
+      QStringLiteral("<img\\b[^>]*>"), QRegularExpression::CaseInsensitiveOption);
+
+  QString combinedBody;
+  QStringList plainChapters;
+  for (const QString &cp : chapterPaths) {
+    QString ch = QString::fromUtf8(entries.value(cp));
+    ch.remove(scriptStyleRe);
+    const QRegularExpressionMatch m = bodyRe.match(ch);
+    QString body = m.hasMatch() ? m.captured(1) : ch;
+    body.remove(imgTagRe);
+
+    QTextDocument doc;
+    doc.setHtml(body);
+    QString pt = doc.toPlainText().trimmed();
+    pt.remove(QChar(0xFFFC));
+    if (!pt.isEmpty()) {
+      plainChapters << pt;
+      combinedBody += body + QStringLiteral("<hr/>");
+    }
+  }
+
+  if (plainChapters.isEmpty()) return false;
+  plainOut = plainChapters.join(QStringLiteral("\n\n")) + QLatin1Char('\n');
+  htmlOut = QStringLiteral("<!DOCTYPE html><html><meta charset=\"utf-8\"><body>%1</body></html>")
+                .arg(combinedBody);
+  return true;
+}
+
+QString stripRtfToPlainText(const QString &rtf) {
+  QString out;
+  out.reserve(rtf.size());
+  int skipDepth = 0;
+  int depth = 0;
+  const int n = rtf.size();
+
+  for (int i = 0; i < n; ++i) {
+    const QChar ch = rtf.at(i);
+    if (ch == QLatin1Char('{')) {
+      ++depth;
+      // Check if this group is a non-text destination (fonttbl, colortbl, stylesheet, \*)
+      const QString peek = rtf.mid(i + 1, 20);
+      if (skipDepth == 0 &&
+          (peek.startsWith(QStringLiteral("\\*")) ||
+           peek.startsWith(QStringLiteral("\\fonttbl")) ||
+           peek.startsWith(QStringLiteral("\\colortbl")) ||
+           peek.startsWith(QStringLiteral("\\stylesheet")) ||
+           peek.startsWith(QStringLiteral("\\info")) ||
+           peek.startsWith(QStringLiteral("\\pict")))) {
+        skipDepth = depth;
+      }
+      continue;
+    }
+    if (ch == QLatin1Char('}')) {
+      if (skipDepth == depth) skipDepth = 0;
+      if (depth > 0) --depth;
+      continue;
+    }
+    if (skipDepth > 0) continue;
+
+    if (ch == QLatin1Char('\r') || ch == QLatin1Char('\n')) continue;
+
+    if (ch == QLatin1Char('\\') && i + 1 < n) {
+      const QChar next = rtf.at(i + 1);
+      if (next == QLatin1Char('\\') || next == QLatin1Char('{') || next == QLatin1Char('}')) {
+        out += next;
+        ++i;
+        continue;
+      }
+      if (next == QLatin1Char('\'') && i + 3 < n) {
+        bool ok = false;
+        const int byteVal = rtf.mid(i + 2, 2).toInt(&ok, 16);
+        if (ok) out += QChar(byteVal);
+        i += 3;
+        continue;
+      }
+      if (next == QLatin1Char('~')) {
+        out += QLatin1Char(' ');
+        ++i;
+        continue;
+      }
+      // Parse control word
+      int j = i + 1;
+      while (j < n && rtf.at(j).isLetter()) ++j;
+      const QString word = rtf.mid(i + 1, j - i - 1);
+      // Optional numeric parameter (may be negative)
+      int k = j;
+      if (k < n && rtf.at(k) == QLatin1Char('-')) ++k;
+      while (k < n && rtf.at(k).isDigit()) ++k;
+      const QString param = rtf.mid(j, k - j);
+      // Skip optional single trailing space delimiter
+      if (k < n && rtf.at(k) == QLatin1Char(' ')) ++k;
+      i = k - 1;
+
+      if (word == QStringLiteral("par") || word == QStringLiteral("line")) {
+        out += QLatin1Char('\n');
+      } else if (word == QStringLiteral("tab")) {
+        out += QLatin1Char('\t');
+      } else if (word == QStringLiteral("u") && !param.isEmpty()) {
+        int code = param.toInt();
+        if (code < 0) code += 65536;
+        out += QChar(code);
+        // Skip the single fallback replacement char after \uN (e.g. '?')
+        if (i + 1 < n && rtf.at(i + 1) != QLatin1Char('\\') &&
+            rtf.at(i + 1) != QLatin1Char('{') && rtf.at(i + 1) != QLatin1Char('}')) {
+          ++i;
+        }
+      }
+      continue;
+    }
+    out += ch;
+  }
+
+  static const QRegularExpression multiBlankRe(QStringLiteral("\\n{3,}"));
+  out.replace(multiBlankRe, QStringLiteral("\n\n"));
+  return out.trimmed() + QLatin1Char('\n');
+}
+
+QString stripLatexToPlainText(const QString &tex) {
+  QString s = tex;
+  s.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+  const int beginIdx = s.indexOf(QStringLiteral("\\begin{document}"));
+  if (beginIdx >= 0) s = s.mid(beginIdx + 16);
+  const int endIdx = s.indexOf(QStringLiteral("\\end{document}"));
+  if (endIdx >= 0) s = s.left(endIdx);
+
+  // Strip unescaped % comments
+  static const QRegularExpression commentRe(QStringLiteral("(?<!\\\\)%[^\\n]*"));
+  s.remove(commentRe);
+  // Line breaks
+  s.replace(QStringLiteral("\\\\"), QStringLiteral("\n"));
+  // Remove \begin{...} / \end{...}
+  static const QRegularExpression envRe(QStringLiteral("\\\\(?:begin|end)\\{[^}]*\\}(?:\\[[^\\]]*\\])?"));
+  s.remove(envRe);
+  // Unwrap formatting/heading commands: \cmd[opt]{content} -> content
+  static const QRegularExpression cmdArgRe(QStringLiteral("\\\\[a-zA-Z]+\\*?(?:\\[[^\\]]*\\])?\\{([^{}]*)\\}"));
+  for (int pass = 0; pass < 4; ++pass) {
+    const QString prev = s;
+    s.replace(cmdArgRe, QStringLiteral("\\1"));
+    if (s == prev) break;
+  }
+  // Remove remaining standalone commands (\item, \par, \noindent, etc.)
+  static const QRegularExpression itemRe(QStringLiteral("\\\\item\\b\\s*"));
+  s.replace(itemRe, QStringLiteral("- "));
+  static const QRegularExpression cmdRe(QStringLiteral("\\\\[a-zA-Z]+\\*?"));
+  s.remove(cmdRe);
+  s.remove(QLatin1Char('{'));
+  s.remove(QLatin1Char('}'));
+  static const QRegularExpression multiBlankRe(QStringLiteral("\\n{3,}"));
+  s.replace(multiBlankRe, QStringLiteral("\n\n"));
+  return s.trimmed() + QLatin1Char('\n');
+}
+
+QString stripMarkupToPlainText(const QString &text, const QString &ext) {
+  QString s = text;
+  s.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+
+  if (ext == QStringLiteral("org")) {
+    static const QRegularExpression directiveRe(QStringLiteral("(?m)^#\\+[^\\n]*\\n?"));
+    static const QRegularExpression headingRe(QStringLiteral("(?m)^\\*+\\s+"));
+    static const QRegularExpression linkLabelRe(QStringLiteral("\\[\\[[^\\]]+\\]\\[([^\\]]+)\\]\\]"));
+    static const QRegularExpression linkBareRe(QStringLiteral("\\[\\[([^\\]]+)\\]\\]"));
+    static const QRegularExpression inlineRe(QStringLiteral("(?<!\\w)[*/=_~+]([^\\n*/=_~+]+)[*/=_~+](?!\\w)"));
+    s.remove(directiveRe);
+    s.remove(headingRe);
+    s.replace(linkLabelRe, QStringLiteral("\\1"));
+    s.replace(linkBareRe, QStringLiteral("\\1"));
+    s.replace(inlineRe, QStringLiteral("\\1"));
+  } else if (ext == QStringLiteral("adoc")) {
+    static const QRegularExpression commentRe(QStringLiteral("(?m)^//[^\\n]*\\n?"));
+    static const QRegularExpression attrRe(QStringLiteral("(?m)^:[a-zA-Z0-9_-]+:[^\\n]*\\n?"));
+    static const QRegularExpression headingRe(QStringLiteral("(?m)^=+\\s+"));
+    static const QRegularExpression linkRe(QStringLiteral("(?:https?://[^\\s\\[]+|link:[^\\[]+)\\[([^\\]]*)\\]"));
+    static const QRegularExpression inlineRe(QStringLiteral("(?<!\\w)[*_`#]+([^\\n*_`#]+)[*_`#]+(?!\\w)"));
+    s.remove(commentRe);
+    s.remove(attrRe);
+    s.remove(headingRe);
+    s.replace(linkRe, QStringLiteral("\\1"));
+    s.replace(inlineRe, QStringLiteral("\\1"));
+  } else {
+    // reStructuredText (.rst)
+    static const QRegularExpression directiveRe(QStringLiteral("(?m)^\\.\\.\\s+[^\\n]*\\n?"));
+    static const QRegularExpression underlineRe(QStringLiteral("(?m)^[=\\-~^\"`#*+]{3,}\\s*$\\n?"));
+    static const QRegularExpression linkRe(QStringLiteral("`([^`<]+?)\\s*<[^>]+>`_"));
+    static const QRegularExpression codeRe(QStringLiteral("``([^`]+)``"));
+    static const QRegularExpression boldRe(QStringLiteral("\\*\\*([^*]+)\\*\\*"));
+    static const QRegularExpression italicRe(QStringLiteral("\\*([^*\\n]+)\\*"));
+    s.remove(directiveRe);
+    s.remove(underlineRe);
+    s.replace(linkRe, QStringLiteral("\\1"));
+    s.replace(codeRe, QStringLiteral("\\1"));
+    s.replace(boldRe, QStringLiteral("\\1"));
+    s.replace(italicRe, QStringLiteral("\\1"));
+  }
+
+  static const QRegularExpression multiBlankRe(QStringLiteral("\\n{3,}"));
+  s.replace(multiBlankRe, QStringLiteral("\n\n"));
+  return s.trimmed() + QLatin1Char('\n');
+}
+
 } // namespace
 
 DocumentService::DocumentService(QObject *parent) : QObject(parent) {
@@ -639,6 +1004,168 @@ QString DocumentService::readTextPreview(const QString &filePath, int maxChars) 
   QString content = ts.read(maxChars);
   if (!ts.atEnd()) content += QStringLiteral("\n\n... (已截断预览)");
   return content;
+}
+
+QVariantMap DocumentService::previewDocument(const QString &filePath,
+                                             int pageIndex,
+                                             int maxChars) const {
+  QVariantMap res;
+  res["mode"] = QStringLiteral("none");
+  res["text"] = QString();
+  res["imageUrl"] = QString();
+  res["pageCount"] = 0;
+  res["pageIndex"] = 0;
+
+  if (filePath.isEmpty() || !QFileInfo::exists(filePath)) return res;
+  const QString ext = QFileInfo(filePath).suffix().toLower();
+
+  auto truncateText = [maxChars](QString t) {
+    if (t.size() > maxChars) {
+      t = t.left(maxChars) + QStringLiteral("\n\n... (已截断预览)");
+    }
+    return t;
+  };
+
+  if (ext == QStringLiteral("pdf")) {
+#ifdef FFCHAN_HAS_QT_PDF
+    QPdfDocument pdf;
+    if (pdf.load(filePath) == QPdfDocument::Error::None && pdf.pageCount() > 0) {
+      const int count = pdf.pageCount();
+      const int idx = qBound(0, pageIndex, count - 1);
+      const QSizeF ptSize = pdf.pagePointSize(idx);
+      const double maxSide = qMax(ptSize.width(), ptSize.height());
+      const double scale = (maxSide > 0.0) ? qBound(1.0, 1100.0 / maxSide, 2.5) : 1.5;
+      const QSize pxSize(qMax(1, qRound(ptSize.width() * scale)),
+                         qMax(1, qRound(ptSize.height() * scale)));
+      QImage rendered = pdf.render(idx, pxSize);
+      if (!rendered.isNull()) {
+        QImage pageImg(rendered.size(), QImage::Format_RGB32);
+        pageImg.fill(Qt::white);
+        QPainter p(&pageImg);
+        p.drawImage(0, 0, rendered);
+        p.end();
+        const QString previewPath =
+            QDir::temp().filePath(QStringLiteral("ffchan_pdf_preview_%1_%2.png")
+                                      .arg(qHash(filePath))
+                                      .arg(idx));
+        if (pageImg.save(previewPath, "PNG")) {
+          res["mode"] = QStringLiteral("image");
+          res["imageUrl"] = QUrl::fromLocalFile(previewPath).toString();
+          res["pageCount"] = count;
+          res["pageIndex"] = idx;
+          return res;
+        }
+      }
+    }
+#endif
+    const QString pdftotextBin = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
+    if (!pdftotextBin.isEmpty()) {
+      QProcess proc;
+      proc.start(pdftotextBin, QStringList() << QStringLiteral("-enc") << QStringLiteral("UTF-8")
+                                             << filePath << QStringLiteral("-"));
+      if (proc.waitForFinished(8000) && proc.exitCode() == 0) {
+        const QString txt = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+        if (!txt.isEmpty()) {
+          res["mode"] = QStringLiteral("plain");
+          res["text"] = truncateText(txt);
+          return res;
+        }
+      }
+    }
+    return res;
+  }
+
+  if (ext == QStringLiteral("docx") || ext == QStringLiteral("pptx") ||
+      ext == QStringLiteral("odt") || ext == QStringLiteral("odp") ||
+      ext == QStringLiteral("epub")) {
+    QString html, plain;
+    bool ok = false;
+    if (ext == QStringLiteral("docx")) ok = extractDocxToHtmlAndText(filePath, html, plain);
+    else if (ext == QStringLiteral("pptx")) ok = extractPptxToHtmlAndText(filePath, html, plain);
+    else if (ext == QStringLiteral("epub")) ok = extractEpubToHtmlAndText(filePath, html, plain);
+    else ok = extractOdfToHtmlAndText(filePath, html, plain);
+    if (ok && !plain.trimmed().isEmpty()) {
+      res["mode"] = QStringLiteral("richtext");
+      res["text"] = (html.size() <= maxChars * 2) ? html : QStringLiteral("<pre>%1</pre>").arg(truncateText(plain).toHtmlEscaped());
+      return res;
+    }
+    return res;
+  }
+
+  if (ext == QStringLiteral("xlsx")) {
+    QList<QStringList> rows;
+    if (extractXlsxToRows(filePath, rows) && !rows.isEmpty()) {
+      const bool clipped = rows.size() > 100;
+      if (clipped) rows = rows.mid(0, 100);
+      QString md = rowsToMarkdownTable(rows);
+      if (clipped) md += QStringLiteral("\n... (仅预览前 100 行)\n");
+      res["mode"] = QStringLiteral("markdown");
+      res["text"] = truncateText(md);
+      return res;
+    }
+    return res;
+  }
+
+  if (ext == QStringLiteral("csv") || ext == QStringLiteral("tsv")) {
+    QFile f(filePath);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      QTextStream ts(&f);
+      const QString raw = ts.read(maxChars * 2);
+      QList<QStringList> rows = parseDelimited(raw, ext == QStringLiteral("tsv") ? '\t' : ',');
+      if (!rows.isEmpty()) {
+        const bool clipped = rows.size() > 100 || !ts.atEnd();
+        if (rows.size() > 100) rows = rows.mid(0, 100);
+        QString md = rowsToMarkdownTable(rows);
+        if (clipped) md += QStringLiteral("\n... (仅预览前 100 行)\n");
+        res["mode"] = QStringLiteral("markdown");
+        res["text"] = truncateText(md);
+        return res;
+      }
+    }
+    return res;
+  }
+
+  if (ext == QStringLiteral("md") || ext == QStringLiteral("markdown")) {
+    const QString content = readTextPreview(filePath, maxChars);
+    if (!content.isEmpty()) {
+      res["mode"] = QStringLiteral("markdown");
+      res["text"] = content;
+    }
+    return res;
+  }
+
+  if (ext == QStringLiteral("html") || ext == QStringLiteral("htm")) {
+    QFile f(filePath);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      QTextStream ts(&f);
+      const QString content = ts.read(maxChars * 2);
+      if (!content.isEmpty()) {
+        res["mode"] = QStringLiteral("richtext");
+        res["text"] = content;
+      }
+    }
+    return res;
+  }
+
+  if (ext == QStringLiteral("rtf")) {
+    QFile f(filePath);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      const QString raw = QString::fromUtf8(f.read(static_cast<qint64>(maxChars) * 4));
+      const QString plain = stripRtfToPlainText(raw);
+      if (!plain.trimmed().isEmpty()) {
+        res["mode"] = QStringLiteral("plain");
+        res["text"] = truncateText(plain);
+      }
+    }
+    return res;
+  }
+
+  const QString content = readTextPreview(filePath, maxChars);
+  if (!content.isEmpty()) {
+    res["mode"] = QStringLiteral("code");
+    res["text"] = content;
+  }
+  return res;
 }
 
 QString DocumentService::suggestOutputPath(const QString &inputPath, const QString &targetExt) const {
@@ -869,30 +1396,53 @@ bool DocumentService::tryNativeConvert(const QString &inPath,
     }
   }
 
-  if (inExt == "md" || inExt == "markdown" || inExt == "html" || inExt == "htm" || inExt == "txt" || inExt == "xml") {
+  if (inExt == "md" || inExt == "markdown" || inExt == "html" || inExt == "htm" ||
+      inExt == "txt" || inExt == "xml" || inExt == "rtf" || inExt == "tex" ||
+      inExt == "rst" || inExt == "org" || inExt == "adoc") {
     if (outExt == "html" || outExt == "pdf" || outExt == "txt" || outExt == "md" || outExt == "docx") {
       QString text;
       if (!readAllText(text)) return false;
 
+      if (outExt == "txt") {
+        if (inExt == "md" || inExt == "markdown") return writeAllText(stripMarkdownToPlainText(text));
+        if (inExt == "html" || inExt == "htm") {
+          QTextDocument doc;
+          doc.setHtml(text);
+          QString plain = doc.toPlainText();
+          plain.remove(QChar(0xFFFC));
+          return writeAllText(plain.trimmed() + QLatin1Char('\n'));
+        }
+        if (inExt == "xml") return writeAllText(text);
+        if (inExt == "rtf") return writeAllText(stripRtfToPlainText(text));
+        if (inExt == "tex") return writeAllText(stripLatexToPlainText(text));
+        if (inExt == "rst" || inExt == "org" || inExt == "adoc") {
+          return writeAllText(stripMarkupToPlainText(text, inExt));
+        }
+        return writeAllText(text);
+      }
+
       QTextDocument doc;
       if (inExt == "md" || inExt == "markdown") doc.setMarkdown(text);
       else if (inExt == "html" || inExt == "htm") doc.setHtml(text);
+      else if (inExt == "rtf") doc.setPlainText(stripRtfToPlainText(text));
+      else if (inExt == "tex") doc.setPlainText(stripLatexToPlainText(text));
+      else if (inExt == "rst" || inExt == "org" || inExt == "adoc") doc.setPlainText(stripMarkupToPlainText(text, inExt));
       else doc.setPlainText(text);
 
       if (outExt == "pdf") return renderTextDocToPdf(doc, outPath);
       if (outExt == "html") return writeAllText(doc.toHtml());
-      if (outExt == "txt") return writeAllText(doc.toPlainText());
       if (outExt == "md") return writeAllText(doc.toMarkdown());
       if (outExt == "docx") return writeMinimalDocx(outPath, doc.toPlainText());
     }
   }
 
-  // Native pure-C++ OOXML (.docx / .pptx / .xlsx) & ODF (.odt / .ods / .odp) parsing (zero LibreOffice!)
-  if (inExt == "docx" || inExt == "pptx" || inExt == "odt" || inExt == "odp") {
+  // Native pure-C++ OOXML (.docx / .pptx / .xlsx), ODF (.odt / .odp) & EPUB (.epub) parsing (zero LibreOffice!)
+  if (inExt == "docx" || inExt == "pptx" || inExt == "odt" || inExt == "odp" || inExt == "epub") {
     QString html, plain;
     bool extracted = false;
     if (inExt == "docx") extracted = extractDocxToHtmlAndText(inPath, html, plain);
     else if (inExt == "pptx") extracted = extractPptxToHtmlAndText(inPath, html, plain);
+    else if (inExt == "epub") extracted = extractEpubToHtmlAndText(inPath, html, plain);
     else extracted = extractOdfToHtmlAndText(inPath, html, plain);
 
     if (extracted) {

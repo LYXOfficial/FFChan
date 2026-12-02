@@ -8,6 +8,7 @@
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
 #include "services/ImageService.h"
+#include "services/LinuxFFmpegSetup.h"
 #include "QtAwesome.h"
 #include "QtAwesomeQuickImageProvider.h"
 
@@ -79,10 +80,14 @@ int initializeAndRunEngine() {
   DocumentService docService;
   engine.rootContext()->setContextProperty("docService", &docService);
 
+  LinuxFFmpegSetup linuxFFmpegSetup;
+  engine.rootContext()->setContextProperty("linuxFFmpegSetup", &linuxFFmpegSetup);
+
   // Global task queue
   TaskQueueManager taskQueue(&ffmpegService, &imageService, &docService);
   taskQueue.initHistory(QDir::current().filePath("history.json"),
                         getSetting("history/enabled", "false") == "true");
+  taskQueue.setOverwriteWarnEnabled(getSetting("overwrite/warn", "true") == "true");
   engine.rootContext()->setContextProperty("taskQueue", &taskQueue);
 
   // FontAwesome icon provider
@@ -99,7 +104,7 @@ int initializeAndRunEngine() {
           themeManager.setColor(QColor(value.toString()));
         } else if (key == "theme/mode") {
           themeManager.setMode(value.toString());
-        } else if (key == "ffmpeg-path") {
+        } else if (key == "ffmpeg-path" || key == "ffmpeg/use-bundled") {
           ffmpegService.refreshVersion();
         }
       });

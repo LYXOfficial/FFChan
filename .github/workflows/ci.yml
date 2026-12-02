@@ -38,7 +38,7 @@ jobs:
           host: linux
           target: desktop
           arch: linux_gcc_64
-          modules: qtmultimedia qtpdf qtshadertools
+          modules: qtmultimedia qtpdf qtshadertools qtimageformats
           cache: true
 
       - name: Configure test build
@@ -89,7 +89,7 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
-          modules: qtmultimedia qtpdf qtshadertools
+          modules: qtmultimedia qtpdf qtshadertools qtimageformats
           cache: true
 
       - name: Setup MSVC environment

@@ -1,4 +1,5 @@
 #include "Sysfetch.h"
+#include <QCoreApplication>
 #include <QGuiApplication>
 #include <QPalette>
 #include <QSettings>
@@ -213,6 +214,24 @@ QString Sysfetch::getSystemLanguage() const
 QStringList Sysfetch::getFFmpegPath() const
 {
     QStringList results;
+    // 0) FFmpeg shipped inside the application directory (portable builds).
+#if defined(Q_OS_WIN)
+    const QString ffName = QStringLiteral("ffmpeg.exe");
+#else
+    const QString ffName = QStringLiteral("ffmpeg");
+#endif
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList bundledDirs{
+        QDir(appDir).filePath(QStringLiteral("ffmpeg")),
+        appDir,
+        QDir(appDir).filePath(QStringLiteral("bin")),
+        QDir(appDir).filePath(QStringLiteral("ffmpeg/bin")),
+    };
+    for (const QString &dir : bundledDirs) {
+        const QString candidate = QDir(dir).filePath(ffName);
+        if (QFileInfo(candidate).isFile()) results << candidate;
+    }
+
     // 1) Use which/where to find candidates
 #if defined(Q_OS_WIN)
     QProcess p;
@@ -244,12 +263,6 @@ QStringList Sysfetch::getFFmpegPath() const
     char sep = ':';
 #endif
     QStringList paths = QString::fromUtf8(pathEnv).split(sep, Qt::SkipEmptyParts);
-    QString ffName;
-#if defined(Q_OS_WIN)
-    ffName = "ffmpeg.exe";
-#else
-    ffName = "ffmpeg";
-#endif
     for (const QString &dir : paths) {
         QFileInfo fi(dir);
         if (!fi.isDir()) continue;
@@ -338,6 +351,12 @@ QString Sysfetch::openFolder(const QString &filter, const QString &title, const 
     Q_UNUSED(filter);
     QString start = defaultPath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation) : defaultPath;
     return QFileDialog::getExistingDirectory(nullptr, title, start);
+}
+
+QString Sysfetch::saveFile(const QString &filter, const QString &title, const QString &defaultPath) const
+{
+    QString start = defaultPath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation) : defaultPath;
+    return QFileDialog::getSaveFileName(nullptr, title, start, filter);
 }
 
 QString Sysfetch::getSystemThemeMode() const

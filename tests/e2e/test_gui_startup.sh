@@ -5,6 +5,9 @@
 # CTest provides FFCHAN_BINARY and FFCHAN_SOURCE_DIR.
 set -euo pipefail
 
+# Keep all automated GUI audio silent (never touch the real speakers).
+source "$(cd "$(dirname "$0")/.." && pwd)/support/quiet-audio.env"
+
 BIN="${FFCHAN_BINARY:?FFCHAN_BINARY is required}"
 SRC="${FFCHAN_SOURCE_DIR:?FFCHAN_SOURCE_DIR is required}"
 

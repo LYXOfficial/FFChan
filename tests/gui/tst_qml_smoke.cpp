@@ -25,6 +25,7 @@
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
 #include "services/ImageService.h"
+#include "services/LinuxFFmpegSetup.h"
 
 #include "QtAwesome.h"
 #include "QtAwesomeQuickImageProvider.h"
@@ -162,6 +163,7 @@ private:
   FFmpegService m_ffmpegService;
   ImageService m_imageService;
   DocumentService m_docService;
+  LinuxFFmpegSetup m_linuxFFmpegSetup;
   TaskQueueManager m_taskQueue{&m_ffmpegService, &m_imageService, &m_docService};
   QTemporaryDir m_workDir;
   fa::QtAwesome *m_awesome = nullptr;
@@ -496,6 +498,7 @@ void TestQmlSmoke::registerContextProperties(QQmlApplicationEngine &engine) {
   context->setContextProperty("ffmpeg", &m_ffmpegService);
   context->setContextProperty("imageService", &m_imageService);
   context->setContextProperty("docService", &m_docService);
+  context->setContextProperty("linuxFFmpegSetup", &m_linuxFFmpegSetup);
   context->setContextProperty("taskQueue", &m_taskQueue);
 
   engine.addImageProvider("imgpreview",

@@ -34,6 +34,10 @@ make && make run
 nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
 ```
 
+## 截图
+
+![](https://img.0v0.my/2026/12/02/4def6ea7b6d13071.webp)
+
 ## 开源协议
 
 本项目基于 [MIT License](./LICENSE.md) 开源。

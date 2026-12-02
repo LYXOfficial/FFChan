@@ -505,7 +505,7 @@ ColumnLayout {
         if (ffmpeg.isAudioOnlyContainer(cont) || (mediaInfo.valid && !mediaInfo.hasVideo)) {
             const noneIdx = findCodecIndex(vList, "none")
             vIdx = noneIdx >= 0 ? noneIdx : 0
-        } else if (prevV.length > 0) {
+        } else if (prevV.length > 0 && prevV !== "none") {
             let idx = findCodecIndex(vList, prevV)
             if (prevV === "copy" && mediaInfo.valid && !ffmpeg.canStreamCopy(cont, mediaInfo.videoCodec || "", true)) idx = 0
             vIdx = idx >= 0 ? idx : 0
@@ -516,7 +516,7 @@ ColumnLayout {
         if (mediaInfo.valid && !mediaInfo.hasAudio) {
             const noneIdx = findCodecIndex(aList, "none")
             aIdx = noneIdx >= 0 ? noneIdx : 0
-        } else if (prevA.length > 0) {
+        } else if (prevA.length > 0 && prevA !== "none") {
             let idx = findCodecIndex(aList, prevA)
             if (prevA === "copy" && mediaInfo.valid && !ffmpeg.canStreamCopy(cont, mediaInfo.audioCodec || "", false)) idx = 0
             aIdx = idx >= 0 ? idx : 0
@@ -769,8 +769,9 @@ ColumnLayout {
         const total = Number(mediaInfo.duration || 0)
         if (endSec > startSec && endSec > 0) return endSec - startSec
         const mult = isGifInput ? Math.max(1, gifLoopCount) : 1
-        if (startSec > 0 && total > startSec) return (total - startSec) * mult
-        return total * mult
+        const loopedTotal = total * mult
+        if (startSec > 0 && loopedTotal > startSec) return loopedTotal - startSec
+        return loopedTotal
     }
 
     function enqueueCurrentTask() {
@@ -1557,7 +1558,7 @@ ColumnLayout {
                                     Item { Layout.fillWidth: true }
                                     Label { visible: ffmpeg.isAudioOnlyContainer(convertPage.currentContainer()); text: (i18n.locale, i18n.tr("convert.audioOnlyTag")); color: theme.accentTextColor; font.pixelSize: 11 }
                                 }
-                                AppComboBox { id: containerBox; Layout.fillWidth: true; model: convertPage.containerList; onCurrentIndexChanged: convertPage.syncCodecsForContainer(true) }
+                                AppComboBox { id: containerBox; Layout.fillWidth: true; model: convertPage.containerList; onCurrentIndexChanged: convertPage.syncCodecsForContainer(false) }
                             }
 
                             // --- Sub-tab 0: Video & Hardware Accel ---

@@ -11,6 +11,10 @@ RowLayout {
     property string outputPath: ""
     property string lastExportedPath: ""
     property string previewText: ""
+    property string previewMode: "none"
+    property string previewImageUrl: ""
+    property int previewPageCount: 0
+    property int previewPageIndex: 0
     property var targetFormats: docService.allTargetFormats()
     property int targetIndex: 0
 
@@ -34,13 +38,30 @@ RowLayout {
         }
     }
 
+    function refreshPreview(pageIdx) {
+        if (inputPath.length === 0) {
+            previewMode = "none"
+            previewText = ""
+            previewImageUrl = ""
+            previewPageCount = 0
+            previewPageIndex = 0
+            return
+        }
+        const p = docService.previewDocument(inputPath, pageIdx, 16000)
+        previewMode = p.mode || "none"
+        previewText = p.text || ""
+        previewImageUrl = p.imageUrl || ""
+        previewPageCount = p.pageCount || 0
+        previewPageIndex = p.pageIndex || 0
+    }
+
     function loadInputFile(path) {
         if (!path || path.length === 0) return
         inputPath = path
         lastExportedPath = ""
         targetFormats = docService.compatibleTargets(path)
         targetIndex = 0
-        previewText = docService.readTextPreview(path, 8000)
+        refreshPreview(0)
         updateOutputSuggestion()
     }
 
@@ -55,6 +76,10 @@ RowLayout {
         outputPath = ""
         lastExportedPath = ""
         previewText = ""
+        previewMode = "none"
+        previewImageUrl = ""
+        previewPageCount = 0
+        previewPageIndex = 0
         targetFormats = docService.allTargetFormats()
         targetIndex = 0
     }
@@ -129,13 +154,64 @@ RowLayout {
                 }
             }
 
-            // Markdown Rendered Preview (inherits application default sans-serif font chain)
-            ScrollView {
-                readonly property bool isMarkdown: {
-                    const ext = sysfetch.fileExtension(docsPage.inputPath)
-                    return ext === "md" || ext === "markdown"
+            // Rendered PDF Page Preview (with multi-page switcher)
+            Item {
+                visible: docsPage.inputPath.length > 0 && docsPage.previewMode === "image" && docsPage.previewImageUrl.length > 0
+                anchors.fill: parent
+                anchors.margins: 16
+                anchors.bottomMargin: 64
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 10
+                    color: theme.surfaceColor
+                    border.width: 1
+                    border.color: theme.borderColor
+                    clip: true
+
+                    Image {
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        anchors.bottomMargin: docsPage.previewPageCount > 1 ? 46 : 12
+                        source: parent.parent.visible ? docsPage.previewImageUrl : ""
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        mipmap: true
+                        cache: false
+                    }
+
+                    RowLayout {
+                        visible: docsPage.previewPageCount > 1
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 8
+                        spacing: 10
+
+                        PillButton {
+                            iconName: "chevron-left"
+                            horizontalPadding: 10; verticalPadding: 4
+                            enabled: docsPage.previewPageIndex > 0
+                            onClicked: docsPage.refreshPreview(docsPage.previewPageIndex - 1)
+                        }
+                        Label {
+                            text: (docsPage.previewPageIndex + 1) + " / " + docsPage.previewPageCount
+                            color: theme.textColor
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+                        PillButton {
+                            iconName: "chevron-right"
+                            horizontalPadding: 10; verticalPadding: 4
+                            enabled: docsPage.previewPageIndex + 1 < docsPage.previewPageCount
+                            onClicked: docsPage.refreshPreview(docsPage.previewPageIndex + 1)
+                        }
+                    }
                 }
-                visible: docsPage.inputPath.length > 0 && docsPage.previewText.length > 0 && isMarkdown
+            }
+
+            // Markdown / Spreadsheet Table Rendered Preview (MD, XLSX, CSV, TSV)
+            ScrollView {
+                visible: docsPage.inputPath.length > 0 && docsPage.previewMode === "markdown" && docsPage.previewText.length > 0
                 anchors.fill: parent
                 anchors.margins: 16
                 anchors.bottomMargin: 64
@@ -159,13 +235,61 @@ RowLayout {
                 }
             }
 
-            // Plain Text / CSV / JSON / YAML Live Content Preview
+            // Rich Text / Office Document Rendered Preview (HTML, DOCX, PPTX, ODT, ODP)
             ScrollView {
-                readonly property bool isMarkdown: {
-                    const ext = sysfetch.fileExtension(docsPage.inputPath)
-                    return ext === "md" || ext === "markdown"
+                visible: docsPage.inputPath.length > 0 && docsPage.previewMode === "richtext" && docsPage.previewText.length > 0
+                anchors.fill: parent
+                anchors.margins: 16
+                anchors.bottomMargin: 64
+                clip: true
+
+                TextArea {
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.RichText
+                    text: visible ? docsPage.previewText : ""
+                    color: theme.textColor
+                    font.pixelSize: 14
+                    wrapMode: TextEdit.Wrap
+                    padding: 16
+                    background: Rectangle {
+                        radius: 10
+                        color: theme.surfaceColor
+                        border.width: 1
+                        border.color: theme.borderColor
+                    }
                 }
-                visible: docsPage.inputPath.length > 0 && docsPage.previewText.length > 0 && !isMarkdown
+            }
+
+            // Plain Prose Preview (RTF, PDF text fallback)
+            ScrollView {
+                visible: docsPage.inputPath.length > 0 && docsPage.previewMode === "plain" && docsPage.previewText.length > 0
+                anchors.fill: parent
+                anchors.margins: 16
+                anchors.bottomMargin: 64
+                clip: true
+
+                TextArea {
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    text: visible ? docsPage.previewText : ""
+                    color: theme.textColor
+                    font.pixelSize: 14
+                    wrapMode: TextEdit.Wrap
+                    padding: 16
+                    background: Rectangle {
+                        radius: 10
+                        color: theme.surfaceColor
+                        border.width: 1
+                        border.color: theme.borderColor
+                    }
+                }
+            }
+
+            // Monospace Code / Structured Text Preview (TXT, JSON, YAML, XML, RST, TEX, ORG, ADOC)
+            ScrollView {
+                visible: docsPage.inputPath.length > 0 && docsPage.previewMode === "code" && docsPage.previewText.length > 0
                 anchors.fill: parent
                 anchors.margins: 16
                 anchors.bottomMargin: 64
@@ -190,9 +314,9 @@ RowLayout {
                 }
             }
 
-            // Binary Document Card (PPTX / DOCX / XLSX / PDF)
+            // Binary Document Fallback Card (when no native preview is available)
             ColumnLayout {
-                visible: docsPage.inputPath.length > 0 && docsPage.previewText.length === 0
+                visible: docsPage.inputPath.length > 0 && docsPage.previewMode === "none"
                 anchors.centerIn: parent
                 spacing: 10
 

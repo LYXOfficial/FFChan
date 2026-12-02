@@ -18,6 +18,11 @@ ApplicationWindow {
 
     function routeDroppedFile(localPath) {
         if (!localPath || localPath.length === 0) return
+        // Keep dual-purpose media/image files (e.g. GIF) in Media workbench when dropped there
+        if (currentTab === 1 && ffmpeg.isMediaFile(localPath)) {
+            openInConvert(localPath, "")
+            return
+        }
         if (ffmpeg.isImageFile(localPath)) {
             openInPictures(localPath, "")
         } else if (ffmpeg.isDocumentFile(localPath)) {

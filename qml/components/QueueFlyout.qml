@@ -134,7 +134,9 @@ Popup {
                         radius: 11
                         color: theme.subtleColor
                         border.width: 1
-                        border.color: modelData.status === "running" ? theme.accentBorderColor : theme.borderColor
+                        border.color: modelData.status === "conflict" ? "#E59400"
+                                      : modelData.status === "running" ? theme.accentBorderColor
+                                      : theme.borderColor
 
                         ColumnLayout {
                             id: itemCol
@@ -172,7 +174,7 @@ Popup {
                                               + (modelData.message && modelData.message.length > 0 ? (" · " + modelData.message) : "")
                                         color: modelData.status === "completed" ? "#2EB872"
                                                : modelData.status === "failed" ? "#E54D42"
-                                               : modelData.status === "paused" ? "#E59400"
+                                               : (modelData.status === "paused" || modelData.status === "conflict") ? "#E59400"
                                                : modelData.status === "running" ? theme.accentTextColor
                                                : theme.mutedTextColor
                                         font.pixelSize: 11
@@ -196,7 +198,7 @@ Popup {
 
                                 // Instant Cancel
                                 PillButton {
-                                    visible: modelData.status === "running" || modelData.status === "queued" || modelData.status === "paused"
+                                    visible: modelData.status === "running" || modelData.status === "queued" || modelData.status === "paused" || modelData.status === "conflict"
                                     iconName: "stop"
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: taskQueue.cancelTask(modelData.id)
@@ -258,6 +260,46 @@ Popup {
                                     iconName: "times"
                                     verticalPadding: 4; horizontalPadding: 7
                                     onClicked: taskQueue.removeTask(modelData.id)
+                                }
+                            }
+
+                            // Existing-file conflict resolution bar (Replace / Rename / Reselect / Continue)
+                            RowLayout {
+                                visible: modelData.status === "conflict"
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                PillButton {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("queue.conflict.overwrite"))
+                                    verticalPadding: 4; horizontalPadding: 6
+                                    onClicked: taskQueue.resolveConflict(modelData.id, "overwrite")
+                                }
+                                PillButton {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("queue.conflict.rename"))
+                                    verticalPadding: 4; horizontalPadding: 6
+                                    onClicked: taskQueue.resolveConflict(modelData.id, "rename")
+                                }
+                                PillButton {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("queue.conflict.reselect"))
+                                    verticalPadding: 4; horizontalPadding: 6
+                                    onClicked: {
+                                        const ext = sysfetch.fileExtension(modelData.outputPath)
+                                        const filter = ext.length > 0 ? ("*." + ext + " (*." + ext + ");;All Files (*)") : "All Files (*)"
+                                        const chosen = sysfetch.saveFile(filter, (i18n.locale, i18n.tr("queue.conflict.selectOutput")), modelData.outputPath)
+                                        if (chosen && chosen.length > 0) {
+                                            taskQueue.resolveConflict(modelData.id, "reselect", chosen)
+                                        }
+                                    }
+                                }
+                                PillButton {
+                                    Layout.fillWidth: true
+                                    primary: true
+                                    text: (i18n.locale, i18n.tr("queue.conflict.continue"))
+                                    verticalPadding: 4; horizontalPadding: 6
+                                    onClicked: taskQueue.resolveConflict(modelData.id, "continue")
                                 }
                             }
 

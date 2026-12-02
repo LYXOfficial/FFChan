@@ -12,6 +12,7 @@
     <file alias="qml/components/ColorPickerPopup.qml">../qml/components/ColorPickerPopup.qml</file>
     <file alias="qml/components/ConfirmDialog.qml">../qml/components/ConfirmDialog.qml</file>
     <file alias="qml/components/FaIcon.qml">../qml/components/FaIcon.qml</file>
+    <file alias="qml/components/LinuxFFmpegWizardDialog.qml">../qml/components/LinuxFFmpegWizardDialog.qml</file>
     <file alias="qml/components/PillButton.qml">../qml/components/PillButton.qml</file>
     <file alias="qml/components/QueueFlyout.qml">../qml/components/QueueFlyout.qml</file>
     <file alias="qml/pages/HomePage.qml">../qml/pages/HomePage.qml</file>

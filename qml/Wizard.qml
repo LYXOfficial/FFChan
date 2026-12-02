@@ -39,6 +39,17 @@ ApplicationWindow {
         ffmpegOk = selectedFFmpeg.length > 0 && sysfetch.verifyFFmpeg(selectedFFmpeg)
     }
 
+    LinuxFFmpegWizardDialog {
+        id: linuxFFmpegWizard
+        onApplied: (newPath) => {
+            wizardWindow.scannedPaths = sysfetch.getFFmpegPath()
+            if (newPath && newPath.length > 0) {
+                wizardWindow.selectedFFmpeg = newPath
+            }
+            wizardWindow.verifyCurrent()
+        }
+    }
+
     function finishWizard() {
         settings.set("ffmpeg-path", selectedFFmpeg)
         const comp = Qt.createComponent("qrc:/qml/MainWindow.qml")
@@ -375,6 +386,13 @@ ApplicationWindow {
             }
 
             Item { Layout.fillWidth: true }
+
+            PillButton {
+                visible: wizardWindow.step === 2 && Qt.platform.os === "linux" && linuxFFmpegSetup.supported
+                iconName: "magic"
+                text: (i18n.locale, i18n.tr("linuxWizard.openButton"))
+                onClicked: linuxFFmpegWizard.openWizard(wizardWindow.selectedFFmpeg)
+            }
 
             PillButton {
                 visible: wizardWindow.step === 2

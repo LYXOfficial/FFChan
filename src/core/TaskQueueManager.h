@@ -90,6 +90,11 @@ public:
   Q_INVOKABLE void setHistoryEnabled(bool enabled);
   Q_INVOKABLE bool historyEnabled() const { return m_historyEnabled; }
 
+  // Existing-file overwrite warning & per-task conflict resolution
+  Q_INVOKABLE void setOverwriteWarnEnabled(bool enabled);
+  Q_INVOKABLE bool overwriteWarnEnabled() const { return m_overwriteWarnEnabled; }
+  Q_INVOKABLE void resolveConflict(int id, const QString &action, const QString &newPath = QString());
+
 signals:
   void tasksChanged();
   void runningProgressChanged();
@@ -105,6 +110,9 @@ private slots:
 
 private:
   int findTaskIndex(int id) const;
+  bool hasFileConflict(const QString &outputPath) const;
+  QString makeUniqueOutputPath(const QString &outputPath) const;
+  void updateTaskOutputPath(QueueTask &task, const QString &newPath);
   void scheduleSaveHistory();
   void saveHistory();
   void loadHistory();
@@ -128,6 +136,7 @@ private:
 
   QString m_historyPath;
   bool m_historyEnabled = false;
+  bool m_overwriteWarnEnabled = false;
   QTimer *m_saveTimer = nullptr;
 };
 

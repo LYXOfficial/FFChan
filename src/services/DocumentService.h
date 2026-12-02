@@ -30,6 +30,9 @@ public:
   Q_INVOKABLE QStringList compatibleTargets(const QString &inputPathOrExt) const;
   Q_INVOKABLE bool isImageTarget(const QString &targetExt) const;
   Q_INVOKABLE QString readTextPreview(const QString &filePath, int maxChars = 6000) const;
+  Q_INVOKABLE QVariantMap previewDocument(const QString &filePath,
+                                          int pageIndex = 0,
+                                          int maxChars = 16000) const;
   Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &targetExt) const;
   Q_INVOKABLE QVariantMap convertDocument(const QString &inputPath,
                                           const QString &outputPath,

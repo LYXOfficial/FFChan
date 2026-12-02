@@ -1,0 +1,24 @@
+# Bundled FFmpeg (Windows nightly)
+
+FFChan resolves FFmpeg in this order:
+
+1. `<app-dir>/ffmpeg/ffmpeg.exe` (or `ffmpeg`, `bin/ffmpeg.exe`) when **Prefer bundled FFmpeg** is enabled (default).
+2. The path configured in Settings.
+3. `ffmpeg` from `PATH`.
+
+The Windows nightly packages a pinned **FFmpeg n8.1.3 (GPL shared build)** from
+[BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), release tag
+`autobuild-2026-11-30-12-45`:
+
+- `ffmpeg/ffmpeg.exe`, `ffmpeg/ffprobe.exe`
+- the shared FFmpeg DLLs required by those executables
+- `ffmpeg/FFmpeg-LICENSE.txt` and `ffmpeg/BUNDLE-INFO.txt`
+
+The GPL FFmpeg executables are separate processes (QProcess); they are not linked
+into FFChan (which remains MIT). Distributing the binaries requires complying
+with FFmpeg's GPL license and providing the corresponding source (see the
+upstream BtbN release / FFmpeg source).
+
+The bundle adds roughly 60–90 MB to the compressed nightly ZIP depending on
+architecture. If you do not want this, remove the "Bundle stable FFmpeg" step
+from `.github/workflows/nightly.yml`; the app then falls back to Settings/PATH.

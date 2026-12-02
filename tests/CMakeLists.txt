@@ -15,6 +15,10 @@ set(FFCHAN_TEST_ENV
   "QT_LOGGING_RULES=qt.qml.binding.removal.info=false"
   "FFCHAN_TEST_FIXTURES=${FFCHAN_TEST_FIXTURES_DIR}"
   "FFCHAN_FFMPEG=${FFMPEG_EXECUTABLE}"
+  # Never route test audio to the developer's real speakers.
+  "PULSE_SERVER=unix:/nonexistent-ffchan-qa"
+  "PIPEWIRE_REMOTE=ffchan-qa-no-audio"
+  "ALSA_CONFIG_PATH=${CMAKE_CURRENT_SOURCE_DIR}/support/alsa-null.conf"
 )
 
 # ---------------------------------------------------------------------------
@@ -101,7 +105,7 @@ if(NOT WIN32)
     set_tests_properties("e2e_${test_name}" PROPERTIES
       ${FFCHAN_FIXTURE_PROPS}
       TIMEOUT 900
-      ENVIRONMENT "FFCHAN_SOURCE_DIR=${CMAKE_SOURCE_DIR};FFCHAN_BINARY=$<TARGET_FILE:FFChan>"
+      ENVIRONMENT "FFCHAN_SOURCE_DIR=${CMAKE_SOURCE_DIR};FFCHAN_BINARY=$<TARGET_FILE:FFChan>;PULSE_SERVER=unix:/nonexistent-ffchan-qa;PIPEWIRE_REMOTE=ffchan-qa-no-audio;ALSA_CONFIG_PATH=${CMAKE_CURRENT_SOURCE_DIR}/support/alsa-null.conf"
       LABELS "e2e")
   endforeach()
 endif()

@@ -19,11 +19,51 @@ ScrollView {
 
     Component.onCompleted: {
         scannedPaths = sysfetch.getFFmpegPath()
+        // Reflect the effective path (bundled copy wins by default) instead of
+        // showing a stale system path that is not actually used.
+        if (ffmpeg.bundledFfmpegAvailable &&
+            settings.get("ffmpeg/use-bundled", "true") !== "false") {
+            currentFFmpegPath = ffmpeg.ffmpegPath()
+            ffmpegValid = sysfetch.verifyFFmpeg(currentFFmpegPath)
+        }
+    }
+
+    // Manual path selection disables the bundled preference (unless the user
+    // explicitly re-enables it), otherwise the bundled copy would silently win.
+    function applyFfmpegPath(path) {
+        ffmpegField.text = path
+        currentFFmpegPath = path
+        ffmpegValid = sysfetch.verifyFFmpeg(path)
+        if (ffmpegValid) {
+            settings.set("ffmpeg-path", path)
+            if (path !== ffmpeg.bundledFfmpegPath) {
+                settings.set("ffmpeg/use-bundled", "false")
+            }
+            ffmpeg.refreshVersion()
+        }
     }
 
     ColorPickerPopup {
         id: themeColorPicker
         onColorAccepted: (c) => settings.set("theme/color", c.toString())
+    }
+
+    LinuxFFmpegWizardDialog {
+        id: linuxFFmpegWizard
+        onApplied: (newPath) => {
+            settingsPage.scannedPaths = sysfetch.getFFmpegPath()
+            if (newPath && newPath.length > 0) {
+                ffmpegField.text = newPath
+                settingsPage.currentFFmpegPath = newPath
+                settingsPage.ffmpegValid = sysfetch.verifyFFmpeg(newPath)
+            }
+            vaapiField.text = settings.get("ffmpeg/vaapi-device", "/dev/dri/renderD128")
+            const saved = settings.get("ffmpeg/hwaccel", "auto")
+            const modes = settingsHwBox.model || []
+            for (let i = 0; i < modes.length; i++) {
+                if (modes[i].id === saved) { settingsHwBox.currentIndex = i; break }
+            }
+        }
     }
 
     ColumnLayout {
@@ -246,6 +286,49 @@ ScrollView {
                     font.pixelSize: 12
                     font.weight: Font.Medium
                 }
+
+                PillButton {
+                    visible: Qt.platform.os === "linux" && linuxFFmpegSetup.supported
+                    iconName: "magic"
+                    text: (i18n.locale, i18n.tr("linuxWizard.openButton"))
+                    verticalPadding: 4
+                    horizontalPadding: 10
+                    onClicked: linuxFFmpegWizard.openWizard(settingsPage.currentFFmpegPath)
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                visible: ffmpeg.bundledFfmpegAvailable
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label {
+                        text: (i18n.locale, i18n.tr("settings.useBundledFfmpeg"))
+                        color: theme.textColor
+                        font.pixelSize: 13
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: ffmpeg.bundledFfmpegPath
+                        color: theme.mutedTextColor
+                        font.pixelSize: 11
+                        elide: Text.ElideMiddle
+                    }
+                }
+
+                AppSwitch {
+                    checked: settings.get("ffmpeg/use-bundled", "true") !== "false"
+                    onToggled: {
+                        settings.set("ffmpeg/use-bundled", checked ? "true" : "false")
+                        ffmpeg.refreshVersion()
+                        settingsPage.currentFFmpegPath = ffmpeg.ffmpegPath()
+                        settingsPage.ffmpegValid = sysfetch.verifyFFmpeg(settingsPage.currentFFmpegPath)
+                        ffmpegField.text = settingsPage.currentFFmpegPath
+                    }
+                }
             }
 
             RowLayout {
@@ -256,13 +339,7 @@ ScrollView {
                     id: ffmpegField
                     Layout.fillWidth: true
                     text: settingsPage.currentFFmpegPath
-                    onEditingFinished: {
-                        settingsPage.currentFFmpegPath = text
-                        settingsPage.ffmpegValid = sysfetch.verifyFFmpeg(text)
-                        if (settingsPage.ffmpegValid) {
-                            settings.set("ffmpeg-path", text)
-                        }
-                    }
+                    onEditingFinished: settingsPage.applyFfmpegPath(text)
                 }
 
                 PillButton {
@@ -271,12 +348,7 @@ ScrollView {
                     onClicked: {
                         const chosen = sysfetch.openFile("*", (i18n.locale, i18n.tr("wizard.ffmpegPath.browse")))
                         if (chosen && chosen.length > 0) {
-                            ffmpegField.text = chosen
-                            settingsPage.currentFFmpegPath = chosen
-                            settingsPage.ffmpegValid = sysfetch.verifyFFmpeg(chosen)
-                            if (settingsPage.ffmpegValid) {
-                                settings.set("ffmpeg-path", chosen)
-                            }
+                            settingsPage.applyFfmpegPath(chosen)
                         }
                     }
                 }
@@ -294,14 +366,7 @@ ScrollView {
                         active: settingsPage.currentFFmpegPath === modelData
                         verticalPadding: 5
                         horizontalPadding: 10
-                        onClicked: {
-                            ffmpegField.text = modelData
-                            settingsPage.currentFFmpegPath = modelData
-                            settingsPage.ffmpegValid = sysfetch.verifyFFmpeg(modelData)
-                            if (settingsPage.ffmpegValid) {
-                                settings.set("ffmpeg-path", modelData)
-                            }
-                        }
+                        onClicked: settingsPage.applyFfmpegPath(modelData)
                     }
                 }
             }
@@ -381,6 +446,7 @@ ScrollView {
                 visible: Qt.platform.os === "linux"
                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.vaapiDevice")); color: theme.textColor; font.pixelSize: 13 }
                 AppTextField {
+                    id: vaapiField
                     Layout.preferredWidth: 230
                     text: settings.get("ffmpeg/vaapi-device", "/dev/dri/renderD128")
                     onEditingFinished: {
@@ -411,6 +477,26 @@ ScrollView {
                     onToggled: {
                         settings.set("history/enabled", checked ? "true" : "false")
                         taskQueue.setHistoryEnabled(checked)
+                    }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: (i18n.locale, i18n.tr("settings.overwriteWarnTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.overwriteWarnDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                }
+                AppSwitch {
+                    checked: settings.get("overwrite/warn", "true") === "true"
+                    onToggled: {
+                        settings.set("overwrite/warn", checked ? "true" : "false")
+                        taskQueue.setOverwriteWarnEnabled(checked)
                     }
                 }
             }

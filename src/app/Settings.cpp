@@ -60,10 +60,15 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
       qsettings.setValue("history/enabled",
                          QString::fromStdString(config["history"]["enabled"].as<std::string>()));
     }
+    if (config["overwrite"] && config["overwrite"]["warn"]) {
+      qsettings.setValue("overwrite/warn",
+                         QString::fromStdString(config["overwrite"]["warn"].as<std::string>()));
+    }
     if (config["ffmpeg"]) {
       YAML::Node ff = config["ffmpeg"];
       if (ff["hwaccel"]) qsettings.setValue("ffmpeg/hwaccel", QString::fromStdString(ff["hwaccel"].as<std::string>()));
       if (ff["vaapi-device"]) qsettings.setValue("ffmpeg/vaapi-device", QString::fromStdString(ff["vaapi-device"].as<std::string>()));
+      if (ff["use-bundled"]) qsettings.setValue("ffmpeg/use-bundled", QString::fromStdString(ff["use-bundled"].as<std::string>()));
     }
 
     return true;
@@ -111,12 +116,20 @@ bool SettingsManager::saveYaml(const QString &path,
         << qsettings.value("history/enabled", "false").toString().toStdString();
     out << YAML::EndMap;
 
+    out << YAML::Key << "overwrite";
+    out << YAML::BeginMap;
+    out << YAML::Key << "warn" << YAML::Value
+        << qsettings.value("overwrite/warn", "true").toString().toStdString();
+    out << YAML::EndMap;
+
     out << YAML::Key << "ffmpeg";
     out << YAML::BeginMap;
     out << YAML::Key << "hwaccel" << YAML::Value
         << qsettings.value("ffmpeg/hwaccel", "none").toString().toStdString();
     out << YAML::Key << "vaapi-device" << YAML::Value
         << qsettings.value("ffmpeg/vaapi-device", "/dev/dri/renderD128").toString().toStdString();
+    out << YAML::Key << "use-bundled" << YAML::Value
+        << qsettings.value("ffmpeg/use-bundled", "true").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::EndMap;
@@ -160,6 +173,9 @@ void initializeSettings(const QString &configPath) {
   }
   if (!g_settings->contains("language")) {
     g_settings->setValue("language", QStringLiteral("zh_CN"));
+  }
+  if (!g_settings->contains("ffmpeg/use-bundled")) {
+    g_settings->setValue("ffmpeg/use-bundled", "true");
   }
 
   SettingsManager mgr;

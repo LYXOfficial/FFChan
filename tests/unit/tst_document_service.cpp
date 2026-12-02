@@ -113,6 +113,8 @@ private slots:
   // Paths + preview
   void suggestOutputPath();
   void readTextPreview();
+  void previewDocument_supportsRichFormats();
+  void txtConversion_stripsFormatSyntax();
 
   // Native conversions
   void native_markdown();
@@ -988,6 +990,170 @@ void TestDocumentService::failure_paths() {
     QVERIFY(svc.convertDocument(fixture("sample.txt"), out).value("ok").toBool());
     QCOMPARE(QFileInfo(out).size(), firstSize);
   }
+}
+
+void TestDocumentService::txtConversion_stripsFormatSyntax() {
+  DocumentService svc;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  auto convertToTxt = [&](const QString &name, const QByteArray &content) -> QString {
+    const QString inPath = dir.filePath(name);
+    const QString outPath = dir.filePath(name + QStringLiteral(".txt"));
+    if (!writeFileBytes(inPath, content)) {
+      QTest::qFail(qPrintable(QStringLiteral("无法写入测试文件: ") + name), __FILE__, __LINE__);
+      return {};
+    }
+    const QVariantMap res = svc.convertDocument(inPath, outPath);
+    if (!res.value("ok").toBool()) {
+      QTest::qFail(qPrintable(name + ": " + res.value("message").toString()), __FILE__, __LINE__);
+      return {};
+    }
+    return readFileText(outPath);
+  };
+
+  // Markdown: frontmatter, headings, bold, links, inline HTML, and embedded LaTeX math
+  const QString mdTxt = convertToTxt(
+      QStringLiteral("doc.md"),
+      QByteArrayLiteral("---\ntitle: Demo\n---\n# Heading\nHello **bold** and [link](https://example.com) <span>tag</span>\nFormula: $E = mc^2$ and $$\\frac{a}{b} + \\sqrt{x}$$ and \\(\\alpha \\to \\beta\\)\nPrice: \\$100\n"));
+  QVERIFY(mdTxt.contains(QStringLiteral("Heading")));
+  QVERIFY(mdTxt.contains(QStringLiteral("bold")));
+  QVERIFY(mdTxt.contains(QStringLiteral("E = mc^2")));
+  QVERIFY(mdTxt.contains(QStringLiteral("(a)/(b) + sqrt(x)")));
+  QVERIFY(mdTxt.contains(QStringLiteral("$100")));
+  QVERIFY(!mdTxt.contains(QStringLiteral("**")));
+  QVERIFY(!mdTxt.contains(QStringLiteral("title: Demo")));
+  QVERIFY(!mdTxt.contains(QStringLiteral("<span>")));
+  QVERIFY(!mdTxt.contains(QStringLiteral("\\frac")));
+  QVERIFY(!mdTxt.contains(QStringLiteral("$$")));
+
+  // XML / JSON / YAML keep their structured format when exported to txt
+  const QString xmlTxt = convertToTxt(
+      QStringLiteral("doc.xml"),
+      QByteArrayLiteral("<?xml version=\"1.0\"?><root><item id=\"1\">Alpha</item></root>"));
+  QVERIFY(xmlTxt.contains(QStringLiteral("<item id=\"1\">Alpha</item>")));
+
+  // RTF: control words & fonttbl stripped
+  const QString rtfTxt = convertToTxt(
+      QStringLiteral("doc.rtf"),
+      QByteArrayLiteral("{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}Hello \\b World\\b0\\par Second line}"));
+  QVERIFY(rtfTxt.contains(QStringLiteral("Hello World")));
+  QVERIFY(rtfTxt.contains(QStringLiteral("Second line")));
+  QVERIFY(!rtfTxt.contains(QStringLiteral("\\rtf1")));
+  QVERIFY(!rtfTxt.contains(QStringLiteral("Arial")));
+
+  // LaTeX: commands and comments stripped
+  const QString texTxt = convertToTxt(
+      QStringLiteral("doc.tex"),
+      QByteArrayLiteral("\\documentclass{article}\n\\begin{document}\n% hidden comment\n\\section{Intro}\nHello \\textbf{LaTeX}.\n\\end{document}\n"));
+  QVERIFY(texTxt.contains(QStringLiteral("Intro")));
+  QVERIFY(texTxt.contains(QStringLiteral("Hello LaTeX.")));
+  QVERIFY(!texTxt.contains(QStringLiteral("\\textbf")));
+  QVERIFY(!texTxt.contains(QStringLiteral("hidden comment")));
+
+  // Org / AsciiDoc / reStructuredText
+  const QString orgTxt = convertToTxt(
+      QStringLiteral("doc.org"),
+      QByteArrayLiteral("#+TITLE: OrgDoc\n* Section\nVisit [[https://example.com][FFChan]] *now*.\n"));
+  QVERIFY(orgTxt.contains(QStringLiteral("Section")));
+  QVERIFY(orgTxt.contains(QStringLiteral("FFChan")));
+  QVERIFY(!orgTxt.contains(QStringLiteral("#+TITLE")));
+  QVERIFY(!orgTxt.contains(QStringLiteral("[[")));
+
+  const QString adocTxt = convertToTxt(
+      QStringLiteral("doc.adoc"),
+      QByteArrayLiteral("// comment\n:author: Demo\n== Title\nHello *AsciiDoc*.\n"));
+  QVERIFY(adocTxt.contains(QStringLiteral("Title")));
+  QVERIFY(adocTxt.contains(QStringLiteral("AsciiDoc")));
+  QVERIFY(!adocTxt.contains(QStringLiteral("==")));
+  QVERIFY(!adocTxt.contains(QStringLiteral(":author:")));
+
+  const QString rstTxt = convertToTxt(
+      QStringLiteral("doc.rst"),
+      QByteArrayLiteral("Heading\n=======\nHello **reST** and ``code``.\n"));
+  QVERIFY(rstTxt.contains(QStringLiteral("Heading")));
+  QVERIFY(rstTxt.contains(QStringLiteral("reST")));
+  QVERIFY(!rstTxt.contains(QStringLiteral("=======")));
+  QVERIFY(!rstTxt.contains(QStringLiteral("``")));
+
+  // JSON keeps structured formatting
+  const QString jsonTxt = convertToTxt(
+      QStringLiteral("doc.json"),
+      QByteArrayLiteral("{\"name\":\"FFChan\",\"version\":2}"));
+  QVERIFY(jsonTxt.contains(QStringLiteral("\"name\": \"FFChan\"")));
+  QVERIFY(jsonTxt.contains(QLatin1Char('{')));
+
+  // EPUB -> txt extracts clean plain text & previewDocument renders richtext
+  const QString epubPath = dir.filePath(QStringLiteral("book.epub"));
+  QMap<QString, QByteArray> epubFiles;
+  epubFiles["mimetype"] = "application/epub+zip";
+  epubFiles["META-INF/container.xml"] =
+      "<?xml version=\"1.0\"?><container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">"
+      "<rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>";
+  epubFiles["OEBPS/content.opf"] =
+      "<?xml version=\"1.0\"?><package><manifest><item id=\"ch1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>"
+      "<spine><itemref idref=\"ch1\"/></spine></package>";
+  epubFiles["OEBPS/ch1.xhtml"] =
+      "<?xml version=\"1.0\"?><html><body><h1>Chapter One</h1><p>Hello <b>EPUB</b> world.</p></body></html>";
+  QVERIFY(ZipMini::writeAllEntries(epubPath, epubFiles));
+
+  const QString epubTxtPath = dir.filePath(QStringLiteral("book.txt"));
+  QVERIFY(svc.convertDocument(epubPath, epubTxtPath).value("ok").toBool());
+  const QString epubTxt = readFileText(epubTxtPath);
+  QVERIFY(epubTxt.contains(QStringLiteral("Chapter One")));
+  QVERIFY(epubTxt.contains(QStringLiteral("Hello EPUB world.")));
+  QVERIFY(!epubTxt.contains(QStringLiteral("<h1>")));
+
+  const QVariantMap epubPrev = svc.previewDocument(epubPath);
+  QCOMPARE(epubPrev.value("mode").toString(), QStringLiteral("richtext"));
+  QVERIFY(epubPrev.value("text").toString().contains(QStringLiteral("Chapter One")));
+}
+
+void TestDocumentService::previewDocument_supportsRichFormats() {
+  DocumentService svc;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  // Markdown
+  const QVariantMap mdPrev = svc.previewDocument(fixture("sample.md"));
+  QCOMPARE(mdPrev.value("mode").toString(), QStringLiteral("markdown"));
+  QVERIFY(!mdPrev.value("text").toString().isEmpty());
+
+  // HTML -> richtext
+  const QVariantMap htmlPrev = svc.previewDocument(fixture("sample.html"));
+  QCOMPARE(htmlPrev.value("mode").toString(), QStringLiteral("richtext"));
+  QVERIFY(!htmlPrev.value("text").toString().isEmpty());
+
+  // CSV -> markdown table
+  const QVariantMap csvPrev = svc.previewDocument(fixture("sample.csv"));
+  QCOMPARE(csvPrev.value("mode").toString(), QStringLiteral("markdown"));
+  QVERIFY(csvPrev.value("text").toString().contains(QStringLiteral("| ---")));
+
+  // DOCX -> richtext
+  const QString docx = dir.filePath(QStringLiteral("prev.docx"));
+  QVERIFY(svc.convertDocument(fixture("sample.md"), docx).value("ok").toBool());
+  const QVariantMap docxPrev = svc.previewDocument(docx);
+  QCOMPARE(docxPrev.value("mode").toString(), QStringLiteral("richtext"));
+  QVERIFY(!docxPrev.value("text").toString().isEmpty());
+
+  // XLSX -> markdown table
+  const QString xlsx = dir.filePath(QStringLiteral("prev.xlsx"));
+  QVERIFY(svc.convertDocument(fixture("sample.csv"), xlsx).value("ok").toBool());
+  const QVariantMap xlsxPrev = svc.previewDocument(xlsx);
+  QCOMPARE(xlsxPrev.value("mode").toString(), QStringLiteral("markdown"));
+  QVERIFY(xlsxPrev.value("text").toString().contains(QStringLiteral("| ---")));
+
+  // PDF -> rendered image (with Qt6::Pdf) or plain text
+  const QString pdf = dir.filePath(QStringLiteral("prev.pdf"));
+  QVERIFY(svc.convertDocument(fixture("sample.md"), pdf).value("ok").toBool());
+  const QVariantMap pdfPrev = svc.previewDocument(pdf, 0);
+#ifdef FFCHAN_HAS_QT_PDF
+  QCOMPARE(pdfPrev.value("mode").toString(), QStringLiteral("image"));
+  QVERIFY(pdfPrev.value("pageCount").toInt() >= 1);
+  QVERIFY(pdfPrev.value("imageUrl").toString().startsWith(QStringLiteral("file://")));
+#else
+  QVERIFY(pdfPrev.value("mode").toString() != QStringLiteral("none"));
+#endif
 }
 
 QTEST_MAIN(TestDocumentService)

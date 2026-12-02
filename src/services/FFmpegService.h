@@ -29,6 +29,8 @@ class FFmpegService : public QObject {
   Q_PROPERTY(bool compatProxyBusy READ compatProxyBusy NOTIFY compatProxyBusyChanged)
   Q_PROPERTY(double compatProxyProgress READ compatProxyProgress NOTIFY compatProxyProgressChanged)
   Q_PROPERTY(QString logs READ logs NOTIFY logsChanged)
+  Q_PROPERTY(bool bundledFfmpegAvailable READ bundledFfmpegAvailable CONSTANT)
+  Q_PROPERTY(QString bundledFfmpegPath READ bundledFfmpegPath CONSTANT)
 
 public:
   explicit FFmpegService(QObject *parent = nullptr);
@@ -47,6 +49,10 @@ public:
   double compatProxyProgress() const { return m_compatProxyProgress; }
   QString logs() const { return m_logs; }
 
+  // Bundled FFmpeg shipped next to the executable (e.g. <app>/ffmpeg/ffmpeg.exe).
+  // When present and ffmpeg/use-bundled is not "false", it wins over PATH/system.
+  bool bundledFfmpegAvailable() const { return !bundledFfmpegPath().isEmpty(); }
+  QString bundledFfmpegPath() const;
   Q_INVOKABLE QString ffmpegPath() const;
   Q_INVOKABLE QString ffprobePath() const;
   Q_INVOKABLE void refreshVersion();
