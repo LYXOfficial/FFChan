@@ -90,6 +90,7 @@ int initializeAndRunEngine() {
   taskQueue.initHistory(AppPaths::historyFilePath(),
                         getSetting("history/enabled", "false") == "true");
   taskQueue.setOverwriteWarnEnabled(getSetting("overwrite/warn", "true") == "true");
+  taskQueue.setMaxConcurrency(getSetting("queue/concurrency", "2").toInt());
   engine.rootContext()->setContextProperty("taskQueue", &taskQueue);
 
   // FontAwesome icon provider
@@ -99,7 +100,8 @@ int initializeAndRunEngine() {
 
   QObject::connect(
       &settingsBridge, &SettingsBridge::settingChanged,
-      [&translator, &themeManager, &ffmpegService](const QString &key, const QVariant &value) {
+      [&translator, &themeManager, &ffmpegService, &taskQueue](const QString &key,
+                                                              const QVariant &value) {
         if (key == "language") {
           translator.setLocale(value.toString());
         } else if (key == "theme/color") {
@@ -111,6 +113,8 @@ int initializeAndRunEngine() {
           ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
         } else if (key == "ffmpeg/hwaccel") {
           ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
+        } else if (key == "queue/concurrency") {
+          taskQueue.setMaxConcurrency(value.toInt());
         }
       });
 

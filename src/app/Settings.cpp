@@ -65,6 +65,10 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
       qsettings.setValue("overwrite/warn",
                          QString::fromStdString(config["overwrite"]["warn"].as<std::string>()));
     }
+    if (config["queue"] && config["queue"]["concurrency"]) {
+      qsettings.setValue("queue/concurrency",
+                         QString::fromStdString(config["queue"]["concurrency"].as<std::string>()));
+    }
     if (config["ffmpeg"]) {
       YAML::Node ff = config["ffmpeg"];
       if (ff["hwaccel"]) qsettings.setValue("ffmpeg/hwaccel", QString::fromStdString(ff["hwaccel"].as<std::string>()));
@@ -121,6 +125,12 @@ bool SettingsManager::saveYaml(const QString &path,
     out << YAML::BeginMap;
     out << YAML::Key << "warn" << YAML::Value
         << qsettings.value("overwrite/warn", "true").toString().toStdString();
+    out << YAML::EndMap;
+
+    out << YAML::Key << "queue";
+    out << YAML::BeginMap;
+    out << YAML::Key << "concurrency" << YAML::Value
+        << qsettings.value("queue/concurrency", "2").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "ffmpeg";

@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QMap>
 #include <QObject>
 #include <QProcess>
 #include <QString>
@@ -42,6 +43,8 @@ class TaskQueueManager : public QObject {
   Q_PROPERTY(bool running READ running NOTIFY tasksChanged)
   Q_PROPERTY(bool paused READ paused NOTIFY tasksChanged)
   Q_PROPERTY(int runningTaskId READ runningTaskId NOTIFY tasksChanged)
+  Q_PROPERTY(int runningCount READ runningCount NOTIFY tasksChanged)
+  Q_PROPERTY(int maxConcurrency READ maxConcurrency WRITE setMaxConcurrency NOTIFY maxConcurrencyChanged)
   Q_PROPERTY(double runningProgress READ currentProgress NOTIFY runningProgressChanged)
   Q_PROPERTY(double currentProgress READ currentProgress NOTIFY runningProgressChanged)
   Q_PROPERTY(QString runningStats READ runningStats NOTIFY runningProgressChanged)
@@ -59,16 +62,24 @@ public:
 
   QVariantList tasks() const;
   int activeCount() const;
-  bool running() const { return m_runningTaskId > 0; }
-  bool paused() const { return m_paused; }
-  int runningTaskId() const { return m_runningTaskId; }
+  bool running() const { return !m_jobs.isEmpty(); }
+  bool paused() const;
+  int runningTaskId() const;
+  int runningCount() const { return static_cast<int>(m_jobs.size()); }
+  int maxConcurrency() const { return m_maxConcurrency; }
+  void setMaxConcurrency(int value);
   double currentProgress() const;
-  QString runningStats() const { return m_runningStats; }
-  QString runningEta() const { return m_runningEta; }
+  QString runningStats() const;
+  QString runningEta() const;
   int logRevision() const { return m_logRevision; }
   QString currentTitle() const;
   QString lastCompletedOutput() const { return m_lastCompletedOutput; }
   Q_INVOKABLE QString taskLog(int id) const;
+
+  // Live per-task progress/stats for queue rows that are not the primary row.
+  Q_INVOKABLE double taskProgress(int id) const;
+  Q_INVOKABLE QString taskStats(int id) const;
+  Q_INVOKABLE QString taskEta(int id) const;
 
   Q_INVOKABLE int enqueueFFmpegTask(const QString &title,
                                     const QString &inputPath,
@@ -106,17 +117,34 @@ signals:
   void tasksChanged();
   void runningProgressChanged();
   void logRevisionChanged();
+  void maxConcurrencyChanged();
   void taskEnqueued(int id);
   void taskCompleted(int id, bool success, const QString &outputPath, const QString &message);
 
-private slots:
-  void onReadyReadStdout();
-  void onReadyReadStderr();
-  void onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus);
-  void onProcessError(QProcess::ProcessError error);
-
 private:
+  // One slot of the concurrency window: a task that is actively executing.
+  struct Job {
+    int taskId = 0;
+    QProcess *process = nullptr; // null for synchronous image/document jobs
+    bool cancelRequested = false;
+    bool paused = false;
+    QString stdoutBuffer;
+    QString stats;
+    QString eta;
+    qint64 lastFrame = 0;
+    double lastOutSec = 0.0;
+    QString lastFps;
+    QString lastSpeed;
+    QElapsedTimer timer;
+    qint64 pausedAccumMs = 0;
+    qint64 pauseStartMs = -1;
+  };
+
   int findTaskIndex(int id) const;
+  QueueTask *taskAt(int id);
+  Job *jobFor(int taskId) const;
+  Job *primaryJob() const;
+  int primaryTaskId() const;
   bool hasFileConflict(const QString &outputPath) const;
   QString makeUniqueOutputPath(const QString &outputPath) const;
   void updateTaskOutputPath(QueueTask &task, const QString &newPath);
@@ -124,7 +152,13 @@ private:
   void saveHistory();
   void loadHistory();
   void processNext();
-  void runFFmpegTask(QueueTask &task);
+  void dispatchTask(Job *job, QueueTask &task);
+  void startProcess(Job *job, QueueTask &task);
+  void finishJob(Job *job, bool ok, const QString &message, bool cancelled = false);
+  void handleJobStdout(int taskId);
+  void handleJobStderr(int taskId);
+  void handleJobFinished(int taskId, int exitCode, QProcess::ExitStatus exitStatus);
+  void handleJobError(int taskId, QProcess::ProcessError error);
   bool setProcessSuspended(qint64 pid, bool suspend);
   void applyProcessPriority(qint64 pid, const QString &priority);
 
@@ -134,20 +168,8 @@ private:
 
   QVector<QueueTask> m_tasks;
   int m_nextId = 1;
-  int m_runningTaskId = 0;
-  bool m_paused = false;
-  bool m_cancelRequested = false;
-  QProcess *m_process = nullptr;
-  QString m_stdoutBuffer;
-  QString m_runningStats;
-  QString m_runningEta;
-  qint64 m_lastFrame = 0;
-  double m_lastOutSec = 0.0;
-  QString m_lastFps;
-  QString m_lastSpeed;
-  QElapsedTimer m_taskTimer;
-  qint64 m_pausedAccumMs = 0;
-  qint64 m_pauseStartMs = -1;
+  QMap<int, Job *> m_jobs; // ordered by task id = start order
+  int m_maxConcurrency = 2;
   QString m_lastCompletedOutput;
   int m_logRevision = 0;
 

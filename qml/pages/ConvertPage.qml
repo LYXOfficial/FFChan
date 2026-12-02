@@ -145,6 +145,18 @@ ColumnLayout {
     property bool syncingCodecs: false
 
     readonly property bool allowVideoTools: !mediaInfo.valid || mediaInfo.hasVideo === true
+    // An audio-only output container drops the picture stream entirely, so the
+    // Video FX panel has nothing to act on and must be greyed out.
+    readonly property bool audioOnlyOutput: ffmpeg.isAudioOnlyContainer(currentContainer())
+    readonly property bool allowVideoFx: allowVideoTools && !audioOnlyOutput
+    // The output container picker belongs to the media tabs only (Video/Audio).
+    readonly property bool containerPickerVisible: inspectorTab === 0 || inspectorTab === 1
+    // Audio-only source wrapped into a video container: FFmpeg synthesizes a
+    // black picture track at the selected size/frame rate.
+    property bool syntheticVideoActive: false
+    // The master volume slider's bottom stop is a true mute (-∞ dB).
+    readonly property bool masterVolumeMuted: volumeSlider.value <= -59.5
+    readonly property double masterVolumeDb: masterVolumeMuted ? -60 : Math.round(volumeSlider.value * 2) / 2
 
     readonly property var resPresets: {
         const w = Number(mediaInfo.displayWidth || mediaInfo.width || 0)
@@ -385,7 +397,7 @@ ColumnLayout {
     function currentMixOpts() {
         return {
             inputPath: inputPath,
-            volumeDb: Math.round(volumeSlider.value * 2) / 2,
+            volumeDb: convertPage.masterVolumeDb,
             eqBands: eqBands,
             reverbPreset: reverbPreset,
             reverbWet: reverbWet,
@@ -480,7 +492,7 @@ ColumnLayout {
             filterPreset: vFilterPreset,
             blurRadius: vBlurRadius,
             sharpen: vSharpen,
-            volumeDb: Math.round(volumeSlider.value * 2) / 2,
+            volumeDb: convertPage.masterVolumeDb,
             eqBands: eqBands,
             reverbPreset: reverbPreset,
             reverbWet: reverbWet,
@@ -563,6 +575,9 @@ ColumnLayout {
         if (!cont || containerList.indexOf(cont) < 0) return
         if (selectedContainer !== cont) {
             selectedContainer = cont
+            // Audio-only containers grey out the Video FX tab: never strand the
+            // inspector on a panel that just became unavailable.
+            if (ffmpeg.isAudioOnlyContainer(cont) && inspectorTab === 3) inspectorTab = 1
             if (syncNow !== false) syncCodecsForContainer(false)
         } else if (syncNow === true) {
             syncCodecsForContainer(false)
@@ -577,6 +592,38 @@ ColumnLayout {
         if (!opt || opt.val === 0) return 0
         if (opt.val < 0) return parseFloat(customFpsField.text) || 0
         return opt.val
+    }
+
+    function presetIndexForSize(w, h) {
+        for (let i = 0; i < resPresets.length; i++) {
+            if (resPresets[i].w === w && resPresets[i].h === h) return i
+        }
+        return -1
+    }
+
+    function fpsIndexForValue(v) {
+        for (let i = 0; i < fpsOptions.length; i++) {
+            if (Math.abs(Number(fpsOptions[i].val) - v) < 0.01) return i
+        }
+        return -1
+    }
+
+    function applySyntheticVideoDefaults() {
+        // A pure audio source has no intrinsic picture size or frame rate, so
+        // "keep original" resolves to nothing. Seed 720p60 as soon as video
+        // encoding is enabled, then leave whatever the user picks alone.
+        const vc = selectedVideoCodecId()
+        syntheticVideoActive = mediaInfo.valid && !mediaInfo.hasVideo && !audioOnlyOutput &&
+                               vc !== "none" && vc !== "copy" && vc.length > 0
+        if (!syntheticVideoActive) return
+        if (resPresetBox.currentIndex <= 0) {
+            const ri = presetIndexForSize(1280, 720)
+            if (ri > 0) resPresetBox.currentIndex = ri
+        }
+        if (fpsBox.currentIndex <= 0) {
+            const fi = fpsIndexForValue(60)
+            if (fi > 0) fpsBox.currentIndex = fi
+        }
     }
 
     function resolvedAudioBitrate() {
@@ -621,6 +668,7 @@ ColumnLayout {
         const vc = selectedVideoCodecId()
         const cap = ffmpeg.videoCodecCapabilities(vc)
         videoCap = cap
+        applySyntheticVideoDefaults()
 
         // Sync pixel formats to the encoder's supported list (annotate auto with source pixFmt)
         const pf = cap.pixFmts || []
@@ -691,6 +739,9 @@ ColumnLayout {
         let vList = []
         for (let vi = 0; vi < rawVList.length; vi++) {
             const item = rawVList[vi]
+            // An audio-only source has no picture to stream-copy, and synthetic
+            // black frames always have to be encoded.
+            if (item.id === "copy" && mediaInfo.valid && !mediaInfo.hasVideo) continue
             if (item.id === "copy" && srcVCodec.length > 0) {
                 vList.push({ id: item.id, label: item.label + " (" + srcVCodec + ")" })
             } else {
@@ -760,6 +811,10 @@ ColumnLayout {
         validationError = ""
         lastExportedPath = ""
         hasUnsavedChanges = false
+        if (compatProxyPath.length > 0 || reversePreviewPath.length > 0) {
+            mediaPlayer.stop()
+            mediaPlayer.source = ""
+        }
         showingReversePreview = false
         reversePreviewPath = ""
         compatProxyPath = ""
@@ -771,6 +826,7 @@ ColumnLayout {
         ffmpeg.stopLiveMixAudio()
         ffmpeg.cancelCompatProxy()
         ffmpeg.cancelPreview()
+        ffmpeg.cleanupTempFiles()
         inputPath = path
         mediaInfo = ffmpeg.probeMedia(path)
         startSec = 0; endSec = 0; frameTimestampSec = 0; gifLoopCount = 1
@@ -796,10 +852,9 @@ ColumnLayout {
             customHeightField.text = "1080"
         }
 
-        // Disable Frames/GIF modes and Video FX tab automatically for audio-only inputs
-        if (mediaInfo.valid && !mediaInfo.hasVideo) {
-            if (studioMode !== 0) studioMode = 0
-            if (inspectorTab === 3) inspectorTab = 1
+        // Frames/GIF modes need a picture stream, so audio-only inputs cannot use them.
+        if (mediaInfo.valid && !mediaInfo.hasVideo && studioMode !== 0) {
+            studioMode = 0
         }
 
         if (mediaInfo.valid && !mediaInfo.hasVideo && mediaInfo.hasAudio) {
@@ -807,6 +862,9 @@ ColumnLayout {
                 selectContainer("mp3", false)
             }
         }
+        // Audio-only inputs *and* audio-only output containers grey out the
+        // Video FX tab, so never leave the inspector on a disabled panel.
+        if (inspectorTab === 3 && !allowVideoFx) inspectorTab = 1
         syncCodecsForContainer(true)
         batchOutputDir = sysfetch.dirPath(path)
         updateOutputSuggestion()
@@ -834,6 +892,7 @@ ColumnLayout {
         liveMixDebounce.stop()
         mediaPlayer.stop()
         mediaPlayer.source = ""
+        ffmpeg.cleanupTempFiles()
         pendingFirstFrame = false
         videoFrameReady = false
         showOriginalVideo = false
@@ -900,9 +959,11 @@ ColumnLayout {
                 inputPath: inputPath,
                 outputPath: outputPath,
                 container: currentContainer(),
+                hasVideo: mediaInfo.hasVideo === true,
+                durationSec: Number(mediaInfo.duration || 0),
                 videoCodec: selectedVideoCodecId(),
                 audioCodec: selectedAudioCodecId(),
-                hwDecode: useHwDecode && ffmpeg.hwAccelAvailable,
+                hwDecode: useHwDecode && ffmpeg.hwAccelAvailable && mediaInfo.hasVideo === true,
                 hwEncode: false,
                 rateMode: rateModeBox.currentIndex === 1 ? "bitrate" : "crf",
                 crf: Math.round(crfSlider.value),
@@ -948,7 +1009,7 @@ ColumnLayout {
                 aacProfile: aacProfile,
                 sampleRate: resolvedSampleRate(),
                 channels: channelOptions[channelsBox.currentIndex].val,
-                volumeDb: Math.round(volumeSlider.value * 2) / 2,
+                volumeDb: convertPage.masterVolumeDb,
                 eqBands: eqBands,
                 reverbPreset: reverbPreset,
                 reverbWet: reverbWet,
@@ -1223,7 +1284,7 @@ ColumnLayout {
         videoOutput: videoSurface
         audioOutput: AudioOutput {
             // Live Master Volume preview when playing dry source; muted when AudioPreviewEngine streams live FX!
-            volume: Math.max(0, Math.min(1.0, previewVolSlider.value * (convertPage.bypassVisualFx ? 1.0 : Math.pow(10, volumeSlider.value / 20.0))))
+            volume: Math.max(0, Math.min(1.0, previewVolSlider.value * (convertPage.bypassVisualFx ? 1.0 : (convertPage.masterVolumeMuted ? 0.0 : Math.pow(10, convertPage.masterVolumeDb / 20.0)))))
             muted: convertPage.previewMuted || convertPage.pendingFirstFrame || convertPage.audioMixActive
         }
         onPlaybackStateChanged: {
@@ -1942,7 +2003,7 @@ ColumnLayout {
                     PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "video"; text: (i18n.locale, i18n.tr("convert.tab.video")); active: convertPage.inspectorTab === 0; onClicked: convertPage.inspectorTab = 0 }
                     PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "volume-up"; text: (i18n.locale, i18n.tr("convert.tab.audio")); active: convertPage.inspectorTab === 1; onClicked: convertPage.inspectorTab = 1 }
                     PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "sliders-h"; text: (i18n.locale, i18n.tr("convert.tab.mix")); active: convertPage.inspectorTab === 2; onClicked: convertPage.inspectorTab = 2 }
-                    PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "swatchbook"; enabled: convertPage.allowVideoTools; text: (i18n.locale, i18n.tr("convert.tab.fx")); active: convertPage.inspectorTab === 3; onClicked: convertPage.inspectorTab = 3 }
+                    PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "swatchbook"; enabled: convertPage.allowVideoFx; text: (i18n.locale, i18n.tr("convert.tab.fx")); active: convertPage.inspectorTab === 3; onClicked: convertPage.inspectorTab = 3 }
                     PillButton { horizontalPadding: 9; verticalPadding: 5; iconName: "cut"; text: (i18n.locale, i18n.tr("convert.tab.output")); active: convertPage.inspectorTab === 4; onClicked: convertPage.inspectorTab = 4 }
                 }
 
@@ -1967,8 +2028,12 @@ ColumnLayout {
                             Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
                             spacing: 14
 
+                            // Output container picker: only the media tabs (Video/Audio)
+                            // own the output format, so the other panels stay compact.
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 5
+                                visible: convertPage.containerPickerVisible
+                                onVisibleChanged: if (!visible) containerPopup.close()
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Label { text: (i18n.locale, i18n.tr("convert.outputFormat")); color: theme.mutedTextColor; font.pixelSize: 12; font.weight: Font.Medium }
@@ -2225,8 +2290,12 @@ ColumnLayout {
 
                                 // Hardware Decode Toggle (Hardware Encoding is chosen directly in the Video Encoder dropdown below!)
                                 Card {
+                                    objectName: "hwDecodeCard"
                                     Layout.fillWidth: true
-                                    visible: !ffmpeg.isAudioOnlyContainer(convertPage.currentContainer())
+                                    // Audio-only sources have no picture stream to decode, so the
+                                    // whole hardware-decode block is hidden for them.
+                                    visible: !ffmpeg.isAudioOnlyContainer(convertPage.currentContainer()) &&
+                                             convertPage.allowVideoTools
                                     subtle: true
                                     contentPadding: 10; contentSpacing: 4
 
@@ -2251,6 +2320,7 @@ ColumnLayout {
                                             }
                                         }
                                         AppSwitch {
+                                            objectName: "hwDecodeSwitch"
                                             enabled: ffmpeg.hwAccelAvailable
                                             checked: convertPage.useHwDecode && ffmpeg.hwAccelAvailable
                                             onToggled: {
@@ -2275,6 +2345,14 @@ ColumnLayout {
                                             }
                                         }
                                     }
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: convertPage.syntheticVideoActive
+                                    wrapMode: Text.WordWrap
+                                    text: (i18n.locale, i18n.tr("convert.syntheticVideoHint"))
+                                    color: theme.accentTextColor; font.pixelSize: 11
                                 }
 
                                 ColumnLayout {
@@ -2327,7 +2405,11 @@ ColumnLayout {
                                 // Target File Size -> Suggested Bitrate / Quality Estimator
                                 Card {
                                     id: targetSizeCard
-                                    visible: parent.encodingVideo && convertPage.videoCap.supportsRateControl === true &&
+                                    objectName: "targetSizeEstimator"
+                                    // Bitrate/size estimation only makes sense for a real source picture;
+                                    // synthetic black frames have no meaningful target size.
+                                    visible: parent.encodingVideo && !convertPage.syntheticVideoActive &&
+                                             convertPage.videoCap.supportsRateControl === true &&
                                              convertPage.inputPath.length > 0 && convertPage.effectiveDuration() > 0.1
                                     Layout.fillWidth: true
                                     subtle: true
@@ -2877,9 +2959,9 @@ ColumnLayout {
                                             Layout.fillWidth: true
                                             Label { text: (i18n.locale, i18n.tr("convert.volumeGain")); color: theme.mutedTextColor; font.pixelSize: 11 }
                                             Item { Layout.fillWidth: true }
-                                            Label { text: (volumeSlider.value > 0 ? "+" : "") + (Math.round(volumeSlider.value * 2) / 2).toFixed(1) + " dB"; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                            Label { text: convertPage.masterVolumeMuted ? "−∞ dB" : ((volumeSlider.value > 0 ? "+" : "") + (Math.round(volumeSlider.value * 2) / 2).toFixed(1) + " dB"); color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
                                         }
-                                        AppSlider { id: volumeSlider; Layout.fillWidth: true; from: -20; to: 20; stepSize: 0.5; value: 0; onMoved: { convertPage.hasUnsavedChanges = true; convertPage.scheduleMixUpdate() } }
+                                        AppSlider { id: volumeSlider; Layout.fillWidth: true; from: -60; to: 20; stepSize: 0.5; value: 0; onMoved: { convertPage.hasUnsavedChanges = true; convertPage.scheduleMixUpdate() } }
                                     }
 
                                     Repeater {
@@ -3493,7 +3575,8 @@ ColumnLayout {
                                  + (taskQueue.currentProgress > 0.0005 && taskQueue.currentProgress < 0.1
                                     ? (taskQueue.currentProgress * 100).toFixed(1) + "%"
                                     : Math.round(taskQueue.currentProgress * 100) + "%")
-                                 + (taskQueue.runningEta.length > 0 ? (" · " + (i18n.locale, i18n.tr("queue.eta")) + " " + taskQueue.runningEta) : ""))
+                                 + (taskQueue.runningEta.length > 0 ? (" · " + (i18n.locale, i18n.tr("queue.eta")) + " " + taskQueue.runningEta) : "")
+                                 + (taskQueue.runningCount > 1 ? (" · " + taskQueue.runningCount + "×") : ""))
                               : ((i18n.locale, i18n.tr("status.completed")) + " · " + sysfetch.fileName(convertPage.lastExportedPath))
                         color: taskQueue.running ? theme.accentTextColor : "#2EB872"
                         font.pixelSize: 11; font.weight: Font.Medium; elide: Text.ElideRight

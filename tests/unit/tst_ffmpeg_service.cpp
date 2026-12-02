@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <csignal>
+#include <limits>
 #include <cstring>
 #include <memory>
 
@@ -51,6 +52,14 @@ constexpr int kTaskTimeoutMs = 180000;
 QString argValue(const QStringList &args, const QString &key) {
   const int i = args.indexOf(key);
   return (i >= 0 && i + 1 < args.size()) ? args.at(i + 1) : QString();
+}
+
+QStringList argValues(const QStringList &args, const QString &key) {
+  QStringList values;
+  for (int i = 0; i + 1 < args.size(); ++i) {
+    if (args.at(i) == key) values << args.at(i + 1);
+  }
+  return values;
 }
 
 QStringList optionIds(const QVariantList &options) {
@@ -106,6 +115,39 @@ bool decodesCleanly(const QString &file) {
        QStringLiteral("-i"), file, QStringLiteral("-f"), QStringLiteral("null"),
        QStringLiteral("-")});
   return result.ok();
+}
+
+// Mean luma of the first decoded frame (0-255), used to prove that a
+// synthesized picture track really is black instead of, say, green.
+double meanLumaOfFirstFrame(const QString &file) {
+  const auto result = FFChanTest::runProcess(
+      FFChanTest::ffmpegBin(),
+      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"),
+       QStringLiteral("-i"), file, QStringLiteral("-frames:v"), QStringLiteral("1"),
+       QStringLiteral("-f"), QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"),
+       QStringLiteral("gray"), QStringLiteral("-")},
+      60000);
+  if (!result.ok() || result.out.isEmpty()) return -1.0;
+  qint64 sum = 0;
+  for (char raw : result.out) sum += static_cast<unsigned char>(raw);
+  return static_cast<double>(sum) / static_cast<double>(result.out.size());
+}
+
+// Peak sample level reported by ffmpeg's volumedetect filter (-999 dB = -inf).
+double peakVolumeDb(const QString &file) {
+  const auto result = FFChanTest::runProcess(
+      FFChanTest::ffmpegBin(),
+      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("info"),
+       QStringLiteral("-i"), file, QStringLiteral("-af"), QStringLiteral("volumedetect"),
+       QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")},
+      60000);
+  for (const QString &line : result.stderrText().split('\n')) {
+    if (!line.contains(QStringLiteral("max_volume:"))) continue;
+    const QString value = line.section(QLatin1Char(':'), 1).trimmed();
+    if (value.contains(QStringLiteral("inf"))) return -999.0;
+    return value.section(QLatin1Char(' '), 0, 0).toDouble();
+  }
+  return std::numeric_limits<double>::quiet_NaN();
 }
 
 QString stderrSummary(const FFChanTest::ProcessResult &result, int maxLines = 2) {
@@ -267,6 +309,8 @@ private slots:
   void buildTranscodeArgs_scaleModes();
   void buildTranscodeArgs_videoFilterChain();
   void buildTranscodeArgs_audioFilterChain();
+  void buildTranscodeArgs_masterVolumeBottomStopIsMute();
+  void buildTranscodeArgs_syntheticVideoForAudioOnlyInput();
   void buildTranscodeArgs_vaapiFlags();
   void buildTranscodeArgs_containerAndMetadataFlags();
   void buildTranscodeArgs_rateModePresetPixFmtAndExtraArgs();
@@ -274,6 +318,8 @@ private slots:
   // 3. Real transcodes through startTask()
   void transcode_libx264_outputIsDecodable();
   void transcode_fullFilterChain_outputIsDecodable();
+  void transcode_audioOnlyInputBecomesBlackVideo();
+  void transcode_masterVolumeMuteProducesSilence();
   void transcode_vaapi_outputIsDecodable();
   void transcode_cancellationEmitsSingleFinishedSignal();
   void transcode_failureReportsFailed();
@@ -325,6 +371,7 @@ private slots:
   void suggestOutputPath_cases();
   void formatCommand_quotesSpaces();
   void mediaFileClassification_extensionAndProbeFallback();
+  void staleTempFiles_cleanedOnStartup_butOwnPidPreserved();
 
 private:
   std::unique_ptr<QTemporaryDir> m_settingsDir;
@@ -694,6 +741,72 @@ void TestFFmpegService::buildTranscodeArgs_audioFilterChain() {
   QVERIFY(!flatArgs.contains(QStringLiteral("-af")));
 }
 
+void TestFFmpegService::buildTranscodeArgs_masterVolumeBottomStopIsMute() {
+  QVariantMap opts = transcodeOpts(QStringLiteral("in.mp3"), QStringLiteral("out.mp3"),
+                                   QStringLiteral("mp3"));
+  opts["videoCodec"] = QStringLiteral("none");
+  opts["audioCodec"] = QStringLiteral("libmp3lame");
+
+  // The mixer slider's minimum (-60 dB) is a true mute, not a faint residue.
+  opts["volumeDb"] = -60.0;
+  QCOMPARE(argValue(m_service->buildTranscodeArgs(opts), QStringLiteral("-af")),
+           QStringLiteral("volume=0"));
+
+  // Anything above the bottom stop keeps its ordinary gain.
+  opts["volumeDb"] = -6.0;
+  QCOMPARE(argValue(m_service->buildTranscodeArgs(opts), QStringLiteral("-af")),
+           QStringLiteral("volume=-6.0dB"));
+}
+
+void TestFFmpegService::buildTranscodeArgs_syntheticVideoForAudioOnlyInput() {
+  QVariantMap opts = transcodeOpts(QStringLiteral("in.mp3"), QStringLiteral("out.mp4"),
+                                   QStringLiteral("mp4"));
+  opts["hasVideo"] = false;
+  opts["width"] = 1280;
+  opts["height"] = 720;
+  opts["fps"] = 60.0;
+  opts["durationSec"] = 4.5;
+
+  const QStringList args = m_service->buildTranscodeArgs(opts);
+  // Original audio + one synthetic lavfi picture input.
+  QCOMPARE(argValues(args, QStringLiteral("-i")),
+           QStringList({QStringLiteral("in.mp3"),
+                        QStringLiteral("color=c=black:s=1280x720:r=60:d=4.500")}));
+  const int lavfiIdx = args.indexOf(QStringLiteral("lavfi"));
+  QVERIFY(lavfiIdx > 0);
+  QCOMPARE(args.at(lavfiIdx - 1), QStringLiteral("-f"));
+  // Both streams are mapped explicitly, and the synthetic picture ends with the audio.
+  QCOMPARE(argValues(args, QStringLiteral("-map")),
+           QStringList({QStringLiteral("1:v:0"), QStringLiteral("0:a:0?")}));
+  QVERIFY(args.contains(QStringLiteral("-shortest")));
+  QCOMPARE(argValue(args, QStringLiteral("-c:v")), QStringLiteral("libx264"));
+  QCOMPARE(argValue(args, QStringLiteral("-c:a")), QStringLiteral("aac"));
+
+  // No usable geometry/rate from the caller: 720p60 is the documented default.
+  QVariantMap bare = opts;
+  bare.remove("width");
+  bare.remove("height");
+  bare.remove("fps");
+  bare.remove("durationSec");
+  const QStringList bareArgs = m_service->buildTranscodeArgs(bare);
+  QCOMPARE(argValues(bareArgs, QStringLiteral("-i")).at(1),
+           QStringLiteral("color=c=black:s=1280x720:r=60"));
+
+  // Video "copy" makes no sense without a picture: fall back to a real encoder.
+  QVariantMap copyOpts = opts;
+  copyOpts["videoCodec"] = QStringLiteral("copy");
+  const QStringList copyArgs = m_service->buildTranscodeArgs(copyOpts);
+  QCOMPARE(argValue(copyArgs, QStringLiteral("-c:v")), QStringLiteral("libx264"));
+
+  // Real video sources must keep the plain single-input command line.
+  QVariantMap video = transcodeOpts(QStringLiteral("in.mp4"), QStringLiteral("out.mp4"));
+  video["hasVideo"] = true;
+  const QStringList videoArgs = m_service->buildTranscodeArgs(video);
+  QCOMPARE(argValues(videoArgs, QStringLiteral("-i")).size(), 1);
+  QVERIFY(!videoArgs.contains(QStringLiteral("-map")));
+  QVERIFY(!videoArgs.contains(QStringLiteral("-shortest")));
+}
+
 void TestFFmpegService::buildTranscodeArgs_vaapiFlags() {
   if (!m_service->hwEncoders().contains(QStringLiteral("h264_vaapi")))
     QSKIP("No usable VA-API H.264 encoder");
@@ -923,6 +1036,90 @@ void TestFFmpegService::transcode_fullFilterChain_outputIsDecodable() {
   QVERIFY(!info.audio.isEmpty());
   QCOMPARE(info.audio.value("codec_name").toString(), QStringLiteral("aac"));
   QVERIFY2(decodesCleanly(output), "filtered output contains decode errors");
+}
+
+void TestFFmpegService::transcode_audioOnlyInputBecomesBlackVideo() {
+  const QString input = FFChanTest::fixturePath(QStringLiteral("sample_audio.mp3"));
+  QVERIFY2(QFileInfo::exists(input), qPrintable("missing fixture " + input));
+  QVERIFY(qAbs(FFChanTest::mediaDuration(input) - 3.0) < 0.3);
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString output = dir.filePath(QStringLiteral("black.mp4"));
+
+  QVariantMap opts = transcodeOpts(input, output, QStringLiteral("mp4"));
+  opts["hasVideo"] = false;
+  opts["durationSec"] = 3.0;
+  opts["videoCodec"] = QStringLiteral("libx264");
+  opts["audioCodec"] = QStringLiteral("aac");
+  opts["preset"] = QStringLiteral("ultrafast");
+  opts["crf"] = 30;
+  opts["width"] = 640;
+  opts["height"] = 360;
+  opts["fps"] = 30.0;
+  opts["audioBitrateKbps"] = 128;
+
+  const auto result = FFChanTest::runProcess(
+      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts), 180000);
+  QVERIFY2(result.ok(),
+           qPrintable(QStringLiteral("synthetic-video transcode failed: ") +
+                      stderrSummary(result, 3)));
+  QVERIFY(QFileInfo(output).size() > 0);
+
+  const MediaInfo info = parseProbe(output);
+  QVERIFY2(info.parsed, "ffprobe could not parse the synthetic-video MP4");
+  QCOMPARE(info.video.value("codec_name").toString(), QStringLiteral("h264"));
+  QCOMPARE(info.video.value("width").toInt(), 640);
+  QCOMPARE(info.video.value("height").toInt(), 360);
+  const QString rate = info.video.value("avg_frame_rate").toString();
+  QVERIFY2(rate.section(QLatin1Char('/'), 0, 0).toInt() == 30,
+           qPrintable(QStringLiteral("expected 30 fps picture, ffprobe says %1").arg(rate)));
+  QVERIFY2(!info.audio.isEmpty(), "synthetic-video output lost the audio stream");
+  QCOMPARE(info.audio.value("codec_name").toString(), QStringLiteral("aac"));
+  const double duration = formatDuration(info);
+  QVERIFY2(duration > 2.5 && duration < 3.6,
+           qPrintable(QStringLiteral("synthetic-video duration should be ~3s, ffprobe says %1")
+                          .arg(duration)));
+  QVERIFY2(decodesCleanly(output), "synthetic-video output contains decode errors");
+  const double luma = meanLumaOfFirstFrame(output);
+  QVERIFY2(luma >= 0.0 && luma < 20.0,
+           qPrintable(QStringLiteral("expected a black picture track, mean luma=%1")
+                          .arg(luma, 0, 'f', 1)));
+
+  // Even without an explicit duration the -shortest guard must end the encode.
+  QVariantMap unbounded = opts;
+  unbounded.remove("durationSec");
+  const QString second = dir.filePath(QStringLiteral("black-shortest.mp4"));
+  unbounded["outputPath"] = second;
+  const auto bounded = FFChanTest::runProcess(
+      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(unbounded), 180000);
+  QVERIFY2(bounded.ok(),
+           qPrintable(QStringLiteral("duration-less synthetic transcode did not terminate: ") +
+                      stderrSummary(bounded, 3)));
+  const double boundedDuration = FFChanTest::mediaDuration(second);
+  QVERIFY2(boundedDuration > 2.5 && boundedDuration < 3.6,
+           qPrintable(QStringLiteral("-shortest did not bound the picture, got %1s")
+                          .arg(boundedDuration)));
+}
+
+void TestFFmpegService::transcode_masterVolumeMuteProducesSilence() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString output = dir.filePath(QStringLiteral("muted.mp3"));
+
+  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_audio.mp3")),
+                                   output, QStringLiteral("mp3"));
+  opts["videoCodec"] = QStringLiteral("none");
+  opts["audioCodec"] = QStringLiteral("libmp3lame");
+  opts["volumeDb"] = -60.0;
+
+  const auto result = FFChanTest::runProcess(
+      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts), 120000);
+  QVERIFY2(result.ok(), qPrintable("muted transcode failed: " + stderrSummary(result, 3)));
+  const double peak = peakVolumeDb(output);
+  QVERIFY2(peak < -80.0,
+           qPrintable(QStringLiteral("master volume at the bottom stop is not silent: peak=%1 dB")
+                          .arg(peak, 0, 'f', 1)));
 }
 
 void TestFFmpegService::transcode_vaapi_outputIsDecodable() {
@@ -1964,6 +2161,31 @@ void TestFFmpegService::mediaFileClassification_extensionAndProbeFallback() {
   QVERIFY(QFile::copy(FFChanTest::fixturePath(QStringLiteral("sample_image.png")), imageCopy));
   QVERIFY2(!m_service->isMediaFile(imageCopy),
            "a still image with an unknown extension must not be classified as media");
+}
+
+void TestFFmpegService::staleTempFiles_cleanedOnStartup_butOwnPidPreserved() {
+  const QDir tempDir = QDir::temp();
+  const qint64 selfPid = QCoreApplication::applicationPid();
+  const QString deadFile = tempDir.filePath(QStringLiteral("ffchan_compat_99999999_1.mp4"));
+  const QString deadPoster = tempDir.filePath(QStringLiteral("ffchan_poster_99999999_2.jpg"));
+  const QString ownFile = tempDir.filePath(QStringLiteral("ffchan_compat_%1_99.mp4").arg(selfPid));
+
+  auto touch = [](const QString &p) {
+    QFile f(p);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    f.write("x");
+    return true;
+  };
+  QVERIFY(touch(deadFile));
+  QVERIFY(touch(deadPoster));
+  QVERIFY(touch(ownFile));
+
+  FFmpegService svc;
+  QVERIFY(!QFileInfo::exists(deadFile));
+  QVERIFY(!QFileInfo::exists(deadPoster));
+  QVERIFY(QFileInfo::exists(ownFile));
+
+  QFile::remove(ownFile);
 }
 
 QTEST_MAIN(TestFFmpegService)

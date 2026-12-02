@@ -500,6 +500,33 @@ ScrollView {
                     }
                 }
             }
+
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: (i18n.locale, i18n.tr("settings.concurrencyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.concurrencyDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                }
+                AppComboBox {
+                    id: concurrencyBox
+                    Layout.preferredWidth: 120
+                    model: ["1", "2", "3", "4", "5", "6"]
+                    Component.onCompleted: {
+                        const saved = parseInt(settings.get("queue/concurrency", "2"))
+                        const n = isNaN(saved) ? 2 : Math.max(1, Math.min(6, saved))
+                        currentIndex = n - 1
+                    }
+                    onActivated: (idx) => {
+                        settings.set("queue/concurrency", String(idx + 1))
+                        taskQueue.setMaxConcurrency(idx + 1)
+                    }
+                }
+            }
         }
 
         // Compact About Strip

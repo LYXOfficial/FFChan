@@ -52,6 +52,8 @@ language: zh_CN
 ffmpeg:
   hwaccel: vaapi
   vaapi-device: /dev/dri/renderD128
+queue:
+  concurrency: "3"
 )");
   f.close();
 
@@ -65,6 +67,7 @@ ffmpeg:
   QCOMPARE(qs.value("language").toString(), QStringLiteral("zh_CN"));
   QCOMPARE(qs.value("ffmpeg/hwaccel").toString(), QStringLiteral("vaapi"));
   QCOMPARE(qs.value("ffmpeg/vaapi-device").toString(), QStringLiteral("/dev/dri/renderD128"));
+  QCOMPARE(qs.value("queue/concurrency").toString(), QStringLiteral("3"));
 }
 
 void TestCoreUtils::settings_loadYaml_sanitizesThemeMode() {
@@ -90,6 +93,7 @@ void TestCoreUtils::settings_saveYaml_roundTrip() {
   src.setValue("language", "en");
   src.setValue("ffmpeg/hwaccel", "auto");
   src.setValue("ffmpeg/vaapi-device", "/dev/dri/renderD129");
+  src.setValue("queue/concurrency", "5");
 
   const QString yamlPath = dir.filePath("out.yaml");
   SettingsManager mgr;
@@ -104,6 +108,7 @@ void TestCoreUtils::settings_saveYaml_roundTrip() {
   QCOMPARE(dst.value("language").toString(), QStringLiteral("en"));
   QCOMPARE(dst.value("ffmpeg/hwaccel").toString(), QStringLiteral("auto"));
   QCOMPARE(dst.value("ffmpeg/vaapi-device").toString(), QStringLiteral("/dev/dri/renderD129"));
+  QCOMPARE(dst.value("queue/concurrency").toString(), QStringLiteral("5"));
 }
 
 void TestCoreUtils::settings_loadYaml_missingFileFails() {

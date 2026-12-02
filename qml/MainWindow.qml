@@ -394,7 +394,9 @@ ApplicationWindow {
 
                 Label {
                     text: taskQueue.running
-                          ? (Math.round(taskQueue.runningProgress * 100) + "%")
+                          ? (taskQueue.runningCount > 1
+                             ? (taskQueue.runningCount + "×")
+                             : (Math.round(taskQueue.runningProgress * 100) + "%"))
                           : (i18n.locale, i18n.tr("app.tab.queue"))
                     color: theme.textColor
                     font.pixelSize: 13

@@ -20,6 +20,36 @@ Popup {
         expandedLogIds = copy
     }
 
+    // Titles look like "<file name> → FORMAT" or "<file name> · 提取帧". Split
+    // them so a middle-elided name can never swallow the file extension: the
+    // stem is the only part that gets shortened.
+    function titleParts(fullTitle) {
+        const text = String(fullTitle === undefined || fullTitle === null ? "" : fullTitle)
+        let splitAt = -1
+        const separators = [" → ", " · "]
+        for (let i = 0; i < separators.length; i++) {
+            const at = text.lastIndexOf(separators[i])
+            if (at > splitAt) splitAt = at
+        }
+        let name = text
+        let tail = ""
+        if (splitAt > 0) {
+            name = text.slice(0, splitAt)
+            tail = text.slice(splitAt)
+        }
+        let stem = name
+        let ext = ""
+        const dot = name.lastIndexOf(".")
+        if (dot > 0 && dot < name.length - 1) {
+            const candidate = name.slice(dot + 1)
+            if (/^[A-Za-z0-9]{1,8}$/.test(candidate)) {
+                stem = name.slice(0, dot)
+                ext = "." + candidate
+            }
+        }
+        return { stem: stem, ext: ext, tail: tail }
+    }
+
     width: 420
     implicitHeight: Math.min(520, contentCol.implicitHeight + 28)
     padding: 14
@@ -131,12 +161,30 @@ Popup {
                     delegate: Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: itemCol.implicitHeight + 20
+
+                        // Every concurrently running row polls its own progress so
+                        // parallel jobs stay live without rebuilding delegates.
+                        property real rowProgress: modelData.progress
+                        property string rowStats: ""
+                        property string rowEta: ""
                         radius: 11
                         color: theme.subtleColor
                         border.width: 1
                         border.color: modelData.status === "conflict" ? "#E59400"
                                       : modelData.status === "running" ? theme.accentBorderColor
                                       : theme.borderColor
+
+                        Timer {
+                            interval: 400
+                            repeat: true
+                            triggeredOnStart: true
+                            running: modelData.status === "running"
+                            onTriggered: {
+                                rowProgress = taskQueue.taskProgress(modelData.id)
+                                rowStats = taskQueue.taskStats(modelData.id)
+                                rowEta = taskQueue.taskEta(modelData.id)
+                            }
+                        }
 
                         ColumnLayout {
                             id: itemCol
@@ -159,23 +207,50 @@ Popup {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 1
-                                    Label {
+                                    // Only the name stem is middle-elided; ".wav" and
+                                    // "→ MP4" stay fully readable at every width.
+                                    Row {
                                         Layout.fillWidth: true
-                                        text: modelData.title
-                                        color: theme.textColor
-                                        font.pixelSize: 12; font.weight: Font.DemiBold
-                                        elide: Text.ElideMiddle
+                                        readonly property var parts: flyout.titleParts(modelData.title)
+                                        TextMetrics {
+                                            id: taskStemMetrics
+                                            font: taskStemLabel.font
+                                            text: taskStemLabel.text
+                                        }
+                                        Label {
+                                            id: taskStemLabel
+                                            text: parent.parts.stem
+                                            width: Math.min(implicitWidth,
+                                                            Math.max(0, parent.width - taskExtLabel.width - taskTailLabel.width))
+                                            elide: Text.ElideMiddle
+                                            // When elided, keep the rendered text flush with the
+                                            // extension instead of leaving the elide slack in between.
+                                            horizontalAlignment: taskStemMetrics.advanceWidth > width
+                                                                 ? Text.AlignRight : Text.AlignLeft
+                                            color: theme.textColor
+                                            font.pixelSize: 12; font.weight: Font.DemiBold
+                                        }
+                                        Label {
+                                            id: taskExtLabel
+                                            text: parent.parts.ext
+                                            color: theme.textColor
+                                            font.pixelSize: 12; font.weight: Font.DemiBold
+                                        }
+                                        Label {
+                                            id: taskTailLabel
+                                            text: parent.parts.tail
+                                            color: theme.textColor
+                                            font.pixelSize: 12; font.weight: Font.DemiBold
+                                        }
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        readonly property real liveProg: (modelData.id === taskQueue.runningTaskId) ? taskQueue.runningProgress : modelData.progress
+                                        readonly property real liveProg: rowProgress
                                         readonly property string progStr: (liveProg > 0.0005 && liveProg < 0.1)
                                                                           ? ((liveProg * 100).toFixed(1) + "%")
                                                                           : (Math.round(liveProg * 100) + "%")
-                                        readonly property string liveStats: (modelData.id === taskQueue.runningTaskId && modelData.status === "running")
-                                                                            ? taskQueue.runningStats : ""
-                                        readonly property string liveEta: (modelData.id === taskQueue.runningTaskId && modelData.status === "running")
-                                                                          ? taskQueue.runningEta : ""
+                                        readonly property string liveStats: modelData.status === "running" ? rowStats : ""
+                                        readonly property string liveEta: modelData.status === "running" ? rowEta : ""
                                         text: (i18n.locale, i18n.tr("status." + modelData.status))
                                               + ((modelData.status === "running" || modelData.status === "paused") ? (" · " + progStr) : "")
                                               + (liveEta.length > 0 ? (" · " + (i18n.locale, i18n.tr("queue.eta")) + " " + liveEta) : "")
@@ -315,7 +390,7 @@ Popup {
                             AppProgressBar {
                                 Layout.fillWidth: true
                                 visible: modelData.status === "running" || modelData.status === "paused"
-                                value: (modelData.id === taskQueue.runningTaskId) ? taskQueue.runningProgress : modelData.progress
+                                value: rowProgress
                                 paused: modelData.status === "paused"
                             }
 

@@ -37,11 +37,19 @@ TaskQueueManager::TaskQueueManager(FFmpegService *ffmpeg,
 
 TaskQueueManager::~TaskQueueManager() {
   if (m_historyEnabled) saveHistory();
-  if (m_process && m_process->state() != QProcess::NotRunning) {
-    if (m_paused) setProcessSuspended(m_process->processId(), false);
-    m_process->kill();
-    m_process->waitForFinished(500);
+  for (Job *job : m_jobs) {
+    if (job && job->process) {
+      QObject::disconnect(job->process, nullptr, this, nullptr);
+      if (job->process->state() != QProcess::NotRunning) {
+        if (job->paused) setProcessSuspended(job->process->processId(), false);
+        job->process->kill();
+        job->process->waitForFinished(500);
+      }
+      job->process->deleteLater();
+    }
+    delete job;
   }
+  m_jobs.clear();
 }
 
 bool TaskQueueManager::setProcessSuspended(qint64 pid, bool suspend) {
@@ -268,14 +276,73 @@ int TaskQueueManager::activeCount() const {
   return cnt;
 }
 
+TaskQueueManager::Job *TaskQueueManager::jobFor(int taskId) const {
+  return m_jobs.value(taskId, nullptr);
+}
+
+TaskQueueManager::Job *TaskQueueManager::primaryJob() const {
+  return m_jobs.isEmpty() ? nullptr : m_jobs.constBegin().value();
+}
+
+int TaskQueueManager::primaryTaskId() const {
+  return m_jobs.isEmpty() ? 0 : m_jobs.constBegin().key();
+}
+
+bool TaskQueueManager::paused() const {
+  for (const Job *job : m_jobs) {
+    if (job && job->paused) return true;
+  }
+  return false;
+}
+
+int TaskQueueManager::runningTaskId() const { return primaryTaskId(); }
+
 double TaskQueueManager::currentProgress() const {
-  const int idx = findTaskIndex(m_runningTaskId);
+  const int idx = findTaskIndex(primaryTaskId());
   return idx >= 0 ? m_tasks[idx].progress : 0.0;
 }
 
+QString TaskQueueManager::runningStats() const {
+  const Job *job = primaryJob();
+  return job ? job->stats : QString();
+}
+
+QString TaskQueueManager::runningEta() const {
+  const Job *job = primaryJob();
+  return job ? job->eta : QString();
+}
+
 QString TaskQueueManager::currentTitle() const {
-  const int idx = findTaskIndex(m_runningTaskId);
+  const int idx = findTaskIndex(primaryTaskId());
   return idx >= 0 ? m_tasks[idx].title : QString();
+}
+
+QueueTask *TaskQueueManager::taskAt(int id) {
+  const int idx = findTaskIndex(id);
+  return idx >= 0 ? &m_tasks[idx] : nullptr;
+}
+
+double TaskQueueManager::taskProgress(int id) const {
+  const int idx = findTaskIndex(id);
+  return idx >= 0 ? m_tasks[idx].progress : 0.0;
+}
+
+QString TaskQueueManager::taskStats(int id) const {
+  const Job *job = jobFor(id);
+  return job ? job->stats : QString();
+}
+
+QString TaskQueueManager::taskEta(int id) const {
+  const Job *job = jobFor(id);
+  return job ? job->eta : QString();
+}
+
+void TaskQueueManager::setMaxConcurrency(int value) {
+  const int clamped = qBound(1, value, 8);
+  if (clamped == m_maxConcurrency) return;
+  m_maxConcurrency = clamped;
+  emit maxConcurrencyChanged();
+  processNext();
 }
 
 int TaskQueueManager::findTaskIndex(int id) const {
@@ -363,15 +430,19 @@ void TaskQueueManager::pauseTask(int id) {
   const int idx = findTaskIndex(id);
   if (idx < 0) return;
 
-  if (m_tasks[idx].status == "running" && m_runningTaskId == id && m_process) {
-    if (setProcessSuspended(m_process->processId(), true)) {
-      m_paused = true;
-      if (m_taskTimer.isValid()) m_pauseStartMs = m_taskTimer.elapsed();
+  Job *job = jobFor(id);
+  if (job && job->process) {
+    if (setProcessSuspended(job->process->processId(), true)) {
+      job->paused = true;
+      if (job->timer.isValid()) job->pauseStartMs = job->timer.elapsed();
       m_tasks[idx].status = QStringLiteral("paused");
       m_tasks[idx].message = QStringLiteral("已暂停");
       emit tasksChanged();
     }
-  } else if (m_tasks[idx].status == "queued") {
+    return;
+  }
+  if (job) return; // image/document jobs run on the UI thread and cannot be suspended
+  if (m_tasks[idx].status == "queued") {
     m_tasks[idx].status = QStringLiteral("paused");
     m_tasks[idx].message = QStringLiteral("已暂停");
     emit tasksChanged();
@@ -382,53 +453,54 @@ void TaskQueueManager::resumeTask(int id) {
   const int idx = findTaskIndex(id);
   if (idx < 0 || m_tasks[idx].status != "paused") return;
 
-  if (m_runningTaskId == id && m_process) {
-    if (setProcessSuspended(m_process->processId(), false)) {
-      m_paused = false;
-      if (m_taskTimer.isValid() && m_pauseStartMs >= 0) {
-        m_pausedAccumMs += qMax<qint64>(0, m_taskTimer.elapsed() - m_pauseStartMs);
-        m_pauseStartMs = -1;
+  Job *job = jobFor(id);
+  if (job && job->process) {
+    if (setProcessSuspended(job->process->processId(), false)) {
+      job->paused = false;
+      if (job->timer.isValid() && job->pauseStartMs >= 0) {
+        job->pausedAccumMs += qMax<qint64>(0, job->timer.elapsed() - job->pauseStartMs);
+        job->pauseStartMs = -1;
       }
       m_tasks[idx].status = QStringLiteral("running");
       m_tasks[idx].message.clear();
       emit tasksChanged();
     }
-  } else {
-    m_tasks[idx].status = QStringLiteral("queued");
-    m_tasks[idx].message.clear();
-    emit tasksChanged();
-    processNext();
+    return;
   }
+  m_tasks[idx].status = QStringLiteral("queued");
+  m_tasks[idx].message.clear();
+  emit tasksChanged();
+  processNext();
 }
 
 void TaskQueueManager::cancelTask(int id) {
   const int idx = findTaskIndex(id);
   if (idx < 0) return;
 
-  if (m_tasks[idx].status == "queued" || m_tasks[idx].status == "conflict" ||
-      (m_tasks[idx].status == "paused" && m_runningTaskId != id)) {
-    m_tasks[idx].status = QStringLiteral("cancelled");
-    m_tasks[idx].message = QStringLiteral("已取消");
-    emit tasksChanged();
+  Job *job = jobFor(id);
+  if (job) {
+    if (!job->process) return; // synchronous jobs cannot be interrupted
+    job->cancelRequested = true;
+    // Resume first if paused so the OS delivers termination immediately
+    if (job->paused) {
+      setProcessSuspended(job->process->processId(), false);
+      job->paused = false;
+    }
+    job->process->kill();
     return;
   }
 
-  if (m_runningTaskId == id && m_process) {
-    m_cancelRequested = true;
-    // Resume first if paused so OS delivers termination immediately, then kill cleanly without lag
-    if (m_paused) {
-      setProcessSuspended(m_process->processId(), false);
-      m_paused = false;
-    }
-    m_process->kill();
+  if (m_tasks[idx].status == "queued" || m_tasks[idx].status == "conflict" ||
+      m_tasks[idx].status == "paused") {
+    m_tasks[idx].status = QStringLiteral("cancelled");
+    m_tasks[idx].message = QStringLiteral("已取消");
+    emit tasksChanged();
   }
 }
 
 void TaskQueueManager::removeTask(int id) {
   const int idx = findTaskIndex(id);
-  if (idx < 0 || m_tasks[idx].status == "running" || (m_tasks[idx].status == "paused" && m_runningTaskId == id)) {
-    return;
-  }
+  if (idx < 0 || jobFor(id)) return;
   m_tasks.removeAt(idx);
   emit tasksChanged();
 }
@@ -444,94 +516,85 @@ void TaskQueueManager::clearFinished() {
 }
 
 void TaskQueueManager::processNext() {
-  if (m_runningTaskId > 0) return;
-
-  int nextIdx = -1;
-  for (int i = 0; i < m_tasks.size(); ++i) {
-    if (m_tasks[i].status == "queued") {
-      nextIdx = i;
-      break;
+  // Fill the concurrency window (bounded by the user setting) with queued work.
+  while (m_jobs.size() < m_maxConcurrency) {
+    int nextIdx = -1;
+    for (int i = 0; i < m_tasks.size(); ++i) {
+      if (m_tasks[i].status == QStringLiteral("queued")) {
+        nextIdx = i;
+        break;
+      }
     }
-  }
-  if (nextIdx < 0) return;
+    if (nextIdx < 0) break;
 
-  QueueTask &task = m_tasks[nextIdx];
-  task.status = QStringLiteral("running");
-  task.progress = 0.0;
-  m_paused = false;
-  m_runningTaskId = task.id;
-  emit tasksChanged();
-  emit runningProgressChanged();
-
-  if (task.category == "media") {
-    runFFmpegTask(task);
-  } else if (task.category == "image") {
-    const int taskId = task.id;
-    QTimer::singleShot(15, this, [this, taskId]() {
-      const int idx = findTaskIndex(taskId);
-      if (idx < 0) { m_runningTaskId = 0; processNext(); return; }
-      const bool ok = m_image && m_image->exportImage(m_tasks[idx].payloadOpts);
-      m_tasks[idx].progress = ok ? 1.0 : 0.0;
-      m_tasks[idx].status = ok ? QStringLiteral("completed") : QStringLiteral("failed");
-      m_tasks[idx].message = m_image ? m_image->lastMessage() : QString();
-      if (ok) m_lastCompletedOutput = m_tasks[idx].outputPath;
-      const QString outPath = m_tasks[idx].outputPath;
-      const QString msg = m_tasks[idx].message;
-      m_runningTaskId = 0;
-      emit tasksChanged();
-      emit taskCompleted(taskId, ok, outPath, msg);
-      processNext();
-    });
-  } else if (task.category == "doc") {
-    const int taskId = task.id;
-    QTimer::singleShot(15, this, [this, taskId]() {
-      const int idx = findTaskIndex(taskId);
-      if (idx < 0) { m_runningTaskId = 0; processNext(); return; }
-      const QVariantMap res = m_doc
-                                  ? m_doc->convertDocument(m_tasks[idx].inputPath,
-                                                           m_tasks[idx].outputPath,
-                                                           m_tasks[idx].payloadOpts)
-                                  : QVariantMap();
-      const bool ok = res.value("ok").toBool();
-      m_tasks[idx].progress = ok ? 1.0 : 0.0;
-      m_tasks[idx].status = ok ? QStringLiteral("completed") : QStringLiteral("failed");
-      m_tasks[idx].message = res.value("message").toString();
-      if (ok) m_lastCompletedOutput = m_tasks[idx].outputPath;
-      const QString outPath = m_tasks[idx].outputPath;
-      const QString msg = m_tasks[idx].message;
-      m_runningTaskId = 0;
-      emit tasksChanged();
-      emit taskCompleted(taskId, ok, outPath, msg);
-      processNext();
-    });
+    QueueTask &task = m_tasks[nextIdx];
+    auto *job = new Job;
+    job->taskId = task.id;
+    m_jobs.insert(task.id, job);
+    task.status = QStringLiteral("running");
+    task.progress = 0.0;
+    emit tasksChanged();
+    emit runningProgressChanged();
+    dispatchTask(job, task);
   }
 }
 
-void TaskQueueManager::runFFmpegTask(QueueTask &task) {
-  if (m_process) {
-    m_process->deleteLater();
-    m_process = nullptr;
+void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
+  if (task.category == QStringLiteral("media")) {
+    startProcess(job, task);
+    return;
   }
 
-  m_cancelRequested = false;
-  m_paused = false;
-  m_stdoutBuffer.clear();
-  m_runningStats.clear();
-  m_runningEta.clear();
-  m_lastFrame = 0;
-  m_lastOutSec = 0.0;
-  m_lastFps.clear();
-  m_lastSpeed.clear();
-  m_pausedAccumMs = 0;
-  m_pauseStartMs = -1;
-  m_taskTimer.start();
+  const int taskId = job->taskId;
+  if (task.category == QStringLiteral("image")) {
+    QTimer::singleShot(15, this, [this, taskId]() {
+      Job *job = jobFor(taskId);
+      QueueTask *task = taskAt(taskId);
+      if (!job || !task) return;
+      const bool ok = m_image && m_image->exportImage(task->payloadOpts);
+      finishJob(job, ok, m_image ? m_image->lastMessage() : QString());
+    });
+  } else if (task.category == QStringLiteral("doc")) {
+    QTimer::singleShot(15, this, [this, taskId]() {
+      Job *job = jobFor(taskId);
+      QueueTask *task = taskAt(taskId);
+      if (!job || !task) return;
+      const QVariantMap res =
+          m_doc ? m_doc->convertDocument(task->inputPath, task->outputPath, task->payloadOpts)
+                : QVariantMap();
+      finishJob(job, res.value("ok").toBool(), res.value("message").toString());
+    });
+  } else {
+    finishJob(job, false, QStringLiteral("未知任务类型"));
+  }
+}
 
-  m_process = new QProcess(this);
-  connect(m_process, &QProcess::readyReadStandardOutput, this, &TaskQueueManager::onReadyReadStdout);
-  connect(m_process, &QProcess::readyReadStandardError, this, &TaskQueueManager::onReadyReadStderr);
-  connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-          this, &TaskQueueManager::onProcessFinished);
-  connect(m_process, &QProcess::errorOccurred, this, &TaskQueueManager::onProcessError);
+void TaskQueueManager::startProcess(Job *job, QueueTask &task) {
+  job->cancelRequested = false;
+  job->paused = false;
+  job->stdoutBuffer.clear();
+  job->stats.clear();
+  job->eta.clear();
+  job->lastFrame = 0;
+  job->lastOutSec = 0.0;
+  job->lastFps.clear();
+  job->lastSpeed.clear();
+  job->pausedAccumMs = 0;
+  job->pauseStartMs = -1;
+  job->timer.start();
+
+  job->process = new QProcess(this);
+  const int taskId = job->taskId;
+  connect(job->process, &QProcess::readyReadStandardOutput, this,
+          [this, taskId]() { handleJobStdout(taskId); });
+  connect(job->process, &QProcess::readyReadStandardError, this,
+          [this, taskId]() { handleJobStderr(taskId); });
+  connect(job->process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+          [this, taskId](int exitCode, QProcess::ExitStatus exitStatus) {
+            handleJobFinished(taskId, exitCode, exitStatus);
+          });
+  connect(job->process, &QProcess::errorOccurred, this,
+          [this, taskId](QProcess::ProcessError error) { handleJobError(taskId, error); });
 
   QStringList execArgs;
   execArgs << QStringLiteral("-progress") << QStringLiteral("pipe:1")
@@ -540,14 +603,63 @@ void TaskQueueManager::runFFmpegTask(QueueTask &task) {
 
   const QString prio = task.cpuPriority;
   if (prio == QLatin1String("low") || prio == QLatin1String("idle")) {
-    connect(m_process, &QProcess::started, this, [this, prio]() {
-      if (m_process) applyProcessPriority(m_process->processId(), prio);
+    connect(job->process, &QProcess::started, this, [this, taskId, prio]() {
+      Job *startedJob = jobFor(taskId);
+      if (startedJob && startedJob->process) {
+        applyProcessPriority(startedJob->process->processId(), prio);
+      }
     });
   }
 
   const QString bin = m_ffmpeg ? m_ffmpeg->ffmpegPath() : QStringLiteral("ffmpeg");
   task.log = QStringLiteral("> %1\n").arg(m_ffmpeg ? m_ffmpeg->formatCommand(task.ffmpegArgs) : bin);
-  m_process->start(bin, execArgs);
+  job->process->start(bin, execArgs);
+}
+
+void TaskQueueManager::finishJob(Job *job, bool ok, const QString &message, bool cancelled) {
+  if (!job) return;
+  const int taskId = job->taskId;
+  const int idx = findTaskIndex(taskId);
+  QString outPath;
+  QString msg = message;
+
+  if (idx >= 0) {
+    QueueTask &task = m_tasks[idx];
+    outPath = task.outputPath;
+    if (cancelled) {
+      task.status = QStringLiteral("cancelled");
+      task.message = QStringLiteral("已取消");
+      if (!outPath.isEmpty() && outPath != task.inputPath) {
+        const QFileInfo fi(outPath);
+        if (fi.exists() && fi.isFile()) QFile::remove(outPath);
+      }
+    } else if (ok) {
+      task.progress = 1.0;
+      task.status = QStringLiteral("completed");
+      task.message = message.isEmpty() ? QStringLiteral("处理完成") : message;
+      m_lastCompletedOutput = task.outputPath;
+    } else {
+      task.status = QStringLiteral("failed");
+      task.message = message.isEmpty() ? QStringLiteral("处理失败") : message;
+      if (!outPath.isEmpty() && outPath != task.inputPath) {
+        const QFileInfo fi(outPath);
+        if (fi.exists() && fi.isFile()) QFile::remove(outPath);
+      }
+    }
+    msg = task.message;
+  }
+
+  m_jobs.remove(taskId);
+  if (job->process) {
+    QObject::disconnect(job->process, nullptr, this, nullptr);
+    job->process->deleteLater();
+  }
+  delete job;
+
+  emit tasksChanged();
+  emit runningProgressChanged();
+  emit taskCompleted(taskId, ok, outPath, msg);
+  processNext();
 }
 
 void TaskQueueManager::applyProcessPriority(qint64 pid, const QString &priority) {
@@ -583,28 +695,29 @@ static double parseHmsToSec(const QString &hms) {
   return h * 3600.0 + m * 60.0 + s;
 }
 
-void TaskQueueManager::onReadyReadStdout() {
-  if (!m_process) return;
-  const int idx = findTaskIndex(m_runningTaskId);
-  if (idx < 0) return;
+void TaskQueueManager::handleJobStdout(int taskId) {
+  Job *job = jobFor(taskId);
+  if (!job || !job->process) return;
+  QueueTask *task = taskAt(taskId);
+  if (!task) return;
 
-  m_stdoutBuffer += QString::fromUtf8(m_process->readAllStandardOutput());
+  job->stdoutBuffer += QString::fromUtf8(job->process->readAllStandardOutput());
   int nl = -1;
   bool progressUpdated = false;
-  while ((nl = m_stdoutBuffer.indexOf('\n')) != -1) {
-    const QString line = m_stdoutBuffer.left(nl).trimmed();
-    m_stdoutBuffer.remove(0, nl + 1);
+  while ((nl = job->stdoutBuffer.indexOf('\n')) != -1) {
+    const QString line = job->stdoutBuffer.left(nl).trimmed();
+    job->stdoutBuffer.remove(0, nl + 1);
     double outSec = -1.0;
     if (line.startsWith(QStringLiteral("frame="))) {
       bool ok = false;
       const qint64 f = line.mid(6).trimmed().toLongLong(&ok);
-      if (ok && f >= 0) m_lastFrame = f;
+      if (ok && f >= 0) job->lastFrame = f;
     } else if (line.startsWith(QStringLiteral("fps="))) {
       const QString v = line.mid(4).trimmed();
-      if (!v.isEmpty() && v != QLatin1String("N/A")) m_lastFps = v;
+      if (!v.isEmpty() && v != QLatin1String("N/A")) job->lastFps = v;
     } else if (line.startsWith(QStringLiteral("speed="))) {
       const QString v = line.mid(6).trimmed();
-      if (!v.isEmpty() && v != QLatin1String("N/A")) m_lastSpeed = v;
+      if (!v.isEmpty() && v != QLatin1String("N/A")) job->lastSpeed = v;
     } else if (line.startsWith(QStringLiteral("out_time_us="))) {
       bool ok = false;
       const qint64 us = line.mid(12).trimmed().toLongLong(&ok);
@@ -615,35 +728,39 @@ void TaskQueueManager::onReadyReadStdout() {
       if (ok && us >= 0) outSec = static_cast<double>(us) / 1000000.0;
     } else if (line.startsWith(QStringLiteral("out_time="))) {
       outSec = parseHmsToSec(line.mid(9));
-    } else if (line == QStringLiteral("progress=continue") || line == QStringLiteral("progress=end")) {
+    } else if (line == QStringLiteral("progress=continue") ||
+               line == QStringLiteral("progress=end")) {
       QStringList parts;
-      if (m_lastFrame > 0) parts << QStringLiteral("%1f").arg(m_lastFrame);
-      if (!m_lastFps.isEmpty() && m_lastFps != QLatin1String("0.00")) parts << (m_lastFps + QStringLiteral(" fps"));
-      if (!m_lastSpeed.isEmpty() && m_lastSpeed != QLatin1String("0x")) parts << m_lastSpeed;
-      const QString nextStats = parts.join(QStringLiteral(" · "));
-      if (nextStats != m_runningStats) {
-        m_runningStats = nextStats;
+      if (job->lastFrame > 0) parts << QStringLiteral("%1f").arg(job->lastFrame);
+      if (!job->lastFps.isEmpty() && job->lastFps != QLatin1String("0.00"))
+        parts << (job->lastFps + QStringLiteral(" fps"));
+      if (!job->lastSpeed.isEmpty() && job->lastSpeed != QLatin1String("0x"))
+        parts << job->lastSpeed;
+      const QString nextStats = parts.join(QStringLiteral(" \u00b7 "));
+      if (nextStats != job->stats) {
+        job->stats = nextStats;
         progressUpdated = true;
       }
 
       // Compute remaining time (ETA) from FFmpeg speed or elapsed wall-clock rate
       QString nextEta;
-      if (line != QStringLiteral("progress=end") && m_tasks[idx].durationSec > 0.05) {
+      if (line != QStringLiteral("progress=end") && task->durationSec > 0.05) {
         double etaSec = -1.0;
-        const double remainMedia = qMax(0.0, m_tasks[idx].durationSec - m_lastOutSec);
-        if (!m_lastSpeed.isEmpty()) {
-          QString sNum = m_lastSpeed;
+        const double remainMedia = qMax(0.0, task->durationSec - job->lastOutSec);
+        if (!job->lastSpeed.isEmpty()) {
+          QString sNum = job->lastSpeed;
           if (sNum.endsWith('x', Qt::CaseInsensitive)) sNum.chop(1);
           bool okSpd = false;
           const double spd = sNum.trimmed().toDouble(&okSpd);
-          if (okSpd && spd > 0.0005 && m_lastOutSec > 0.0) {
+          if (okSpd && spd > 0.0005 && job->lastOutSec > 0.0) {
             etaSec = remainMedia / spd;
           }
         }
-        if (etaSec < 0.0 && m_tasks[idx].progress > 0.005 && m_taskTimer.isValid()) {
-          const double elapsedSec = qMax(0.0, static_cast<double>(m_taskTimer.elapsed() - m_pausedAccumMs) / 1000.0);
+        if (etaSec < 0.0 && task->progress > 0.005 && job->timer.isValid()) {
+          const double elapsedSec = qMax(
+              0.0, static_cast<double>(job->timer.elapsed() - job->pausedAccumMs) / 1000.0);
           if (elapsedSec >= 1.0) {
-            etaSec = elapsedSec * (1.0 - m_tasks[idx].progress) / m_tasks[idx].progress;
+            etaSec = elapsedSec * (1.0 - task->progress) / task->progress;
           }
         }
         if (etaSec >= 0.0 && etaSec < 86400.0 * 7.0) {
@@ -662,49 +779,53 @@ void TaskQueueManager::onReadyReadStdout() {
           }
         }
       }
-      if (nextEta != m_runningEta) {
-        m_runningEta = nextEta;
+      if (nextEta != job->eta) {
+        job->eta = nextEta;
         progressUpdated = true;
       }
 
       if (line == QStringLiteral("progress=end")) {
-        m_tasks[idx].progress = 1.0;
-        m_runningEta.clear();
+        task->progress = 1.0;
+        job->eta.clear();
         progressUpdated = true;
       }
     }
 
-    if (outSec >= 0.0 && m_tasks[idx].durationSec > 0.05) {
-      if (outSec > m_lastOutSec) m_lastOutSec = outSec;
+    if (outSec >= 0.0 && task->durationSec > 0.05) {
+      if (outSec > job->lastOutSec) job->lastOutSec = outSec;
       // Strictly monotonic clamped progress so WebM/AVI timestamps NEVER twitch backwards!
-      const double nextProg = qBound(0.0, outSec / m_tasks[idx].durationSec, 0.999);
-      if (nextProg > m_tasks[idx].progress + 0.0005) {
-        m_tasks[idx].progress = nextProg;
+      const double nextProg = qBound(0.0, outSec / task->durationSec, 0.999);
+      if (nextProg > task->progress + 0.0005) {
+        task->progress = nextProg;
         progressUpdated = true;
       }
     }
   }
-  // Emit lightweight runningProgressChanged() instead of tasksChanged() so QML Repeater NEVER recreates delegates!
-  if (progressUpdated) emit runningProgressChanged();
+  // Only the primary row drives the lightweight live-progress properties; other
+  // concurrent rows are polled through taskProgress()/taskStats()/taskEta() so
+  // QML delegates are never recreated just for a progress tick.
+  if (progressUpdated && taskId == primaryTaskId()) emit runningProgressChanged();
 }
 
-void TaskQueueManager::onReadyReadStderr() {
-  if (!m_process) return;
-  const int idx = findTaskIndex(m_runningTaskId);
-  if (idx < 0) return;
-  const QString chunk = QString::fromUtf8(m_process->readAllStandardError());
+void TaskQueueManager::handleJobStderr(int taskId) {
+  Job *job = jobFor(taskId);
+  if (!job || !job->process) return;
+  QueueTask *task = taskAt(taskId);
+  if (!task) return;
+  const QString chunk = QString::fromUtf8(job->process->readAllStandardError());
   if (!chunk.isEmpty()) {
-    m_tasks[idx].log += chunk;
-    if (m_tasks[idx].log.size() > 49152) {
-      m_tasks[idx].log = m_tasks[idx].log.right(32768);
+    task->log += chunk;
+    if (task->log.size() > 49152) {
+      task->log = task->log.right(32768);
     }
     // Fallback: if probeMedia couldn't determine duration (common on WebM/AVI), parse FFmpeg stderr Duration: HH:MM:SS.xx
-    if (m_tasks[idx].durationSec <= 0.05) {
-      static const QRegularExpression durRe(QStringLiteral("Duration:\\s*(\\d+:\\d+:\\d+(?:\\.\\d+)?)"));
+    if (task->durationSec <= 0.05) {
+      static const QRegularExpression durRe(
+          QStringLiteral("Duration:\\s*(\\d+:\\d+:\\d+(?:\\.\\d+)?)"));
       const QRegularExpressionMatch m = durRe.match(chunk);
       if (m.hasMatch()) {
         const double d = parseHmsToSec(m.captured(1));
-        if (d > 0.05) m_tasks[idx].durationSec = d;
+        if (d > 0.05) task->durationSec = d;
       }
     }
     ++m_logRevision;
@@ -712,83 +833,53 @@ void TaskQueueManager::onReadyReadStderr() {
   }
 }
 
-void TaskQueueManager::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus) {
-  if (m_runningTaskId == 0) return;
-  const int taskId = m_runningTaskId;
-  const int idx = findTaskIndex(taskId);
-  m_runningTaskId = 0;
-  m_paused = false;
-
-  bool ok = false;
-  QString outPath, msg;
-  if (idx >= 0) {
-    if (m_cancelRequested) {
-      m_tasks[idx].status = QStringLiteral("cancelled");
-      m_tasks[idx].message = QStringLiteral("已取消");
-    } else if (exitStatus == QProcess::NormalExit && exitCode == 0) {
-      ok = true;
-      m_tasks[idx].progress = 1.0;
-      m_tasks[idx].status = QStringLiteral("completed");
-      m_tasks[idx].message = QStringLiteral("处理完成");
-      m_lastCompletedOutput = m_tasks[idx].outputPath;
-    } else {
-      m_tasks[idx].status = QStringLiteral("failed");
-      QString errDetail;
-      const QStringList logLines = m_tasks[idx].log.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-      for (int li = logLines.size() - 1; li >= 0; --li) {
-        const QString line = logLines.at(li).trimmed();
-        const QString low = line.toLower();
-        if (low.contains(QStringLiteral("error")) || low.contains(QStringLiteral("invalid")) ||
-            low.contains(QStringLiteral("does not support")) || low.contains(QStringLiteral("not supported")) ||
-            low.contains(QStringLiteral("not divisible")) || low.contains(QStringLiteral("could not")) ||
-            low.contains(QStringLiteral("failed"))) {
-          errDetail = line.left(120);
-          break;
-        }
-      }
-      m_tasks[idx].message = errDetail.isEmpty()
-                                 ? QStringLiteral("FFmpeg 执行失败")
-                                 : QStringLiteral("FFmpeg 执行失败: %1").arg(errDetail);
-    }
-    outPath = m_tasks[idx].outputPath;
-    msg = m_tasks[idx].message;
-    if (!ok && !outPath.isEmpty() && outPath != m_tasks[idx].inputPath) {
-      const QFileInfo fi(outPath);
-      if (fi.exists() && fi.isFile()) {
-        QFile::remove(outPath);
-      }
-    }
+void TaskQueueManager::handleJobFinished(int taskId, int exitCode,
+                                           QProcess::ExitStatus exitStatus) {
+  Job *job = jobFor(taskId);
+  if (!job) return; // already finalized (e.g. cancelled)
+  QueueTask *task = taskAt(taskId);
+  if (!task) {
+    finishJob(job, false, QString());
+    return;
   }
 
-  emit tasksChanged();
-  emit runningProgressChanged();
-  emit taskCompleted(taskId, ok, outPath, msg);
-  processNext();
+  if (job->cancelRequested) {
+    finishJob(job, false, QString(), true);
+    return;
+  }
+
+  if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+    finishJob(job, true, QStringLiteral("处理完成"));
+    return;
+  }
+
+  QString errDetail;
+  const QStringList logLines = task->log.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  for (int li = logLines.size() - 1; li >= 0; --li) {
+    const QString line = logLines.at(li).trimmed();
+    const QString low = line.toLower();
+    if (low.contains(QStringLiteral("error")) || low.contains(QStringLiteral("invalid")) ||
+        low.contains(QStringLiteral("does not support")) || low.contains(QStringLiteral("not supported")) ||
+        low.contains(QStringLiteral("not divisible")) || low.contains(QStringLiteral("could not")) ||
+        low.contains(QStringLiteral("failed"))) {
+      errDetail = line.left(120);
+      break;
+    }
+  }
+  finishJob(job, false,
+            errDetail.isEmpty() ? QStringLiteral("FFmpeg 执行失败")
+                                : QStringLiteral("FFmpeg 执行失败: %1").arg(errDetail));
 }
 
-void TaskQueueManager::onProcessError(QProcess::ProcessError error) {
-  Q_UNUSED(error);
-  if (m_cancelRequested) return; // kill() emits Crashed error, handled cleanly in onProcessFinished
-  const int taskId = m_runningTaskId;
-  const int idx = findTaskIndex(taskId);
-  if (idx < 0) return;
-
-  m_tasks[idx].status = QStringLiteral("failed");
-  m_tasks[idx].message = m_process ? m_process->errorString() : QStringLiteral("进程启动失败");
-  const QString outPath = m_tasks[idx].outputPath;
-  const QString msg = m_tasks[idx].message;
-  if (!outPath.isEmpty() && outPath != m_tasks[idx].inputPath) {
-    const QFileInfo fi(outPath);
-    if (fi.exists() && fi.isFile()) {
-      QFile::remove(outPath);
-    }
-  }
-  m_runningTaskId = 0;
-  m_paused = false;
-
-  emit tasksChanged();
-  emit taskCompleted(taskId, false, outPath, msg);
-  processNext();
+void TaskQueueManager::handleJobError(int taskId, QProcess::ProcessError error) {
+  Job *job = jobFor(taskId);
+  if (!job) return;
+  if (job->cancelRequested) return; // kill() emits Crashed, finished() finalizes it
+  if (error != QProcess::FailedToStart) return; // crashed processes still emit finished()
+  const QString msg = job->process
+                          ? QStringLiteral("进程启动失败: %1").arg(job->process->errorString())
+                          : QStringLiteral("进程启动失败");
+  finishJob(job, false, msg);
 }
 
 } // namespace FFChan

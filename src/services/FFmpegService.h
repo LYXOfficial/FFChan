@@ -131,6 +131,7 @@ public:
   Q_INVOKABLE bool startTask(const QStringList &arguments, double durationSeconds = 0.0);
   Q_INVOKABLE void cancelTask();
   Q_INVOKABLE void clearLogs();
+  Q_INVOKABLE void cleanupTempFiles();
 
 signals:
   void runningChanged();
@@ -160,7 +161,7 @@ private:
   void setStatus(const QString &status);
   void appendLog(const QString &text);
   void parseProgressLine(const QString &line);
-  void cleanupTempFiles();
+  void cleanupStaleTempFiles();
   QStringList buildVideoFilters(const QVariantMap &opts, bool forPreview, bool appendVaapiUpload) const;
   QStringList buildAudioFilters(const QVariantMap &opts, bool forPreview) const;
 

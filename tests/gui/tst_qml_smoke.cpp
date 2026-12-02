@@ -112,9 +112,12 @@ private slots:
   void mainWindow_loadsWithoutQmlErrors();
   void tabs_allFiveNavigate();
   void convertPage_loadsMediaFixture();
+  void convertPage_audioOnlyContainerGatesVideoFx();
+  void convertPage_audioOnlySourceSynthesizesVideo();
   void picturesPage_loadsImageFixture();
   void documentsPage_loadsMarkdownFixture();
   void themeAndLanguage_switchWithoutQmlErrors();
+  void settingsPage_showsQueueConcurrency();
   void queueFlyout_opens();
   void documentsPage_rightPanelClicksAndHitTest();
   void extremeParameters_doNotCrash();
@@ -630,6 +633,260 @@ void TestQmlSmoke::convertPage_loadsMediaFixture() {
            "QML warnings/errors after loading the media fixture");
 }
 
+void TestQmlSmoke::convertPage_audioOnlyContainerGatesVideoFx() {
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
+
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(500);
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", fixture),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(
+      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(),
+      15000);
+
+  const auto selectContainer = [this](const QString &container) {
+    // selectContainer(container, syncNow) takes two QML parameters; pass
+    // syncNow=true so the codec lists are synchronized immediately.
+    return QMetaObject::invokeMethod(m_convertPage, "selectContainer",
+                                     Qt::DirectConnection,
+                                     Q_ARG(QVariant, QVariant(container)),
+                                     Q_ARG(QVariant, QVariant(true)));
+  };
+
+  // A video container keeps the whole picture pipeline alive.
+  QVERIFY2(selectContainer(QStringLiteral("mp4")),
+           "ConvertPage.selectContainer is not invokable");
+  QCOMPARE(readProperty(m_convertPage, "audioOnlyOutput").toBool(), false);
+  QCOMPARE(readProperty(m_convertPage, "allowVideoFx").toBool(), true);
+
+  // Park the inspector on the Video FX tab, then pull the picture out from
+  // under it by switching to an audio-only container.
+  m_convertPage->setProperty("inspectorTab", 3);
+  QCOMPARE(readProperty(m_convertPage, "inspectorTab").toInt(), 3);
+
+  QVERIFY(selectContainer(QStringLiteral("mp3")));
+  QCOMPARE(readProperty(m_convertPage, "audioOnlyOutput").toBool(), true);
+  QCOMPARE(readProperty(m_convertPage, "allowVideoFx").toBool(), false);
+  // The inspector must never linger on the tab that just greyed out.
+  QCOMPARE(readProperty(m_convertPage, "inspectorTab").toInt(), 1);
+
+  // The Video FX pill itself is disabled (greyed out), not silently clickable.
+  const QString fxLabel = m_translator.tr(QStringLiteral("convert.tab.fx"));
+  QQuickItem *fxPill = findItemWithProperty(
+      m_convertPage, QStringLiteral("PillButton"), "text", QVariant(fxLabel));
+  QVERIFY2(fxPill, "ConvertPage Video FX pill not found");
+  QCOMPARE(fxPill->isEnabled(), false);
+
+  // Visual evidence: audio tab keeps the (audio) container picker while the
+  // Video FX pill is greyed out.
+  QTest::qWait(350);
+  grabScreenshot(QStringLiteral("smoke-02b-convert-audio-only-container"));
+
+  // The output container picker belongs to the Video/Audio tabs only.
+  for (int tab = 0; tab <= 1; ++tab) {
+    m_convertPage->setProperty("inspectorTab", tab);
+    QVERIFY2(readProperty(m_convertPage, "containerPickerVisible").toBool(),
+             qPrintable(QStringLiteral("container picker hidden on media tab %1")
+                            .arg(tab)));
+  }
+  for (int tab = 2; tab <= 4; ++tab) {
+    m_convertPage->setProperty("inspectorTab", tab);
+    QVERIFY2(!readProperty(m_convertPage, "containerPickerVisible").toBool(),
+             qPrintable(QStringLiteral("container picker still shown on tab %1")
+                            .arg(tab)));
+  }
+
+  // Visual evidence: a non-media tab starts straight with its own controls.
+  m_convertPage->setProperty("inspectorTab", 2);
+  QTest::qWait(350);
+  grabScreenshot(QStringLiteral("smoke-02c-convert-mixing-no-container"));
+
+  // Going back to a video container restores the picture pipeline and the pill.
+  QVERIFY(selectContainer(QStringLiteral("mp4")));
+  QCOMPARE(readProperty(m_convertPage, "audioOnlyOutput").toBool(), false);
+  QCOMPARE(readProperty(m_convertPage, "allowVideoFx").toBool(), true);
+  QCOMPARE(fxPill->isEnabled(), true);
+
+  m_convertPage->setProperty("inspectorTab", 0);
+  QVERIFY2(checkpoint(QStringLiteral("audio-only container gating")),
+           "QML warnings/errors after audio-only container gating");
+}
+
+void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
+  const QString audio = FFChanTest::fixturePath(QStringLiteral("sample_audio.mp3"));
+  QVERIFY2(QFileInfo::exists(audio), qPrintable("missing fixture " + audio));
+
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(500);
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", audio),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(
+      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(),
+      15000);
+  QCOMPARE(readProperty(m_convertPage, "mediaInfo").toMap().value("hasVideo").toBool(), false);
+
+  const auto selectContainer = [this](const QString &container) {
+    return QMetaObject::invokeMethod(m_convertPage, "selectContainer",
+                                     Qt::DirectConnection,
+                                     Q_ARG(QVariant, QVariant(container)),
+                                     Q_ARG(QVariant, QVariant(true)));
+  };
+  const auto invokeVariant = [this](const QString &function) -> QVariant {
+    QVariant value;
+    if (!QMetaObject::invokeMethod(m_convertPage, function.toLatin1().constData(),
+                                   Qt::DirectConnection, Q_RETURN_ARG(QVariant, value))) {
+      return QVariant();
+    }
+    return value;
+  };
+  const auto argValue = [](const QVariantList &args, const QString &key) -> QString {
+    const int i = args.indexOf(key);
+    return (i >= 0 && i + 1 < args.size()) ? args.at(i + 1).toString() : QString();
+  };
+  const auto argValues = [](const QVariantList &args, const QString &key) -> QStringList {
+    QStringList values;
+    for (int i = 0; i + 1 < args.size(); ++i) {
+      if (args.at(i).toString() == key) values << args.at(i + 1).toString();
+    }
+    return values;
+  };
+  const auto findComboContainingOption = [this](const QString &id) -> QObject * {
+    for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
+      if (!QString::fromLatin1(candidate->metaObject()->className())
+               .contains(QStringLiteral("AppComboBox"), Qt::CaseInsensitive))
+        continue;
+      const QVariantList model = candidate->property("model").toList();
+      for (const QVariant &entry : model) {
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id) return candidate;
+      }
+    }
+    return nullptr;
+  };
+
+  // Audio-only source defaults to an audio container.
+  QCOMPARE(readProperty(m_convertPage, "audioOnlyOutput").toBool(), true);
+
+  // Wrap it into MP4: the picture stream stays disabled until an encoder is chosen.
+  QVERIFY(selectContainer(QStringLiteral("mp4")));
+  QCOMPARE(readProperty(m_convertPage, "audioOnlyOutput").toBool(), false);
+  QCOMPARE(readProperty(m_convertPage, "syntheticVideoActive").toBool(), false);
+  // "Keep original" still resolves to nothing because there is no source picture.
+  const QVariantMap untouched = invokeVariant(QStringLiteral("resolvedTargetSize")).toMap();
+  QCOMPARE(untouched.value(QStringLiteral("w")).toInt(), 0);
+  QCOMPARE(invokeVariant(QStringLiteral("resolvedFps")).toDouble(), 0.0);
+
+  // Picking a real video encoder must seed 720p60 instead of "keep original".
+  QObject *codecCombo =
+      findComboContainingOption(QStringLiteral("libx264"));
+  QVERIFY2(codecCombo, "video codec combo offering libx264 not found");
+  const QVariantList codecModel = codecCombo->property("model").toList();
+  int x264Index = -1;
+  for (int i = 0; i < codecModel.size(); ++i) {
+    if (codecModel.at(i).toMap().value(QStringLiteral("id")).toString() ==
+        QStringLiteral("libx264")) {
+      x264Index = i;
+      break;
+    }
+  }
+  QVERIFY(x264Index >= 0);
+  QVERIFY(codecCombo->setProperty("currentIndex", x264Index));
+  QTest::qWait(120);
+
+  QCOMPARE(readProperty(m_convertPage, "syntheticVideoActive").toBool(), true);
+  const QVariantMap size = invokeVariant(QStringLiteral("resolvedTargetSize")).toMap();
+  QCOMPARE(size.value(QStringLiteral("w")).toInt(), 1280);
+  QCOMPARE(size.value(QStringLiteral("h")).toInt(), 720);
+  QCOMPARE(invokeVariant(QStringLiteral("resolvedFps")).toDouble(), 60.0);
+
+  const QVariantList args = invokeVariant(QStringLiteral("currentArgs")).toList();
+  QCOMPARE(argValues(args, QStringLiteral("-i")).size(), 2);
+  QCOMPARE(argValue(args, QStringLiteral("-f")), QStringLiteral("lavfi"));
+  QCOMPARE(argValues(args, QStringLiteral("-map")),
+           QStringList({QStringLiteral("1:v:0"), QStringLiteral("0:a:0?")}));
+  QVERIFY(args.contains(QStringLiteral("-shortest")));
+  QCOMPARE(argValue(args, QStringLiteral("-r")), QStringLiteral("60"));
+  QVERIFY2(!args.contains(QStringLiteral("-hwaccel")),
+           "hardware decoding must be disabled for audio-only sources");
+
+  // No stream copy for a source without a picture.
+  QStringList videoIds;
+  for (const QVariant &entry : readProperty(m_convertPage, "videoCodecOptions").toList()) {
+    videoIds << entry.toMap().value(QStringLiteral("id")).toString();
+  }
+  QVERIFY2(videoIds.contains(QStringLiteral("libx264")), "real video encoders stay available");
+  QVERIFY2(!videoIds.contains(QStringLiteral("copy")),
+           "copy must not be offered for a source without a video stream");
+
+  // Hardware decode and the target-size estimator have nothing to operate on.
+  auto *hwDecodeCard = m_convertPage->findChild<QObject *>(QStringLiteral("hwDecodeCard"));
+  auto *estimator = m_convertPage->findChild<QObject *>(QStringLiteral("targetSizeEstimator"));
+  QVERIFY2(hwDecodeCard, "hardware decode card not found");
+  QVERIFY2(estimator, "target size estimator card not found");
+  QVERIFY2(!hwDecodeCard->property("visible").toBool(),
+           "hardware decode block must be hidden for audio-only sources");
+  QVERIFY2(!estimator->property("visible").toBool(),
+           "target size estimator must be hidden for synthetic video");
+
+  // The mixer's bottom stop is a true mute, not a faint -20 dB residue.
+  QObject *masterVolume = nullptr;
+  for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
+    if (!QString::fromLatin1(candidate->metaObject()->className())
+             .contains(QStringLiteral("AppSlider"), Qt::CaseInsensitive))
+      continue;
+    if (candidate->property("from").toDouble() == -60.0 &&
+        candidate->property("to").toDouble() == 20.0) {
+      masterVolume = candidate;
+      break;
+    }
+  }
+  QVERIFY2(masterVolume, "master volume slider (-60..+20 dB) not found");
+  QCOMPARE(readProperty(m_convertPage, "masterVolumeMuted").toBool(), false);
+  QVERIFY(masterVolume->setProperty("value", -60.0));
+  QCOMPARE(readProperty(m_convertPage, "masterVolumeMuted").toBool(), true);
+  QCOMPARE(readProperty(m_convertPage, "masterVolumeDb").toDouble(), -60.0);
+  QCOMPARE(argValue(invokeVariant(QStringLiteral("currentArgs")).toList(),
+                    QStringLiteral("-af")),
+           QStringLiteral("volume=0"));
+
+  // Visual evidence: the mixer's bottom stop reads −∞ dB.
+  m_convertPage->setProperty("inspectorTab", 2);
+  QTest::qWait(300);
+  grabScreenshot(QStringLiteral("smoke-02e-convert-master-volume-mute"));
+
+  QVERIFY(masterVolume->setProperty("value", -3.0));
+  QCOMPARE(argValue(invokeVariant(QStringLiteral("currentArgs")).toList(),
+                    QStringLiteral("-af")),
+           QStringLiteral("volume=-3.0dB"));
+  QVERIFY(masterVolume->setProperty("value", 0.0));
+
+  // Visual evidence: black-frame generation is announced in the video tab.
+  m_convertPage->setProperty("inspectorTab", 0);
+  QTest::qWait(350);
+  grabScreenshot(QStringLiteral("smoke-02d-convert-audio-only-synthetic-video"));
+
+  // A real video source restores copy, the hardware-decode block and the estimator.
+  const QString video = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", video),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(
+      readProperty(m_convertPage, "mediaInfo").toMap().value("hasVideo").toBool(), 15000);
+  QCOMPARE(readProperty(m_convertPage, "syntheticVideoActive").toBool(), false);
+  videoIds.clear();
+  for (const QVariant &entry : readProperty(m_convertPage, "videoCodecOptions").toList()) {
+    videoIds << entry.toMap().value(QStringLiteral("id")).toString();
+  }
+  QVERIFY2(videoIds.contains(QStringLiteral("copy")),
+           "copy must come back for a real video source");
+  QVERIFY2(hwDecodeCard->property("visible").toBool(),
+           "hardware decode block must return for a real video source");
+  QVERIFY2(estimator->property("visible").toBool(),
+           "target size estimator must return for a real video source");
+  QVERIFY2(checkpoint(QStringLiteral("audio-only synthetic video")),
+           "QML warnings/errors after enabling synthetic video");
+}
+
 void TestQmlSmoke::picturesPage_loadsImageFixture() {
   const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_image.png"));
   QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
@@ -719,8 +976,109 @@ void TestQmlSmoke::themeAndLanguage_switchWithoutQmlErrors() {
            "settings screenshot could not be captured");
 }
 
+void TestQmlSmoke::settingsPage_showsQueueConcurrency() {
+  QVERIFY(m_window->setProperty("currentTab", 4));
+  QTest::qWait(500);
+
+  // Default concurrency is 2 and it is the value the queue manager uses.
+  QCOMPARE(readProperty(&m_taskQueue, "maxConcurrency").toInt(), 2);
+  QCOMPARE(m_settingsBridge.get(QStringLiteral("queue/concurrency"), QStringLiteral("2")),
+           QStringLiteral("2"));
+
+  QObject *settingsPage =
+      findPage(QStringLiteral("SettingsPage"), QStringLiteral("currentFFmpegPath"));
+  QVERIFY2(settingsPage, "SettingsPage root object not found in QML tree");
+
+  // Locate the 1..6 concurrency selector and confirm it reflects the saved value.
+  QObject *concurrencyCombo = nullptr;
+  for (QObject *candidate : settingsPage->findChildren<QObject *>()) {
+    if (!QString::fromLatin1(candidate->metaObject()->className())
+             .contains(QStringLiteral("AppComboBox"), Qt::CaseInsensitive))
+      continue;
+    const QVariantList model = candidate->property("model").toList();
+    if (model.size() != 6) continue;
+    bool numeric = true;
+    for (int i = 0; i < model.size(); ++i) {
+      if (model.at(i).toString() != QString::number(i + 1)) {
+        numeric = false;
+        break;
+      }
+    }
+    if (numeric) {
+      concurrencyCombo = candidate;
+      break;
+    }
+  }
+  QVERIFY2(concurrencyCombo, "queue concurrency selector not found in settings page");
+  QCOMPARE(concurrencyCombo->property("currentIndex").toInt(), 1); // "2"
+
+  // Scroll the queue section into view for the screenshot.
+  QQuickItem *flickable = nullptr;
+  for (QObject *child : settingsPage->findChildren<QObject *>()) {
+    auto *item = qobject_cast<QQuickItem *>(child);
+    if (item && QString::fromLatin1(item->metaObject()->className())
+                    .contains(QStringLiteral("Flickable"))) {
+      flickable = item;
+      break;
+    }
+  }
+  QVERIFY2(flickable, "settings page flickable not found");
+  const double contentHeight = flickable->property("contentHeight").toDouble();
+  const double viewHeight = flickable->height();
+  flickable->setProperty("contentY", qMax(0.0, contentHeight - viewHeight));
+  QTest::qWait(350);
+  grabScreenshot(QStringLiteral("smoke-11-settings-queue-concurrency"));
+  QVERIFY2(checkpoint(QStringLiteral("settings queue concurrency")),
+           "QML warnings/errors on the settings queue section");
+  flickable->setProperty("contentY", 0.0);
+}
+
 void TestQmlSmoke::queueFlyout_opens() {
   QVERIFY2(m_queueFlyout, "QueueFlyout object not found");
+
+  // Long file names must keep the full extension visible when the stem is
+  // middle-elided (".wav", not "...av").
+  const auto titleParts = [this](const QString &title) -> QVariantMap {
+    QVariant parts;
+    if (!QMetaObject::invokeMethod(m_queueFlyout, "titleParts", Qt::DirectConnection,
+                                   Q_RETURN_ARG(QVariant, parts),
+                                   Q_ARG(QVariant, QVariant(title)))) {
+      return {};
+    }
+    return parts.toMap();
+  };
+  const QVariantMap wave = titleParts(QStringLiteral("oj都干了哪些坏东西.wav → MP4"));
+  QCOMPARE(wave.value(QStringLiteral("stem")).toString(), QStringLiteral("oj都干了哪些坏东西"));
+  QCOMPARE(wave.value(QStringLiteral("ext")).toString(), QStringLiteral(".wav"));
+  QCOMPARE(wave.value(QStringLiteral("tail")).toString(), QStringLiteral(" → MP4"));
+  const QVariantMap frames = titleParts(QStringLiteral("clip · 提取帧"));
+  QCOMPARE(frames.value(QStringLiteral("stem")).toString(), QStringLiteral("clip"));
+  QCOMPARE(frames.value(QStringLiteral("ext")).toString(), QString());
+  QCOMPARE(frames.value(QStringLiteral("tail")).toString(), QStringLiteral(" · 提取帧"));
+
+  // Queue one real (fast) job with a long .wav name as visual evidence.
+  const QString longWav = m_workDir.filePath(
+      QStringLiteral("oj都干了哪些坏东西啊这到底是怎么回事呢我的天哪.wav"));
+  QVERIFY(QFile::copy(FFChanTest::fixturePath(QStringLiteral("sample_audio.wav")), longWav));
+  QVariantMap opts;
+  opts["inputPath"] = longWav;
+  opts["outputPath"] = m_workDir.filePath(QStringLiteral("oj-queue-demo.mp3"));
+  opts["container"] = QStringLiteral("mp3");
+  opts["videoCodec"] = QStringLiteral("none");
+  opts["audioCodec"] = QStringLiteral("libmp3lame");
+  opts["audioBitrateKbps"] = 128;
+  const QStringList queueArgs = m_ffmpegService.buildTranscodeArgs(opts);
+  QVERIFY(!queueArgs.isEmpty());
+  QVERIFY(QMetaObject::invokeMethod(
+      &m_taskQueue, "enqueueFFmpegTask", Qt::DirectConnection,
+      Q_ARG(QString, QFileInfo(longWav).fileName() + QStringLiteral(" → MP3")),
+      Q_ARG(QString, longWav),
+      Q_ARG(QString, opts.value(QStringLiteral("outputPath")).toString()),
+      Q_ARG(QStringList, queueArgs),
+      Q_ARG(double, 3.0),
+      Q_ARG(QString, QStringLiteral("normal"))));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_taskQueue, "activeCount").toInt() == 0, 30000);
+
   QVERIFY2(invokeQmlFunction(m_queueFlyout, "open"),
            "QueueFlyout.open() is not invokable");
   QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_queueFlyout, "opened").toBool(), 3000);
