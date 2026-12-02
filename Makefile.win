@@ -9,12 +9,13 @@ DIST_DIR       = dist
 BUILD_TYPE     = MinSizeRel
 LTO            = ON
 OFFLINE        = 0
+VERSION        = v.dev
 QT_DIR         =
 CMAKE          = cmake
 TEST_BUILD_DIR = build-tests
 BIN            = $(BUILD_DIR)\src\FFChan.exe
 
-CMAKE_FLAGS = -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) -DFFCHAN_ENABLE_LTO=$(LTO)
+CMAKE_FLAGS = -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) -DFFCHAN_ENABLE_LTO=$(LTO) -DFFCHAN_VERSION="$(VERSION)"
 
 !IF "$(QT_DIR)" != ""
 CMAKE_FLAGS = $(CMAKE_FLAGS) -DCMAKE_PREFIX_PATH="$(QT_DIR)"
@@ -44,6 +45,7 @@ help:
 	@echo   BUILD_TYPE=MinSizeRel^|Release^|Debug
 	@echo   LTO=ON^|OFF
 	@echo   OFFLINE=1
+	@echo   VERSION=v.dev                         Display version (deploy: vYY.MM.DD.N)
 
 configure:
 	$(CMAKE) $(CMAKE_FLAGS)

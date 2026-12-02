@@ -64,17 +64,25 @@ if(WIN32)
 endif()
 
 target_compile_definitions(ffchan_core PUBLIC
-  FFCHAN_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
-  FFCHAN_VERSION_MINOR=${PROJECT_VERSION_MINOR})
+  FFCHAN_VERSION_STRING="${FFCHAN_VERSION}")
 
-if(FFCHAN_STRICT_WARNINGS AND NOT MSVC)
-  target_compile_options(ffchan_core PRIVATE -Wall -Wextra -Wpedantic)
+if(FFCHAN_STRICT_WARNINGS)
+  if(FFCHAN_MSVC_LIKE)
+    target_compile_options(ffchan_core PRIVATE /W4)
+  else()
+    target_compile_options(ffchan_core PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
 endif()
 
 # Size & Performance Optimizations for Release / MinSizeRel builds
-if(MSVC)
+if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_options(ffchan_core PRIVATE
     $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/Gy /Gw /DNDEBUG>
+  )
+elseif(FFCHAN_MSVC_LIKE)
+  # clang-cl accepts the MSVC codegen flags but not /Gw on every version.
+  target_compile_options(ffchan_core PRIVATE
+    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/Gy /DNDEBUG>
   )
 else()
   target_compile_options(ffchan_core PRIVATE
@@ -108,11 +116,15 @@ set_target_properties(FFChan PROPERTIES
 
 target_link_libraries(FFChan PRIVATE ffchan_core)
 
-if(FFCHAN_STRICT_WARNINGS AND NOT MSVC)
-  target_compile_options(FFChan PRIVATE -Wall -Wextra -Wpedantic)
+if(FFCHAN_STRICT_WARNINGS)
+  if(FFCHAN_MSVC_LIKE)
+    target_compile_options(FFChan PRIVATE /W4)
+  else()
+    target_compile_options(FFChan PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
 endif()
 
-if(MSVC)
+if(FFCHAN_MSVC_LIKE)
   target_link_options(FFChan PRIVATE
     $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/OPT:REF /OPT:ICF /INCREMENTAL:NO>
   )

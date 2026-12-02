@@ -105,7 +105,7 @@ make check         # lint + test
 2. 安装 **CMake** 和 **Ninja**（VS 安装器自带或通过 `winget install Kitware.CMake Ninja-build.Ninja` 安装）。
 3. 安装 **Qt 6.8+**（通过 Qt Online Installer 或 `aqtinstall`），勾选以下组件：
    - x64：`msvc2022_64` + `Qt Multimedia` + `Qt Shader Tools`（可选 `Qt PDF`）
-   - ARM64：`msvc2022_arm64` + `Qt Multimedia` + `Qt Shader Tools`（可选 `Qt PDF`）
+   - ARM64：`msvc2022_arm64` + `Qt Multimedia` + `Qt Shader Tools`（Qt 官方未提供 Windows ARM64 的 `Qt PDF`，构建时自动跳过原生 PDF 渲染）
 4. 安装 **FFmpeg** 并加入系统 `PATH`（例如 `winget install Gyan.FFmpeg`）。
 
 ### 2. 使用 NMake 构建（推荐）
@@ -147,3 +147,55 @@ cmake --build build --parallel
 - **Linux 视频预览无画面/无声**：确认已安装 Qt6 Multimedia 的 FFmpeg 后端（如 Arch 的 `qt6-multimedia-ffmpeg`）以及 `ffmpeg` 命令行工具。
 - **Linux 硬件加速不生效**：AMD / Intel 核显使用 VA-API，确认 `/dev/dri/renderD128` 存在且当前用户在 `video` / `render` 组内，并安装了对应的 Mesa VA-API 驱动。
 - **CI 每日构建**：仓库内置 [nightly.yml](.github/workflows/nightly.yml)，每天自动构建 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64` 四个目标并发布到 `nightly` 预发布标签。
+
+
+---
+
+## Windows 无 MSVC：MinGW / Clang
+
+Qt 6.8.3 官方 Windows 包提供 `win64_mingw`（GCC 13.1）和 `win64_llvm_mingw`（Clang），可在没有 Visual Studio 的机器上编译调试；ARM64 仍建议使用 MSVC Qt。
+
+### 方案 A：MinGW（GCC，x64）
+
+1. 安装 Qt `6.8.3` 的 `win64_mingw` 套件和 MinGW 13.1 工具链（Qt Online Installer 或 `aqt`）。
+2. 把 MinGW 的 `bin` 和 Qt 的 `bin` 加入 `PATH`。
+3. 在 CMake Presets 或命令行中指定 Qt 前缀：
+
+```bash
+# Git Bash / MSYS2
+export QT_DIR="C:/Qt/6.8.3/mingw_64"
+cmake --preset windows-mingw
+cmake --build --preset windows-mingw
+
+# 或者直接用 Makefile
+make CC=gcc CXX=g++ QT_DIR="C:/Qt/6.8.3/mingw_64" debug
+```
+
+打包时 MinGW 需要编译器运行时 DLL：
+
+```bash
+make CC=gcc CXX=g++ QT_DIR="C:/Qt/6.8.3/mingw_64" package DEPLOY_RUNTIME=1
+```
+
+### 方案 B：Clang + MinGW ABI（x64）
+
+使用 Qt 的 `win64_llvm_mingw` 套件（Clang 17/22 + MinGW ABI）：
+
+```bash
+export QT_DIR="C:/Qt/6.8.3/llvm_mingw_64"
+cmake --preset windows-clang-mingw
+cmake --build --preset windows-clang-mingw
+# 或：make CC=clang CXX=clang++ QT_DIR=... debug
+```
+
+### 方案 C：clang-cl + MSVC Qt（x64 / ARM64）
+
+无需 MinGW Qt，直接复用 MSVC Qt，但机器上仍需安装 Windows SDK / MSVC 链接环境：
+
+```powershell
+$env:QT_DIR = "C:/Qt/6.8.3/msvc2022_64"
+cmake --preset windows-clang-cl
+cmake --build --preset windows-clang-cl
+```
+
+注意：**GCC/LLVM-MinGW 不能链接 MSVC 版 Qt**；Qt 包和工具链必须同一 ABI。当前 CI/nightly 仍以 MSVC 为发布基线，MinGW/Clang 是本地调试旁路。

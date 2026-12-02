@@ -486,11 +486,7 @@ void TestQmlSmoke::initTestCase() {
 
 void TestQmlSmoke::registerContextProperties(QQmlApplicationEngine &engine) {
   QQmlContext *context = engine.rootContext();
-  context->setContextProperty(
-      "appVersion",
-      QStringLiteral("v%1.%2")
-          .arg(FFCHAN_VERSION_MAJOR)
-          .arg(FFCHAN_VERSION_MINOR));
+  context->setContextProperty("appVersion", QStringLiteral(FFCHAN_VERSION_STRING));
   context->setContextProperty("i18n", &m_translator);
   context->setContextProperty("sysfetch", &m_sysfetch);
   context->setContextProperty("settings", &m_settingsBridge);

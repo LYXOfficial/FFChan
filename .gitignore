@@ -14,3 +14,4 @@ history.json
 # Test screenshots are local artifacts, not repository content
 .agents/screenshots/
 .agents/screenshots-round2/
+aqtinstall.log

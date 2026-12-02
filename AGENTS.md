@@ -121,6 +121,8 @@ make check         # lint + test
   - `tests/fixtures/generate_fixtures.sh`：用 lavfi 本地生成 sample_h264/hevc/mpeg2/wmv/vp9、10-bit、yuv444、旋转元数据、音频、GIF/WebP、文档等素材。
   - `tests/support/ffchan_test.h`：`fixturePath` / `runProcess` / `probeJson` / `generateTestClip` 等公共辅助。
 - **构建产物**：`build-tests/`（Debug、ccache、离线复用 `build/_deps/qtawesome-src`）。并发构建请用 `tools/test/build_tests.sh`（内部 `flock`），单测运行可用 `tools/test/run_test.sh <正则>`。
+- **Windows 无 MSVC**：`CMakePresets.json` 提供 `windows-mingw`（GCC x64）、`windows-clang-mingw`（LLVM-MinGW x64）、`windows-clang-cl`（MSVC ABI x64/ARM64）；`QT_DIR` 指向对应 Qt kit。GNU Make 也支持 `make CC=gcc CXX=g++ ...`，MinGW 打包加 `DEPLOY_RUNTIME=1`。GCC/LLVM-MinGW 不能链接 MSVC Qt。
+- **版本号**：本地默认 `v.dev`；部署/打包用 `-DFFCHAN_VERSION=vYY.MM.DD.N` 或 `make VERSION=...`；`tools/version.sh` 按 HEAD 日期和当天第 n 次提交生成，nightly 自动传入。
 - **CMake 开关**：`-DFFCHAN_BUILD_TESTS=ON`（测试树）、`-DFFCHAN_STRICT_WARNINGS=ON`（`-Wall -Wextra -Wpedantic`）、`-DFFCHAN_BUNDLE_YAMLCPP=ON/OFF`（默认 ON：静态构建 yaml-cpp，保证 Linux 便携包不依赖发行版 libyaml-cpp soname；OFF 用系统包）。应用代码已拆成 `ffchan_core` 静态库（除 `main.cpp` 外的全部组件），可执行文件与所有测试链接同一份代码；测试目标由 `tests/CMakeLists.txt` 的 glob 自动发现。
 - **当前基线（7d89ffa）**：第一轮 `.agents/ISSUES.md` 已全部修复，基线 10/10 测试 + lint 7/7 全绿。第二轮 `tst_round2_features` 因 `.agents/ISSUES_ROUND2.md` 中 2 个真实缺陷（反向预览、1×1 GIF）保持失败，修复后应变绿；新增 feature/回归用例请放 `tests/unit/tst_*.cpp`。
 - **lint 组成**（`tools/lint/run_lint.py`，详见 `.clang-tidy`）：

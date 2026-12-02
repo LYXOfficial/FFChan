@@ -53,7 +53,7 @@ int initializeAndRunEngine() {
   Translator translator;
   translator.setLocale(getSetting("language", "zh_CN"));
   engine.rootContext()->setContextProperty(
-      "appVersion", QStringLiteral("v%1.%2").arg(FFCHAN_VERSION_MAJOR).arg(FFCHAN_VERSION_MINOR));
+      "appVersion", QStringLiteral(FFCHAN_VERSION_STRING));
   engine.rootContext()->setContextProperty("i18n", &translator);
 
   Sysfetch sysfetch;

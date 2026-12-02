@@ -1,6 +1,27 @@
 cmake_minimum_required(VERSION 3.21)
 project(FFChan VERSION 0.2.0 LANGUAGES CXX)
 
+# Application display version. Local/dev builds intentionally show v.dev;
+# deployment/packaging jobs should pass -DFFCHAN_VERSION=vYY.MM.DD.N via
+# `tools/version.sh` (or VERSION=... on the Makefile command line).
+set(FFCHAN_VERSION "v.dev" CACHE STRING "Application version string (local: v.dev; deploy: vYY.MM.DD.N)")
+if(FFCHAN_VERSION STREQUAL "")
+  set(FFCHAN_VERSION "v.dev" CACHE STRING "Application version string" FORCE)
+endif()
+if(NOT FFCHAN_VERSION MATCHES "^v[0-9A-Za-z._+-]+$")
+  message(FATAL_ERROR "Invalid FFCHAN_VERSION '${FFCHAN_VERSION}' (expected v.dev or vYY.MM.DD.N)")
+endif()
+
+# clang-cl uses the MSVC ABI/Qt libraries but has CMAKE_CXX_COMPILER_ID=Clang.
+set(FFCHAN_MSVC_LIKE FALSE)
+if(MSVC OR (CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC"))
+  set(FFCHAN_MSVC_LIKE TRUE)
+endif()
+
+if(WIN32)
+  enable_language(RC)
+endif()
+
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type (Release, MinSizeRel, Debug, RelWithDebInfo)" FORCE)
 endif()

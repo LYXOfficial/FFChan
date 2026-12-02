@@ -108,7 +108,7 @@ make check         # lint + test
 2. **CMake** and **Ninja** (via Visual Studio Installer or `winget install Kitware.CMake Ninja-build.Ninja`).
 3. **Qt 6.8+** (via Qt Online Installer or `aqtinstall`):
    - x64: `msvc2022_64` + `Qt Multimedia` + `Qt Shader Tools` (optional `Qt PDF`)
-   - ARM64: `msvc2022_arm64` + `Qt Multimedia` + `Qt Shader Tools` (optional `Qt PDF`)
+   - ARM64: `msvc2022_arm64` + `Qt Multimedia` + `Qt Shader Tools` (Qt publishes no `Qt PDF` for Windows on ARM; native PDF rendering is skipped automatically)
 4. **FFmpeg** on `PATH` (e.g. `winget install Gyan.FFmpeg`).
 
 ### 2. Build with NMake (Recommended)
@@ -150,3 +150,31 @@ cmake --build build --parallel
 - **No video/audio playback on Linux**: Ensure the Qt6 Multimedia FFmpeg plugin (e.g. `qt6-multimedia-ffmpeg` on Arch) and the `ffmpeg` CLI are installed.
 - **Linux VA-API not detected**: Verify `/dev/dri/renderD128` exists, your user belongs to the `video`/`render` groups, and Mesa VA-API drivers are installed.
 - **Nightly CI**: [nightly.yml](.github/workflows/nightly.yml) builds `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64` daily and updates the rolling `nightly` release.
+
+
+---
+
+## Windows without MSVC: MinGW / Clang
+
+Qt 6.8.3 ships `win64_mingw` (GCC 13.1) and `win64_llvm_mingw` (Clang) kits. ARM64 should stay on MSVC Qt.
+
+```bash
+# GCC/MinGW (x64)
+export QT_DIR="C:/Qt/6.8.3/mingw_64"
+cmake --preset windows-mingw
+cmake --build --preset windows-mingw
+# or: make CC=gcc CXX=g++ QT_DIR=... debug
+# package: make ... package DEPLOY_RUNTIME=1
+
+# Clang + MinGW ABI (x64)
+export QT_DIR="C:/Qt/6.8.3/llvm_mingw_64"
+cmake --preset windows-clang-mingw
+cmake --build --preset windows-clang-mingw
+
+# clang-cl + MSVC Qt (x64/ARM64; needs MSVC/SDK environment)
+$env:QT_DIR = "C:/Qt/6.8.3/msvc2022_64"
+cmake --preset windows-clang-cl
+cmake --build --preset windows-clang-cl
+```
+
+GCC/LLVM-MinGW cannot link an MSVC Qt kit. MSVC remains the release baseline; MinGW/Clang are local debug paths.
