@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QSet>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -173,10 +174,12 @@ private:
   double m_progress = 0.0;
   double m_durationSeconds = 0.0;
   QString m_status = QStringLiteral("idle");
+  QVariantList filterAvailableCodecs(const QVariantList &list) const;
   QString m_ffmpegVersion;
   QStringList m_gpuVendors;
   QStringList m_availableHwApis;
   QStringList m_hwEncoders;
+  QSet<QString> m_availableEncoders;
   QStringList m_tempFiles;
   int m_previewSeq = 0;
   QString m_logs;

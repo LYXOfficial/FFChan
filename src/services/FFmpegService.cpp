@@ -335,6 +335,26 @@ void FFmpegService::refreshVersion() {
   }
 #endif
 
+  // Cache the complete encoder list so the UI never advertises an encoder the
+  // local FFmpeg build did not compile in (e.g. Ubuntu omits libopencore_amrnb).
+  m_availableEncoders.clear();
+  {
+    QProcess encProc;
+    encProc.start(ffmpegPath(), QStringList() << QStringLiteral("-hide_banner")
+                                              << QStringLiteral("-encoders"));
+    if (encProc.waitForFinished(2500) && encProc.exitCode() == 0) {
+      const QStringList lines =
+          QString::fromUtf8(encProc.readAllStandardOutput()).split(QLatin1Char('\n'));
+      for (const QString &line : lines) {
+        const QStringList parts = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() < 2 || parts.first().size() != 6) continue;
+        const QChar kind = parts.first().at(0);
+        if (kind != QLatin1Char('V') && kind != QLatin1Char('A') && kind != QLatin1Char('S')) continue;
+        m_availableEncoders.insert(parts.at(1));
+      }
+    }
+  }
+
   m_availableHwApis = apis;
   m_hwEncoders = detected;
   emit hwEncodersChanged();
@@ -611,12 +631,26 @@ bool FFmpegService::isAudioOnlyContainer(const QString &container) const {
   return audioOnly.contains(container.toLower());
 }
 
+QVariantList FFmpegService::filterAvailableCodecs(const QVariantList &list) const {
+  if (m_availableEncoders.isEmpty()) return list;
+  QVariantList out;
+  out.reserve(list.size());
+  for (const QVariant &item : list) {
+    const QString id = item.toMap().value(QStringLiteral("id")).toString();
+    if (id.isEmpty() || id == QStringLiteral("copy") || id == QStringLiteral("none") ||
+        m_availableEncoders.contains(id)) {
+      out << item;
+    }
+  }
+  return out;
+}
+
 QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) const {
   const QString c = container.toLower();
   QVariantList list;
   if (isAudioOnlyContainer(c)) {
     list << makeOption("none", "无视频流");
-    return list;
+    return filterAvailableCodecs(list);
   }
 
   if (c == "webm") {
@@ -709,7 +743,7 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
     list << makeOption("copy", "直接复制 · Copy")
          << makeOption("none", "无视频流");
   }
-  return list;
+  return filterAvailableCodecs(list);
 }
 
 QVariantList FFmpegService::compatibleAudioCodecs(const QString &container) const {
@@ -759,7 +793,8 @@ QVariantList FFmpegService::compatibleAudioCodecs(const QString &container) cons
          << makeOption("libmp3lame", "MP3 · libmp3lame")
          << makeOption("copy", "直接复制 · Copy");
   } else if (c == "amr") {
-    list << makeOption("libopencore_amrnb", "AMR-NB");
+    list << makeOption("libopencore_amrnb", "AMR-NB")
+         << makeOption("copy", "直接复制 · Copy");
   } else if (c == "wv") {
     list << makeOption("wavpack", "WavPack 无损");
   } else if (c == "mpg" || c == "vob") {
@@ -770,9 +805,8 @@ QVariantList FFmpegService::compatibleAudioCodecs(const QString &container) cons
     list << makeOption("pcm_s16le", "PCM 16-bit")
          << makeOption("pcm_s24le", "PCM 24-bit");
   } else if (c == "3gp") {
-    // Ubuntu/Debian FFmpeg builds commonly omit libopencore_amr; advertising
-    // the AMR encoder there makes every 3GP/AMR export fail at mux time.
     list << makeOption("aac", "AAC")
+         << makeOption("libopencore_amrnb", "AMR-NB")
          << makeOption("copy", "直接复制 · Copy");
   } else if (c == "flv" || c == "f4v") {
     list << makeOption("aac", "AAC")
@@ -818,7 +852,7 @@ QVariantList FFmpegService::compatibleAudioCodecs(const QString &container) cons
          << makeOption("copy", "直接复制 · Copy")
          << makeOption("none", "无音频流");
   }
-  return list;
+  return filterAvailableCodecs(list);
 }
 
 bool FFmpegService::canStreamCopy(const QString &container,
