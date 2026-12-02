@@ -27,7 +27,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build ccache git python3 \
-            ffmpeg clang-tidy clang-format \
+            ffmpeg clang-tidy clang-format poppler-utils libjpeg-turbo-progs \
             libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
             libyaml-cpp-dev zlib1g-dev libpulse-dev xvfb xauth
 
