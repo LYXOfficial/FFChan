@@ -60,6 +60,7 @@ public:
   Q_INVOKABLE QVariantList hwAccelModes() const;
   Q_INVOKABLE QString activeHwApi() const;
   Q_INVOKABLE QString resolveHwEncoder(const QString &videoCodec, const QString &api = QString()) const;
+  Q_INVOKABLE void applyPlaybackHwDecode(bool enable);
 
   // Real-time synced audio mixing engine (keeps VideoOutput untouched & full timeline!)
   Q_INVOKABLE void startLiveMixAudio(const QVariantMap &opts, double startSec, double volume);
@@ -84,6 +85,10 @@ public:
   Q_INVOKABLE bool isAudioOnlyContainer(const QString &container) const;
   Q_INVOKABLE QVariantList compatibleVideoCodecs(const QString &container) const;
   Q_INVOKABLE QVariantList compatibleAudioCodecs(const QString &container) const;
+  Q_INVOKABLE QVariantList encoderPresets(const QString &videoCodec) const;
+  Q_INVOKABLE QVariantMap videoCodecCapabilities(const QString &videoCodec) const;
+  Q_INVOKABLE QVariantMap audioCodecCapabilities(const QString &audioCodec) const;
+  Q_INVOKABLE int cpuCoreCount() const;
   Q_INVOKABLE bool canStreamCopy(const QString &container,
                                  const QString &sourceCodec,
                                  bool isVideo) const;

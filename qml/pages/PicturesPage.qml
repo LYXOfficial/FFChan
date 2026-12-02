@@ -15,6 +15,7 @@ RowLayout {
     property string inputPath: ""
     property string outputPath: ""
     property string lastExportedPath: ""
+    property var imageMeta: ({})
     property int formatIndex: 0
     property bool compareSideBySide: false
     property bool hasUnsavedChanges: false
@@ -358,10 +359,19 @@ RowLayout {
         }
     }
 
+    function formatFileSize(bytes) {
+        const b = Number(bytes || 0)
+        if (b <= 0) return ""
+        if (b < 1024) return b + " B"
+        if (b < 1024 * 1024) return (b / 1024.0).toFixed(1) + " KB"
+        return (b / (1024.0 * 1024.0)).toFixed(2) + " MB"
+    }
+
     function loadInputFile(path) {
         if (!path || path.length === 0) return
         if (imageService.loadImage(path)) {
             inputPath = path
+            imageMeta = imageService.sourceInfo()
             lastExportedPath = ""
             if (imageService.isAnimated && inspectorTab === 3) {
                 inspectorTab = 0
@@ -383,6 +393,7 @@ RowLayout {
 
     function clearLoadedFile() {
         inputPath = ""
+        imageMeta = ({})
         outputPath = ""
         lastExportedPath = ""
         hasUnsavedChanges = false
@@ -987,9 +998,23 @@ RowLayout {
                     }
 
                     Label {
-                        text: imageService.sourceWidth + "×" + imageService.sourceHeight
-                              + (imageService.isAnimated ? (" · " + imageService.frameCount + " 帧动图") : "")
+                        text: {
+                            const m = picturesPage.imageMeta || {}
+                            let parts = []
+                            if (m.format) parts.push(m.format)
+                            parts.push(imageService.sourceWidth + "×" + imageService.sourceHeight)
+                            const sz = picturesPage.formatFileSize(m.fileSize)
+                            if (sz.length > 0) parts.push(sz)
+                            if (m.depth) parts.push(m.depth + "-bit " + (m.hasAlpha ? "RGBA" : "RGB"))
+                            if (imageService.isAnimated) {
+                                const durSec = Number(m.totalDurationMs || 0) / 1000.0
+                                parts.push(imageService.frameCount + " " + (i18n.locale, i18n.tr("pictures.infoFrames"))
+                                           + (durSec > 0 ? (" · " + durSec.toFixed(1) + "s") : ""))
+                            }
+                            return parts.join(" · ")
+                        }
                         color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.Medium
+                        elide: Text.ElideRight
                     }
 
                     PillButton {

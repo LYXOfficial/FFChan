@@ -41,7 +41,7 @@ void TestCoreUtils::initTestCase() {
 void TestCoreUtils::settings_loadYaml_readsKnownKeys() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
-  const QString path = dir.filePath("config.yaml");
+  const QString path = dir.filePath("ffchan_config.yaml");
   QFile f(path);
   QVERIFY(f.open(QIODevice::WriteOnly));
   f.write(R"(ffmpeg-path: /usr/bin/ffmpeg

@@ -315,7 +315,7 @@ void TestHwParams::initTestCase() {
   QCoreApplication::setApplicationName(QStringLiteral("HwParamsTest"));
   QSettings::setDefaultFormat(QSettings::IniFormat);
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
-  FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("config.yaml")));
+  FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
   setSetting(QStringLiteral("ffmpeg/hwaccel"), QStringLiteral("vaapi"));
   setSetting(QStringLiteral("ffmpeg/vaapi-device"), kRenderNode);
 

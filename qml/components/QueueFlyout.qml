@@ -169,8 +169,17 @@ Popup {
                                     Label {
                                         Layout.fillWidth: true
                                         readonly property real liveProg: (modelData.id === taskQueue.runningTaskId) ? taskQueue.runningProgress : modelData.progress
+                                        readonly property string progStr: (liveProg > 0.0005 && liveProg < 0.1)
+                                                                          ? ((liveProg * 100).toFixed(1) + "%")
+                                                                          : (Math.round(liveProg * 100) + "%")
+                                        readonly property string liveStats: (modelData.id === taskQueue.runningTaskId && modelData.status === "running")
+                                                                            ? taskQueue.runningStats : ""
+                                        readonly property string liveEta: (modelData.id === taskQueue.runningTaskId && modelData.status === "running")
+                                                                          ? taskQueue.runningEta : ""
                                         text: (i18n.locale, i18n.tr("status." + modelData.status))
-                                              + ((modelData.status === "running" || modelData.status === "paused") ? (" · " + Math.round(liveProg * 100) + "%") : "")
+                                              + ((modelData.status === "running" || modelData.status === "paused") ? (" · " + progStr) : "")
+                                              + (liveEta.length > 0 ? (" · " + (i18n.locale, i18n.tr("queue.eta")) + " " + liveEta) : "")
+                                              + (liveStats.length > 0 ? (" · " + liveStats) : "")
                                               + (modelData.message && modelData.message.length > 0 ? (" · " + modelData.message) : "")
                                         color: modelData.status === "completed" ? "#2EB872"
                                                : modelData.status === "failed" ? "#E54D42"

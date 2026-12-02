@@ -404,7 +404,7 @@ void TestRound2Features::initTestCase() {
   QCoreApplication::setApplicationName(QStringLiteral("Round2FeaturesTest"));
   QSettings::setDefaultFormat(QSettings::IniFormat);
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
-  FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("config.yaml")));
+  FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
   FFChan::setSetting(QStringLiteral("ffmpeg/hwaccel"), QStringLiteral("vaapi"));
   FFChan::setSetting(QStringLiteral("ffmpeg/vaapi-device"), kRenderNode);
 

@@ -1,4 +1,4 @@
-# Bundled FFmpeg (Windows nightly)
+# Bundled FFmpeg (Windows & Linux releases)
 
 FFChan resolves FFmpeg in this order:
 
@@ -24,6 +24,26 @@ into FFChan (which remains MIT). Distributing the binaries requires complying
 with FFmpeg's GPL license and providing the corresponding source (see the
 upstream BtbN release / FFmpeg source).
 
-The bundled variant adds roughly 60–90 MB to the compressed nightly ZIP
-depending on architecture. If you do not want this, remove the "Bundle stable FFmpeg" step
-from `.github/workflows/nightly.yml`; the app then falls back to Settings/PATH.
+The bundled variant adds roughly 60–90 MB to the compressed release ZIP
+depending on architecture. The slim ZIP is much smaller (tens of MB).
+If you do not want the FFmpeg payload at all, drop the "Bundle stable FFmpeg"
+step from `.github/workflows/nightly.yml`; the app then falls back to
+Settings/PATH.
+
+## App-local VC++ runtime (Windows)
+
+`packaging/windows/package.ps1` also copies the x64/ARM64 MSVC runtime
+(`vcruntime140*.dll`, `msvcp140*.dll`, `concrt140.dll`) next to `FFChan.exe` and
+passes `--compiler-runtime` to `windeployqt`. This makes both Windows ZIPs start
+on a clean Windows install (no VC++ redistributable) and inside a Wine prefix
+whose `system32` lacks a matching 64-bit `MSVCP140.dll` (Windows loads the
+app-local copy first).
+
+## Linux AppImage
+
+`packaging/linux/build-appimage.sh` bundles the Qt runtime, the QML modules
+FFChan imports, and the distro `ffmpeg`/`ffprobe` executables together with their
+shared libraries. The resulting `.AppImage` is self-contained: it does not need
+system Qt or FFmpeg, and it stores `ffchan_config.yaml` / `ffchan_history.json`
+next to the `.AppImage` file. The minimal `.tar.gz` artifacts remain available
+for users who prefer the system runtime.

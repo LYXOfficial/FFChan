@@ -153,49 +153,14 @@ jobs:
           ) | Set-Content "$dest\BUNDLE-INFO.txt"
           Get-ChildItem $dest | Measure-Object -Property Length -Sum | Select-Object Count,@{N='SizeMB';E={[math]::Round($_.Sum/1MB,1)}}
 
-      - name: Package slim portable ZIP
+      - name: Package portable Windows bundles
         shell: pwsh
         run: |
-          $dist = "dist\${{ matrix.dist_dir }}"
-          New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          Copy-Item "build\src\FFChan.exe" "$dist\FFChan.exe"
-          Copy-Item "LICENSE.md" "$dist\LICENSE.md" -ErrorAction SilentlyContinue
-
-          windeployqt --qmldir qml `
-            --release `
-            --no-translations `
-            --no-compiler-runtime `
-            --no-system-d3d-compiler `
-            --no-opengl-sw `
-            "$dist\FFChan.exe"
-
-          # Trim unused heavy QML themes/plugins to keep bundle slim
-          $unusedQml = @(
-            "$dist\qml\QtQuick\Controls\FluentWinUI3",
-            "$dist\qml\QtQuick\Controls\Imagine",
-            "$dist\qml\QtQuick\Controls\Material",
-            "$dist\qml\QtQuick\Controls\Universal",
-            "$dist\qml\QtQuick\Controls\Fusion",
-            "$dist\qml\QtQuick\Controls\Windows",
-            "$dist\qml\QtQuick\Controls\macOS"
-          )
-          foreach ($p in $unusedQml) {
-            if (Test-Path $p) { Remove-Item -Recurse -Force $p }
-          }
-
-          Compress-Archive -Path "$dist\*" -DestinationPath "${{ matrix.artifact }}.zip" -CompressionLevel Optimal
-          Get-Item "${{ matrix.artifact }}.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,2)}}
-
-      - name: Package with bundled FFmpeg
-        shell: pwsh
-        run: |
-          $base = "dist\${{ matrix.dist_dir }}"
-          $with = "dist\${{ matrix.dist_dir }}_with_ffmpeg"
-          Remove-Item -Recurse -Force $with -ErrorAction SilentlyContinue
-          Copy-Item -Recurse $base $with
-          Copy-Item -Recurse "$env:RUNNER_TEMP\ffmpeg-bundle" "$with\ffmpeg"
-          Compress-Archive -Path "$with\*" -DestinationPath "${{ matrix.artifact }}_with_ffmpeg.zip" -CompressionLevel Optimal
-          Get-Item "${{ matrix.artifact }}_with_ffmpeg.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,2)}}
+          ./packaging/windows/package.ps1 `
+            -Binary build/src/FFChan.exe `
+            -DistDir "dist/${{ matrix.dist_dir }}" `
+            -FfmpegDir "$env:RUNNER_TEMP/ffmpeg-bundle" `
+            -ArchiveBase "${{ matrix.artifact }}"
 
       - name: Upload Windows nightly artifacts
         uses: actions/upload-artifact@v4
@@ -238,7 +203,7 @@ jobs:
             build-essential cmake ninja-build pkg-config \
             libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
             libyaml-cpp-dev zlib1g-dev \
-            libxcb-cursor0 libegl1
+            libxcb-cursor0 libegl1 ffmpeg
 
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
@@ -275,11 +240,24 @@ jobs:
           tar -C dist -czf "${{ matrix.artifact }}.tar.gz" "${{ matrix.dist_dir }}"
           ls -lh "${{ matrix.artifact }}.tar.gz"
 
-      - name: Upload Linux nightly artifact
+      - name: Build AppImage (Qt runtime + FFmpeg)
+        run: |
+          VERSION="$(bash tools/version.sh)"
+          bash packaging/linux/build-appimage.sh \
+            --binary build/src/FFChan \
+            --version "$VERSION" \
+            --name "${{ matrix.artifact }}" \
+            --output dist \
+            --self-test
+          ls -lh "dist/${{ matrix.artifact }}.AppImage"
+
+      - name: Upload Linux nightly artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.tar.gz
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.AppImage
           retention-days: 14
 
   publish-nightly:
@@ -326,7 +304,9 @@ jobs:
             "FFChan-nightly-windows-arm64.zip:FFChan-${version}-windows-arm64.zip" \
             "FFChan-nightly-windows-arm64_with_ffmpeg.zip:FFChan-${version}-windows-arm64_with_ffmpeg.zip" \
             "FFChan-nightly-linux-x64.tar.gz:FFChan-${version}-linux-x64.tar.gz" \
-            "FFChan-nightly-linux-arm64.tar.gz:FFChan-${version}-linux-arm64.tar.gz"; do
+            "FFChan-nightly-linux-arm64.tar.gz:FFChan-${version}-linux-arm64.tar.gz" \
+            "FFChan-nightly-linux-x64.AppImage:FFChan-${version}-linux-x64.AppImage" \
+            "FFChan-nightly-linux-arm64.AppImage:FFChan-${version}-linux-arm64.AppImage"; do
             src="${pair%%:*}"; dst="${pair#*:}"
             if [ -f "artifacts/$src" ]; then
               mv "artifacts/$src" "artifacts/$dst"
@@ -350,6 +330,7 @@ jobs:
             printf 'Nightly build from `%s` at `%s`.\n\n' "${{ github.ref_name }}" "$sha"
             printf '**Recommended Windows download:** `FFChan-%s-windows-x64_with_ffmpeg.zip` (or the arm64 equivalent).\n' "$version"
             printf 'The Windows ZIP without `_with_ffmpeg` does not bundle FFmpeg; install FFmpeg in PATH or place it under `ffmpeg/` next to FFChan.\n\n'
+            printf '**Linux:** use the `.AppImage` (complete Qt runtime + FFmpeg, portable config next to the file); the `.tar.gz` is a minimal build that relies on system Qt/FFmpeg.\n\n'
             printf '**Artifacts:**\n'
             for f in artifacts/*; do
               [ -f "$f" ] || continue

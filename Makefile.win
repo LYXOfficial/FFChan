@@ -63,11 +63,7 @@ run: build
 	$(BIN)
 
 package: build
-	@if not exist "$(DIST_DIR)\FFChan-Windows" mkdir "$(DIST_DIR)\FFChan-Windows"
-	copy /Y "$(BIN)" "$(DIST_DIR)\FFChan-Windows\FFChan.exe"
-	@if exist "LICENSE.md" copy /Y "LICENSE.md" "$(DIST_DIR)\FFChan-Windows\LICENSE.md"
-	windeployqt --qmldir qml --release --no-translations --no-compiler-runtime --no-system-d3d-compiler --no-opengl-sw "$(DIST_DIR)\FFChan-Windows\FFChan.exe"
-	@for %%D in (FluentWinUI3 Imagine Material Universal Fusion Windows macOS) do @if exist "$(DIST_DIR)\FFChan-Windows\qml\QtQuick\Controls\%%D" rmdir /S /Q "$(DIST_DIR)\FFChan-Windows\qml\QtQuick\Controls\%%D"
+	powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/package.ps1 -Binary "$(BIN)" -DistDir "$(DIST_DIR)\FFChan-Windows" -ArchiveBase "FFChan-Windows" -OutputDir "$(DIST_DIR)"
 	@echo Portable package ready at $(DIST_DIR)\FFChan-Windows
 
 configure-tests:

@@ -27,7 +27,10 @@ FFChan/
 │   ├── zh_CN.json                # 简体中文文案（必须与 en.json 保持 100% 键一致）
 │   └── en.json                   # 英文文案
 ├── packaging/
-│   └── ffchan.desktop            # Linux 桌面入口（Exec=FFChan）
+│   ├── ffchan.desktop            # Linux 桌面入口（Exec=FFChan）
+│   ├── FFMPEG_BUNDLE.md          # Windows/Linux 内置 FFmpeg 与运行时打包说明
+│   ├── linux/build-appimage.sh   # 自包含 AppImage（Qt 运行时 + FFmpeg）构建脚本
+│   └── windows/package.ps1       # Windows 便携包：windeployqt + 本地 VC 运行时 + 双 ZIP
 ├── qml/
 │   ├── MainWindow.qml            # 主壳、侧边栏导航、全局拖拽浮层、右上角悬浮队列按钮
 │   ├── components/

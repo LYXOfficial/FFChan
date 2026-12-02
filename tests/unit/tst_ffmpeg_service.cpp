@@ -350,7 +350,7 @@ void TestFFmpegService::initTestCase() {
   QCoreApplication::setApplicationName(QStringLiteral("FFmpegServiceTest"));
   QSettings::setDefaultFormat(QSettings::IniFormat);
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
-  FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("config.yaml")));
+  FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
 
   m_service = std::make_unique<FFmpegService>();
   m_service->refreshVersion();

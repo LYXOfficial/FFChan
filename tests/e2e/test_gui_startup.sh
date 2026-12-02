@@ -23,12 +23,14 @@ cleanup() {
 trap cleanup EXIT
 
 # Isolated config/cwd; never touch the developer's real desktop or portal.
-cp "$SRC/config.yaml" "$TMP/config.yaml" 2>/dev/null || true
+CFG_SRC="$SRC/ffchan_config.yaml"
+[[ -f "$CFG_SRC" ]] || CFG_SRC="$SRC/config.yaml"
+if [[ -f "$CFG_SRC" ]]; then cp "$CFG_SRC" "$TMP/ffchan_config.yaml"; fi
 cd "$TMP"
 
 set +e
 env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u XDG_CURRENT_DESKTOP \
-  QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1 \
+  QT_QPA_PLATFORM=xcb QT_FORCE_STDERR_LOGGING=1 FFCHAN_CONFIG_DIR="$TMP" \
   xvfb-run -a -s "-screen 0 1280x800x24" "$BIN" >"$LOG" 2>&1 &
 APP_PID=$!
 set -e

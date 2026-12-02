@@ -2,14 +2,14 @@ build
 build-tests
 build-lint
 dist
-config.yaml
+ffchan_config.yaml
 src/output
 tests/fixtures/media
 *.core
 core.*
 __pycache__/
 *.pyc
-history.json
+ffchan_history.json
 
 # Test screenshots are local artifacts, not repository content
 .agents/screenshots/

@@ -115,9 +115,20 @@ ComboBox {
     popup: Popup {
         y: control.height + 5
         width: Math.max(control.width, 160)
-        implicitHeight: Math.min(contentItem.implicitHeight + 10, 280)
+        implicitHeight: Math.min(Math.max(popupList.contentHeight, control.count * 36) + 10, 280)
+        topMargin: 8
+        bottomMargin: 8
         padding: 5
 
+        onOpened: {
+            if (control.currentIndex >= 0) {
+                Qt.callLater(function() {
+                    if (control.popup.visible) {
+                        popupList.positionViewAtIndex(control.currentIndex, ListView.Contain)
+                    }
+                })
+            }
+        }
         onClosed: control.focus = false
 
         enter: Transition {
@@ -142,12 +153,35 @@ ComboBox {
         }
 
         contentItem: ListView {
+            id: popupList
             clip: true
             implicitHeight: contentHeight
             model: control.popup.visible ? control.delegateModel : null
             currentIndex: control.highlightedIndex
+            highlightFollowsCurrentItem: false
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
             spacing: 2
-            ScrollIndicator.vertical: ScrollIndicator {}
+            ScrollBar.vertical: ScrollBar {
+                policy: popupList.contentHeight > popupList.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                interactive: true
+                width: 8
+            }
+
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: (event) => {
+                    const minY = popupList.originY
+                    const maxY = minY + Math.max(0, popupList.contentHeight - popupList.height)
+                    if (maxY > minY) {
+                        const delta = event.pixelDelta.y !== 0
+                                      ? event.pixelDelta.y
+                                      : (event.angleDelta.y / 120.0) * 72
+                        popupList.contentY = Math.max(minY, Math.min(maxY, popupList.contentY - delta))
+                    }
+                    event.accepted = true
+                }
+            }
         }
     }
 }

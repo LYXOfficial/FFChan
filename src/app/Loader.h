@@ -8,7 +8,7 @@ namespace FFChan {
 
 bool loadConfigIfExists(const QString &cfgPath, QSettings &settings);
 
-// Prepare the QQmlApplicationEngine: detect config.yaml, populate QSettings
+// Prepare the QQmlApplicationEngine: detect ffchan_config.yaml, populate QSettings
 // and load either MainWindow.qml or Wizard.qml. Returns true on success.
 // Prepare settings (create config file with defaults if missing).
 // Returns true if config file existed prior to this call.

@@ -21,8 +21,9 @@ Successor to Alckan — a local media, image, and document utility built with C+
 
 ## Downloads & Building
 
-- **Nightly Builds**: Pre-built Windows (x64 / ARM64) and Linux (x64 / ARM64) packages are published under the `nightly` tag in GitHub Releases.
-- **Build from Source**: See [BUILDING.en.md](./BUILDING.en.md). `ffmpeg` and `ffprobe` are required at runtime (either in `PATH` or configured in Settings).
+- **Releases**: A versioned formal release is published whenever new commits land. Windows (x64 / ARM64) ships `<version>-windows-<arch>.zip` (slim, no FFmpeg) and `<version>-windows-<arch>_with_ffmpeg.zip` (complete, recommended); Linux (x64 / ARM64) ships a `.AppImage` (complete Qt runtime + FFmpeg, ready to run) and a minimal `.tar.gz`.
+- **Build from Source**: See [BUILDING.en.md](./BUILDING.en.md). Running from source needs `ffmpeg` and `ffprobe` (in `PATH` or configured in Settings); the official `.AppImage` and `_with_ffmpeg` bundles include them.
+- **Portable config**: FFChan stores its own files as `ffchan_config.yaml` and `ffchan_history.json` next to the executable / `.AppImage` (falling back to the user config directory for read-only installs).
 
 ```bash
 # Linux

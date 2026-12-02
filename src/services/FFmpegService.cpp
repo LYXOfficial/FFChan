@@ -13,6 +13,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QThread>
 #include <QtMath>
 
 #if defined(Q_OS_WIN)
@@ -428,6 +429,28 @@ QString FFmpegService::activeHwApi() const {
   return QString();
 }
 
+void FFmpegService::applyPlaybackHwDecode(bool enable) {
+  if (!enable || !hwAccelAvailable()) {
+    // Passing a non-matching token instructs Qt 6's FFmpeg backend to decode in software.
+    qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "none");
+    return;
+  }
+  const QString api = activeHwApi();
+#if defined(Q_OS_WIN)
+  if (api == QLatin1String("amf")) {
+    qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "d3d11va,dxva2");
+    return;
+  }
+#endif
+  if (api == QLatin1String("vaapi") || api == QLatin1String("cuda") ||
+      api == QLatin1String("qsv") || api == QLatin1String("d3d11va") ||
+      api == QLatin1String("videotoolbox") || api == QLatin1String("vulkan")) {
+    qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", api.toUtf8());
+  } else {
+    qunsetenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES");
+  }
+}
+
 QString FFmpegService::resolveHwEncoder(const QString &videoCodec, const QString &apiOverride) const {
   if (videoCodec.isEmpty() || videoCodec == "none" || videoCodec == "copy") return videoCodec;
   const QString api = apiOverride.isEmpty() ? activeHwApi() : apiOverride;
@@ -773,23 +796,23 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
          << makeOption("none", "无视频流");
   } else if (c == "apv") {
     if (m_apvOutputAvailable) {
-      list << makeOption("apv_vulkan", "APV · Vulkan")
+      list << makeOption("apv_vulkan", "APV · apv_vulkan (硬件)")
            << makeOption("copy", "直接复制 · Copy");
     }
   } else if (c == "m4v") {
     list << makeOption("libx264", "H.264 · libx264");
     for (const QString &hw : m_hwEncoders) {
-      if (hw.startsWith("h264_")) list << makeOption(hw, QStringLiteral("H.264 · %1 硬件").arg(hw.mid(5).toUpper()));
+      if (hw.startsWith("h264_")) list << makeOption(hw, QStringLiteral("H.264 · %1 (硬件)").arg(hw));
     }
     list << makeOption("copy", "直接复制 · Copy")
          << makeOption("none", "无视频流");
   } else if (c == "mov") {
     list << makeOption("libx264", "H.264 · libx264")
          << makeOption("libx265", "H.265 / HEVC · libx265");
-    if (m_apvOutputAvailable) list << makeOption("apv_vulkan", "APV · Vulkan");
+    if (m_apvOutputAvailable) list << makeOption("apv_vulkan", "APV · apv_vulkan (硬件)");
     for (const QString &hw : m_hwEncoders) {
-      if (hw.startsWith("h264_")) list << makeOption(hw, QStringLiteral("H.264 · %1 硬件").arg(hw.mid(5).toUpper()));
-      else if (hw.startsWith("hevc_")) list << makeOption(hw, QStringLiteral("H.265 · %1 硬件").arg(hw.mid(5).toUpper()));
+      if (hw.startsWith("h264_")) list << makeOption(hw, QStringLiteral("H.264 · %1 (硬件)").arg(hw));
+      else if (hw.startsWith("hevc_")) list << makeOption(hw, QStringLiteral("H.265 / HEVC · %1 (硬件)").arg(hw));
     }
     list << makeOption("prores_ks", "Apple ProRes")
          << makeOption("dnxhd", "Avid DNxHR · dnxhd")
@@ -806,14 +829,14 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
          << makeOption("librav1e", "AV1 · librav1e")
          << makeOption("libvvenc", "H.266 / VVC · libvvenc")
          << makeOption("libvpx-vp9", "VP9 · libvpx-vp9");
-    if (m_apvOutputAvailable) list << makeOption("apv_vulkan", "APV · Vulkan");
+    if (m_apvOutputAvailable) list << makeOption("apv_vulkan", "APV · apv_vulkan (硬件)");
 
     // Append detected GPU hardware encoders cleanly
     for (const QString &hw : m_hwEncoders) {
-      if (hw.startsWith("h264_")) list << makeOption(hw, QStringLiteral("H.264 · %1 硬件").arg(hw.mid(5).toUpper()));
-      else if (hw.startsWith("hevc_")) list << makeOption(hw, QStringLiteral("H.265 · %1 硬件").arg(hw.mid(5).toUpper()));
-      else if (hw.startsWith("av1_")) list << makeOption(hw, QStringLiteral("AV1 · %1 硬件").arg(hw.mid(4).toUpper()));
-      else if (hw.startsWith("vp9_") && c == "mkv") list << makeOption(hw, QStringLiteral("VP9 · %1 硬件").arg(hw.mid(4).toUpper()));
+      if (hw.startsWith("h264_")) list << makeOption(hw, QStringLiteral("H.264 · %1 (硬件)").arg(hw));
+      else if (hw.startsWith("hevc_")) list << makeOption(hw, QStringLiteral("H.265 / HEVC · %1 (硬件)").arg(hw));
+      else if (hw.startsWith("av1_")) list << makeOption(hw, QStringLiteral("AV1 · %1 (硬件)").arg(hw));
+      else if (hw.startsWith("vp9_") && c == "mkv") list << makeOption(hw, QStringLiteral("VP9 · %1 (硬件)").arg(hw));
     }
 
     if (c == "mkv" || c == "nut") {
@@ -860,7 +883,11 @@ QVariantList FFmpegService::compatibleAudioCodecs(const QString &container) cons
   } else if (c == "wav") {
     list << makeOption("pcm_s16le", "PCM 16-bit")
          << makeOption("pcm_s24le", "PCM 24-bit")
-         << makeOption("pcm_f32le", "PCM 32-bit Float");
+         << makeOption("pcm_s32le", "PCM 32-bit")
+         << makeOption("pcm_f32le", "PCM 32-bit Float")
+         << makeOption("adpcm_ima_wav", "IMA ADPCM")
+         << makeOption("pcm_alaw", "G.711 A-law")
+         << makeOption("pcm_mulaw", "G.711 μ-law");
   } else if (c == "aiff" || c == "au") {
     list << makeOption("pcm_s16be", "PCM 16-bit BE")
          << makeOption("pcm_s24be", "PCM 24-bit BE");
@@ -944,19 +971,208 @@ QVariantList FFmpegService::compatibleAudioCodecs(const QString &container) cons
          << makeOption("flac", "FLAC 无损")
          << makeOption("ac3", "Dolby AC-3")
          << makeOption("eac3", "Dolby Digital Plus · E-AC-3")
+         << makeOption("alac", "ALAC 无损")
          << makeOption("pcm_s16le", "PCM 16-bit");
     if (c == "mkv" || c == "mka" || c == "nut") {
-      list << makeOption("alac", "ALAC 无损")
+      list << makeOption("pcm_s24le", "PCM 24-bit")
+           << makeOption("pcm_f32le", "PCM 32-bit Float")
            << makeOption("wavpack", "WavPack 无损")
            << makeOption("tta", "TTA 无损")
            << makeOption("truehd", "Dolby TrueHD 无损")
+           << makeOption("mlp", "MLP 无损")
            << makeOption("dca", "DTS · dca")
+           << makeOption("libvorbis", "Vorbis · libvorbis")
            << makeOption("libspeex", "Speex · libspeex");
     }
     list << makeOption("copy", "直接复制 · Copy")
          << makeOption("none", "无音频流");
   }
   return filterAvailableCodecs(list);
+}
+
+QVariantList FFmpegService::encoderPresets(const QString &videoCodec) const {
+  QVariantList list;
+  const QString c = videoCodec.trimmed().toLower();
+  if (c == "libx264" || c == "libx265") {
+    list << makeOption("auto", "auto")
+         << makeOption("ultrafast", "ultrafast")
+         << makeOption("superfast", "superfast")
+         << makeOption("veryfast", "veryfast")
+         << makeOption("faster", "faster")
+         << makeOption("fast", "fast")
+         << makeOption("medium", "medium")
+         << makeOption("slow", "slow")
+         << makeOption("slower", "slower")
+         << makeOption("veryslow", "veryslow");
+  } else if (c.endsWith("_nvenc")) {
+    list << makeOption("auto", "auto")
+         << makeOption("p1", "p1 · 最快")
+         << makeOption("p2", "p2")
+         << makeOption("p3", "p3")
+         << makeOption("p4", "p4 · 均衡")
+         << makeOption("p5", "p5")
+         << makeOption("p6", "p6")
+         << makeOption("p7", "p7 · 最高画质");
+  } else if (c.endsWith("_qsv")) {
+    list << makeOption("auto", "auto")
+         << makeOption("veryfast", "veryfast")
+         << makeOption("faster", "faster")
+         << makeOption("fast", "fast")
+         << makeOption("medium", "medium")
+         << makeOption("slow", "slow")
+         << makeOption("slower", "slower")
+         << makeOption("veryslow", "veryslow");
+  } else if (c.endsWith("_amf")) {
+    list << makeOption("auto", "auto")
+         << makeOption("speed", "speed · 速度优先")
+         << makeOption("balanced", "balanced · 均衡")
+         << makeOption("quality", "quality · 画质优先");
+  } else if (c == "libsvtav1") {
+    list << makeOption("auto", "auto")
+         << makeOption("12", "12 · 最快")
+         << makeOption("10", "10")
+         << makeOption("8", "8")
+         << makeOption("6", "6 · 均衡")
+         << makeOption("4", "4")
+         << makeOption("2", "2")
+         << makeOption("0", "0 · 最高画质");
+  } else if (c == "libaom-av1") {
+    list << makeOption("auto", "auto")
+         << makeOption("8", "8 · 最快")
+         << makeOption("6", "6")
+         << makeOption("4", "4 · 均衡")
+         << makeOption("2", "2")
+         << makeOption("0", "0 · 最高画质");
+  } else if (c == "librav1e") {
+    list << makeOption("auto", "auto")
+         << makeOption("10", "10 · 最快")
+         << makeOption("8", "8")
+         << makeOption("6", "6")
+         << makeOption("5", "5 · 均衡")
+         << makeOption("3", "3")
+         << makeOption("1", "1 · 最高画质");
+  } else if (c == "libvpx-vp9" || c == "libvpx") {
+    list << makeOption("auto", "auto")
+         << makeOption("5", "5 · 最快")
+         << makeOption("4", "4")
+         << makeOption("3", "3")
+         << makeOption("2", "2 · 均衡")
+         << makeOption("1", "1")
+         << makeOption("0", "0 · 最高画质");
+  } else if (c == "libvvenc") {
+    list << makeOption("auto", "auto")
+         << makeOption("faster", "faster")
+         << makeOption("fast", "fast")
+         << makeOption("medium", "medium")
+         << makeOption("slow", "slow")
+         << makeOption("slower", "slower");
+  }
+  return list;
+}
+
+int FFmpegService::cpuCoreCount() const {
+  return qMax(1, QThread::idealThreadCount());
+}
+
+QVariantMap FFmpegService::videoCodecCapabilities(const QString &videoCodec) const {
+  const QString c = videoCodec.trimmed().toLower();
+  QVariantMap cap;
+
+  const bool losslessOrFixed =
+      (c == "ffv1" || c == "utvideo" || c == "magicyuv" || c == "huffyuv" ||
+       c == "prores_ks" || c == "dnxhd" || c == "cfhd" || c == "vc2" || c == "libjxl_anim");
+  const bool bitrateOnly =
+      (c == "mpeg2video" || c == "mpeg1video" || c == "mpeg4" || c == "wmv2" ||
+       c == "flv" || c == "libtheora" || c == "mjpeg");
+
+  cap["supportsRateControl"] = !losslessOrFixed && c != "copy" && c != "none";
+  cap["supportsCrf"] = !losslessOrFixed && !bitrateOnly && c != "copy" && c != "none";
+
+  QString crfLabel = QStringLiteral("CRF");
+  int crfMin = 14, crfMax = 35, crfDefault = 23;
+  if (c == "libsvtav1" || c == "libaom-av1" || c == "libvpx-vp9" || c == "libvpx") {
+    crfLabel = QStringLiteral("CRF");
+    crfMin = 16; crfMax = 45; crfDefault = 30;
+  } else if (c == "librav1e") {
+    crfLabel = QStringLiteral("QP");
+    crfMin = 20; crfMax = 180; crfDefault = 100;
+  } else if (c.endsWith("_nvenc")) {
+    crfLabel = QStringLiteral("CQ");
+    crfMin = 14; crfMax = 40; crfDefault = 23;
+  } else if (c.endsWith("_qsv")) {
+    crfLabel = QStringLiteral("Global Quality");
+    crfMin = 14; crfMax = 40; crfDefault = 23;
+  } else if (c.endsWith("_vaapi") || c.endsWith("_vulkan") || c.endsWith("_amf") || c == "libvvenc") {
+    crfLabel = QStringLiteral("QP");
+    crfMin = 14; crfMax = 42; crfDefault = 24;
+  }
+  cap["crfLabel"] = crfLabel;
+  cap["crfMin"] = crfMin;
+  cap["crfMax"] = crfMax;
+  cap["crfDefault"] = crfDefault;
+
+  QStringList pixFmts;
+  if (c == "copy" || c == "none" || c.endsWith("_vaapi") || c.endsWith("_vulkan")) {
+    // Hardware surface upload handles pixel format internally
+  } else if (c == "libx264") {
+    pixFmts = {"auto", "yuv420p", "yuv422p", "yuv444p", "yuv420p10le"};
+  } else if (c == "libx265" || c == "libsvtav1" || c == "libaom-av1" ||
+             c == "libvpx-vp9" || c == "librav1e" || c == "libvvenc") {
+    pixFmts = {"auto", "yuv420p", "yuv420p10le", "yuv422p10le", "yuv444p", "yuv444p10le"};
+  } else if (c.endsWith("_nvenc") || c.endsWith("_qsv") || c.endsWith("_amf") || c.endsWith("_videotoolbox")) {
+    pixFmts = {"auto", "nv12", "p010le"};
+  } else if (c == "prores_ks") {
+    pixFmts = {"auto", "yuv422p10le", "yuv444p10le", "yuva444p10le"};
+  } else if (c == "dnxhd") {
+    pixFmts = {"auto", "yuv422p", "yuv422p10le", "yuv444p10le"};
+  } else if (c == "cfhd") {
+    pixFmts = {"auto", "yuv422p10le", "gbrp12le", "gbrap12le"};
+  } else if (c == "ffv1") {
+    pixFmts = {"auto", "yuv420p", "yuv422p10le", "yuv444p10le", "bgra", "rgb48le"};
+  } else if (c == "utvideo" || c == "magicyuv" || c == "huffyuv") {
+    pixFmts = {"auto", "yuv420p", "yuv422p", "rgb24", "rgba"};
+  } else if (c == "mjpeg") {
+    pixFmts = {"auto", "yuvj420p", "yuvj422p", "yuvj444p"};
+  } else {
+    pixFmts = {"auto", "yuv420p"};
+  }
+  cap["pixFmts"] = pixFmts;
+
+  QString parallelMode;
+  if (c == "libvpx-vp9" || c == "libvpx" || c == "libaom-av1") {
+    parallelMode = QStringLiteral("tile_rowmt");
+  } else if (c == "libsvtav1") {
+    parallelMode = QStringLiteral("svt_tile");
+  } else if (c == "librav1e") {
+    parallelMode = QStringLiteral("rav1e_tiles");
+  } else if (c == "ffv1") {
+    parallelMode = QStringLiteral("ffv1_slices");
+  }
+  cap["parallelMode"] = parallelMode;
+  return cap;
+}
+
+QVariantMap FFmpegService::audioCodecCapabilities(const QString &audioCodec) const {
+  const QString c = audioCodec.trimmed().toLower();
+  QVariantMap cap;
+
+  const bool lossless =
+      (c == "flac" || c == "alac" || c == "wavpack" || c == "tta" ||
+       c == "truehd" || c == "mlp" || c.startsWith("pcm_") ||
+       c == "adpcm_ima_wav" || c == "g722");
+  cap["lossless"] = lossless;
+  cap["supportsBitrate"] = !lossless && c != "copy" && c != "none" && c != "libopencore_amrnb";
+  cap["supportsVbrQuality"] = (c == "libmp3lame" || c == "libvorbis");
+  cap["vbrMin"] = 0;
+  cap["vbrMax"] = (c == "libvorbis") ? 10 : 9;
+  cap["vbrDefault"] = (c == "libvorbis") ? 5 : 2;
+  cap["vbrHigherIsBetter"] = (c == "libvorbis");
+  cap["supportsCompressionLevel"] = (c == "flac" || c == "wavpack");
+  cap["compressionMax"] = (c == "flac") ? 12 : 8;
+  cap["compressionDefault"] = (c == "flac") ? 5 : 2;
+  cap["isOpus"] = (c == "libopus");
+  cap["isAac"] = (c == "aac");
+  return cap;
 }
 
 bool FFmpegService::canStreamCopy(const QString &container,
@@ -1357,8 +1573,42 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
            videoCodec == "huffyuv");
       if (videoCodec == "ffv1") {
         args << QStringLiteral("-level") << QStringLiteral("3");
+        const int slices = opts.value("ffv1Slices", 0).toInt();
+        if (slices >= 4) {
+          args << QStringLiteral("-slices") << QString::number(slices);
+        }
       } else if (videoCodec == "dnxhd") {
         args << QStringLiteral("-profile:v") << QStringLiteral("dnxhr_hq");
+      }
+
+      // Encoder parallelism & CPU thread limits
+      const int threads = opts.value("threads", 0).toInt();
+      if (threads > 0) {
+        args << QStringLiteral("-threads") << QString::number(threads);
+      }
+      if (videoCodec == "libx265" && threads > 0) {
+        args << QStringLiteral("-x265-params") << QStringLiteral("pools=%1").arg(threads);
+      } else if (videoCodec == "libsvtav1") {
+        QStringList svtParams;
+        if (threads > 0) svtParams << QStringLiteral("lp=%1").arg(threads);
+        const int tc = opts.value("tileCols", 0).toInt();
+        const int tr = opts.value("tileRows", 0).toInt();
+        if (tc > 0) svtParams << QStringLiteral("tile-columns=%1").arg(tc);
+        if (tr > 0) svtParams << QStringLiteral("tile-rows=%1").arg(tr);
+        if (!svtParams.isEmpty()) {
+          args << QStringLiteral("-svtav1-params") << svtParams.join(':');
+        }
+      } else if (videoCodec == "libvpx-vp9" || videoCodec == "libvpx" || videoCodec == "libaom-av1") {
+        if (opts.value("rowMt", true).toBool()) {
+          args << QStringLiteral("-row-mt") << QStringLiteral("1");
+        }
+        const int tc = opts.value("tileCols", 0).toInt();
+        const int tr = opts.value("tileRows", 0).toInt();
+        if (tc > 0) args << QStringLiteral("-tile-columns") << QString::number(tc);
+        if (tr > 0) args << QStringLiteral("-tile-rows") << QString::number(tr);
+      } else if (videoCodec == "librav1e") {
+        const int rt = opts.value("rav1eTiles", 0).toInt();
+        if (rt > 0) args << QStringLiteral("-tiles") << QString::number(rt);
       }
 
       const QString rateMode = opts.value("rateMode", "crf").toString();
@@ -1406,27 +1656,35 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
 
       const QString preset = opts.value("preset").toString();
       if (!preset.isEmpty() && preset != "auto") {
+        bool isNum = false;
+        preset.toInt(&isNum);
         if (videoCodec == "libx264" || videoCodec == "libx265") {
           args << QStringLiteral("-preset") << preset;
         } else if (videoCodec == "libvvenc") {
           static const QMap<QString, QString> vvMap = {
-              {"ultrafast", "faster"}, {"veryfast", "faster"}, {"fast", "fast"},
-              {"medium", "medium"},    {"slow", "slow"},       {"veryslow", "slower"}};
+              {"ultrafast", "faster"}, {"superfast", "faster"}, {"veryfast", "faster"},
+              {"faster", "faster"},    {"fast", "fast"},        {"medium", "medium"},
+              {"slow", "slow"},        {"slower", "slower"},    {"veryslow", "slower"}};
           args << QStringLiteral("-preset") << vvMap.value(preset, "medium");
         } else if (videoCodec == "librav1e") {
           static const QMap<QString, QString> ravMap = {
               {"ultrafast", "10"}, {"veryfast", "8"}, {"fast", "6"},
               {"medium", "5"},     {"slow", "3"},     {"veryslow", "1"}};
-          args << QStringLiteral("-speed") << ravMap.value(preset, "5");
+          args << QStringLiteral("-speed") << (isNum ? preset : ravMap.value(preset, "5"));
         } else if (videoCodec.endsWith("_nvenc")) {
-          static const QMap<QString, QString> nvMap = {
-              {"ultrafast", "p1"}, {"veryfast", "p2"}, {"fast", "p3"},
-              {"medium", "p4"},    {"slow", "p6"},     {"veryslow", "p7"}};
-          args << QStringLiteral("-preset") << nvMap.value(preset, "p4");
+          if (preset.size() == 2 && preset.startsWith('p') && preset[1].isDigit()) {
+            args << QStringLiteral("-preset") << preset;
+          } else {
+            static const QMap<QString, QString> nvMap = {
+                {"ultrafast", "p1"}, {"veryfast", "p2"}, {"fast", "p3"},
+                {"medium", "p4"},    {"slow", "p6"},     {"veryslow", "p7"}};
+            args << QStringLiteral("-preset") << nvMap.value(preset, "p4");
+          }
         } else if (videoCodec.endsWith("_qsv")) {
           static const QMap<QString, QString> qsvMap = {
-              {"ultrafast", "veryfast"}, {"veryfast", "veryfast"}, {"fast", "fast"},
-              {"medium", "medium"},      {"slow", "slow"},         {"veryslow", "veryslow"}};
+              {"ultrafast", "veryfast"}, {"superfast", "veryfast"}, {"veryfast", "veryfast"},
+              {"faster", "faster"},      {"fast", "fast"},          {"medium", "medium"},
+              {"slow", "slow"},          {"slower", "slower"},      {"veryslow", "veryslow"}};
           args << QStringLiteral("-preset") << qsvMap.value(preset, "medium");
         } else if (videoCodec.endsWith("_vaapi")) {
           // FFmpeg 6.x (Ubuntu 24.04 and many distro packages) does not expose
@@ -1434,21 +1692,31 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
           // whole encode ("Option not found"). Presets are ignored for VA-API
           // to keep hardware encoding working across FFmpeg versions.
         } else if (videoCodec.endsWith("_amf")) {
-          const QString q = (preset == "ultrafast" || preset == "veryfast" || preset == "fast")
-                                ? QStringLiteral("speed")
-                                : (preset == "slow" || preset == "veryslow") ? QStringLiteral("quality")
-                                                                              : QStringLiteral("balanced");
+          QString q;
+          if (preset == "speed" || preset == "balanced" || preset == "quality") {
+            q = preset;
+          } else {
+            q = (preset == "ultrafast" || preset == "veryfast" || preset == "fast")
+                    ? QStringLiteral("speed")
+                    : (preset == "slow" || preset == "veryslow") ? QStringLiteral("quality")
+                                                                 : QStringLiteral("balanced");
+          }
           args << QStringLiteral("-quality") << q;
         } else if (videoCodec == "libsvtav1") {
           static const QMap<QString, QString> svtMap = {
               {"ultrafast", "11"}, {"veryfast", "9"}, {"fast", "7"},
               {"medium", "6"},     {"slow", "4"},     {"veryslow", "2"}};
-          args << QStringLiteral("-preset") << svtMap.value(preset, "6");
+          args << QStringLiteral("-preset") << (isNum ? preset : svtMap.value(preset, "6"));
+        } else if (videoCodec == "libaom-av1") {
+          static const QMap<QString, QString> aomMap = {
+              {"ultrafast", "8"}, {"veryfast", "6"}, {"fast", "5"},
+              {"medium", "4"},    {"slow", "2"},     {"veryslow", "0"}};
+          args << QStringLiteral("-cpu-used") << (isNum ? preset : aomMap.value(preset, "4"));
         } else if (videoCodec == "libvpx-vp9" || videoCodec == "libvpx") {
           static const QMap<QString, QString> vpMap = {
               {"ultrafast", "5"}, {"veryfast", "4"}, {"fast", "3"},
               {"medium", "2"},    {"slow", "1"},     {"veryslow", "0"}};
-          args << QStringLiteral("-cpu-used") << vpMap.value(preset, "2");
+          args << QStringLiteral("-cpu-used") << (isNum ? preset : vpMap.value(preset, "2"));
         }
       }
 
@@ -1512,13 +1780,40 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
       } else {
         const bool lossless =
             (audioCodec == "flac" || audioCodec == "alac" || audioCodec == "wavpack" ||
-             audioCodec == "tta" || audioCodec == "truehd" || audioCodec.startsWith("pcm_"));
-        if (audioCodec == "truehd" || audioCodec == "dca") {
+             audioCodec == "tta" || audioCodec == "truehd" || audioCodec == "mlp" ||
+             audioCodec.startsWith("pcm_") || audioCodec == "adpcm_ima_wav" || audioCodec == "g722");
+        if (audioCodec == "truehd" || audioCodec == "dca" || audioCodec == "mlp") {
           args << QStringLiteral("-strict") << QStringLiteral("-2");
         }
-        const int aBitrate = opts.value("audioBitrateKbps", 192).toInt();
-        if (!lossless && aBitrate > 0) {
-          args << QStringLiteral("-b:a") << QStringLiteral("%1k").arg(aBitrate);
+        const QString aRateMode = opts.value("audioRateMode", "cbr").toString();
+        if ((audioCodec == "libmp3lame" || audioCodec == "libvorbis") && aRateMode == "vbr") {
+          const int q = opts.value("audioVbrQuality", audioCodec == "libvorbis" ? 5 : 2).toInt();
+          args << QStringLiteral("-q:a") << QString::number(q);
+        } else if (!lossless) {
+          const int aBitrate = opts.value("audioBitrateKbps", 192).toInt();
+          if (aBitrate > 0) {
+            args << QStringLiteral("-b:a") << QStringLiteral("%1k").arg(aBitrate);
+          }
+        }
+        if (audioCodec == "flac" || audioCodec == "wavpack") {
+          const int compLvl = opts.value("audioCompressionLevel", -1).toInt();
+          if (compLvl >= 0) {
+            args << QStringLiteral("-compression_level") << QString::number(compLvl);
+          }
+        } else if (audioCodec == "libopus") {
+          const QString vbrMode = opts.value("opusVbrMode").toString();
+          if (vbrMode == "on" || vbrMode == "constrained" || vbrMode == "off") {
+            args << QStringLiteral("-vbr") << vbrMode;
+          }
+          const QString app = opts.value("opusApplication").toString();
+          if (app == "audio" || app == "voip" || app == "lowdelay") {
+            args << QStringLiteral("-application") << app;
+          }
+        } else if (audioCodec == "aac") {
+          const QString prof = opts.value("aacProfile").toString();
+          if (prof == "aac_low" || prof == "aac_he" || prof == "aac_he_v2") {
+            args << QStringLiteral("-profile:a") << prof;
+          }
         }
         int sr = opts.value("sampleRate", 0).toInt();
         if (audioCodec == "aac" && sr > 96000) {

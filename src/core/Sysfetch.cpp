@@ -1,4 +1,5 @@
 #include "Sysfetch.h"
+#include "core/AppPaths.h"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QPalette>
@@ -221,12 +222,17 @@ QStringList Sysfetch::getFFmpegPath() const
     const QString ffName = QStringLiteral("ffmpeg");
 #endif
     const QString appDir = QCoreApplication::applicationDirPath();
-    const QStringList bundledDirs{
+    QStringList bundledDirs{
         QDir(appDir).filePath(QStringLiteral("ffmpeg")),
         appDir,
         QDir(appDir).filePath(QStringLiteral("bin")),
         QDir(appDir).filePath(QStringLiteral("ffmpeg/bin")),
     };
+    const QString appImageDir = AppPaths::appImageDirectory();
+    if (!appImageDir.isEmpty()) {
+        bundledDirs << QDir(appImageDir).filePath(QStringLiteral("ffmpeg"))
+                    << appImageDir;
+    }
     for (const QString &dir : bundledDirs) {
         const QString candidate = QDir(dir).filePath(ffName);
         if (QFileInfo(candidate).isFile()) results << candidate;

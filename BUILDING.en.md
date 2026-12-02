@@ -13,9 +13,9 @@ This guide covers building FFChan from source on Linux (x64 / ARM64) and Windows
 - **Qt 6** (6.8+ recommended):
   - Required modules: `Qt6Quick`, `Qt6QuickControls2`, `Qt6Qml`, `Qt6Widgets`, `Qt6Multimedia`, `Qt6ShaderTools` (provides `qsb`)
   - Optional module: `Qt6Pdf` (enables built-in PDF rendering/image export; skipped cleanly if absent)
-- **FFmpeg runtime**: Windows nightlies bundle a pinned FFmpeg (n8.1.3 GPL shared) under `ffmpeg/` and prefer it; Settings can use a system FFmpeg instead. See `packaging/FFMPEG_BUNDLE.md`.
+- **FFmpeg runtime**: The official Windows `_with_ffmpeg` bundle and the Linux `.AppImage` include a pinned FFmpeg (n8.1.3 GPL shared on Windows, under `ffmpeg/`) and prefer it; Settings can use a system FFmpeg instead. See `packaging/FFMPEG_BUNDLE.md`.
 - **C++ Libraries**: `zlib` (system preferred), `yaml-cpp` (statically built via `FetchContent` by default so portable packages do not depend on the distro soname; `-DFFCHAN_BUNDLE_YAMLCPP=OFF` uses the system package), `QtAwesome` (fetched via `FetchContent`)
-- **Runtime Tools**: `ffmpeg` and `ffprobe` in `PATH` (or set manually in Settings); optional `libreoffice` / `pandoc` for extended document conversion; optional `poppler-utils` (`pdftotext`) for PDF text extraction and `libjpeg-turbo-progs` (`jpegtran`) for 4:4:4 progressive JPEG
+- **Runtime Tools**: For source runs, `ffmpeg` and `ffprobe` in `PATH` (or set manually in Settings; the official `.AppImage` / `_with_ffmpeg` bundles already include them); optional `libreoffice` / `pandoc` for extended document conversion; optional `poppler-utils` (`pdftotext`) for PDF text extraction and `libjpeg-turbo-progs` (`jpegtran`) for 4:4:4 progressive JPEG
 
 ---
 
@@ -79,7 +79,28 @@ cmake --build build --parallel
 ./build/src/FFChan
 ```
 
-### 4. Tests and lint
+### 4. Build the AppImage (complete Qt runtime + FFmpeg)
+
+`packaging/linux/build-appimage.sh` deploys the Qt libraries/QML modules plus `ffmpeg`/`ffprobe`
+and their shared libraries into one AppDir, then produces a zstd-22 `.AppImage` and runs a
+headless self-test that checks `ffchan_config.yaml` is written next to the `.AppImage`.
+
+```bash
+# Requires ffmpeg on PATH; linuxdeploy tools are cached under ~/.cache/ffchan-appimage
+bash packaging/linux/build-appimage.sh \
+  --binary build/src/FFChan \
+  --version v.dev \
+  --name FFChan-linux-x64 \
+  --output dist \
+  --self-test
+```
+
+- Output: `dist/FFChan-linux-x64.AppImage` (self-contained).
+- `make package` still creates a minimal `.tar.gz` that relies on system Qt/FFmpeg.
+- Portable config: `ffchan_config.yaml` / `ffchan_history.json` live next to the `.AppImage`
+  (falling back to the user config dir when the AppImage directory is read-only).
+
+### 5. Tests and lint
 
 Requires `ffmpeg`/`ffprobe`, `python3`, `qmllint` and `clang-tidy` on `PATH`
 (on Debian/Ubuntu: `ffmpeg clang-tidy qt6-declarative-dev`).
@@ -125,7 +146,8 @@ nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_arm64
 :: Run
 nmake -f Makefile.win run
 
-:: Deploy slim portable bundle via windeployqt
+:: Package portable bundles (windeployqt + app-local VC runtime + trimmed QML;
+:: writes <name>.zip and <name>_with_ffmpeg.zip)
 nmake -f Makefile.win package QT_DIR=C:\Qt\6.8.3\msvc2022_64
 ```
 
@@ -149,7 +171,7 @@ cmake --build build --parallel
 - **Offline configure fails**: The first configure downloads `QtAwesome` (and `zlib`/`yaml-cpp` on Windows) via `FetchContent`. Pass `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON` (or `make OFFLINE=1`) for offline reconfigures.
 - **No video/audio playback on Linux**: Ensure the Qt6 Multimedia FFmpeg plugin (e.g. `qt6-multimedia-ffmpeg` on Arch) and the `ffmpeg` CLI are installed.
 - **Linux VA-API not detected**: Verify `/dev/dri/renderD128` exists, your user belongs to the `video`/`render` groups, and Mesa VA-API drivers are installed.
-- **Nightly CI**: [nightly.yml](.github/workflows/nightly.yml) builds `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64` daily and updates the rolling `nightly` release.
+- **Automated releases**: [nightly.yml](.github/workflows/nightly.yml) builds `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64` whenever new commits land and publishes a formal versioned release: two Windows ZIPs (slim / `_with_ffmpeg`) plus Linux `.AppImage` and a minimal `.tar.gz`.
 
 
 ---
@@ -164,7 +186,7 @@ export QT_DIR="C:/Qt/6.8.3/mingw_64"
 cmake --preset windows-mingw
 cmake --build --preset windows-mingw
 # or: make CC=gcc CXX=g++ QT_DIR=... debug
-# package: make ... package DEPLOY_RUNTIME=1
+# package: make ... package
 
 # Clang + MinGW ABI (x64)
 export QT_DIR="C:/Qt/6.8.3/llvm_mingw_64"

@@ -18,6 +18,7 @@
 #include <tlhelp32.h>
 #else
 #include <csignal>
+#include <sys/resource.h>
 #endif
 
 namespace FFChan {
@@ -288,7 +289,8 @@ int TaskQueueManager::enqueueFFmpegTask(const QString &title,
                                         const QString &inputPath,
                                         const QString &outputPath,
                                         const QStringList &arguments,
-                                        double durationSec) {
+                                        double durationSec,
+                                        const QString &cpuPriority) {
   if (arguments.isEmpty()) return -1;
   QueueTask t;
   t.id = m_nextId++;
@@ -298,6 +300,7 @@ int TaskQueueManager::enqueueFFmpegTask(const QString &title,
   t.outputPath = outputPath;
   t.durationSec = durationSec;
   t.ffmpegArgs = arguments;
+  t.cpuPriority = cpuPriority.isEmpty() ? QStringLiteral("normal") : cpuPriority;
   t.createdAt = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
   if (hasFileConflict(t.outputPath)) {
     t.status = QStringLiteral("conflict");
@@ -363,6 +366,7 @@ void TaskQueueManager::pauseTask(int id) {
   if (m_tasks[idx].status == "running" && m_runningTaskId == id && m_process) {
     if (setProcessSuspended(m_process->processId(), true)) {
       m_paused = true;
+      if (m_taskTimer.isValid()) m_pauseStartMs = m_taskTimer.elapsed();
       m_tasks[idx].status = QStringLiteral("paused");
       m_tasks[idx].message = QStringLiteral("已暂停");
       emit tasksChanged();
@@ -381,6 +385,10 @@ void TaskQueueManager::resumeTask(int id) {
   if (m_runningTaskId == id && m_process) {
     if (setProcessSuspended(m_process->processId(), false)) {
       m_paused = false;
+      if (m_taskTimer.isValid() && m_pauseStartMs >= 0) {
+        m_pausedAccumMs += qMax<qint64>(0, m_taskTimer.elapsed() - m_pauseStartMs);
+        m_pauseStartMs = -1;
+      }
       m_tasks[idx].status = QStringLiteral("running");
       m_tasks[idx].message.clear();
       emit tasksChanged();
@@ -508,6 +516,15 @@ void TaskQueueManager::runFFmpegTask(QueueTask &task) {
   m_cancelRequested = false;
   m_paused = false;
   m_stdoutBuffer.clear();
+  m_runningStats.clear();
+  m_runningEta.clear();
+  m_lastFrame = 0;
+  m_lastOutSec = 0.0;
+  m_lastFps.clear();
+  m_lastSpeed.clear();
+  m_pausedAccumMs = 0;
+  m_pauseStartMs = -1;
+  m_taskTimer.start();
 
   m_process = new QProcess(this);
   connect(m_process, &QProcess::readyReadStandardOutput, this, &TaskQueueManager::onReadyReadStdout);
@@ -521,9 +538,33 @@ void TaskQueueManager::runFFmpegTask(QueueTask &task) {
            << QStringLiteral("-nostats")
            << task.ffmpegArgs;
 
+  const QString prio = task.cpuPriority;
+  if (prio == QLatin1String("low") || prio == QLatin1String("idle")) {
+    connect(m_process, &QProcess::started, this, [this, prio]() {
+      if (m_process) applyProcessPriority(m_process->processId(), prio);
+    });
+  }
+
   const QString bin = m_ffmpeg ? m_ffmpeg->ffmpegPath() : QStringLiteral("ffmpeg");
   task.log = QStringLiteral("> %1\n").arg(m_ffmpeg ? m_ffmpeg->formatCommand(task.ffmpegArgs) : bin);
   m_process->start(bin, execArgs);
+}
+
+void TaskQueueManager::applyProcessPriority(qint64 pid, const QString &priority) {
+  if (pid <= 0 || priority == QLatin1String("normal")) return;
+#if defined(Q_OS_WIN)
+  HANDLE hProc = OpenProcess(PROCESS_SET_INFORMATION, FALSE, static_cast<DWORD>(pid));
+  if (hProc) {
+    const DWORD cls = (priority == QLatin1String("idle"))
+                          ? IDLE_PRIORITY_CLASS
+                          : BELOW_NORMAL_PRIORITY_CLASS;
+    SetPriorityClass(hProc, cls);
+    CloseHandle(hProc);
+  }
+#else
+  const int niceVal = (priority == QLatin1String("idle")) ? 19 : 10;
+  ::setpriority(PRIO_PROCESS, static_cast<id_t>(pid), niceVal);
+#endif
 }
 
 QString TaskQueueManager::taskLog(int id) const {
@@ -554,21 +595,90 @@ void TaskQueueManager::onReadyReadStdout() {
     const QString line = m_stdoutBuffer.left(nl).trimmed();
     m_stdoutBuffer.remove(0, nl + 1);
     double outSec = -1.0;
-    if (line.startsWith(QStringLiteral("out_time_us="))) {
+    if (line.startsWith(QStringLiteral("frame="))) {
       bool ok = false;
-      const qint64 us = line.mid(12).toLongLong(&ok);
+      const qint64 f = line.mid(6).trimmed().toLongLong(&ok);
+      if (ok && f >= 0) m_lastFrame = f;
+    } else if (line.startsWith(QStringLiteral("fps="))) {
+      const QString v = line.mid(4).trimmed();
+      if (!v.isEmpty() && v != QLatin1String("N/A")) m_lastFps = v;
+    } else if (line.startsWith(QStringLiteral("speed="))) {
+      const QString v = line.mid(6).trimmed();
+      if (!v.isEmpty() && v != QLatin1String("N/A")) m_lastSpeed = v;
+    } else if (line.startsWith(QStringLiteral("out_time_us="))) {
+      bool ok = false;
+      const qint64 us = line.mid(12).trimmed().toLongLong(&ok);
+      if (ok && us >= 0) outSec = static_cast<double>(us) / 1000000.0;
+    } else if (line.startsWith(QStringLiteral("out_time_ms="))) {
+      bool ok = false;
+      const qint64 us = line.mid(12).trimmed().toLongLong(&ok);
       if (ok && us >= 0) outSec = static_cast<double>(us) / 1000000.0;
     } else if (line.startsWith(QStringLiteral("out_time="))) {
       outSec = parseHmsToSec(line.mid(9));
-    } else if (line == QStringLiteral("progress=end")) {
-      m_tasks[idx].progress = 1.0;
-      progressUpdated = true;
+    } else if (line == QStringLiteral("progress=continue") || line == QStringLiteral("progress=end")) {
+      QStringList parts;
+      if (m_lastFrame > 0) parts << QStringLiteral("%1f").arg(m_lastFrame);
+      if (!m_lastFps.isEmpty() && m_lastFps != QLatin1String("0.00")) parts << (m_lastFps + QStringLiteral(" fps"));
+      if (!m_lastSpeed.isEmpty() && m_lastSpeed != QLatin1String("0x")) parts << m_lastSpeed;
+      const QString nextStats = parts.join(QStringLiteral(" · "));
+      if (nextStats != m_runningStats) {
+        m_runningStats = nextStats;
+        progressUpdated = true;
+      }
+
+      // Compute remaining time (ETA) from FFmpeg speed or elapsed wall-clock rate
+      QString nextEta;
+      if (line != QStringLiteral("progress=end") && m_tasks[idx].durationSec > 0.05) {
+        double etaSec = -1.0;
+        const double remainMedia = qMax(0.0, m_tasks[idx].durationSec - m_lastOutSec);
+        if (!m_lastSpeed.isEmpty()) {
+          QString sNum = m_lastSpeed;
+          if (sNum.endsWith('x', Qt::CaseInsensitive)) sNum.chop(1);
+          bool okSpd = false;
+          const double spd = sNum.trimmed().toDouble(&okSpd);
+          if (okSpd && spd > 0.0005 && m_lastOutSec > 0.0) {
+            etaSec = remainMedia / spd;
+          }
+        }
+        if (etaSec < 0.0 && m_tasks[idx].progress > 0.005 && m_taskTimer.isValid()) {
+          const double elapsedSec = qMax(0.0, static_cast<double>(m_taskTimer.elapsed() - m_pausedAccumMs) / 1000.0);
+          if (elapsedSec >= 1.0) {
+            etaSec = elapsedSec * (1.0 - m_tasks[idx].progress) / m_tasks[idx].progress;
+          }
+        }
+        if (etaSec >= 0.0 && etaSec < 86400.0 * 7.0) {
+          const qint64 secs = static_cast<qint64>(qRound(etaSec));
+          if (secs < 60) {
+            nextEta = QStringLiteral("%1s").arg(secs);
+          } else if (secs < 3600) {
+            nextEta = QStringLiteral("%1:%2")
+                          .arg(secs / 60, 2, 10, QLatin1Char('0'))
+                          .arg(secs % 60, 2, 10, QLatin1Char('0'));
+          } else {
+            nextEta = QStringLiteral("%1:%2:%3")
+                          .arg(secs / 3600)
+                          .arg((secs % 3600) / 60, 2, 10, QLatin1Char('0'))
+                          .arg(secs % 60, 2, 10, QLatin1Char('0'));
+          }
+        }
+      }
+      if (nextEta != m_runningEta) {
+        m_runningEta = nextEta;
+        progressUpdated = true;
+      }
+
+      if (line == QStringLiteral("progress=end")) {
+        m_tasks[idx].progress = 1.0;
+        m_runningEta.clear();
+        progressUpdated = true;
+      }
     }
 
     if (outSec >= 0.0 && m_tasks[idx].durationSec > 0.05) {
+      if (outSec > m_lastOutSec) m_lastOutSec = outSec;
       // Strictly monotonic clamped progress so WebM/AVI timestamps NEVER twitch backwards!
-      const double nextProg = qBound(0.0, outSec / m_tasks[idx].durationSec, 0.995);
-      if (nextProg > m_tasks[idx].progress + 0.002) {
+      const double nextProg = qBound(0.0, outSec / m_tasks[idx].durationSec, 0.999);
+      if (nextProg > m_tasks[idx].progress + 0.0005) {
         m_tasks[idx].progress = nextProg;
         progressUpdated = true;
       }

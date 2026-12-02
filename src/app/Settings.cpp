@@ -1,6 +1,7 @@
 
 // Settings.cpp — implementation
 #include "app/Settings.h"
+#include "core/AppPaths.h"
 #include "core/Sysfetch.h"
 #include <QDir>
 #include <QFile>
@@ -189,7 +190,7 @@ void initializeSettings(const QString &configPath) {
 
 QSettings &globalSettings() {
   if (!g_settings) {
-    initializeSettings(QDir::current().filePath("config.yaml"));
+    initializeSettings(AppPaths::configFilePath());
   }
   return *g_settings;
 }

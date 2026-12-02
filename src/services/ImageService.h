@@ -50,6 +50,7 @@ public:
   bool lastSuccess() const { return m_lastSuccess; }
 
   Q_INVOKABLE QStringList availableFormats() const;
+  Q_INVOKABLE QVariantMap sourceInfo() const;
   Q_INVOKABLE bool loadImage(const QString &filePath);
   Q_INVOKABLE void clearImage();
   Q_INVOKABLE void setCurrentFrame(int frameIndex);
@@ -100,6 +101,8 @@ private:
 
   QString m_sourcePath;
   QImage m_sourceImage;
+  int m_origDepth = 0;
+  bool m_origHasAlpha = false;
   QImage m_previewBase;
   QImage m_previewProcessed;
   QVector<QImage> m_animFrames;

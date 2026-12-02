@@ -436,19 +436,24 @@ ApplicationWindow {
             id: queueBtnMouse
             anchors.fill: parent
             onClicked: {
-                if (queueFlyout.opened) queueFlyout.close()
-                else queueFlyout.open()
+                if (queueFlyout.opened || queueFlyout.visible) {
+                    queueFlyout.close()
+                } else if (Date.now() - queueFlyout.lastHideMs > 250) {
+                    queueFlyout.open()
+                }
             }
         }
     }
 
     // Floating Top-Right Queue Flyout
     QueueFlyout {
+        property double lastHideMs: 0
         confirmDialog: globalConfirm
         id: queueFlyout
         parent: Overlay.overlay
         x: Math.max(12, mainWindow.width - width - 18)
         y: queueTriggerBtn.y + queueTriggerBtn.height + 10
+        onAboutToHide: lastHideMs = Date.now()
     }
 
     // Shared Unsaved-Changes Confirmation Dialog

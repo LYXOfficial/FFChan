@@ -4,6 +4,7 @@
 #include "core/Sysfetch.h"
 #include "core/TaskQueueManager.h"
 #include "core/ThemeManager.h"
+#include "core/AppPaths.h"
 #include "core/Translator.h"
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
@@ -33,7 +34,7 @@ bool prepareSettings(const QString &cfgPath) {
 }
 
 bool prepareEngine(QQmlApplicationEngine &engine) {
-  QString cfgPath = QDir::current().filePath("config.yaml");
+  const QString cfgPath = AppPaths::configFilePath();
   bool existed = prepareSettings(cfgPath);
   if (existed) {
     engine.load(QUrl(QStringLiteral("qrc:/qml/MainWindow.qml")));
@@ -44,7 +45,7 @@ bool prepareEngine(QQmlApplicationEngine &engine) {
 }
 
 int initializeAndRunEngine() {
-  const QString cfgPath = QDir::current().filePath("config.yaml");
+  const QString cfgPath = AppPaths::configFilePath();
   const bool configExisted = prepareSettings(cfgPath);
 
   QQmlApplicationEngine engine;
@@ -71,6 +72,7 @@ int initializeAndRunEngine() {
   // Domain services
   FFmpegService ffmpegService;
   ffmpegService.refreshVersion();
+  ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
   engine.rootContext()->setContextProperty("ffmpeg", &ffmpegService);
 
   ImageService imageService;
@@ -85,7 +87,7 @@ int initializeAndRunEngine() {
 
   // Global task queue
   TaskQueueManager taskQueue(&ffmpegService, &imageService, &docService);
-  taskQueue.initHistory(QDir::current().filePath("history.json"),
+  taskQueue.initHistory(AppPaths::historyFilePath(),
                         getSetting("history/enabled", "false") == "true");
   taskQueue.setOverwriteWarnEnabled(getSetting("overwrite/warn", "true") == "true");
   engine.rootContext()->setContextProperty("taskQueue", &taskQueue);
@@ -106,6 +108,9 @@ int initializeAndRunEngine() {
           themeManager.setMode(value.toString());
         } else if (key == "ffmpeg-path" || key == "ffmpeg/use-bundled") {
           ffmpegService.refreshVersion();
+          ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
+        } else if (key == "ffmpeg/hwaccel") {
+          ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
         }
       });
 

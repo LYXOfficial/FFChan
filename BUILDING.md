@@ -13,9 +13,9 @@
 - **Qt 6**（推荐 6.8+）：
   - 必需模块：`Qt6Quick`、`Qt6QuickControls2`、`Qt6Qml`、`Qt6Widgets`、`Qt6Multimedia`、`Qt6ShaderTools`（提供 `qsb` 着色器编译器）
   - 可选模块：`Qt6Pdf`（启用内置 PDF 渲染/转图；缺失时自动降级跳过）
-- **FFmpeg 运行时**：Windows nightly 默认在 `ffmpeg/` 子目录打包固定版本（n8.1.3 GPL shared），程序优先使用它；也可在设置中改用系统 FFmpeg。见 `packaging/FFMPEG_BUNDLE.md`。
+- **FFmpeg 运行时**：官方 Windows `_with_ffmpeg` 包与 Linux `.AppImage` 已内置固定版本的 FFmpeg（Windows 为 n8.1.3 GPL shared，放在 `ffmpeg/` 子目录），程序优先使用它；也可在设置中改用系统 FFmpeg。见 `packaging/FFMPEG_BUNDLE.md`。
 - **C++ 依赖**：`zlib`（优先系统库）、`yaml-cpp`（默认由 CMake `FetchContent` 静态构建，保证便携包不绑定发行版 soname；`-DFFCHAN_BUNDLE_YAMLCPP=OFF` 可改用系统包）、`QtAwesome`（自动拉取）
-- **运行时外部工具**：系统 PATH 中有 `ffmpeg` 与 `ffprobe`（也可在程序设置页手动指定路径）；办公文档高级转换可选安装 `libreoffice` 或 `pandoc`；PDF 文本抽取可选 `poppler-utils`（`pdftotext`），JPEG 4:4:4 渐进式可选 `libjpeg-turbo-progs`（`jpegtran`）。
+- **运行时外部工具**：从源码运行时系统 PATH 中需有 `ffmpeg` 与 `ffprobe`（也可在程序设置页手动指定路径；官方 `.AppImage` / `_with_ffmpeg` 包已内置）；办公文档高级转换可选安装 `libreoffice` 或 `pandoc`；PDF 文本抽取可选 `poppler-utils`（`pdftotext`），JPEG 4:4:4 渐进式可选 `libjpeg-turbo-progs`（`jpegtran`）。
 
 ---
 
@@ -79,7 +79,25 @@ cmake --build build --parallel
 ./build/src/FFChan
 ```
 
-### 4. 测试与 lint
+### 4. 构建 AppImage（完整 Qt 运行时 + FFmpeg）
+
+`packaging/linux/build-appimage.sh` 会用 `linuxdeploy` + `linuxdeploy-plugin-qt` 把 Qt 库、QML 模块、`ffmpeg`/`ffprobe` 及其依赖库打进同一个 AppDir，再生成 `.AppImage`（默认 zstd-22 压缩），并自动做无头自检（确认能把 `ffchan_config.yaml` 写在 `.AppImage` 同目录）。
+
+```bash
+# 需要系统安装 ffmpeg；linuxdeploy / appimagetool 由脚本自动下载到 ~/.cache/ffchan-appimage
+bash packaging/linux/build-appimage.sh \
+  --binary build/src/FFChan \
+  --version v.dev \
+  --name FFChan-linux-x64 \
+  --output dist \
+  --self-test
+```
+
+- 产物：`dist/FFChan-linux-x64.AppImage`（内含完整运行时与 FFmpeg）。
+- `make package` 生成的 `.tar.gz` 仍是极简包，依赖系统 Qt / FFmpeg；AppImage 是给最终用户的自包含版本。
+- 便携配置：`ffchan_config.yaml` / `ffchan_history.json` 会写在 `.AppImage` 同目录；从只读目录启动时回退到用户配置目录。
+
+### 5. 测试与 lint
 
 测试与 lint 需要系统中有 `ffmpeg`/`ffprobe`、`python3`、`qmllint`、`clang-tidy`（Linux 包：`ffmpeg clang-tidy qt6-declarative-dev`）。
 
@@ -122,7 +140,7 @@ nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_arm64
 :: 运行
 nmake -f Makefile.win run
 
-:: 打包便携目录（自动调用 windeployqt 并剔除未使用的 QML 主题）
+:: 打包便携目录（自动 windeployqt、随包携带 VC++ 运行时、剔除未使用 QML，并生成精简 / _with_ffmpeg 两个 ZIP）
 nmake -f Makefile.win package QT_DIR=C:\Qt\6.8.3\msvc2022_64
 ```
 
@@ -146,7 +164,7 @@ cmake --build build --parallel
 - **离线环境配置报错**：首次配置会通过 `FetchContent` 下载 `QtAwesome`（以及 Windows 下的 `zlib`/`yaml-cpp`）。后续断网重新配置请加上 `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON`（或 `make OFFLINE=1`）。
 - **Linux 视频预览无画面/无声**：确认已安装 Qt6 Multimedia 的 FFmpeg 后端（如 Arch 的 `qt6-multimedia-ffmpeg`）以及 `ffmpeg` 命令行工具。
 - **Linux 硬件加速不生效**：AMD / Intel 核显使用 VA-API，确认 `/dev/dri/renderD128` 存在且当前用户在 `video` / `render` 组内，并安装了对应的 Mesa VA-API 驱动。
-- **CI 每日构建**：仓库内置 [nightly.yml](.github/workflows/nightly.yml)，每天自动构建 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64` 四个目标并发布到 `nightly` 预发布标签。
+- **自动发布**：仓库内置 [nightly.yml](.github/workflows/nightly.yml)，有新提交时自动构建 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64`，并发布带版本号的正式 Release：Windows 双 ZIP（精简 / `_with_ffmpeg`）+ Linux `.AppImage` 与精简 `.tar.gz`。
 
 
 ---
@@ -174,7 +192,7 @@ make CC=gcc CXX=g++ QT_DIR="C:/Qt/6.8.3/mingw_64" debug
 打包时 MinGW 需要编译器运行时 DLL：
 
 ```bash
-make CC=gcc CXX=g++ QT_DIR="C:/Qt/6.8.3/mingw_64" package DEPLOY_RUNTIME=1
+make CC=gcc CXX=g++ QT_DIR="C:/Qt/6.8.3/mingw_64" package
 ```
 
 ### 方案 B：Clang + MinGW ABI（x64）

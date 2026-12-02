@@ -5,6 +5,8 @@ set(FFCHAN_CORE_SOURCES
   app/Settings.h
   app/SettingsBridge.cpp
   app/SettingsBridge.h
+  core/AppPaths.cpp
+  core/AppPaths.h
   core/Sysfetch.cpp
   core/Sysfetch.h
   core/TaskQueueManager.cpp

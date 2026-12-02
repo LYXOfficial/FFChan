@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QProcess>
 #include <QString>
@@ -30,6 +31,7 @@ struct QueueTask {
   QString createdAt;
 
   QStringList ffmpegArgs;
+  QString cpuPriority = QStringLiteral("normal");
   QVariantMap payloadOpts;
 };
 
@@ -42,6 +44,8 @@ class TaskQueueManager : public QObject {
   Q_PROPERTY(int runningTaskId READ runningTaskId NOTIFY tasksChanged)
   Q_PROPERTY(double runningProgress READ currentProgress NOTIFY runningProgressChanged)
   Q_PROPERTY(double currentProgress READ currentProgress NOTIFY runningProgressChanged)
+  Q_PROPERTY(QString runningStats READ runningStats NOTIFY runningProgressChanged)
+  Q_PROPERTY(QString runningEta READ runningEta NOTIFY runningProgressChanged)
   Q_PROPERTY(int logRevision READ logRevision NOTIFY logRevisionChanged)
   Q_PROPERTY(QString currentTitle READ currentTitle NOTIFY tasksChanged)
   Q_PROPERTY(QString lastCompletedOutput READ lastCompletedOutput NOTIFY tasksChanged)
@@ -59,6 +63,8 @@ public:
   bool paused() const { return m_paused; }
   int runningTaskId() const { return m_runningTaskId; }
   double currentProgress() const;
+  QString runningStats() const { return m_runningStats; }
+  QString runningEta() const { return m_runningEta; }
   int logRevision() const { return m_logRevision; }
   QString currentTitle() const;
   QString lastCompletedOutput() const { return m_lastCompletedOutput; }
@@ -68,7 +74,8 @@ public:
                                     const QString &inputPath,
                                     const QString &outputPath,
                                     const QStringList &arguments,
-                                    double durationSec = 0.0);
+                                    double durationSec = 0.0,
+                                    const QString &cpuPriority = QStringLiteral("normal"));
   Q_INVOKABLE int enqueueImageTask(const QString &title,
                                    const QString &inputPath,
                                    const QString &outputPath,
@@ -119,6 +126,7 @@ private:
   void processNext();
   void runFFmpegTask(QueueTask &task);
   bool setProcessSuspended(qint64 pid, bool suspend);
+  void applyProcessPriority(qint64 pid, const QString &priority);
 
   FFmpegService *m_ffmpeg = nullptr;
   ImageService *m_image = nullptr;
@@ -131,6 +139,15 @@ private:
   bool m_cancelRequested = false;
   QProcess *m_process = nullptr;
   QString m_stdoutBuffer;
+  QString m_runningStats;
+  QString m_runningEta;
+  qint64 m_lastFrame = 0;
+  double m_lastOutSec = 0.0;
+  QString m_lastFps;
+  QString m_lastSpeed;
+  QElapsedTimer m_taskTimer;
+  qint64 m_pausedAccumMs = 0;
+  qint64 m_pauseStartMs = -1;
   QString m_lastCompletedOutput;
   int m_logRevision = 0;
 

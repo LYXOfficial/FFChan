@@ -43,12 +43,14 @@ done
 if xdpyinfo -display "$DISP" >/dev/null 2>&1; then
   die "display $DISP is already in use; set FFCHAN_XVFB_DISPLAY=:98 or another free number"
 fi
-[[ -f "$ROOT/config.yaml" ]] || die "missing $ROOT/config.yaml (needed to boot MainWindow instead of Wizard)"
+CFG_SRC="$ROOT/ffchan_config.yaml"
+[[ -f "$CFG_SRC" ]] || CFG_SRC="$ROOT/config.yaml"
+[[ -f "$CFG_SRC" ]] || die "missing $ROOT/ffchan_config.yaml (needed to boot MainWindow instead of Wizard)"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ffchan-gui-shots.XXXXXX")"
 mkdir -p "$OUT" "$TMP/work" "$TMP/config" "$TMP/runtime" "$TMP/logs"
 chmod 700 "$TMP/runtime"
-cp "$ROOT/config.yaml" "$TMP/work/config.yaml"
+cp "$CFG_SRC" "$TMP/work/ffchan_config.yaml"
 
 XVFB_PID=""
 APP_PID=""
@@ -97,6 +99,7 @@ export QT_FORCE_STDERR_LOGGING=1
 export QT_QPA_PLATFORMTHEME=none
 export XDG_RUNTIME_DIR="$TMP/runtime"
 export XDG_CONFIG_HOME="$TMP/config"
+export FFCHAN_CONFIG_DIR="$TMP/work"
 unset WAYLAND_DISPLAY
 unset DBUS_SESSION_BUS_ADDRESS
 unset XDG_CURRENT_DESKTOP

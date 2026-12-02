@@ -428,15 +428,15 @@ void TestQmlSmoke::initTestCase() {
   QVERIFY2(QDir::setCurrent(FFChanTest::sourceDir()),
            "cannot enter repository root");
   QVERIFY(m_workDir.isValid());
-  // Keep config.yaml / QSettings side effects out of the repository.
+  // Keep ffchan_config.yaml / QSettings side effects out of the repository.
   QVERIFY2(QDir::setCurrent(m_workDir.path()), "cannot enter temp dir");
 
-  // Keep QSettings (in addition to config.yaml) out of the user's profile.
+  // Keep QSettings (in addition to ffchan_config.yaml) out of the user's profile.
   QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
                      m_workDir.filePath(QStringLiteral("config")));
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                      m_workDir.filePath(QStringLiteral("config")));
-  const QString configPath = m_workDir.filePath(QStringLiteral("config.yaml"));
+  const QString configPath = m_workDir.filePath(QStringLiteral("ffchan_config.yaml"));
   FFChan::initializeSettings(configPath);
 
   m_translator.setLocale(
@@ -594,7 +594,12 @@ void TestQmlSmoke::convertPage_loadsMediaFixture() {
   QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedVideoCodecId",
                                     Qt::DirectConnection,
                                     Q_RETURN_ARG(QVariant, selectedVideoCodec)));
-  QCOMPARE(selectedVideoCodec.toString(), QStringLiteral("libx264"));
+  const QString expectedDefaultVCodec =
+      m_ffmpegService.hwAccelAvailable()
+          ? m_ffmpegService.resolveHwEncoder(QStringLiteral("libx264"),
+                                             m_ffmpegService.activeHwApi())
+          : QStringLiteral("libx264");
+  QCOMPARE(selectedVideoCodec.toString(), expectedDefaultVCodec);
   QVariant selectedAudioCodec;
   QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedAudioCodecId",
                                     Qt::DirectConnection,

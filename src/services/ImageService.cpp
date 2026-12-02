@@ -74,6 +74,29 @@ QStringList ImageService::availableFormats() const {
       QStringLiteral("exr"),  QStringLiteral("hdr")};
 }
 
+QVariantMap ImageService::sourceInfo() const {
+  QVariantMap info;
+  if (m_sourcePath.isEmpty() || m_sourceImage.isNull()) {
+    info[QStringLiteral("valid")] = false;
+    return info;
+  }
+  const QFileInfo fi(m_sourcePath);
+  info[QStringLiteral("valid")] = true;
+  info[QStringLiteral("fileName")] = fi.fileName();
+  info[QStringLiteral("format")] = fi.suffix().toUpper();
+  info[QStringLiteral("fileSize")] = fi.size();
+  info[QStringLiteral("width")] = m_sourceImage.width();
+  info[QStringLiteral("height")] = m_sourceImage.height();
+  info[QStringLiteral("depth")] = m_origDepth > 0 ? m_origDepth : m_sourceImage.depth();
+  info[QStringLiteral("hasAlpha")] = m_origHasAlpha;
+  info[QStringLiteral("isAnimated")] = m_animFrames.size() > 1;
+  info[QStringLiteral("frameCount")] = qMax(1, static_cast<int>(m_animFrames.size()));
+  int totalMs = 0;
+  for (int d : m_animDelaysMs) totalMs += d;
+  info[QStringLiteral("totalDurationMs")] = totalMs;
+  return info;
+}
+
 bool ImageService::loadImage(const QString &filePath) {
   if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
     m_lastSuccess = false;
@@ -159,6 +182,8 @@ bool ImageService::loadImage(const QString &filePath) {
   }
 
   m_sourcePath = filePath;
+  m_origDepth = img.depth();
+  m_origHasAlpha = img.hasAlphaChannel();
   m_sourceImage = img.convertToFormat(QImage::Format_ARGB32);
   m_strokes.clear();
 
