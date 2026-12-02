@@ -39,14 +39,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.force }}" = "true" ]; then
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
             echo "Forced by workflow_dispatch input."
             exit 0
           fi
 
           last=""
-          last="$(gh api "repos/${{ github.repository }}/releases/tags/nightly" --jq '.updated_at' 2>/dev/null || true)"
+          last="$(gh api "repos/${{ github.repository }}/releases/latest" --jq '.updated_at' 2>/dev/null || true)"
           if [ -n "$last" ] && [ "$last" != "null" ]; then
             count="$(git rev-list --count --since="$last" HEAD)"
             echo "Last nightly: $last; commits since: $count"
@@ -302,28 +302,53 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Publish rolling nightly release
+      - name: Rename artifacts with the release version
+        run: |
+          set -euo pipefail
+          version="${{ steps.meta.outputs.version }}"
+          for pair in \
+            "FFChan-nightly-windows-x64.zip:FFChan-${version}-windows-x64.zip" \
+            "FFChan-nightly-windows-arm64.zip:FFChan-${version}-windows-arm64.zip" \
+            "FFChan-nightly-linux-x64.tar.gz:FFChan-${version}-linux-x64.tar.gz" \
+            "FFChan-nightly-linux-arm64.tar.gz:FFChan-${version}-linux-arm64.tar.gz"; do
+            src="${pair%%:*}"; dst="${pair#*:}"
+            if [ -f "artifacts/$src" ]; then
+              mv "artifacts/$src" "artifacts/$dst"
+              echo "renamed: $src -> $dst"
+            fi
+          done
+          ls -lh artifacts
+
+      - name: Generate release notes
+        run: |
+          set -euo pipefail
+          version="${{ steps.meta.outputs.version }}"
+          sha="$(git rev-parse HEAD)"
+          short="$(git rev-parse --short=8 HEAD)"
+          {
+            printf '**Version:** `%s`\n' "$version"
+            printf '**Commit:** [`%s`](https://github.com/%s/commit/%s)\n\n' "$short" "${{ github.repository }}" "$sha"
+            printf '**Commit message:**\n```\n'
+            git log -1 --pretty=format:'%s%n%n%b'
+            printf '\n```\n\n'
+            printf 'Nightly build from `%s` at `%s`.\n\n' "${{ github.ref_name }}" "$sha"
+            printf '**Artifacts:**\n'
+            for f in artifacts/*; do
+              [ -f "$f" ] || continue
+              printf -- '- `%s`\n' "$(basename "$f")"
+            done
+          } > release-body.md
+          cat release-body.md
+
+      - name: Publish formal release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: nightly
-          name: "FFChan Nightly ${{ steps.meta.outputs.version }}"
-          prerelease: true
-          make_latest: false
-          body: |
-            **Version:** `${{ steps.meta.outputs.version }}`
-            **Commit:** [`${{ steps.meta.outputs.short }}`](https://github.com/${{ github.repository }}/commit/${{ steps.meta.outputs.sha }})
-
-            **Commit message:**
-            ```
-            ${{ steps.meta.outputs.message }}
-            ```
-
-            Automated nightly build from `${{ github.ref_name }}` at `${{ github.sha }}`.
-
-            - **Windows x64**: `FFChan-nightly-windows-x64.zip`
-            - **Windows ARM64**: `FFChan-nightly-windows-arm64.zip`
-            - **Linux x64**: `FFChan-nightly-linux-x64.tar.gz`
-            - **Linux ARM64**: `FFChan-nightly-linux-arm64.tar.gz`
+          tag_name: ${{ steps.meta.outputs.version }}
+          name: "FFChan ${{ steps.meta.outputs.version }}"
+          prerelease: false
+          make_latest: true
+          target_commitish: ${{ github.sha }}
+          body_path: release-body.md
           files: |
             artifacts/*.zip
             artifacts/*.tar.gz

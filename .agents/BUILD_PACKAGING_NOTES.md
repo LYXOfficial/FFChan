@@ -35,6 +35,13 @@
   ```
 - **注意**：Qt6 / FFmpeg 仍是运行时外部依赖（项目定位如此）；本次只消除了 yaml-cpp 这个非预期 soname 依赖。二进制由 1.6MB 变为约 1.7MB（静态 yaml）。
 
+## BLD-03（已实现）nightly 正式版 / 跳过无提交日
+
+- nightly 先比较 HEAD 与最新正式 release 的 `updated_at`；无新提交则跳过全部构建。
+- 每个有更新的 main nightly 以 `vYY.MM.DD.N` 创建正式 release（`prerelease: false`, `make_latest: true`），不再是滚动 `nightly` prerelease。
+- release 资产重命名为 `FFChan-<version>-<platform>.<ext>`；正文包含版本、commit hash/link、commit message 和实际附件列表。
+- 手动触发可设置 `force=true` 跳过无提交检查。
+
 ## 其它 CI 调整
 
 - `7cab5f7`：Linux CI 补装 `poppler-utils`（PDF→TXT）与 `libjpeg-turbo-progs`（4:4:4 渐进 JPEG），保证测试环境与本地一致。
