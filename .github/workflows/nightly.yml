@@ -139,7 +139,8 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile $zip
           Expand-Archive -Path $zip -DestinationPath $extract -Force
           $root = Get-ChildItem $extract -Directory | Select-Object -First 1
-          $dest = "dist\${{ matrix.dist_dir }}\ffmpeg"
+          $dest = "$env:RUNNER_TEMP\ffmpeg-bundle"
+          Remove-Item -Recurse -Force $dest -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Copy-Item "$($root.FullName)\bin\ffmpeg.exe" $dest
           Copy-Item "$($root.FullName)\bin\ffprobe.exe" $dest
@@ -185,11 +186,24 @@ jobs:
           Compress-Archive -Path "$dist\*" -DestinationPath "${{ matrix.artifact }}.zip" -CompressionLevel Optimal
           Get-Item "${{ matrix.artifact }}.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,2)}}
 
-      - name: Upload Windows nightly artifact
+      - name: Package with bundled FFmpeg
+        shell: pwsh
+        run: |
+          $base = "dist\${{ matrix.dist_dir }}"
+          $with = "dist\${{ matrix.dist_dir }}_with_ffmpeg"
+          Remove-Item -Recurse -Force $with -ErrorAction SilentlyContinue
+          Copy-Item -Recurse $base $with
+          Copy-Item -Recurse "$env:RUNNER_TEMP\ffmpeg-bundle" "$with\ffmpeg"
+          Compress-Archive -Path "$with\*" -DestinationPath "${{ matrix.artifact }}_with_ffmpeg.zip" -CompressionLevel Optimal
+          Get-Item "${{ matrix.artifact }}_with_ffmpeg.zip" | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,2)}}
+
+      - name: Upload Windows nightly artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.zip
+          path: |
+            ${{ matrix.artifact }}.zip
+            ${{ matrix.artifact }}_with_ffmpeg.zip
           retention-days: 14
 
   build-linux:
@@ -308,7 +322,9 @@ jobs:
           version="${{ steps.meta.outputs.version }}"
           for pair in \
             "FFChan-nightly-windows-x64.zip:FFChan-${version}-windows-x64.zip" \
+            "FFChan-nightly-windows-x64_with_ffmpeg.zip:FFChan-${version}-windows-x64_with_ffmpeg.zip" \
             "FFChan-nightly-windows-arm64.zip:FFChan-${version}-windows-arm64.zip" \
+            "FFChan-nightly-windows-arm64_with_ffmpeg.zip:FFChan-${version}-windows-arm64_with_ffmpeg.zip" \
             "FFChan-nightly-linux-x64.tar.gz:FFChan-${version}-linux-x64.tar.gz" \
             "FFChan-nightly-linux-arm64.tar.gz:FFChan-${version}-linux-arm64.tar.gz"; do
             src="${pair%%:*}"; dst="${pair#*:}"
@@ -332,6 +348,8 @@ jobs:
             git log -1 --pretty=format:'%s%n%n%b'
             printf '\n```\n\n'
             printf 'Nightly build from `%s` at `%s`.\n\n' "${{ github.ref_name }}" "$sha"
+            printf '**Recommended Windows download:** `FFChan-%s-windows-x64_with_ffmpeg.zip` (or the arm64 equivalent).\n' "$version"
+            printf 'The Windows ZIP without `_with_ffmpeg` does not bundle FFmpeg; install FFmpeg in PATH or place it under `ffmpeg/` next to FFChan.\n\n'
             printf '**Artifacts:**\n'
             for f in artifacts/*; do
               [ -f "$f" ] || continue
@@ -350,5 +368,4 @@ jobs:
           target_commitish: ${{ github.sha }}
           body_path: release-body.md
           files: |
-            artifacts/*.zip
-            artifacts/*.tar.gz
+            artifacts/*

@@ -42,6 +42,13 @@
 - release 资产重命名为 `FFChan-<version>-<platform>.<ext>`；正文包含版本、commit hash/link、commit message 和实际附件列表。
 - 手动触发可设置 `force=true` 跳过无提交检查。
 
+## BLD-04（已实现）Windows 双包：无后缀 / `_with_ffmpeg`
+
+- nightly 每个架构先打包不含 FFmpeg 的基础版 `FFChan-<version>-windows-<arch>.zip`；
+- 再复制基础包并加入固定 FFmpeg，生成 `FFChan-<version>-windows-<arch>_with_ffmpeg.zip`；
+- release 正文明确推荐 `_with_ffmpeg`；无后缀版需系统 PATH 或 `ffmpeg/` 目录；
+- 内置 FFmpeg 解析逻辑仍优先使用 `ffmpeg/`，因此 `_with_ffmpeg` 开箱即用。
+
 ## 其它 CI 调整
 
 - `7cab5f7`：Linux CI 补装 `poppler-utils`（PDF→TXT）与 `libjpeg-turbo-progs`（4:4:4 渐进 JPEG），保证测试环境与本地一致。
