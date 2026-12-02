@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QTimer>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -82,6 +83,12 @@ public:
   Q_INVOKABLE void cancelTask(int id);
   Q_INVOKABLE void removeTask(int id);
   Q_INVOKABLE void clearFinished();
+  Q_INVOKABLE void rerunTask(int id);
+
+  // Persistent history (stored in a separate JSON file, off by default).
+  void initHistory(const QString &path, bool enabled);
+  Q_INVOKABLE void setHistoryEnabled(bool enabled);
+  Q_INVOKABLE bool historyEnabled() const { return m_historyEnabled; }
 
 signals:
   void tasksChanged();
@@ -98,6 +105,9 @@ private slots:
 
 private:
   int findTaskIndex(int id) const;
+  void scheduleSaveHistory();
+  void saveHistory();
+  void loadHistory();
   void processNext();
   void runFFmpegTask(QueueTask &task);
   bool setProcessSuspended(qint64 pid, bool suspend);
@@ -115,6 +125,10 @@ private:
   QString m_stdoutBuffer;
   QString m_lastCompletedOutput;
   int m_logRevision = 0;
+
+  QString m_historyPath;
+  bool m_historyEnabled = false;
+  QTimer *m_saveTimer = nullptr;
 };
 
 } // namespace FFChan

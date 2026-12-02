@@ -323,6 +323,7 @@ ApplicationWindow {
                     id: picturesPage
                     anchors.fill: parent
                     confirmDialog: globalConfirm
+                    onConvertToVideo: (path) => mainWindow.openInConvert(path, "gif_to_video")
                 }
             }
 
@@ -438,6 +439,7 @@ ApplicationWindow {
 
     // Floating Top-Right Queue Flyout
     QueueFlyout {
+        confirmDialog: globalConfirm
         id: queueFlyout
         parent: Overlay.overlay
         x: Math.max(12, mainWindow.width - width - 18)

@@ -21,7 +21,6 @@
   "wizard.rescan": "重新扫描",
   "wizard.finish.hint": "配置完成～请尽情享受使用吧！",
   "wizard.finish": "完成",
-
   "app.title": "FFChan",
   "app.tagline": "媒体小工坊！",
   "app.tab.home": "概览",
@@ -30,7 +29,6 @@
   "app.tab.documents": "办公文档",
   "app.tab.queue": "队列",
   "app.tab.settings": "设置",
-
   "common.browse": "浏览",
   "common.replace": "更换",
   "common.clear": "清除",
@@ -45,13 +43,11 @@
   "common.scaleAlgo": "缩放插值算法",
   "common.pickColor": "自定义选色",
   "common.customColor": "自定义",
-
   "confirm.discardTitle": "放弃当前更改？",
   "confirm.discardImageBody": "当前图片存在未导出的编辑参数，继续导入新图片将放弃这些更改。",
   "confirm.discardMediaBody": "当前音视频存在未提交的参数调整，继续导入新文件将放弃这些更改。",
   "confirm.discardAction": "放弃并导入",
   "drop.globalHint": "松开鼠标即可导入文件",
-
   "status.idle": "空闲",
   "status.queued": "排队中",
   "status.running": "正在处理",
@@ -59,7 +55,6 @@
   "status.completed": "已完成",
   "status.failed": "处理失败",
   "status.cancelled": "已取消",
-
   "home.welcome": "你好呀，今天想处理什么？",
   "home.ffmpegReady": "FFmpeg 就绪",
   "home.ffmpegMissing": "未配置 FFmpeg",
@@ -68,16 +63,15 @@
   "home.smartDropTitle": "拖入视频、音频、图片或文档开始",
   "home.smartDropSubtitle": "支持整个窗口任意位置拖放，自动识别并直达对应工作区",
   "home.quickRecipes": "快速入口",
-
   "preset.mp4": "通用 MP4",
   "preset.hevc": "高压缩 H.265",
   "preset.remux": "无损换封装",
   "preset.audio": "提取 MP3",
   "preset.extractFrame": "视频提取帧",
+  "preset.gifToVideo": "GIF 转视频",
   "preset.webp": "图片转 WebP",
   "preset.ico": "生成 ICO 图标",
   "preset.docs": "办公文档转换",
-
   "convert.title": "音视频",
   "convert.errNotMedia": "仅支持音视频文件，请勿在此导入静态图片或文档",
   "convert.mode.transcode": "转码与封装",
@@ -105,6 +99,7 @@
   "convert.showOriginal": "原视频",
   "convert.compatProxyBuilding": "正在为小众格式生成兼容预览…",
   "convert.compatProxyActive": "兼容预览模式",
+  "convert.gifLoopCount": "GIF 循环次数",
   "convert.compatProxyFailed": "兼容预览生成失败",
   "convert.liveMixBadge": "实时混音生效中",
   "convert.reversePreviewActive": "倒放片段预览",
@@ -173,7 +168,6 @@
   "convert.outputPath": "输出路径",
   "convert.outputPlaceholder": "选择输入文件后自动生成",
   "convert.commandPlaceholder": "选择文件后将在此预览完整 FFmpeg 命令",
-
   "frames.single": "单帧截图",
   "frames.batch": "批量抽帧",
   "frames.timestamp": "截取时间点 · 秒",
@@ -183,7 +177,6 @@
   "frames.outputDir": "输出文件夹",
   "gif.fps": "GIF 帧率",
   "gif.width": "GIF 输出宽度 · px",
-
   "pictures.title": "图片",
   "pictures.tab.format": "格式与缩放",
   "pictures.tab.crop": "裁剪",
@@ -203,6 +196,7 @@
   "pictures.exportAnimated": "动态多帧",
   "pictures.exportStaticFrame": "静态单帧",
   "pictures.staticFrameHint": "将导出当前选定帧",
+  "pictures.convertToVideo": "转为视频",
   "pictures.gifParams": "GIF 色彩与调色板",
   "pictures.gifPaletteMode": "调色板生成策略",
   "pictures.gifMaxColors": "最大颜色数",
@@ -262,7 +256,6 @@
   "pictures.hue": "色相偏移",
   "pictures.export": "加入队列并导出",
   "pictures.exportIco": "生成多尺寸 ICO",
-
   "docs.title": "办公文档",
   "docs.selectInput": "选择办公或文本文档",
   "docs.dropTitle": "拖入办公文档或数据文件",
@@ -275,12 +268,10 @@
   "docs.renderDpi": "渲染清晰度",
   "docs.exportAsImage": "加入队列并导出图片",
   "docs.convertNow": "加入队列并转换",
-
   "queue.title": "处理队列",
   "queue.addAndRun": "加入队列并处理",
   "queue.clearFinished": "清空已完成",
   "queue.emptyTitle": "当前暂无任务",
-
   "settings.title": "偏好设置",
   "settings.hwAccelTitle": "硬件加速",
   "settings.hwDetected": "已检测到硬件编码器",
@@ -288,5 +279,11 @@
   "settings.defaultHwDecode": "默认硬件加速解码",
   "settings.hwApiSelect": "硬件加速接口",
   "settings.vaapiDevice": "Linux VA-API 渲染设备",
-  "settings.aboutDesc": "Alckan 的继任者，基于 C++23 / Qt6 / QtQuick / QtMultimedia 构建。"
+  "settings.aboutDesc": "Alckan 的继任者，基于 C++23 / Qt6 / QtQuick / QtMultimedia 构建。",
+  "queue.deleteTitle": "删除输出文件？",
+  "queue.deleteBody": "文件将移至回收站，并从列表中移除。",
+  "common.delete": "删除",
+  "queue.rerun": "重试",
+  "settings.historyTitle": "任务历史记录",
+  "settings.historyDesc": "重启后保留任务列表，可重试中断或取消的任务，保存在 history.json。"
 }

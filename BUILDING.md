@@ -78,6 +78,22 @@ cmake --build build --parallel
 ./build/src/FFChan
 ```
 
+### 4. 测试与 lint
+
+测试与 lint 需要系统中有 `ffmpeg`/`ffprobe`、`python3`、`qmllint`、`clang-tidy`（Linux 包：`ffmpeg clang-tidy qt6-declarative-dev`）。
+
+```bash
+make test          # 配置/编译 build-tests/ 并运行 unit + gui + e2e
+make fixtures      # 只生成测试素材（lavfi，本地）
+make lint          # 严格 lint（QML / i18n / qrc / shell / C++ 编译告警 + clang-tidy）
+make lint-report   # 仅报告，不因已知基线问题返回失败
+make check         # lint + test
+```
+
+- 测试目标由 `tests/CMakeLists.txt` 自动发现；`build-tests/` 与主 `build/` 互相独立，可用 `TEST_BUILD_DIR` 覆盖。
+- `tests/e2e/*.sh` 仅 Linux 启用；Windows 可用 `nmake -f Makefile.win test` 运行 unit（`-LE e2e`）。
+- 离线环境会复用 `build/_deps/qtawesome-src`，无需重新下载 QtAwesome。
+
 ---
 
 ## Windows（x64 / ARM64）

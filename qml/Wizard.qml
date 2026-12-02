@@ -10,13 +10,19 @@ ApplicationWindow {
     property var scannedPaths: []
     property string selectedFFmpeg: ""
     property bool ffmpegOk: false
+    property var mainWin: null
+    readonly property int lastStep: 4
+    readonly property var accentColors: [
+        "#f5b1c3", "#66ccff", "#39c5bb", "#5c6bc0", "#26a69a",
+        "#ff9800", "#ef5350", "#ab47bc"
+    ]
 
     flags: Qt.Window
     visible: true
     width: 520
-    height: 460
+    height: 520
     minimumWidth: 480
-    minimumHeight: 420
+    minimumHeight: 480
     title: "FFChan"
     color: theme.canvasColor
 
@@ -39,6 +45,7 @@ ApplicationWindow {
         function launch() {
             const win = comp.createObject(null)
             if (win) {
+                wizardWindow.mainWin = win
                 win.visible = true
                 wizardWindow.close()
             }
@@ -75,7 +82,7 @@ ApplicationWindow {
             RowLayout {
                 spacing: 6
                 Repeater {
-                    model: 3
+                    model: wizardWindow.lastStep + 1
                     delegate: Rectangle {
                         width: wizardWindow.step === index ? 20 : 8
                         height: 8; radius: 4
@@ -122,9 +129,73 @@ ApplicationWindow {
                 Item { Layout.fillHeight: true }
             }
 
-            // STEP 1: Clear FFmpeg Configuration & Auto-Scan
+            // STEP 1: Theme
             ColumnLayout {
                 visible: wizardWindow.step === 1
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 14
+
+                Label { text: (i18n.locale, i18n.tr("wizard.theme")); color: theme.textColor; font.pixelSize: 18; font.weight: Font.Bold }
+
+                Label { text: (i18n.locale, i18n.tr("wizard.theme.mode")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    Repeater {
+                        model: [
+                            { id: "auto", icon: "adjust" },
+                            { id: "light", icon: "sun" },
+                            { id: "dark", icon: "moon" }
+                        ]
+                        delegate: Rectangle {
+                            id: modeTile
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 60
+                            radius: 12
+                            readonly property bool selected: theme.mode === modelData.id
+                            color: selected ? theme.accentSoftColor : tileHover.hovered ? theme.surfaceHoverColor : theme.subtleColor
+                            border.width: selected ? 2 : 1
+                            border.color: selected ? theme.accentTextColor : theme.borderColor
+                            HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: settings.set("theme/mode", modelData.id) }
+                            ColumnLayout {
+                                anchors.centerIn: parent; spacing: 6
+                                FaIcon { Layout.alignment: Qt.AlignHCenter; name: modelData.icon; size: 16; color: modeTile.selected ? theme.accentTextColor : theme.mutedTextColor }
+                                Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.theme.mode." + modelData.id)); color: modeTile.selected ? theme.textColor : theme.mutedTextColor; font.pixelSize: 12 }
+                            }
+                        }
+                    }
+                }
+
+                Label { text: (i18n.locale, i18n.tr("wizard.theme.color")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    Repeater {
+                        model: {
+                            const sys = sysfetch.getSystemThemeColor().toString().toLowerCase()
+                            return [sys].concat(wizardWindow.accentColors.filter(c => c !== sys))
+                        }
+                        delegate: Rectangle {
+                            readonly property bool selected: theme.color.toString().toLowerCase() === modelData
+                            width: 28; height: 28; radius: 14
+                            color: modelData
+                            border.width: selected ? 2 : 1
+                            border.color: selected ? theme.textColor : theme.borderColor
+                            FaIcon { visible: parent.selected; anchors.centerIn: parent; name: "check"; size: 11; color: theme.onAccentColor }
+                            FaIcon { visible: index === 0 && !parent.selected; anchors.centerIn: parent; name: "desktop"; size: 11; color: theme.onAccentColor }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: settings.set("theme/color", modelData)
+                            }
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+            }
+
+            // STEP 2: Clear FFmpeg Configuration & Auto-Scan
+            ColumnLayout {
+                visible: wizardWindow.step === 2
                 Layout.fillWidth: true; Layout.fillHeight: true
                 spacing: 12
 
@@ -203,16 +274,90 @@ ApplicationWindow {
                 Item { Layout.fillHeight: true }
             }
 
-            // STEP 2: Ready to Launch
+            // STEP 3: Hardware acceleration
             ColumnLayout {
-                visible: wizardWindow.step === 2
+                visible: wizardWindow.step === 3
                 Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: (i18n.locale, i18n.tr("settings.hwAccelTitle")); color: theme.textColor; font.pixelSize: 16; font.weight: Font.Bold }
+                    Label {
+                        visible: ffmpeg.gpuVendors.length > 0
+                        text: "· " + ffmpeg.gpuVendors.join(" / ")
+                        color: theme.accentTextColor; font.pixelSize: 12; font.weight: Font.Medium
+                    }
+                    Item { Layout.fillWidth: true }
+                    Label {
+                        text: ffmpeg.hwEncoders.length > 0
+                              ? ((i18n.locale, i18n.tr("settings.hwDetected")) + ": " + ffmpeg.hwEncoders.length)
+                              : (i18n.locale, i18n.tr("settings.hwNone"))
+                        color: ffmpeg.hwEncoders.length > 0 ? "#2EB872" : theme.mutedTextColor
+                        font.pixelSize: 12
+                    }
+                }
+
+                Flow {
+                    Layout.fillWidth: true; spacing: 6
+                    visible: ffmpeg.hwEncoders.length > 0
+                    Repeater {
+                        model: ffmpeg.hwEncoders
+                        delegate: Rectangle {
+                            height: 24; width: hwLbl.implicitWidth + 16; radius: 12
+                            color: theme.accentSoftColor
+                            border.width: 1; border.color: theme.accentBorderColor
+                            Label { id: hwLbl; anchors.centerIn: parent; text: modelData; color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.Medium }
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 12
+                    visible: ffmpeg.hwEncoders.length > 0
+                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.hwApiSelect")); color: theme.textColor; font.pixelSize: 13 }
+                    AppComboBox {
+                        Layout.preferredWidth: 220
+                        model: ffmpeg.hwAccelModes()
+                        textRole: "label"
+                        Component.onCompleted: {
+                            const saved = settings.get("ffmpeg/hwaccel", "auto")
+                            for (let i = 0; i < model.length; i++) {
+                                if (model[i].id === saved) { currentIndex = i; break }
+                            }
+                        }
+                        onActivated: (idx) => settings.set("ffmpeg/hwaccel", model[idx].id)
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 12
+                    visible: Qt.platform.os === "linux"
+                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.vaapiDevice")); color: theme.textColor; font.pixelSize: 13 }
+                    AppTextField {
+                        Layout.preferredWidth: 220
+                        text: settings.get("ffmpeg/vaapi-device", "/dev/dri/renderD128")
+                        onEditingFinished: {
+                            settings.set("ffmpeg/vaapi-device", text)
+                            ffmpeg.refreshVersion()
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+            }
+
+            // STEP 4: Ready to Launch
+            ColumnLayout {
+                visible: wizardWindow.step === 4
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Layout.preferredWidth: parent.width
                 spacing: 12
 
                 Item { Layout.fillHeight: true }
                 FaIcon { Layout.alignment: Qt.AlignHCenter; name: "check-circle"; size: 42; color: "#2EB872" }
                 Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.finish")); color: theme.textColor; font.pixelSize: 20; font.weight: Font.Bold }
-                Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.finish.hint")); color: theme.mutedTextColor; font.pixelSize: 13 }
+                Label { Layout.alignment: Qt.AlignHCenter; horizontalAlignment: Text.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.finish.hint")); color: theme.mutedTextColor; font.pixelSize: 13 }
                 Item { Layout.fillHeight: true }
             }
         }
@@ -232,7 +377,7 @@ ApplicationWindow {
             Item { Layout.fillWidth: true }
 
             PillButton {
-                visible: wizardWindow.step === 1
+                visible: wizardWindow.step === 2
                 iconName: "sync"
                 text: (i18n.locale, i18n.tr("wizard.rescan"))
                 onClicked: {
@@ -246,16 +391,22 @@ ApplicationWindow {
 
             PillButton {
                 primary: true
-                visible: wizardWindow.step < 2
-                enabled: wizardWindow.step !== 1 || wizardWindow.ffmpegOk
+                visible: wizardWindow.step < wizardWindow.lastStep
+                enabled: wizardWindow.step !== 2 || wizardWindow.ffmpegOk
                 iconName: "arrow-right"
                 text: (i18n.locale, i18n.tr("wizard.next"))
-                onClicked: wizardWindow.step++
+                onClicked: {
+                    if (wizardWindow.step === 2) {
+                        settings.set("ffmpeg-path", wizardWindow.selectedFFmpeg)
+                        ffmpeg.refreshVersion()
+                    }
+                    wizardWindow.step++
+                }
             }
 
             PillButton {
                 primary: true
-                visible: wizardWindow.step === 2
+                visible: wizardWindow.step === wizardWindow.lastStep
                 iconName: "check"
                 text: (i18n.locale, i18n.tr("wizard.finish"))
                 onClicked: wizardWindow.finishWizard()

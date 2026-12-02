@@ -21,7 +21,6 @@
   "wizard.rescan": "Rescan",
   "wizard.finish.hint": "Configuration complete~ Enjoy using it!",
   "wizard.finish": "Finish",
-
   "app.title": "FFChan",
   "app.tagline": "Media Little Studio!",
   "app.tab.home": "Overview",
@@ -30,7 +29,6 @@
   "app.tab.documents": "Documents",
   "app.tab.queue": "Queue",
   "app.tab.settings": "Settings",
-
   "common.browse": "Browse",
   "common.replace": "Replace",
   "common.clear": "Clear",
@@ -45,13 +43,11 @@
   "common.scaleAlgo": "Scaling Algorithm",
   "common.pickColor": "Custom Color",
   "common.customColor": "Custom",
-
   "confirm.discardTitle": "Discard unsaved changes?",
   "confirm.discardImageBody": "You have unexported edits on the current image. Loading a new file will discard them.",
   "confirm.discardMediaBody": "You have uncommitted settings on the current media. Loading a new file will discard them.",
   "confirm.discardAction": "Discard & Load",
   "drop.globalHint": "Drop anywhere to import",
-
   "status.idle": "Idle",
   "status.queued": "Queued",
   "status.running": "Processing",
@@ -59,7 +55,6 @@
   "status.completed": "Completed",
   "status.failed": "Failed",
   "status.cancelled": "Cancelled",
-
   "home.welcome": "Ready to create?",
   "home.ffmpegReady": "FFmpeg Ready",
   "home.ffmpegMissing": "FFmpeg Missing",
@@ -68,16 +63,15 @@
   "home.smartDropTitle": "Drop any video, audio, image, or document here",
   "home.smartDropSubtitle": "Drop anywhere on the window to auto-route to the right workspace",
   "home.quickRecipes": "Quick Entry",
-
   "preset.mp4": "Standard MP4",
   "preset.hevc": "Compact H.265",
   "preset.remux": "Lossless Remux",
   "preset.audio": "Extract MP3",
   "preset.extractFrame": "Extract Frames",
+  "preset.gifToVideo": "GIF to Video",
   "preset.webp": "Image to WebP",
   "preset.ico": "Generate ICO",
   "preset.docs": "Office Documents",
-
   "convert.title": "Media",
   "convert.errNotMedia": "Only audio/video files are allowed here",
   "convert.mode.transcode": "Transcode & Remux",
@@ -105,6 +99,7 @@
   "convert.showOriginal": "Original",
   "convert.compatProxyBuilding": "Preparing compatible preview…",
   "convert.compatProxyActive": "Compatible Preview",
+  "convert.gifLoopCount": "GIF Loop Count",
   "convert.compatProxyFailed": "Compatible preview failed",
   "convert.liveMixBadge": "Live Mix Active",
   "convert.reversePreviewActive": "Reverse Clip Preview",
@@ -173,7 +168,6 @@
   "convert.outputPath": "Output Path",
   "convert.outputPlaceholder": "Auto-generated once input is selected",
   "convert.commandPlaceholder": "FFmpeg command preview will appear here",
-
   "frames.single": "Single Frame",
   "frames.batch": "Batch Extract",
   "frames.timestamp": "Timestamp · s",
@@ -183,7 +177,6 @@
   "frames.outputDir": "Output Directory",
   "gif.fps": "GIF FPS",
   "gif.width": "GIF Width · px",
-
   "pictures.title": "Pictures",
   "pictures.tab.format": "Format & Scale",
   "pictures.tab.crop": "Crop",
@@ -203,6 +196,7 @@
   "pictures.exportAnimated": "Animated",
   "pictures.exportStaticFrame": "Static Frame",
   "pictures.staticFrameHint": "Will export selected frame",
+  "pictures.convertToVideo": "Convert to Video",
   "pictures.gifParams": "GIF Color & Palette",
   "pictures.gifPaletteMode": "Palette Strategy",
   "pictures.gifMaxColors": "Max Colors",
@@ -262,7 +256,6 @@
   "pictures.hue": "Hue Shift",
   "pictures.export": "Enqueue & Export",
   "pictures.exportIco": "Generate Multi-Size ICO",
-
   "docs.title": "Documents",
   "docs.selectInput": "Select Office or Text Document",
   "docs.dropTitle": "Drop an office document or data file",
@@ -275,12 +268,10 @@
   "docs.renderDpi": "Render DPI",
   "docs.exportAsImage": "Enqueue & Export Images",
   "docs.convertNow": "Enqueue & Convert",
-
   "queue.title": "Task Queue",
   "queue.addAndRun": "Enqueue & Run",
   "queue.clearFinished": "Clear Finished",
   "queue.emptyTitle": "No tasks yet",
-
   "settings.title": "Preferences",
   "settings.hwAccelTitle": "Hardware Acceleration",
   "settings.hwDetected": "Hardware Encoders Detected",
@@ -288,5 +279,11 @@
   "settings.defaultHwDecode": "Default Hardware Decode",
   "settings.hwApiSelect": "Hardware Accel API",
   "settings.vaapiDevice": "Linux VA-API Render Device",
-  "settings.aboutDesc": "Successor to Alckan, crafted with C++23 / Qt6 / QtQuick / QtMultimedia."
+  "settings.aboutDesc": "Successor to Alckan, crafted with C++23 / Qt6 / QtQuick / QtMultimedia.",
+  "queue.deleteTitle": "Delete output file?",
+  "queue.deleteBody": "The file will be moved to the trash and removed from the list.",
+  "common.delete": "Delete",
+  "queue.rerun": "Retry",
+  "settings.historyTitle": "Task History",
+  "settings.historyDesc": "Keep the task list across restarts so interrupted or cancelled tasks can be retried. Stored in history.json."
 }

@@ -10,6 +10,9 @@
 #include <QLocale>
 #include <QDirIterator>
 #include <QDebug>
+#include <QFile>
+#include <QHash>
+#include <QRegularExpression>
 #include <QStyleHints>
 #include <QFileDialog>
 #include <QDesktopServices>
@@ -17,19 +20,100 @@
 
 namespace FFChan {
 
+#if !defined(Q_OS_WIN) && !defined(Q_OS_MAC)
+namespace {
+QString runGsettings(const QStringList &args)
+{
+    QProcess p;
+    p.start("gsettings", args);
+    if (!p.waitForFinished(300)) {
+        p.kill();
+        return QString();
+    }
+    QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    out.remove('\'');
+    return out;
+}
+
+// Read "@define-color <name> #rrggbb;" from the user's GTK css files.
+QColor gtkDefinedColor(const QStringList &names)
+{
+    const QString cfg = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    for (const QString &rel : {QStringLiteral("gtk-4.0/gtk.css"), QStringLiteral("gtk-3.0/gtk.css"),
+                               QStringLiteral("gtk-4.0/colors.css"), QStringLiteral("gtk-3.0/colors.css")}) {
+        QFile f(cfg + "/" + rel);
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QString text = QString::fromUtf8(f.readAll());
+        for (const QString &name : names) {
+            const QRegularExpression re("@define-color\\s+" + name + "\\s+(#[0-9a-fA-F]{6})");
+            const QRegularExpressionMatch m = re.match(text);
+            if (m.hasMatch()) return QColor(m.captured(1));
+        }
+    }
+    return QColor();
+}
+
+// "dark" / "light" / "" from GTK-based desktops (XFCE, Cinnamon, MATE, LXQt, Budgie...).
+QString gtkThemeMode()
+{
+    const QString env = qEnvironmentVariable("GTK_THEME");
+    if (!env.isEmpty()) return env.contains("dark", Qt::CaseInsensitive) ? "dark" : "light";
+
+    for (const QStringList &a : {QStringList{"get", "org.gnome.desktop.interface", "gtk-theme"},
+                                 QStringList{"get", "org.cinnamon.desktop.interface", "gtk-theme"},
+                                 QStringList{"get", "org.mate.interface", "gtk-theme"}}) {
+        const QString theme = runGsettings(a);
+        if (!theme.isEmpty()) return theme.contains("dark", Qt::CaseInsensitive) ? "dark" : "light";
+    }
+
+    const QString cfg = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    for (const QString &rel : {QStringLiteral("gtk-4.0/settings.ini"), QStringLiteral("gtk-3.0/settings.ini")}) {
+        const QString path = cfg + "/" + rel;
+        if (!QFile::exists(path)) continue;
+        QSettings ini(path, QSettings::IniFormat);
+        const QVariant pref = ini.value("Settings/gtk-application-prefer-dark-theme");
+        if (pref.isValid()) return pref.toString() == "1" || pref.toString().toLower() == "true" ? "dark" : "light";
+        const QString theme = ini.value("Settings/gtk-theme-name").toString();
+        if (!theme.isEmpty()) return theme.contains("dark", Qt::CaseInsensitive) ? "dark" : "light";
+    }
+    return QString();
+}
+
+QColor gnomeAccent()
+{
+    static const QHash<QString, QString> map = {
+        {"blue", "#3584e4"}, {"teal", "#2190a4"}, {"green", "#3a944a"}, {"yellow", "#c88800"},
+        {"orange", "#ed5b00"}, {"red", "#e62d42"}, {"pink", "#d56199"}, {"purple", "#9141ac"},
+        {"slate", "#6f8396"}};
+    const QString name = runGsettings({"get", "org.gnome.desktop.interface", "accent-color"});
+    return map.contains(name) ? QColor(map.value(name)) : QColor();
+}
+} // namespace
+#endif
+
+
 QColor Sysfetch::getSystemThemeColor() const
 {
 #if defined(Q_OS_WIN)
-    QSettings reg("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM", QSettings::NativeFormat);
-    QVariant v = reg.value("ColorizationColor");
-    if (v.isValid()) {
-        quint32 val = v.toUInt();
-        int r = val & 0xFF;
-        int g = (val >> 8) & 0xFF;
-        int b = (val >> 16) & 0xFF;
-        return QColor(r, g, b);
+    // Qt 6.6+ reads the real Windows accent color through the platform theme.
+    if (QGuiApplication::instance()) {
+        const QColor accent = QGuiApplication::palette().color(QPalette::Accent);
+        if (accent.isValid()) return accent;
     }
-    // fallback to palette
+    // Registry fallback: AccentColorMenu is stored as 0xAABBGGRR.
+    QSettings reg("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", QSettings::NativeFormat);
+    QVariant v = reg.value("AccentColorMenu");
+    if (v.isValid()) {
+        const quint32 val = v.toUInt();
+        return QColor(val & 0xFF, (val >> 8) & 0xFF, (val >> 16) & 0xFF);
+    }
+    // Older Windows (7/8): DWM frame color, stored as 0xAARRGGBB.
+    QSettings dwm("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM", QSettings::NativeFormat);
+    v = dwm.value("ColorizationColor");
+    if (v.isValid()) {
+        const quint32 val = v.toUInt();
+        return QColor((val >> 16) & 0xFF, (val >> 8) & 0xFF, val & 0xFF);
+    }
     if (QGuiApplication::instance()) {
         return QGuiApplication::palette().color(QPalette::Highlight);
     }
@@ -56,7 +140,37 @@ QColor Sysfetch::getSystemThemeColor() const
     }
     if (QGuiApplication::instance()) return QGuiApplication::palette().color(QPalette::Highlight);
 #else
-    // Linux and others: prefer Qt palette (works for Qt theme) as a reasonable guess
+    // Linux and others: kdeglobals AccentColor (Plasma) -> platform accent -> Selection color -> palette
+    const auto readKde = [](const QString &key) -> QColor {
+        const QString kde = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, "kdeglobals");
+        if (kde.isEmpty()) return QColor();
+        QSettings ini(kde, QSettings::IniFormat);
+        const QStringList rgb = ini.value(key).toStringList();
+        if (rgb.size() < 3) return QColor();
+        return QColor(rgb[0].trimmed().toInt(), rgb[1].trimmed().toInt(), rgb[2].trimmed().toInt());
+    };
+    {
+        const QColor c = readKde(QStringLiteral("AccentColor"));
+        if (c.isValid()) return c;
+    }
+    if (QGuiApplication::instance()) {
+        const QColor accent = QGuiApplication::palette().color(QPalette::Accent);
+        if (accent.isValid() && accent.name() != QLatin1String("#308cc6")) return accent;
+    }
+    {
+        const QColor c = gnomeAccent();
+        if (c.isValid()) return c;
+    }
+    {
+        const QColor c = gtkDefinedColor({QStringLiteral("accent_bg_color"), QStringLiteral("accent_color"),
+                                          QStringLiteral("theme_selected_bg_color"),
+                                          QStringLiteral("selected_bg_color")});
+        if (c.isValid()) return c;
+    }
+    {
+        const QColor c = readKde(QStringLiteral("Colors:Selection/BackgroundNormal"));
+        if (c.isValid()) return c;
+    }
     if (QGuiApplication::instance()) {
         return QGuiApplication::palette().color(QPalette::Highlight);
     }
@@ -136,7 +250,7 @@ QStringList Sysfetch::getFFmpegPath() const
 #else
     ffName = "ffmpeg";
 #endif
-    for (QString dir : paths) {
+    for (const QString &dir : paths) {
         QFileInfo fi(dir);
         if (!fi.isDir()) continue;
         QString ff = QDir(dir).filePath(ffName);
@@ -207,18 +321,21 @@ QString Sysfetch::openFile(const QString &filter, const QString &title, const QS
 
 QString Sysfetch::openFolder(const QString &filter) const
 {
+    Q_UNUSED(filter);
     QString start = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
     return QFileDialog::getExistingDirectory(nullptr, QString(), start);
 }
 
 QString Sysfetch::openFolder(const QString &filter, const QString &title) const
 {
+    Q_UNUSED(filter);
     QString start = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
     return QFileDialog::getExistingDirectory(nullptr, title, start);
 }
 
 QString Sysfetch::openFolder(const QString &filter, const QString &title, const QString &defaultPath) const
 {
+    Q_UNUSED(filter);
     QString start = defaultPath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation) : defaultPath;
     return QFileDialog::getExistingDirectory(nullptr, title, start);
 }
@@ -263,6 +380,12 @@ QString Sysfetch::getSystemThemeMode() const
             if (out.contains("prefer-dark")) return QStringLiteral("dark");
             if (out.contains("default")) return QStringLiteral("light");
         }
+    }
+
+    // Other GTK-based desktops (XFCE, Cinnamon, MATE, ...)
+    {
+        const QString m = gtkThemeMode();
+        if (!m.isEmpty()) return m;
     }
 
     // Fallback: palette heuristic (may be wrong for some themes)
@@ -317,6 +440,16 @@ QString Sysfetch::joinPath(const QString &dir, const QString &file) const
 {
     if (dir.isEmpty()) return file;
     return QDir::fromNativeSeparators(QDir(dir).filePath(file));
+}
+
+bool Sysfetch::deleteFile(const QString &path) const
+{
+    if (path.isEmpty()) return false;
+    QFile f(path);
+    if (!f.exists()) return true;
+    // Prefer the recycle bin so deletions are recoverable.
+    if (QFile::moveToTrash(path)) return true;
+    return f.remove();
 }
 
 bool Sysfetch::pathExists(const QString &path) const

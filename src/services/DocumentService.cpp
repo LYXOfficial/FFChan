@@ -145,7 +145,7 @@ QString rowsToMarkdownTable(const QList<QStringList> &rows) {
 QJsonValue yamlToJson(const YAML::Node &node) {
   if (node.IsNull() || !node.IsDefined()) return QJsonValue::Null;
   if (node.IsScalar()) {
-    const std::string s = node.Scalar();
+    const std::string &s = node.Scalar();
     if (s == "true") return true;
     if (s == "false") return false;
     bool okInt = false;
@@ -177,7 +177,7 @@ YAML::Node jsonToYaml(const QJsonValue &val) {
   if (val.isString()) return YAML::Node(val.toString().toStdString());
   if (val.isArray()) {
     YAML::Node seq(YAML::NodeType::Sequence);
-    for (const QJsonValue &item : val.toArray()) seq.push_back(jsonToYaml(item));
+    for (const auto &item : val.toArray()) seq.push_back(jsonToYaml(item));
     return seq;
   }
   if (val.isObject()) {
@@ -561,9 +561,9 @@ void DocumentService::detectEngines() {
   QString ppm = QStandardPaths::findExecutable(QStringLiteral("pdftoppm"));
 
   if (lo != m_libreOfficePath || pd != m_pandocPath || ppm != m_pdftoppmPath) {
-    m_libreOfficePath = lo;
-    m_pandocPath = pd;
-    m_pdftoppmPath = ppm;
+    m_libreOfficePath = std::move(lo);
+    m_pandocPath = std::move(pd);
+    m_pdftoppmPath = std::move(ppm);
     emit enginesChanged();
   }
 }
@@ -605,13 +605,13 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
     return {"pdf", "png", "jpg", "webp", "pptx", "odp", "html", "txt"};
   }
   if (ext == "xlsx" || ext == "xls" || ext == "ods") {
-    return {"pdf", "png", "jpg", "webp", "xlsx", "ods", "csv", "tsv", "html", "json"};
+    return {"pdf", "png", "jpg", "webp", "xlsx", "ods", "csv", "tsv", "html", "md", "txt", "json", "yaml"};
   }
   if (ext == "docx" || ext == "doc" || ext == "odt" || ext == "rtf") {
     return {"pdf", "png", "jpg", "webp", "docx", "odt", "rtf", "html", "md", "txt", "epub", "rst", "tex"};
   }
   if (ext == "csv" || ext == "tsv") {
-    return {"csv", "tsv", "json", "yaml", "md", "html", "pdf", "png", "jpg", "webp", "txt", "xlsx", "ods"};
+    return {"csv", "tsv", "json", "yaml", "md", "html", "docx", "pdf", "png", "jpg", "webp", "txt", "xlsx", "ods"};
   }
   if (ext == "json" || ext == "yaml" || ext == "yml") {
     return {"json", "yaml", "csv", "md", "html", "pdf", "png", "jpg", "webp", "txt"};
@@ -621,7 +621,7 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
     return {"pdf", "png", "jpg", "webp", "html", "md", "txt", "docx", "odt", "rtf", "epub", "rst", "tex", "org", "adoc"};
   }
   if (ext == "pdf") {
-    return {"png", "jpg", "webp", "docx", "odt", "html", "txt"};
+    return {"png", "jpg", "webp", "docx", "odt", "html", "md", "txt"};
   }
   return allTargetFormats();
 }
@@ -833,7 +833,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath,
       if (outExt == "csv" && parsed.isArray()) {
         const QJsonArray arr = parsed.toArray();
         QStringList headers;
-        for (const QJsonValue &v : arr) {
+        for (const auto &v : arr) {
           if (v.isObject()) {
             for (const QString &k : v.toObject().keys()) {
               if (!headers.contains(k)) headers << k;
@@ -842,7 +842,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath,
         }
         QList<QStringList> rows;
         rows << headers;
-        for (const QJsonValue &v : arr) {
+        for (const auto &v : arr) {
           QStringList row;
           const QJsonObject obj = v.toObject();
           for (const QString &h : headers) row << obj.value(h).toVariant().toString();
@@ -943,12 +943,50 @@ bool DocumentService::tryNativeConvert(const QString &inPath,
 #ifdef FFCHAN_HAS_QT_PDF
   // Native PDF text extraction via Qt6::Pdf (zero LibreOffice!)
   if (inExt == "pdf" && (outExt == "txt" || outExt == "md" || outExt == "html" || outExt == "docx")) {
-    QPdfDocument pdf;
-    if (pdf.load(inPath) == QPdfDocument::Error::None && pdf.pageCount() > 0) {
-      QString allText;
-      for (int i = 0; i < pdf.pageCount(); ++i) {
-        allText += pdf.getAllText(i).text() + "\n\n";
+    QString allText;
+    // Prefer pdftotext when available (avoids PDFium per-glyph line breaks on QPdfWriter PDFs)
+    const QString pdftotextBin = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
+    if (!pdftotextBin.isEmpty()) {
+      QProcess proc;
+      proc.start(pdftotextBin, QStringList() << QStringLiteral("-enc") << QStringLiteral("UTF-8")
+                                             << inPath << QStringLiteral("-"));
+      if (proc.waitForFinished(15000) && proc.exitCode() == 0) {
+        allText = QString::fromUtf8(proc.readAllStandardOutput());
       }
+    }
+    if (allText.trimmed().isEmpty()) {
+      QPdfDocument pdf;
+      if (pdf.load(inPath) == QPdfDocument::Error::None && pdf.pageCount() > 0) {
+        for (int i = 0; i < pdf.pageCount(); ++i) {
+          QString pageText = pdf.getAllText(i).text();
+          pageText.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+          pageText.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+          const QStringList rawLines = pageText.split(QLatin1Char('\n'));
+          int nonEmpty = 0;
+          int singleChar = 0;
+          for (const QString &ln : rawLines) {
+            const QString t = ln.trimmed();
+            if (!t.isEmpty()) {
+              ++nonEmpty;
+              if (t.size() == 1) ++singleChar;
+            }
+          }
+          if (nonEmpty >= 8 && singleChar * 5 >= nonEmpty * 3) {
+            QString joined;
+            for (const QString &ln : rawLines) {
+              if (ln.isEmpty()) {
+                if (!joined.endsWith(QLatin1Char('\n'))) joined += QLatin1Char('\n');
+              } else {
+                joined += ln;
+              }
+            }
+            pageText = joined;
+          }
+          allText += pageText + QStringLiteral("\n\n");
+        }
+      }
+    }
+    if (!allText.trimmed().isEmpty()) {
       if (outExt == "txt" || outExt == "md") return writeAllText(allText);
       if (outExt == "docx") return writeMinimalDocx(outPath, allText);
       if (outExt == "html") {

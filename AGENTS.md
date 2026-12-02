@@ -103,6 +103,35 @@ print("i18n OK:", len(zh), "keys")
 '
 ```
 
+### 自动化测试与 lint 体系
+仓库已内置可重复、离线可用的测试与静态检查，入口都在 `Makefile`：
+
+```bash
+make test          # 配置 + 编译 build-tests/，运行完整 ctest（unit + gui + e2e）
+make fixtures      # 只生成 tests/fixtures 里的确定性音视频/图片/文档素材
+make lint          # 严格 lint：QML / i18n / qrc / shell / C++ 编译告警 + clang-tidy
+make lint-report   # 同上但发现缺陷也返回 0，适合本地巡检或基线记录
+make check         # lint + test
+```
+
+- **测试目录**（CMake 自动发现，新增文件无需改 CMake）：
+  - `tests/unit/tst_*.cpp`：Qt Test，链接 `ffchan_core` 静态库（应用真实代码，不含 main）。
+  - `tests/gui/tst_*.cpp`：Qt Test + 真实 QML 引擎（链接 `src/qml.qrc` 与 shaders），离屏渲染并截图到 `.agents/screenshots/`。
+  - `tests/e2e/test_*.sh`：真实 ffmpeg 端到端脚本（仅 Linux/CTest 启用）。
+  - `tests/fixtures/generate_fixtures.sh`：用 lavfi 本地生成 sample_h264/hevc/mpeg2/wmv/vp9、10-bit、yuv444、旋转元数据、音频、GIF/WebP、文档等素材。
+  - `tests/support/ffchan_test.h`：`fixturePath` / `runProcess` / `probeJson` / `generateTestClip` 等公共辅助。
+- **构建产物**：`build-tests/`（Debug、ccache、离线复用 `build/_deps/qtawesome-src`）。并发构建请用 `tools/test/build_tests.sh`（内部 `flock`），单测运行可用 `tools/test/run_test.sh <正则>`。
+- **CMake 开关**：`-DFFCHAN_BUILD_TESTS=ON`（测试树）、`-DFFCHAN_STRICT_WARNINGS=ON`（`-Wall -Wextra -Wpedantic`）。应用代码已拆成 `ffchan_core` 静态库（除 `main.cpp` 外的全部组件），可执行文件与所有测试链接同一份代码；测试目标由 `tests/CMakeLists.txt` 的 glob 自动发现。
+- **当前基线**：修复前 `make test` 会因 `.agents/ISSUES.md` 中登记的缺陷而失败（这是有意保留的红色基线）；`make lint` 也会因 3 个编译告警 + 16 个 clang-tidy 告警失败。修复完成后应达到 `make test` / `make lint` 全绿。
+- **lint 组成**（`tools/lint/run_lint.py`，详见 `.clang-tidy`）：
+  - `qmllint` + `qmlformat` 解析全部 QML；`i18n` 校验 en/zh_CN 键集合、动态前缀与 QML 引用；`qml.qrc` 资源覆盖；shell `bash -n`。
+  - C++：基于 `compile_commands.json` 的 `g++ -Wall -Wextra -Wpedantic -fsyntax-only` 告警 + `clang-tidy`（bugprone/clang-analyzer/performance）。`clang-format` 漂移仅报告，`--strict-format` 才阻断。
+- **注意事项**：
+  - 全局 shell 可能预设 `QT_QPA_PLATFORM=wayland`；ctest 已为测试设置 `offscreen` + `QT_QUICK_BACKEND=software` + `QT_FORCE_STDERR_LOGGING=1`。直接运行测试二进制时请显式覆盖。
+  - GUI 手动/截图测试必须使用**自建 Xvfb**（如 `Xvfb :97 -screen 0 1600x1000x24`，`DISPLAY=:97 QT_QPA_PLATFORM=xcb`）；同时清空 `DBUS_SESSION_BUS_ADDRESS`、`WAYLAND_DISPLAY`、`XDG_CURRENT_DESKTOP` 并设 `QT_QPA_PLATFORMTHEME=none`，否则 `QFileDialog` 会经 xdg-desktop-portal 弹到用户真实桌面。
+  - 视频预览需要 OpenGL/RHI，`QT_QUICK_BACKEND=software` 下 `VideoOutput` 会一直黑屏，只能用于无视频的 QML 冒烟/截图。
+  - CI：`.github/workflows/ci.yml`（Linux 测试 + lint，Windows 构建 + unit）。测试失败/告警的修复记录统一写到 `.agents/`（见 `.agents/ISSUES.md`）。
+
 ---
 
 ## 4. 核心架构设计与避坑要点
@@ -122,6 +151,26 @@ print("i18n OK:", len(zh), "keys")
 ### 图片工坊（`PicturesPage.qml` + `ImageService.cpp`）
 - 通过 `QImageReader` 支持 GIF / WebP 多帧动图预览、逐帧滑块、动态多帧 / 静态单帧导出切换，以及各格式细分编码参数（GIF 调色板策略、最大颜色数、抖动算法、Bayer 强度、透明保留、循环次数；PNG 位深与压缩；WebP 无损与编码力度；JPG 色度抽样与渐进式；AVIF 速度与色深；TIFF/TGA/JP2/EXR/ICO）。
 - 抠图「标记保留」必须恢复原像素透明度 `origAlpha[idx]`（绝不能把原本透明的区域涂黑）；动图自动禁用抠图；「标记保留 / 标记删除」画笔按钮只在区域抠图选项卡下显示。
+
+### 首次启动向导（`Wizard.qml`）
+- 仅在工作目录下不存在 `config.yaml` 时由 `Loader.cpp` 加载，共 5 步：欢迎与语言 → 主题（明暗模式 + 主题色）→ FFmpeg 路径 → 硬件加速 → 完成。
+- 向导结束后用 `Qt.createComponent(...).createObject(null)` 创建主窗口，**必须**把对象保存在 `mainWin` 属性里，否则会被 QML 垃圾回收导致闪退或主窗口不弹出；不要把主窗口设为向导的子对象（向导关闭时会被一并隐藏）。
+- 没有检测到硬件编码器时，隐藏「硬件加速接口」下拉框，只显示「未检测到可用硬件编码器」；Linux 的 VA-API 设备输入框保留。
+
+### 主题色与明暗识别（`Sysfetch.cpp` + `ThemeManager.cpp` + `main.cpp`）
+- 色板第一个圆点是**系统色**（`sysfetch.getSystemThemeColor()`），与预设色重复时会从预设里去重，避免出现两个勾；首次启动默认主题色取系统色，默认语言为 `zh_CN`。
+- `main.cpp` 在创建 `QApplication` 前，若 `QT_QPA_PLATFORMTHEME` 为空，则 KDE 设为 `kde`，其余桌面设为 `xdgdesktopportal`，否则读到的是 Qt 默认蓝 `#308cc6`。
+- Linux 取色顺序：`kdeglobals` 的 `AccentColor`（注意 QSettings 中 `[General]` 段的键不带 `General/` 前缀）→ `QPalette::Accent`（排除 Qt 默认蓝）→ GNOME `gsettings accent-color` → `~/.config/gtk-{4,3}.0/gtk.css` 的 `@define-color` → `Colors:Selection/BackgroundNormal` → `Highlight`。
+- Windows 取色顺序：`QPalette::Accent` → `Explorer\Accent\AccentColorMenu`（`0xAABBGGRR`）→ `DWM\ColorizationColor`（`0xAARRGGBB`，仅旧系统）→ `Highlight`。
+- 明暗识别：优先 `QStyleHints::colorScheme()`；未知时依次尝试 GNOME `color-scheme`、`GTK_THEME`、各 DE 的 `gtk-theme` gsettings、`gtk-*/settings.ini`，最后才按窗口背景亮度推断。
+- 已保存的 `theme/color` 不会被系统色覆盖：调试系统色时需删除 `config.yaml` 与 `~/.config/FFChan/`。
+- `Settings.cpp` 的 `loadYaml` / `saveYaml` 对键做了白名单，新增设置项必须同时在两处登记。
+
+### 任务队列：删除、历史与重试（`TaskQueueManager` + `QueueFlyout.qml`）
+- 已完成且输出文件仍存在的任务显示垃圾桶按钮，经 `globalConfirm` 二次确认后，`sysfetch.deleteFile()` 优先移入回收站（`QFile::moveToTrash`），再从列表移除。
+- 历史记录默认关闭（设置页开关，`history/enabled`），单独存为 `history.json`（与 `config.yaml` 同目录，原子写入 `QSaveFile`，任务变化后 400 ms 防抖保存，退出时再存一次）；关闭开关会删除该文件。
+- 启动时按 `initHistory()` 读回，未完成（排队、运行中、暂停）的任务一律转为 `cancelled`（「已中断」），不自动重跑；历史只保存日志末尾 8 KB。
+- 失败 / 已取消的任务显示「重试」按钮（`rerunTask(id)`），按原参数重新排队，本次运行内的失败任务同样可用。
 
 ### Qt 6 / QML 已知坑点
 - **QML 语法**：不要在对象绑定块后紧跟分号再写属性（如 `validator: IntValidator { ... }; onTextEdited: ...` 会直接报语法错误，应去掉 `;`）。

@@ -13,7 +13,7 @@ ScrollView {
     property var scannedPaths: []
 
     readonly property var accentColors: [
-        "#f5b1c3", "#39c5bb", "#5c6bc0", "#26a69a",
+        "#f5b1c3", "#66ccff", "#39c5bb", "#5c6bc0", "#26a69a",
         "#ff9800", "#ef5350", "#ab47bc"
     ]
 
@@ -148,7 +148,10 @@ ScrollView {
                     spacing: 8
 
                     Repeater {
-                        model: settingsPage.accentColors
+                        model: {
+                            const sys = sysfetch.getSystemThemeColor().toString().toLowerCase()
+                            return [sys].concat(settingsPage.accentColors.filter(c => c !== sys))
+                        }
                         delegate: Rectangle {
                             readonly property bool selected: theme.color.toString().toLowerCase() === modelData
                             Layout.preferredWidth: 26
@@ -165,6 +168,7 @@ ScrollView {
                                 size: 11
                                 color: theme.onAccentColor
                             }
+                                FaIcon { visible: index === 0 && !parent.selected; anchors.centerIn: parent; name: "desktop"; size: 11; color: theme.onAccentColor }
 
                             MouseArea {
                                 anchors.fill: parent
@@ -354,6 +358,7 @@ ScrollView {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
+                visible: ffmpeg.hwEncoders.length > 0
                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.hwApiSelect")); color: theme.textColor; font.pixelSize: 13 }
                 AppComboBox {
                     id: settingsHwBox
@@ -381,6 +386,31 @@ ScrollView {
                     onEditingFinished: {
                         settings.set("ffmpeg/vaapi-device", text)
                         ffmpeg.refreshVersion()
+                    }
+                }
+            }
+        }
+
+        // Task history
+        Card {
+            Layout.fillWidth: true
+            contentPadding: 18
+            contentSpacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: (i18n.locale, i18n.tr("settings.historyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.historyDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                }
+                AppSwitch {
+                    checked: settings.get("history/enabled", "false") === "true"
+                    onToggled: {
+                        settings.set("history/enabled", checked ? "true" : "false")
+                        taskQueue.setHistoryEnabled(checked)
                     }
                 }
             }

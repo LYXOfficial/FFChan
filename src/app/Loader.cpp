@@ -50,7 +50,7 @@ int initializeAndRunEngine() {
 
   // Core services
   Translator translator;
-  translator.setLocale(getSetting("language", "en"));
+  translator.setLocale(getSetting("language", "zh_CN"));
   engine.rootContext()->setContextProperty(
       "appVersion", QStringLiteral("v%1.%2").arg(FFCHAN_VERSION_MAJOR).arg(FFCHAN_VERSION_MINOR));
   engine.rootContext()->setContextProperty("i18n", &translator);
@@ -62,7 +62,7 @@ int initializeAndRunEngine() {
   engine.rootContext()->setContextProperty("settings", &settingsBridge);
 
   ThemeManager themeManager;
-  themeManager.setColor(QColor(getSetting("theme/color", "#39c5bb")));
+  themeManager.setColor(QColor(getSetting("theme/color", "#f5b1c3")));
   themeManager.setMode(getSetting("theme/mode", "auto"));
   themeManager.applyTheme();
   engine.rootContext()->setContextProperty("theme", &themeManager);
@@ -81,6 +81,8 @@ int initializeAndRunEngine() {
 
   // Global task queue
   TaskQueueManager taskQueue(&ffmpegService, &imageService, &docService);
+  taskQueue.initHistory(QDir::current().filePath("history.json"),
+                        getSetting("history/enabled", "false") == "true");
   engine.rootContext()->setContextProperty("taskQueue", &taskQueue);
 
   // FontAwesome icon provider

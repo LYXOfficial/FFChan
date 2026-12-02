@@ -80,7 +80,9 @@ ColumnLayout {
     property int savedPosBeforeReverse: 0
     property int pendingSeekMs: -1
     property bool useHwAccel: ffmpeg.hwAccelAvailable
+    property int gifLoopCount: 1
 
+    readonly property bool isGifInput: sysfetch.fileExtension(inputPath) === "gif"
     readonly property bool bypassVisualFx: showingReversePreview || showOriginalVideo
     readonly property string activePlaybackPath: showingReversePreview
                                                  ? reversePreviewPath
@@ -192,7 +194,7 @@ ColumnLayout {
 
     Shortcut {
         sequence: "Space"
-        enabled: convertPage.isActivePage && convertPage.inputPath.length > 0 && !(Window.activeFocusItem instanceof TextInput)
+        enabled: convertPage.isActivePage && convertPage.inputPath.length > 0 && !(convertPage.Window.activeFocusItem instanceof TextInput)
         onActivated: convertPage.togglePlayback()
     }
 
@@ -561,7 +563,7 @@ ColumnLayout {
         ffmpeg.cancelPreview()
         inputPath = path
         mediaInfo = ffmpeg.probeMedia(path)
-        startSec = 0; endSec = 0; frameTimestampSec = 0
+        startSec = 0; endSec = 0; frameTimestampSec = 0; gifLoopCount = 1
         vRotateDeg = 0; vFlipH = false; vFlipV = false
         reverseVideo = false; reverseAudio = false
         vBrightness = 0; vContrast = 0; vSaturation = 0
@@ -656,6 +658,12 @@ ColumnLayout {
             containerBox.currentIndex = containerList.indexOf("mp3"); syncCodecsForContainer(false)
         } else if (presetId === "extract_frame" && allowVideoTools) {
             studioMode = 1
+        } else if (presetId === "gif_to_video") {
+            containerBox.currentIndex = containerList.indexOf("mp4"); syncCodecsForContainer(false)
+            videoCodecBox.currentIndex = Math.max(0, findCodecIndex(videoCodecOptions, "libx264"))
+            const noAudioIdx = findCodecIndex(audioCodecOptions, "none")
+            if (noAudioIdx >= 0) audioCodecBox.currentIndex = noAudioIdx
+            crfSlider.value = 20
         }
         updateOutputSuggestion()
     }
@@ -733,6 +741,7 @@ ColumnLayout {
                 loudnormI: loudnormI,
                 startTime: startSec,
                 endTime: endSec,
+                loopCount: isGifInput ? gifLoopCount : 1,
                 faststart: faststartSwitch.checked,
                 stripMetadata: stripMetaSwitch.checked,
                 extraArgs: extraArgsField.text
@@ -759,8 +768,9 @@ ColumnLayout {
     function effectiveDuration() {
         const total = Number(mediaInfo.duration || 0)
         if (endSec > startSec && endSec > 0) return endSec - startSec
-        if (startSec > 0 && total > startSec) return total - startSec
-        return total
+        const mult = isGifInput ? Math.max(1, gifLoopCount) : 1
+        if (startSec > 0 && total > startSec) return (total - startSec) * mult
+        return total * mult
     }
 
     function enqueueCurrentTask() {
@@ -904,7 +914,7 @@ ColumnLayout {
                 ffmpeg.prepareCompatProxy(convertPage.inputPath, convertPage.mediaInfo)
             }
         }
-        onPositionChanged: {
+        onPositionChanged: (position) => {
             if (convertPage.pendingFirstFrame && position > 0 &&
                 (videoSurface.sourceRect.width > 0 || !convertPage.mediaInfo.hasVideo)) {
                 convertPage.videoFrameReady = videoSurface.sourceRect.width > 0
@@ -1701,6 +1711,31 @@ ColumnLayout {
                                     visible: parent.encodingVideo; Layout.fillWidth: true; spacing: 5
                                     Label { text: (i18n.locale, i18n.tr("convert.pixFmt")); color: theme.mutedTextColor; font.pixelSize: 12 }
                                     AppComboBox { id: pixFmtBox; Layout.fillWidth: true; model: convertPage.pixFmtOptions }
+                                }
+
+                                ColumnLayout {
+                                    visible: parent.encodingVideo && convertPage.isGifInput
+                                    Layout.fillWidth: true; spacing: 6
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label { text: (i18n.locale, i18n.tr("convert.gifLoopCount")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Item { Layout.fillWidth: true }
+                                        Label { text: convertPage.gifLoopCount + "×"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 6
+                                        Repeater {
+                                            model: [1, 2, 3, 5, 10]
+                                            PillButton {
+                                                required property int modelData
+                                                Layout.fillWidth: true
+                                                text: modelData + "×"
+                                                active: convertPage.gifLoopCount === modelData
+                                                horizontalPadding: 6; verticalPadding: 4
+                                                onClicked: { convertPage.gifLoopCount = modelData; convertPage.hasUnsavedChanges = true }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 

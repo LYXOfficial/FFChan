@@ -4,6 +4,11 @@
 #include "services/ImageService.h"
 
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QRegularExpression>
 #include <QTimer>
 
@@ -20,9 +25,16 @@ TaskQueueManager::TaskQueueManager(FFmpegService *ffmpeg,
                                    ImageService *image,
                                    DocumentService *doc,
                                    QObject *parent)
-    : QObject(parent), m_ffmpeg(ffmpeg), m_image(image), m_doc(doc) {}
+    : QObject(parent), m_ffmpeg(ffmpeg), m_image(image), m_doc(doc) {
+  m_saveTimer = new QTimer(this);
+  m_saveTimer->setSingleShot(true);
+  m_saveTimer->setInterval(400);
+  connect(m_saveTimer, &QTimer::timeout, this, &TaskQueueManager::saveHistory);
+  connect(this, &TaskQueueManager::tasksChanged, this, &TaskQueueManager::scheduleSaveHistory);
+}
 
 TaskQueueManager::~TaskQueueManager() {
+  if (m_historyEnabled) saveHistory();
   if (m_process && m_process->state() != QProcess::NotRunning) {
     if (m_paused) setProcessSuspended(m_process->processId(), false);
     m_process->kill();
@@ -56,6 +68,105 @@ bool TaskQueueManager::setProcessSuspended(qint64 pid, bool suspend) {
 #else
   return ::kill(static_cast<pid_t>(pid), suspend ? SIGSTOP : SIGCONT) == 0;
 #endif
+}
+
+void TaskQueueManager::initHistory(const QString &path, bool enabled) {
+  m_historyPath = path;
+  m_historyEnabled = enabled;
+  if (enabled) loadHistory();
+}
+
+void TaskQueueManager::scheduleSaveHistory() {
+  if (m_historyEnabled && m_saveTimer) m_saveTimer->start();
+}
+
+void TaskQueueManager::setHistoryEnabled(bool enabled) {
+  if (m_historyEnabled == enabled) return;
+  m_historyEnabled = enabled;
+  if (enabled) {
+    saveHistory();
+  } else {
+    if (m_saveTimer) m_saveTimer->stop();
+    if (!m_historyPath.isEmpty()) QFile::remove(m_historyPath);
+  }
+}
+
+void TaskQueueManager::saveHistory() {
+  if (!m_historyEnabled || m_historyPath.isEmpty()) return;
+  QJsonArray arr;
+  for (const QueueTask &t : m_tasks) {
+    QJsonObject o;
+    o["id"] = t.id;
+    o["title"] = t.title;
+    o["category"] = t.category;
+    o["inputPath"] = t.inputPath;
+    o["outputPath"] = t.outputPath;
+    QString st = t.status;
+    QString msg = t.message;
+    // Unfinished work cannot continue after exit: keep it as an interrupted task that can be re-run.
+    if (st == "queued" || st == "running" || st == "paused") {
+      st = QStringLiteral("cancelled");
+      msg = QStringLiteral("已中断");
+    }
+    o["status"] = st;
+    o["progress"] = st == "completed" ? 1.0 : 0.0;
+    o["durationSec"] = t.durationSec;
+    o["message"] = msg;
+    o["log"] = t.log.right(8192);
+    o["createdAt"] = t.createdAt;
+    o["ffmpegArgs"] = QJsonArray::fromStringList(t.ffmpegArgs);
+    o["payloadOpts"] = QJsonObject::fromVariantMap(t.payloadOpts);
+    arr.append(o);
+  }
+  QJsonObject root;
+  root["version"] = 1;
+  root["tasks"] = arr;
+  QSaveFile f(m_historyPath);
+  if (!f.open(QIODevice::WriteOnly)) return;
+  f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+  f.commit();
+}
+
+void TaskQueueManager::loadHistory() {
+  QFile f(m_historyPath);
+  if (m_historyPath.isEmpty() || !f.open(QIODevice::ReadOnly)) return;
+  const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+  const QJsonArray arr = doc.object().value("tasks").toArray();
+  for (const auto &v : arr) {
+    const QJsonObject o = v.toObject();
+    QueueTask t;
+    t.id = o["id"].toInt();
+    if (t.id <= 0 || findTaskIndex(t.id) >= 0) continue;
+    t.title = o["title"].toString();
+    t.category = o["category"].toString();
+    t.inputPath = o["inputPath"].toString();
+    t.outputPath = o["outputPath"].toString();
+    t.status = o["status"].toString();
+    if (t.status == "queued" || t.status == "running" || t.status == "paused") t.status = QStringLiteral("cancelled");
+    t.progress = t.status == "completed" ? 1.0 : 0.0;
+    t.durationSec = o["durationSec"].toDouble();
+    t.message = o["message"].toString();
+    t.log = o["log"].toString();
+    t.createdAt = o["createdAt"].toString();
+    for (const auto &a : o["ffmpegArgs"].toArray()) t.ffmpegArgs << a.toString();
+    t.payloadOpts = o["payloadOpts"].toObject().toVariantMap();
+    m_tasks.append(t);
+    m_nextId = qMax(m_nextId, t.id + 1);
+  }
+  emit tasksChanged();
+}
+
+void TaskQueueManager::rerunTask(int id) {
+  const int idx = findTaskIndex(id);
+  if (idx < 0) return;
+  QueueTask &t = m_tasks[idx];
+  if (t.status != "failed" && t.status != "cancelled") return;
+  t.status = QStringLiteral("queued");
+  t.progress = 0.0;
+  t.message.clear();
+  t.log.clear();
+  emit tasksChanged();
+  processNext();
 }
 
 QVariantList TaskQueueManager::tasks() const {
@@ -409,6 +520,7 @@ void TaskQueueManager::onReadyReadStderr() {
 }
 
 void TaskQueueManager::onProcessFinished(int exitCode, QProcess::ExitStatus exitStatus) {
+  if (m_runningTaskId == 0) return;
   const int taskId = m_runningTaskId;
   const int idx = findTaskIndex(taskId);
   m_runningTaskId = 0;
@@ -432,6 +544,12 @@ void TaskQueueManager::onProcessFinished(int exitCode, QProcess::ExitStatus exit
     }
     outPath = m_tasks[idx].outputPath;
     msg = m_tasks[idx].message;
+    if (!ok && !outPath.isEmpty() && outPath != m_tasks[idx].inputPath) {
+      const QFileInfo fi(outPath);
+      if (fi.exists() && fi.isFile()) {
+        QFile::remove(outPath);
+      }
+    }
   }
 
   emit tasksChanged();
@@ -451,6 +569,12 @@ void TaskQueueManager::onProcessError(QProcess::ProcessError error) {
   m_tasks[idx].message = m_process ? m_process->errorString() : QStringLiteral("进程启动失败");
   const QString outPath = m_tasks[idx].outputPath;
   const QString msg = m_tasks[idx].message;
+  if (!outPath.isEmpty() && outPath != m_tasks[idx].inputPath) {
+    const QFileInfo fi(outPath);
+    if (fi.exists() && fi.isFile()) {
+      QFile::remove(outPath);
+    }
+  }
   m_runningTaskId = 0;
   m_paused = false;
 

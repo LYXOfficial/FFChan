@@ -1,0 +1,1154 @@
+// QML engine smoke test.
+//
+// Boots the real QQmlApplicationEngine with the same context properties the
+// shipped application registers (see src/app/Loader.cpp), loads
+// qrc:/qml/MainWindow.qml, navigates all five tabs and drives the media /
+// image / document workbenches with the generated fixtures.
+//
+// Every Qt warning whose context points at a .qml file (or whose category is
+// a QML logging category) is treated as a defect: QML binding errors are
+// reported as QtWarningMsg and must not be silently tolerated.
+//
+// Screenshots are grabbed through QQuickWindow::grabWindow(); when the
+// offscreen/software platform cannot produce a frame the test records the
+// failure and tests/e2e/gui_screenshots.sh covers the visual capture through
+// a private Xvfb + xcb session instead.
+
+#include "support/ffchan_test.h"
+
+#include "app/Settings.h"
+#include "app/SettingsBridge.h"
+#include "core/Sysfetch.h"
+#include "core/TaskQueueManager.h"
+#include "core/ThemeManager.h"
+#include "core/Translator.h"
+#include "services/DocumentService.h"
+#include "services/FFmpegService.h"
+#include "services/ImageService.h"
+
+#include "QtAwesome.h"
+#include "QtAwesomeQuickImageProvider.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QQuickItem>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QUrl>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtTest>
+
+using namespace FFChan;
+
+namespace {
+
+struct CapturedMessage {
+  QtMsgType type = QtInfoMsg;
+  QString category;
+  QString file;
+  int line = 0;
+  QString function;
+  QString message;
+  bool qmlRelated = false;
+};
+
+QString msgTypeName(QtMsgType type) {
+  switch (type) {
+  case QtDebugMsg:
+    return QStringLiteral("debug");
+  case QtInfoMsg:
+    return QStringLiteral("info");
+  case QtWarningMsg:
+    return QStringLiteral("warning");
+  case QtCriticalMsg:
+    return QStringLiteral("critical");
+  case QtFatalMsg:
+    return QStringLiteral("fatal");
+  }
+  return QStringLiteral("unknown");
+}
+
+// A message counts as QML-related when the log context points into a .qml
+// file or the logging category is one of the QML/Quick categories. Qt's QML
+// runtime reports binding/type errors as QtWarningMsg from category "qml"
+// with the offending qml file/line in the context.
+bool looksQmlRelated(const QMessageLogContext &ctx, const QString &message) {
+  const QString category =
+      ctx.category ? QString::fromLatin1(ctx.category) : QString();
+  const QString file = ctx.file ? QString::fromLatin1(ctx.file) : QString();
+
+  if (category.startsWith(QStringLiteral("qml")) ||
+      category.startsWith(QStringLiteral("qt.qml")) ||
+      category.startsWith(QStringLiteral("qt.quick"))) {
+    return true;
+  }
+  if (file.endsWith(QStringLiteral(".qml"), Qt::CaseInsensitive)) return true;
+
+  static const QRegularExpression qmlFileRef(
+      QStringLiteral(R"((?:qrc:/|file://|/)[^\s:]*\.qml:\d+)"));
+  return message.contains(qmlFileRef);
+}
+
+} // namespace
+
+class TestQmlSmoke : public QObject {
+  Q_OBJECT
+
+private slots:
+  void initTestCase();
+  void mainWindow_loadsWithoutQmlErrors();
+  void tabs_allFiveNavigate();
+  void convertPage_loadsMediaFixture();
+  void picturesPage_loadsImageFixture();
+  void documentsPage_loadsMarkdownFixture();
+  void themeAndLanguage_switchWithoutQmlErrors();
+  void queueFlyout_opens();
+  void documentsPage_rightPanelClicksAndHitTest();
+  void extremeParameters_doNotCrash();
+  void wizard_fiveStepFlow();
+  void cleanupTestCase();
+
+private:
+  static void messageHandler(QtMsgType type, const QMessageLogContext &ctx,
+                             const QString &message);
+  void handleMessage(QtMsgType type, const QMessageLogContext &ctx,
+                     const QString &message);
+
+  QVector<CapturedMessage> takeQmlIssues();
+  bool checkpoint(const QString &label);
+  QString describe(const QVector<CapturedMessage> &messages) const;
+
+  QObject *findPage(const QString &classNameFragment,
+                    const QString &requiredProperty) const;
+  QObject *findChildWithProperty(QObject *root,
+                                 const QString &classNameFragment,
+                                 const char *property,
+                                 const QVariant &value) const;
+  QQuickItem *findItemWithProperty(QObject *root,
+                                   const QString &classNameFragment,
+                                   const char *property,
+                                   const QVariant &value) const;
+  QQuickItem *bottomMostTextField(QObject *root) const;
+  QObject *findComboByLabel(QObject *root, const QString &label) const;
+  QPointF itemCenterInWindow(const QQuickItem *item) const;
+  QStringList hitChainAt(const QPointF &windowPoint) const;
+  bool invokeQmlFunction(QObject *object, const char *function,
+                         const QVariant &argument = QVariant());
+  QVariant readProperty(QObject *object, const char *name) const;
+  QString saveWindowScreenshot(QQuickWindow *window, const QString &name);
+  QString grabScreenshot(const QString &name);
+  void registerContextProperties(QQmlApplicationEngine &engine);
+
+  static TestQmlSmoke *s_instance;
+
+  // Declaration order matters: the engine is declared last so it is destroyed
+  // first, before the services its context properties point at.
+  Translator m_translator;
+  Sysfetch m_sysfetch;
+  SettingsBridge m_settingsBridge;
+  ThemeManager m_themeManager;
+  FFmpegService m_ffmpegService;
+  ImageService m_imageService;
+  DocumentService m_docService;
+  TaskQueueManager m_taskQueue{&m_ffmpegService, &m_imageService, &m_docService};
+  QTemporaryDir m_workDir;
+  fa::QtAwesome *m_awesome = nullptr;
+  QQmlApplicationEngine m_engine;
+
+  QQuickWindow *m_window = nullptr;
+  QObject *m_convertPage = nullptr;
+  QObject *m_picturesPage = nullptr;
+  QObject *m_documentsPage = nullptr;
+  QObject *m_queueFlyout = nullptr;
+
+  QVector<CapturedMessage> m_messages;
+  int m_checkedUpTo = 0;
+  int m_screenshots = 0;
+  QStringList m_screenshotPaths;
+  QStringList m_screenshotFailures;
+};
+
+TestQmlSmoke *TestQmlSmoke::s_instance = nullptr;
+static QtMessageHandler s_previousHandler = nullptr;
+
+void TestQmlSmoke::messageHandler(QtMsgType type,
+                                  const QMessageLogContext &ctx,
+                                  const QString &message) {
+  if (s_instance) {
+    s_instance->handleMessage(type, ctx, message);
+  }
+  if (s_previousHandler) {
+    s_previousHandler(type, ctx, message);
+  }
+}
+
+void TestQmlSmoke::handleMessage(QtMsgType type,
+                                 const QMessageLogContext &ctx,
+                                 const QString &message) {
+  if (type == QtDebugMsg || type == QtInfoMsg) return;
+  CapturedMessage captured;
+  captured.type = type;
+  captured.category = ctx.category ? QString::fromLatin1(ctx.category) : QString();
+  captured.file = ctx.file ? QString::fromLatin1(ctx.file) : QString();
+  captured.line = ctx.line;
+  captured.function = ctx.function ? QString::fromLatin1(ctx.function) : QString();
+  captured.message = message;
+  captured.qmlRelated = looksQmlRelated(ctx, message);
+  m_messages.append(captured);
+}
+
+QVector<CapturedMessage> TestQmlSmoke::takeQmlIssues() {
+  QVector<CapturedMessage> issues;
+  for (int i = m_checkedUpTo; i < m_messages.size(); ++i) {
+    if (m_messages.at(i).qmlRelated) issues.append(m_messages.at(i));
+  }
+  return issues;
+}
+
+QString TestQmlSmoke::describe(
+    const QVector<CapturedMessage> &messages) const {
+  QStringList lines;
+  for (const CapturedMessage &m : messages) {
+    QString location = m.file;
+    if (m.line > 0) location += QStringLiteral(":%1").arg(m.line);
+    if (location.isEmpty()) location = QStringLiteral("<no file>");
+    lines << QStringLiteral("[%1] %2:%3 %4")
+                 .arg(msgTypeName(m.type), location, m.function, m.message);
+  }
+  return lines.join(QLatin1Char('\n'));
+}
+
+bool TestQmlSmoke::checkpoint(const QString &label) {
+  const QVector<CapturedMessage> issues = takeQmlIssues();
+  m_checkedUpTo = m_messages.size();
+  if (issues.isEmpty()) return true;
+  qInfo().noquote() << "QML defects after" << label << ":\n"
+                    << describe(issues);
+  return false;
+}
+
+QObject *TestQmlSmoke::findPage(const QString &classNameFragment,
+                                const QString &requiredProperty) const {
+  const auto roots = m_engine.rootObjects();
+  if (roots.isEmpty()) return nullptr;
+  const QList<QObject *> all = roots.first()->findChildren<QObject *>();
+  for (QObject *candidate : all) {
+    const QString className =
+        QString::fromLatin1(candidate->metaObject()->className());
+    if (!className.contains(classNameFragment, Qt::CaseInsensitive)) continue;
+    if (candidate->metaObject()->indexOfProperty(requiredProperty.toLatin1()) < 0)
+      continue;
+    return candidate;
+  }
+  return nullptr;
+}
+
+QObject *TestQmlSmoke::findChildWithProperty(QObject *root,
+                                             const QString &classNameFragment,
+                                             const char *property,
+                                             const QVariant &value) const {
+  if (!root) return nullptr;
+  const QList<QObject *> all = root->findChildren<QObject *>();
+  for (QObject *candidate : all) {
+    const QString className =
+        QString::fromLatin1(candidate->metaObject()->className());
+    if (!className.contains(classNameFragment, Qt::CaseInsensitive)) continue;
+    if (candidate->property(property) == value) return candidate;
+  }
+  return nullptr;
+}
+
+namespace {
+void collectVisualItems(QQuickItem *item, QList<QQuickItem *> *out) {
+  if (!item) return;
+  out->append(item);
+  const QList<QQuickItem *> children = item->childItems();
+  for (QQuickItem *child : children) collectVisualItems(child, out);
+}
+} // namespace
+
+QQuickItem *TestQmlSmoke::findItemWithProperty(QObject *root,
+                                               const QString &classNameFragment,
+                                               const char *property,
+                                               const QVariant &value) const {
+  auto *rootItem = qobject_cast<QQuickItem *>(root);
+  if (!rootItem) return nullptr;
+  QList<QQuickItem *> items;
+  collectVisualItems(rootItem, &items);
+  for (QQuickItem *item : items) {
+    const QString className =
+        QString::fromLatin1(item->metaObject()->className());
+    if (!className.contains(classNameFragment, Qt::CaseInsensitive)) continue;
+    if (item->property(property) == value) return item;
+  }
+  return nullptr;
+}
+
+QQuickItem *TestQmlSmoke::bottomMostTextField(QObject *root) const {
+  auto *rootItem = qobject_cast<QQuickItem *>(root);
+  if (!rootItem) return nullptr;
+  QList<QQuickItem *> items;
+  collectVisualItems(rootItem, &items);
+  QQuickItem *best = nullptr;
+  qreal bestY = -1.0;
+  for (QQuickItem *item : items) {
+    const QString className =
+        QString::fromLatin1(item->metaObject()->className());
+    if (!className.contains(QStringLiteral("AppTextField"),
+                            Qt::CaseInsensitive))
+      continue;
+    if (!item->isVisible()) continue;
+    const QPointF center = itemCenterInWindow(item);
+    if (center.y() > bestY) {
+      bestY = center.y();
+      best = item;
+    }
+  }
+  return best;
+}
+
+QPointF TestQmlSmoke::itemCenterInWindow(const QQuickItem *item) const {
+  if (!item) return QPointF();
+  const QPointF scene = item->mapToScene(QPointF(item->width() / 2.0,
+                                                 item->height() / 2.0));
+  return scene + m_window->contentItem()->position();
+}
+
+QStringList TestQmlSmoke::hitChainAt(const QPointF &windowPoint) const {
+  QStringList chain;
+  QQuickItem *item = m_window->contentItem();
+  while (item) {
+    const QString className =
+        QString::fromLatin1(item->metaObject()->className());
+    const QPointF centerScene = item->mapToScene(
+        QPointF(item->width() / 2.0, item->height() / 2.0));
+    chain << QStringLiteral("%1 center=(%2,%3) %4x%5 vis=%6 en=%7 buttons=0x%8")
+                 .arg(className)
+                 .arg(int(centerScene.x()))
+                 .arg(int(centerScene.y()))
+                 .arg(int(item->width()))
+                 .arg(int(item->height()))
+                 .arg(item->isVisible() ? 1 : 0)
+                 .arg(item->isEnabled() ? 1 : 0)
+                 .arg(int(item->acceptedMouseButtons()));
+    const QPointF local = item->mapFromScene(windowPoint);
+    QQuickItem *child = item->childAt(local.x(), local.y());
+    if (!child) break;
+    item = child;
+  }
+  return chain;
+}
+
+QObject *TestQmlSmoke::findComboByLabel(QObject *root,
+                                        const QString &label) const {
+  if (!root) return nullptr;
+  const QList<QObject *> all = root->findChildren<QObject *>();
+  for (QObject *candidate : all) {
+    const QString className =
+        QString::fromLatin1(candidate->metaObject()->className());
+    if (!className.contains(QStringLiteral("AppComboBox"),
+                            Qt::CaseInsensitive))
+      continue;
+    const QVariantList model = candidate->property("model").toList();
+    for (const QVariant &entry : model) {
+      const QVariantMap map = entry.toMap();
+      if (map.value(QStringLiteral("label")).toString() == label) {
+        return candidate;
+      }
+    }
+  }
+  return nullptr;
+}
+
+bool TestQmlSmoke::invokeQmlFunction(QObject *object, const char *function,
+                                     const QVariant &argument) {
+  if (!object) return false;
+  if (argument.isValid()) {
+    return QMetaObject::invokeMethod(object, function, Qt::DirectConnection,
+                                     Q_ARG(QVariant, argument));
+  }
+  return QMetaObject::invokeMethod(object, function, Qt::DirectConnection);
+}
+
+QVariant TestQmlSmoke::readProperty(QObject *object, const char *name) const {
+  if (!object) return QVariant();
+  return object->property(name);
+}
+
+QString TestQmlSmoke::saveWindowScreenshot(QQuickWindow *window,
+                                            const QString &name) {
+  if (!window) return QString();
+  QTest::qWait(60);
+  window->requestUpdate();
+  QTest::qWait(220);
+
+  const QImage image = window->grabWindow();
+  if (image.isNull() || image.width() <= 0 || image.height() <= 0) {
+    m_screenshotFailures << name;
+    return QString();
+  }
+
+  const QString dir =
+      QDir(FFChanTest::sourceDir()).filePath(QStringLiteral(".agents/screenshots"));
+  if (!QDir().mkpath(dir)) {
+    m_screenshotFailures << name + QStringLiteral(" (mkdir failed)");
+    return QString();
+  }
+  const QString path = QDir(dir).filePath(name + QStringLiteral(".png"));
+  if (!image.save(path, "PNG")) {
+    m_screenshotFailures << name + QStringLiteral(" (save failed)");
+    return QString();
+  }
+  ++m_screenshots;
+  m_screenshotPaths << path;
+  return path;
+}
+
+QString TestQmlSmoke::grabScreenshot(const QString &name) {
+  return saveWindowScreenshot(m_window, name);
+}
+
+void TestQmlSmoke::initTestCase() {
+  s_instance = this;
+
+  QVERIFY2(QDir::setCurrent(FFChanTest::sourceDir()),
+           "cannot enter repository root");
+  QVERIFY(m_workDir.isValid());
+  // Keep config.yaml / QSettings side effects out of the repository.
+  QVERIFY2(QDir::setCurrent(m_workDir.path()), "cannot enter temp dir");
+
+  // Keep QSettings (in addition to config.yaml) out of the user's profile.
+  QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                     m_workDir.filePath(QStringLiteral("config")));
+  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                     m_workDir.filePath(QStringLiteral("config")));
+  const QString configPath = m_workDir.filePath(QStringLiteral("config.yaml"));
+  FFChan::initializeSettings(configPath);
+
+  m_translator.setLocale(
+      FFChan::getSetting(QStringLiteral("language"), QStringLiteral("en")));
+  m_themeManager.setColor(QColor(
+      FFChan::getSetting(QStringLiteral("theme/color"), QStringLiteral("#39c5bb"))));
+  m_themeManager.setMode(
+      FFChan::getSetting(QStringLiteral("theme/mode"), QStringLiteral("auto")));
+  m_themeManager.applyTheme();
+
+  s_previousHandler = qInstallMessageHandler(&TestQmlSmoke::messageHandler);
+
+  m_ffmpegService.refreshVersion();
+  if (!m_awesome) {
+    m_awesome = new fa::QtAwesome(qApp);
+    m_awesome->initFontAwesome();
+  }
+  registerContextProperties(m_engine);
+
+  m_engine.load(QUrl(QStringLiteral("qrc:/qml/MainWindow.qml")));
+  if (m_engine.rootObjects().isEmpty()) {
+    qWarning().noquote() << "QML load failed:\n" << describe(m_messages);
+    QFAIL("qrc:/qml/MainWindow.qml produced no root object");
+  }
+
+  m_window = qobject_cast<QQuickWindow *>(m_engine.rootObjects().first());
+  QVERIFY2(m_window, "MainWindow root object is not a QQuickWindow");
+  QVERIFY(QTest::qWaitForWindowExposed(m_window));
+  QTest::qWait(500);
+
+  m_convertPage = findPage(QStringLiteral("ConvertPage"), QStringLiteral("mediaInfo"));
+  m_picturesPage = findPage(QStringLiteral("PicturesPage"), QStringLiteral("formatModel"));
+  m_documentsPage = findPage(QStringLiteral("DocumentsPage"), QStringLiteral("previewText"));
+  m_queueFlyout = findPage(QStringLiteral("QueueFlyout"), QStringLiteral("expandedLogIds"));
+
+  QVERIFY2(m_convertPage, "ConvertPage root object not found in QML tree");
+  QVERIFY2(m_picturesPage, "PicturesPage root object not found in QML tree");
+  QVERIFY2(m_documentsPage, "DocumentsPage root object not found in QML tree");
+
+  qInfo().noquote() << "QML smoke context ready; pages:"
+                    << m_convertPage->metaObject()->className()
+                    << m_picturesPage->metaObject()->className()
+                    << m_documentsPage->metaObject()->className()
+                    << (m_queueFlyout ? m_queueFlyout->metaObject()->className()
+                                      : "<QueueFlyout missing>");
+}
+
+void TestQmlSmoke::registerContextProperties(QQmlApplicationEngine &engine) {
+  QQmlContext *context = engine.rootContext();
+  context->setContextProperty(
+      "appVersion",
+      QStringLiteral("v%1.%2")
+          .arg(FFCHAN_VERSION_MAJOR)
+          .arg(FFCHAN_VERSION_MINOR));
+  context->setContextProperty("i18n", &m_translator);
+  context->setContextProperty("sysfetch", &m_sysfetch);
+  context->setContextProperty("settings", &m_settingsBridge);
+  context->setContextProperty("theme", &m_themeManager);
+  context->setContextProperty("ffmpeg", &m_ffmpegService);
+  context->setContextProperty("imageService", &m_imageService);
+  context->setContextProperty("docService", &m_docService);
+  context->setContextProperty("taskQueue", &m_taskQueue);
+
+  engine.addImageProvider("imgpreview",
+                          new ImagePreviewProvider(&m_imageService));
+  engine.addImageProvider("fa", new QtAwesomeQuickImageProvider(m_awesome));
+
+  QObject::connect(
+      &m_settingsBridge, &SettingsBridge::settingChanged, &engine,
+      [this](const QString &key, const QVariant &value) {
+        if (key == QStringLiteral("language")) {
+          m_translator.setLocale(value.toString());
+        } else if (key == QStringLiteral("theme/color")) {
+          m_themeManager.setColor(QColor(value.toString()));
+        } else if (key == QStringLiteral("theme/mode")) {
+          m_themeManager.setMode(value.toString());
+        } else if (key == QStringLiteral("ffmpeg-path")) {
+          m_ffmpegService.refreshVersion();
+        }
+      });
+}
+
+void TestQmlSmoke::mainWindow_loadsWithoutQmlErrors() {
+  QCOMPARE(m_window->property("currentTab").toInt(), 0);
+  QCOMPARE(m_window->property("width").toInt(), 1180);
+  QCOMPARE(m_window->property("height").toInt(), 730);
+  QVERIFY(m_window->isVisible());
+  QVERIFY2(checkpoint(QStringLiteral("MainWindow initial load")),
+           "QML warnings/errors were emitted while loading the main window");
+  QVERIFY2(!grabScreenshot(QStringLiteral("smoke-00-home-initial")).isEmpty(),
+           "QQuickWindow::grabWindow() failed for the initial home screenshot");
+}
+
+void TestQmlSmoke::tabs_allFiveNavigate() {
+  static const QStringList names{QStringLiteral("home"), QStringLiteral("convert"),
+                                 QStringLiteral("pictures"),
+                                 QStringLiteral("documents"),
+                                 QStringLiteral("settings")};
+  for (int tab = 0; tab < names.size(); ++tab) {
+    QVERIFY2(m_window->setProperty("currentTab", tab), "cannot set currentTab");
+    QTest::qWait(650); // entrance animation is 460 ms
+    QCOMPARE(m_window->property("currentTab").toInt(), tab);
+    grabScreenshot(QStringLiteral("smoke-01-tab%1-%2").arg(tab).arg(names.at(tab)));
+    QVERIFY2(checkpoint(QStringLiteral("navigating to tab %1 (%2)")
+                            .arg(tab)
+                            .arg(names.at(tab))),
+             qPrintable(QStringLiteral("QML defects while showing tab %1").arg(tab)));
+  }
+}
+
+void TestQmlSmoke::convertPage_loadsMediaFixture() {
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
+
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(500);
+
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", fixture),
+           "ConvertPage.requestLoadInputFile is not invokable");
+
+  QTRY_VERIFY_WITH_TIMEOUT(
+      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(),
+      15000);
+
+  const QVariantMap mediaInfo = readProperty(m_convertPage, "mediaInfo").toMap();
+  QCOMPARE(mediaInfo.value("valid").toBool(), true);
+  QCOMPARE(mediaInfo.value("hasVideo").toBool(), true);
+  QCOMPARE(mediaInfo.value("hasAudio").toBool(), true);
+  QCOMPARE(mediaInfo.value("videoCodec").toString(), QStringLiteral("h264"));
+  QCOMPARE(mediaInfo.value("audioCodec").toString(), QStringLiteral("aac"));
+  QCOMPARE(mediaInfo.value("width").toInt(), 640);
+  QCOMPARE(mediaInfo.value("height").toInt(), 360);
+  QCOMPARE(mediaInfo.value("displayWidth").toInt(), 640);
+  QCOMPARE(mediaInfo.value("displayHeight").toInt(), 360);
+  QVERIFY2(mediaInfo.value("duration").toDouble() > 3.0 &&
+               mediaInfo.value("duration").toDouble() < 5.0,
+           qPrintable(QStringLiteral("unexpected duration %1")
+                          .arg(mediaInfo.value("duration").toDouble())));
+
+  QCOMPARE(readProperty(m_convertPage, "inputPath").toString(), fixture);
+  QCOMPARE(readProperty(m_convertPage, "validationError").toString(), QString());
+
+  // Output suggestion: "<stem>_out.mp4" next to the input file.
+  const QString outputPath = readProperty(m_convertPage, "outputPath").toString();
+  QVERIFY2(!outputPath.isEmpty(), "ConvertPage did not suggest an output path");
+  QVERIFY2(outputPath.endsWith(QStringLiteral(".mp4")),
+           qPrintable("unexpected output suggestion: " + outputPath));
+  QVERIFY2(outputPath.contains(QStringLiteral("_out")),
+           qPrintable("missing _out suffix: " + outputPath));
+
+  // Codec list must have been synchronized for the mp4 container.
+  QVariant currentContainer;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentContainer",
+                                    Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, currentContainer)));
+  QCOMPARE(currentContainer.toString(), QStringLiteral("mp4"));
+  QVariant selectedVideoCodec;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedVideoCodecId",
+                                    Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, selectedVideoCodec)));
+  QCOMPARE(selectedVideoCodec.toString(), QStringLiteral("libx264"));
+  QVariant selectedAudioCodec;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedAudioCodecId",
+                                    Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, selectedAudioCodec)));
+  QCOMPARE(selectedAudioCodec.toString(), QStringLiteral("aac"));
+  const QVariantList codecOptions =
+      readProperty(m_convertPage, "videoCodecOptions").toList();
+  QVERIFY2(!codecOptions.isEmpty(), "video codec option list is empty");
+  QVERIFY2(readProperty(m_convertPage, "audioCodecOptions").toList().size() > 0,
+           "audio codec option list is empty");
+
+  // Building arguments must not enqueue/run an actual transcode.
+  QVariant currentArgs;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
+                                    Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, currentArgs)));
+  const QVariantList args = currentArgs.toList();
+  QVERIFY2(args.size() > 4, "currentArgs() returned too few arguments");
+  QVERIFY(args.contains(QVariant(fixture)));
+  QCOMPARE(readProperty(&m_taskQueue, "activeCount").toInt(), 0);
+  QCOMPARE(readProperty(&m_taskQueue, "running").toBool(), false);
+
+  // Give MediaPlayer a moment to try to decode a frame; multimedia warnings
+  // are environment issues and are not counted as QML defects.
+  QTest::qWait(1200);
+  grabScreenshot(QStringLiteral("smoke-02-convert-media-loaded"));
+  QVERIFY2(checkpoint(QStringLiteral("ConvertPage media probe")),
+           "QML warnings/errors after loading the media fixture");
+}
+
+void TestQmlSmoke::picturesPage_loadsImageFixture() {
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_image.png"));
+  QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
+
+  QVERIFY(m_window->setProperty("currentTab", 2));
+  QTest::qWait(500);
+  QVERIFY2(invokeQmlFunction(m_picturesPage, "requestLoadInputFile", fixture),
+           "PicturesPage.requestLoadInputFile is not invokable");
+
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_imageService, "sourceWidth").toInt() > 0,
+                           15000);
+  QCOMPARE(readProperty(m_picturesPage, "inputPath").toString(), fixture);
+  QVERIFY2(readProperty(&m_imageService, "lastSuccess").toBool(),
+           qPrintable("ImageService reported failure: " +
+                      readProperty(&m_imageService, "lastMessage").toString()));
+  QVERIFY2(readProperty(m_picturesPage, "outputPath").toString().size() > 0,
+           "PicturesPage did not suggest an output path");
+  QCOMPARE(readProperty(&m_imageService, "isAnimated").toBool(), false);
+
+  QTest::qWait(700);
+  grabScreenshot(QStringLiteral("smoke-03-pictures-image-loaded"));
+  QVERIFY2(checkpoint(QStringLiteral("PicturesPage image load")),
+           "QML warnings/errors after loading the image fixture");
+}
+
+void TestQmlSmoke::documentsPage_loadsMarkdownFixture() {
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample.md"));
+  QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
+
+  QVERIFY(m_window->setProperty("currentTab", 3));
+  QTest::qWait(500);
+  QVERIFY2(invokeQmlFunction(m_documentsPage, "loadInputFile", fixture),
+           "DocumentsPage.loadInputFile is not invokable");
+
+  QTRY_VERIFY_WITH_TIMEOUT(
+      readProperty(m_documentsPage, "inputPath").toString() == fixture, 10000);
+  QCOMPARE(readProperty(m_documentsPage, "inputPath").toString(), fixture);
+  QVERIFY2(readProperty(m_documentsPage, "outputPath").toString().size() > 0,
+           "DocumentsPage did not suggest an output path");
+  QVERIFY2(readProperty(m_documentsPage, "targetFormats").toList().size() > 0,
+           "DocumentsPage targetFormats is empty");
+  QVERIFY2(readProperty(m_documentsPage, "previewText")
+               .toString()
+               .contains(QStringLiteral("FFChan Test Document")),
+           "DocumentsPage preview did not read the Markdown content");
+
+  QTest::qWait(400);
+  grabScreenshot(QStringLiteral("smoke-04-documents-loaded"));
+  QVERIFY2(checkpoint(QStringLiteral("DocumentsPage markdown load")),
+           "QML warnings/errors after loading the markdown fixture");
+}
+
+void TestQmlSmoke::themeAndLanguage_switchWithoutQmlErrors() {
+  QVERIFY(m_window->setProperty("currentTab", 4));
+  QTest::qWait(500);
+
+  for (const QString &mode : {QStringLiteral("dark"), QStringLiteral("light"),
+                              QStringLiteral("auto")}) {
+    m_settingsBridge.set(QStringLiteral("theme/mode"), mode);
+    QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_themeManager, "mode").toString(),
+                              mode, 3000);
+    QTest::qWait(350);
+    QVERIFY2(checkpoint(QStringLiteral("theme mode %1").arg(mode)),
+             qPrintable(QStringLiteral("QML defects after switching theme to %1")
+                            .arg(mode)));
+    if (mode == QStringLiteral("dark")) {
+      grabScreenshot(QStringLiteral("smoke-05-settings-dark"));
+    }
+  }
+
+  m_settingsBridge.set(QStringLiteral("theme/color"), QStringLiteral("#5c6bc0"));
+  QTRY_COMPARE_WITH_TIMEOUT(
+      readProperty(&m_themeManager, "color").toString(), QStringLiteral("#5c6bc0"),
+      3000);
+
+  for (const QString &locale : {QStringLiteral("zh_CN"), QStringLiteral("en")}) {
+    m_settingsBridge.set(QStringLiteral("language"), locale);
+    QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_translator, "locale").toString(),
+                              locale, 3000);
+    QTest::qWait(350);
+    QVERIFY2(checkpoint(QStringLiteral("locale %1").arg(locale)),
+             qPrintable(QStringLiteral("QML defects after switching language to %1")
+                            .arg(locale)));
+  }
+  QVERIFY2(!grabScreenshot(QStringLiteral("smoke-06-settings-after-switch"))
+                .isEmpty(),
+           "settings screenshot could not be captured");
+}
+
+void TestQmlSmoke::queueFlyout_opens() {
+  QVERIFY2(m_queueFlyout, "QueueFlyout object not found");
+  QVERIFY2(invokeQmlFunction(m_queueFlyout, "open"),
+           "QueueFlyout.open() is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_queueFlyout, "opened").toBool(), 3000);
+  QTest::qWait(400);
+  grabScreenshot(QStringLiteral("smoke-07-queue-flyout-open"));
+  QVERIFY2(checkpoint(QStringLiteral("opening the queue flyout")),
+           "QML warnings/errors while opening the queue flyout");
+  QVERIFY(invokeQmlFunction(m_queueFlyout, "close"));
+  QTRY_VERIFY_WITH_TIMEOUT(!readProperty(m_queueFlyout, "opened").toBool(), 3000);
+  QVERIFY2(checkpoint(QStringLiteral("closing the queue flyout")),
+           "QML warnings/errors while closing the queue flyout");
+}
+
+
+void TestQmlSmoke::documentsPage_rightPanelClicksAndHitTest() {
+  QVERIFY(m_window->setProperty("currentTab", 3));
+  QTest::qWait(900);
+
+  const QVariantList formats =
+      readProperty(m_documentsPage, "targetFormats").toList();
+  QVERIFY2(formats.size() >= 3, "DocumentsPage targetFormats is empty");
+
+  int pngIndex = -1;
+  for (int i = 0; i < formats.size(); ++i) {
+    if (formats.at(i).toString().compare(QStringLiteral("png"),
+                                        Qt::CaseInsensitive) == 0) {
+      pngIndex = i;
+      break;
+    }
+  }
+  QVERIFY2(pngIndex >= 0, "PNG target format is not offered");
+
+  QQuickItem *pngButton = findItemWithProperty(
+      m_documentsPage, QStringLiteral("PillButton"), "text",
+      QStringLiteral("PNG"));
+  if (!pngButton) {
+    QStringList candidates;
+    for (QObject *candidate : m_documentsPage->findChildren<QObject *>()) {
+      const QString className =
+          QString::fromLatin1(candidate->metaObject()->className());
+      if (className.contains(QStringLiteral("PillButton"),
+                             Qt::CaseInsensitive)) {
+        candidates << QStringLiteral("%1 text=%2 visible=%3")
+                          .arg(className,
+                               candidate->property("text").toString(),
+                               candidate->property("visible").toBool()
+                                   ? QStringLiteral("1")
+                                   : QStringLiteral("0"));
+      }
+    }
+    qInfo().noquote() << "DocumentsPage PillButtons:" << candidates.join(QStringLiteral(" | "));
+  }
+  QVERIFY2(pngButton, "could not locate the PNG PillButton");
+  const QPointF pngPoint = itemCenterInWindow(pngButton);
+  const QStringList buttonChain = hitChainAt(pngPoint);
+  qInfo().noquote() << "DocumentsPage target-format hit chain at"
+                    << pngPoint << ":" << buttonChain.join(QStringLiteral(" > "));
+
+  // childAt() reports the topmost *visual* item, which is the full-window
+  // DropArea. Only a real press tells us which item grabs the mouse and can
+  // therefore reveal an input-blocking overlay.
+  QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier,
+                    pngPoint.toPoint());
+  QQuickItem *grabber = m_window->mouseGrabberItem();
+  const QString grabberClass =
+      grabber ? QString::fromLatin1(grabber->metaObject()->className())
+              : QStringLiteral("<none>");
+  qInfo().noquote() << "DocumentsPage target-format press grabber:"
+                    << grabberClass;
+  QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier,
+                      pngPoint.toPoint());
+  QTest::qWait(500);
+  QVERIFY2(grabber,
+           qPrintable(QStringLiteral("no mouse grabber for the target-format "
+                                     "button; hit chain: ") +
+                      buttonChain.join(QStringLiteral(" > "))));
+  QVERIFY2(!grabberClass.contains(QStringLiteral("DropArea")),
+           qPrintable(QStringLiteral("global DropArea grabbed the click instead "
+                                     "of the target-format button; hit chain: ") +
+                      buttonChain.join(QStringLiteral(" > "))));
+  QVERIFY2(grabberClass.contains(QStringLiteral("MouseArea")),
+           qPrintable(QStringLiteral("unexpected mouse grabber for the "
+                                     "target-format button: ") + grabberClass));
+
+  const int previousIndex =
+      readProperty(m_documentsPage, "targetIndex").toInt();
+  QCOMPARE(readProperty(m_documentsPage, "targetIndex").toInt(), pngIndex);
+  QVERIFY2(readProperty(m_documentsPage, "outputPath")
+               .toString()
+               .endsWith(QStringLiteral(".png"), Qt::CaseInsensitive),
+           qPrintable(QStringLiteral("output suggestion did not follow the PNG "
+                                     "target: ") +
+                      readProperty(m_documentsPage, "outputPath").toString()));
+
+  QQuickItem *outputField = bottomMostTextField(m_documentsPage);
+  QVERIFY2(outputField, "could not locate the DocumentsPage output path field");
+  const QPointF fieldPoint = itemCenterInWindow(outputField);
+  const QStringList fieldChain = hitChainAt(fieldPoint);
+  qInfo().noquote() << "DocumentsPage output-field hit chain at"
+                    << fieldPoint << ":" << fieldChain.join(QStringLiteral(" > "));
+
+  QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier,
+                    fieldPoint.toPoint());
+  QQuickItem *fieldGrabber = m_window->mouseGrabberItem();
+  const QString fieldGrabberClass =
+      fieldGrabber ? QString::fromLatin1(fieldGrabber->metaObject()->className())
+                   : QStringLiteral("<none>");
+  qInfo().noquote() << "DocumentsPage output-field press grabber:"
+                    << fieldGrabberClass;
+  QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier,
+                      fieldPoint.toPoint());
+  QTest::qWait(250);
+  QVERIFY2(fieldGrabber,
+           qPrintable(QStringLiteral("no mouse grabber for the output path "
+                                     "field; hit chain: ") +
+                      fieldChain.join(QStringLiteral(" > "))));
+  QVERIFY2(fieldGrabberClass.contains(QStringLiteral("TextInput")) ||
+               fieldGrabberClass.contains(QStringLiteral("TextField")) ||
+               fieldGrabberClass.contains(QStringLiteral("TextEdit")),
+           qPrintable(QStringLiteral("unexpected mouse grabber for the output "
+                                     "path field: ") + fieldGrabberClass));
+  QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
+  for (const QChar ch : QStringLiteral("_ui_probe")) {
+    QTest::keyClick(m_window, ch.toLatin1());
+  }
+  QTest::qWait(400);
+  QCOMPARE(readProperty(m_documentsPage, "outputPath").toString(),
+           QStringLiteral("_ui_probe"));
+
+  grabScreenshot(QStringLiteral("smoke-08-documents-right-panel-clicks"));
+  QVERIFY2(checkpoint(QStringLiteral("DocumentsPage right-panel mouse hits")),
+           "QML warnings/errors while clicking the DocumentsPage right panel");
+
+  m_documentsPage->setProperty("targetIndex", previousIndex);
+  QVERIFY(invokeQmlFunction(m_documentsPage, "updateOutputSuggestion"));
+}
+
+void TestQmlSmoke::extremeParameters_doNotCrash() {
+  QVERIFY(m_convertPage);
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(800);
+
+  // Empty output path: argument construction must bail out without producing
+  // a bogus command line.
+  m_convertPage->setProperty("outputPath", QString());
+  QVariant args;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
+                                    Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, args)));
+  QVERIFY2(args.toList().isEmpty(),
+           "empty outputPath should not produce ffmpeg arguments");
+
+  // Extreme trim range.
+  m_convertPage->setProperty("startSec", -3600.0);
+  m_convertPage->setProperty("endSec", 1.0e12);
+  QVariant duration;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "effectiveDuration",
+                                    Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, duration)));
+  QVERIFY(duration.toDouble() > 0.0);
+  m_convertPage->setProperty("startSec", 0.0);
+  m_convertPage->setProperty("endSec", 0.0);
+
+  // Custom resolution extremes (0 / negative / absurdly large).
+  if (QObject *resCombo = findComboByLabel(m_convertPage,
+                                           QStringLiteral("自定义尺寸"))) {
+    const int last = resCombo->property("model").toList().size() - 1;
+    QVERIFY(last >= 0);
+    resCombo->setProperty("currentIndex", last);
+    const auto fields = m_convertPage->findChildren<QObject *>();
+    for (QObject *candidate : fields) {
+      if (!QString::fromLatin1(candidate->metaObject()->className())
+               .contains(QStringLiteral("AppTextField")))
+        continue;
+      const QString placeholder = candidate->property("placeholderText").toString();
+      if (placeholder == QStringLiteral("宽"))
+        candidate->setProperty("text", QStringLiteral("-999"));
+      else if (placeholder == QStringLiteral("高"))
+        candidate->setProperty("text", QStringLiteral("999999"));
+    }
+    QVariant size;
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "resolvedTargetSize",
+                                      Qt::DirectConnection,
+                                      Q_RETURN_ARG(QVariant, size)));
+    QVERIFY(size.toMap().contains(QStringLiteral("w")));
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "updateOutputSuggestion",
+                                      Qt::DirectConnection));
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
+                                      Qt::DirectConnection,
+                                      Q_RETURN_ARG(QVariant, args)));
+    QVERIFY2(!args.toList().isEmpty(),
+             "custom extreme size should still build arguments without crashing");
+    resCombo->setProperty("currentIndex", 0);
+  }
+
+  // Invalid / absurd custom frame rate.
+  if (QObject *fpsCombo = findComboByLabel(m_convertPage,
+                                           QStringLiteral("自定义帧率"))) {
+    const int last = fpsCombo->property("model").toList().size() - 1;
+    QVERIFY(last >= 0);
+    fpsCombo->setProperty("currentIndex", last);
+    for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
+      if (!QString::fromLatin1(candidate->metaObject()->className())
+               .contains(QStringLiteral("AppTextField")))
+        continue;
+      if (candidate->property("placeholderText").toString() ==
+          QStringLiteral("23.976 / 29.97 / 60")) {
+        for (const QString &bad :
+             {QStringLiteral("abc"), QStringLiteral("-1e9"),
+              QStringLiteral("1e12"), QString()}) {
+          candidate->setProperty("text", bad);
+          QVariant fps;
+          QVERIFY(QMetaObject::invokeMethod(m_convertPage, "resolvedFps",
+                                            Qt::DirectConnection,
+                                            Q_RETURN_ARG(QVariant, fps)));
+          QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
+                                            Qt::DirectConnection,
+                                            Q_RETURN_ARG(QVariant, args)));
+        }
+        candidate->setProperty("text", QStringLiteral("29.97"));
+      }
+    }
+    fpsCombo->setProperty("currentIndex", 0);
+  }
+
+  // Out-of-bounds crop values.
+  for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
+    if (!QString::fromLatin1(candidate->metaObject()->className())
+             .contains(QStringLiteral("AppTextField")))
+      continue;
+    const QString placeholder = candidate->property("placeholderText").toString();
+    if (placeholder == QStringLiteral("宽 0=不裁剪") ||
+        placeholder == QStringLiteral("高 0=不裁剪"))
+      candidate->setProperty("text", QStringLiteral("999999"));
+    else if (placeholder == QStringLiteral("X") ||
+             placeholder == QStringLiteral("Y"))
+      candidate->setProperty("text", QStringLiteral("-123"));
+  }
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
+                                    Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, args)));
+  QVERIFY2(!args.toList().isEmpty(),
+           "out-of-bounds crop should not crash argument construction");
+  for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
+    if (!QString::fromLatin1(candidate->metaObject()->className())
+             .contains(QStringLiteral("AppTextField")))
+      continue;
+    const QString placeholder = candidate->property("placeholderText").toString();
+    if (placeholder == QStringLiteral("宽 0=不裁剪") ||
+        placeholder == QStringLiteral("高 0=不裁剪") ||
+        placeholder == QStringLiteral("X") ||
+        placeholder == QStringLiteral("Y"))
+      candidate->setProperty("text", QStringLiteral("0"));
+  }
+
+  // Every studio mode must tolerate rapid switching.
+  for (int mode = 0; mode < 3; ++mode) {
+    m_convertPage->setProperty("studioMode", mode);
+    QTest::qWait(120);
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "updateOutputSuggestion",
+                                      Qt::DirectConnection));
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
+                                      Qt::DirectConnection,
+                                      Q_RETURN_ARG(QVariant, args)));
+  }
+  m_convertPage->setProperty("studioMode", 0);
+
+  // Extreme crop / zoom values on the picture workbench.
+  QVERIFY(m_window->setProperty("currentTab", 2));
+  QTest::qWait(500);
+  m_picturesPage->setProperty("cropEnabled", true);
+  m_picturesPage->setProperty("cropX", -2.0);
+  m_picturesPage->setProperty("cropY", 3.0);
+  m_picturesPage->setProperty("cropW", 0.0);
+  m_picturesPage->setProperty("cropH", -1.0);
+  m_picturesPage->setProperty("zoomScale", 0.0);
+  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "buildOptions",
+                                    Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, args)));
+  QVERIFY(!args.toMap().isEmpty());
+  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "resetViewToFit",
+                                    Qt::DirectConnection));
+  m_picturesPage->setProperty("zoomScale", 1.0e9);
+  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "resetViewToFit",
+                                    Qt::DirectConnection));
+  m_picturesPage->setProperty("cropX", 0.0);
+  m_picturesPage->setProperty("cropY", 0.0);
+  m_picturesPage->setProperty("cropW", 1.0);
+  m_picturesPage->setProperty("cropH", 1.0);
+  m_picturesPage->setProperty("cropEnabled", false);
+  m_picturesPage->setProperty("zoomScale", 1.0);
+
+  // Cycle every document target format and its output suggestion.
+  QVERIFY(m_window->setProperty("currentTab", 3));
+  QTest::qWait(500);
+  const QVariantList formats =
+      readProperty(m_documentsPage, "targetFormats").toList();
+  for (int i = 0; i < formats.size(); ++i) {
+    const QString ext = formats.at(i).toString();
+    m_documentsPage->setProperty("targetIndex", i);
+    QVERIFY(QMetaObject::invokeMethod(m_documentsPage, "updateOutputSuggestion",
+                                      Qt::DirectConnection));
+    const QString out = readProperty(m_documentsPage, "outputPath").toString();
+    QVERIFY2(out.endsWith(QLatin1Char('.') + ext, Qt::CaseInsensitive),
+             qPrintable(QStringLiteral("bad suggestion for %1: %2").arg(ext, out)));
+  }
+  m_documentsPage->setProperty("targetIndex", 0);
+  QVERIFY(QMetaObject::invokeMethod(m_documentsPage, "updateOutputSuggestion",
+                                    Qt::DirectConnection));
+
+  // Rapid navigation + queue flyout toggling + theme flipping.
+  for (int i = 0; i < 10; ++i) {
+    QVERIFY(m_window->setProperty("currentTab", i % 5));
+    QTest::qWait(30);
+  }
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(400);
+  QVERIFY(m_queueFlyout);
+  for (int i = 0; i < 5; ++i) {
+    QVERIFY(invokeQmlFunction(m_queueFlyout, "open"));
+    QTest::qWait(50);
+    QVERIFY(invokeQmlFunction(m_queueFlyout, "close"));
+    QTest::qWait(50);
+  }
+  for (int i = 0; i < 4; ++i) {
+    m_settingsBridge.set(QStringLiteral("theme/mode"),
+                         i % 2 == 0 ? QStringLiteral("dark")
+                                    : QStringLiteral("light"));
+    QTest::qWait(80);
+  }
+  m_settingsBridge.set(QStringLiteral("theme/mode"), QStringLiteral("auto"));
+  QTest::qWait(300);
+
+  QVERIFY(m_window->isVisible());
+  QVERIFY(!m_engine.rootObjects().isEmpty());
+  grabScreenshot(QStringLiteral("smoke-09-extreme-parameters"));
+  QVERIFY2(checkpoint(QStringLiteral("extreme parameter interaction")),
+           "QML warnings/errors during extreme parameter interaction");
+}
+
+void TestQmlSmoke::wizard_fiveStepFlow() {
+  QQmlApplicationEngine wizardEngine;
+  registerContextProperties(wizardEngine);
+  wizardEngine.load(QUrl(QStringLiteral("qrc:/qml/Wizard.qml")));
+  QVERIFY2(!wizardEngine.rootObjects().isEmpty(),
+           "qrc:/qml/Wizard.qml produced no root object");
+  QObject *wizard = wizardEngine.rootObjects().first();
+  auto *wizardWindow = qobject_cast<QQuickWindow *>(wizard);
+  QVERIFY(wizardWindow);
+  QVERIFY(QTest::qWaitForWindowExposed(wizardWindow));
+  QTest::qWait(500);
+
+  QCOMPARE(wizard->property("lastStep").toInt(), 4);
+  QCOMPARE(wizard->property("step").toInt(), 0);
+  QVERIFY2(checkpoint(QStringLiteral("Wizard initial load")),
+           "QML warnings/errors while loading Wizard.qml");
+
+  for (int step = 0; step <= 4; ++step) {
+    QVERIFY2(wizard->setProperty("step", step), "cannot advance the wizard");
+    QTest::qWait(320);
+    QCOMPARE(wizard->property("step").toInt(), step);
+    saveWindowScreenshot(wizardWindow,
+                         QStringLiteral("smoke-10-wizard-step%1").arg(step));
+    QVERIFY2(checkpoint(QStringLiteral("Wizard step %1").arg(step)),
+             qPrintable(QStringLiteral("QML warnings/errors at wizard step %1")
+                            .arg(step)));
+  }
+
+  // Finishing must create MainWindow and keep a strong reference (AGENTS.md:
+  // the wizard must not let the created window be garbage collected).
+  QVERIFY2(invokeQmlFunction(wizard, "finishWizard"),
+           "Wizard.finishWizard() is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(wizard->property("mainWin").value<QObject *>() != nullptr,
+                           8000);
+  QObject *createdMainWindow = wizard->property("mainWin").value<QObject *>();
+  QVERIFY(createdMainWindow);
+  auto *createdWindow = qobject_cast<QQuickWindow *>(createdMainWindow);
+  QVERIFY2(createdWindow, "wizard did not create a QQuickWindow as MainWindow");
+  QTRY_VERIFY_WITH_TIMEOUT(createdWindow->isVisible(), 4000);
+  saveWindowScreenshot(createdWindow,
+                       QStringLiteral("smoke-10-wizard-finished-mainwindow"));
+  QVERIFY2(checkpoint(QStringLiteral("Wizard finish -> MainWindow")),
+           "QML warnings/errors while the wizard handed over to MainWindow");
+
+  createdWindow->close();
+  wizardWindow->close();
+  QTest::qWait(200);
+}
+
+void TestQmlSmoke::cleanupTestCase() {
+  qInfo().noquote() << QStringLiteral("Screenshots captured: %1/%2")
+                           .arg(m_screenshots)
+                           .arg(m_screenshots + m_screenshotFailures.size());
+  for (const QString &path : m_screenshotPaths) {
+    qInfo().noquote() << "  screenshot:" << path;
+  }
+  for (const QString &failure : m_screenshotFailures) {
+    qWarning().noquote() << "  screenshot FAILED:" << failure;
+  }
+
+  QVERIFY2(m_screenshots >= 9,
+           qPrintable(QStringLiteral("only %1 screenshots were captured")
+                          .arg(m_screenshots)));
+
+  // Report any QML defect that no checkpoint consumed (e.g. emitted during
+  // teardown still counts).
+  QVERIFY2(checkpoint(QStringLiteral("test teardown")),
+           "QML warnings/errors emitted after the last checkpoint");
+
+  s_instance = nullptr;
+  qInstallMessageHandler(s_previousHandler);
+  s_previousHandler = nullptr;
+}
+
+int main(int argc, char *argv[]) {
+  // The interactive shell may export QT_QPA_PLATFORM=wayland; force the
+  // offscreen software stack unless the caller picked something explicit.
+  const QByteArray platform = qgetenv("QT_QPA_PLATFORM");
+  if (platform.isEmpty() || platform == "wayland") {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+  }
+  if (qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND")) {
+    qputenv("QT_QUICK_BACKEND", "software");
+  }
+
+  QQuickStyle::setStyle(QStringLiteral("Basic"));
+  QApplication app(argc, argv);
+  QCoreApplication::setApplicationName(QStringLiteral("FFChan"));
+  QCoreApplication::setOrganizationName(QStringLiteral("FFChan"));
+
+  TestQmlSmoke test;
+  return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_qml_smoke.moc"

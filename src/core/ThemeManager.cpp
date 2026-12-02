@@ -127,11 +127,8 @@ bool ThemeManager::detectSystemDark() const {
       if (scheme == Qt::ColorScheme::Dark) return true;
       if (scheme == Qt::ColorScheme::Light) return false;
     }
-    const QColor bg = QGuiApplication::palette().color(QPalette::Window);
-    if (bg.isValid()) {
-      return bg.lightnessF() < 0.5;
-    }
   }
+  // colorScheme unknown (no portal / platform theme): DE-specific fallbacks, then palette heuristic
   return Sysfetch().getSystemThemeMode() == QStringLiteral("dark");
 }
 
@@ -162,7 +159,7 @@ void ThemeManager::applyPalette(bool dark) const {
   const QColor mid = dark ? QColor("#3A3E4F") : QColor("#CFD5E2");
   const QColor light = dark ? QColor("#454A5E") : QColor("#FFFFFF");
   const QColor darkShade = dark ? QColor("#101115") : QColor("#BFC6D6");
-  const QColor accent = m_color.isValid() ? m_color : QColor("#39c5bb");
+  const QColor accent = m_color.isValid() ? m_color : QColor("#f5b1c3");
   const QColor onAccent = onAccentColor();
 
   for (QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {

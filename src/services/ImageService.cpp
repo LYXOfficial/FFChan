@@ -12,6 +12,7 @@
 #include <QPainterPath>
 #include <QProcess>
 #include <QQueue>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTextStream>
@@ -75,6 +76,9 @@ QStringList ImageService::availableFormats() const {
 
 bool ImageService::loadImage(const QString &filePath) {
   if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
+    m_lastSuccess = false;
+    m_lastMessage = QStringLiteral("图片文件不存在");
+    emit statusChanged();
     return false;
   }
 
@@ -86,12 +90,20 @@ bool ImageService::loadImage(const QString &filePath) {
     return false;
   }
 
+  const bool wasAnimPlaying = m_animPlaying;
+  const bool hadAnimFrames = !m_animFrames.isEmpty();
   m_animTimer.stop();
+  m_animPlaying = false;
   m_animFrames.clear();
   m_animPreviewFrames.clear();
   m_animDelaysMs.clear();
   m_animIndex = 0;
   m_lastPreviewOpts.clear();
+
+  // Raise Qt's default 256 MiB allocation limit so large valid images (e.g. 12000x12000) decode natively
+  if (QImageReader::allocationLimit() > 0 && QImageReader::allocationLimit() < 1024) {
+    QImageReader::setAllocationLimit(1024);
+  }
 
   // Read single or multi-frame animated GIF / WebP via QImageReader
   QImage img;
@@ -137,6 +149,11 @@ bool ImageService::loadImage(const QString &filePath) {
   if (img.isNull()) {
     m_lastSuccess = false;
     m_lastMessage = QStringLiteral("无法解码该图片文件");
+    if (wasAnimPlaying) emit animPlayingChanged();
+    if (hadAnimFrames) {
+      emit sourceChanged();
+      emit currentFrameChanged();
+    }
     emit statusChanged();
     return false;
   }
@@ -216,7 +233,14 @@ void ImageService::setCurrentFrame(int frameIndex) {
 }
 
 void ImageService::setAnimPlaying(bool playing) {
-  if (m_animPreviewFrames.size() <= 1) return;
+  if (m_animPreviewFrames.size() <= 1) {
+    if (m_animPlaying) {
+      m_animTimer.stop();
+      m_animPlaying = false;
+      emit animPlayingChanged();
+    }
+    return;
+  }
   if (m_animPlaying == playing) return;
   m_animPlaying = playing;
   if (m_animPlaying) {
@@ -1142,9 +1166,10 @@ bool ImageService::exportImage(const QVariantMap &opts) {
     const int pngComp = qBound(0, opts.value("pngCompression", 6).toInt(), 9);
     if (pngColorMode != "indexed8") {
       QImageWriter writer(outputPath, "PNG");
-      // QImageWriter quality for PNG: 0 = max compression, 100 = min compression
-      writer.setCompression(pngComp);
-      writer.setQuality(qBound(0, 100 - pngComp * 11, 100));
+      // Qt's PNG handler maps quality 0..100 inversely to zlib level 9..0;
+      // calling setCompression() is unsupported by QPngHandler and suppresses setQuality().
+      const int pngQuality = (pngComp >= 9) ? 0 : qBound(0, 100 - pngComp * 11, 100);
+      writer.setQuality(pngQuality);
       const bool ok = writer.write(processed);
       m_lastSuccess = ok;
       m_lastMessage = ok ? QStringLiteral("图片导出成功") : writer.errorString();
@@ -1199,7 +1224,8 @@ bool ImageService::exportImage(const QVariantMap &opts) {
   } else if (format == "jpg" || format == "jpeg") {
     const QString sub = opts.value("jpgSubsampling", "420").toString();
     const bool progressive = opts.value("jpgProgressive", false).toBool();
-    if (progressive && sub == "420") {
+    const QString jpegtranBin = progressive ? QStandardPaths::findExecutable(QStringLiteral("jpegtran")) : QString();
+    if (progressive && (sub == "420" || jpegtranBin.isEmpty())) {
       QImageWriter writer(outputPath, "JPG");
       writer.setQuality(quality);
       writer.setProgressiveScanWrite(true);
@@ -1213,6 +1239,30 @@ bool ImageService::exportImage(const QVariantMap &opts) {
     const QString pixFmt = (sub == "444") ? QStringLiteral("yuvj444p")
                                           : (sub == "422") ? QStringLiteral("yuvj422p")
                                                            : QStringLiteral("yuvj420p");
+    if (progressive && !jpegtranBin.isEmpty()) {
+      QTemporaryFile tmpJpg(QDir::tempPath() + "/ffchan_jpg_prog_XXXXXX.jpg");
+      if (tmpJpg.open()) {
+        const QString tmpJpgName = tmpJpg.fileName();
+        tmpJpg.close();
+        QProcess encProc;
+        encProc.start(resolvedFFmpegPath(),
+                      QStringList() << "-y" << "-i" << tmpName << "-c:v" << "mjpeg"
+                                    << "-pix_fmt" << pixFmt << "-q:v" << QString::number(qscale)
+                                    << tmpJpgName);
+        if (encProc.waitForFinished(25000) && encProc.exitCode() == 0) {
+          QProcess jtProc;
+          jtProc.start(jpegtranBin,
+                       QStringList() << "-progressive" << "-copy" << "all"
+                                     << "-outfile" << outputPath << tmpJpgName);
+          const bool ok = jtProc.waitForFinished(15000) && jtProc.exitCode() == 0;
+          m_lastSuccess = ok;
+          m_lastMessage = ok ? QStringLiteral("图片导出成功")
+                             : QString::fromUtf8(jtProc.readAllStandardError()).right(240).trimmed();
+          emit statusChanged();
+          return ok;
+        }
+      }
+    }
     args << "-c:v" << "mjpeg" << "-pix_fmt" << pixFmt << "-q:v" << QString::number(qscale);
   } else if (format == "jp2") {
     const bool lossless = opts.value("jp2Lossless", false).toBool();

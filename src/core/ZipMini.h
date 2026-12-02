@@ -24,13 +24,16 @@ public:
     if (n < 22) return false;
 
     auto u16 = [&](int off) -> quint16 {
-      return static_cast<quint8>(raw[off]) | (static_cast<quint16>(static_cast<quint8>(raw[off + 1])) << 8);
+      const unsigned lo = static_cast<quint8>(raw[off]);
+      const unsigned hi = static_cast<quint8>(raw[off + 1]);
+      return static_cast<quint16>(lo | (hi << 8u));
     };
     auto u32 = [&](int off) -> quint32 {
-      return static_cast<quint32>(static_cast<quint8>(raw[off])) |
-             (static_cast<quint32>(static_cast<quint8>(raw[off + 1])) << 8) |
-             (static_cast<quint32>(static_cast<quint8>(raw[off + 2])) << 16) |
-             (static_cast<quint32>(static_cast<quint8>(raw[off + 3])) << 24);
+      const quint32 b0 = static_cast<quint8>(raw[off]);
+      const quint32 b1 = static_cast<quint8>(raw[off + 1]);
+      const quint32 b2 = static_cast<quint8>(raw[off + 2]);
+      const quint32 b3 = static_cast<quint8>(raw[off + 3]);
+      return b0 | (b1 << 8u) | (b2 << 16u) | (b3 << 24u);
     };
 
     // Locate End of Central Directory (0x06054b50)

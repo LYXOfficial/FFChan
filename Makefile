@@ -1,13 +1,22 @@
 # FFChan GNU Makefile (Linux & Windows MSYS2 / Git Bash / MinGW)
 # For native Windows Visual Studio Developer Command Prompt, use: nmake -f Makefile.win
 
-BUILD_DIR  ?= build
-DIST_DIR   ?= dist
-BUILD_TYPE ?= MinSizeRel
-LTO        ?= ON
-OFFLINE    ?= 0
-QT_DIR     ?=
-CMAKE      ?= cmake
+BUILD_DIR       ?= build
+DIST_DIR        ?= dist
+BUILD_TYPE      ?= MinSizeRel
+LTO             ?= ON
+OFFLINE         ?= 0
+QT_DIR          ?=
+CMAKE           ?= cmake
+TEST_BUILD_DIR  ?= build-tests
+CTEST_ARGS      ?= --output-on-failure
+PYTHON          ?= python3
+
+# Reuse the already-fetched QtAwesome checkout so test builds work offline too.
+QTAWESOME_SRC := $(firstword $(wildcard $(BUILD_DIR)/_deps/qtawesome-src))
+ifneq ($(QTAWESOME_SRC),)
+  TEST_QTAWESOME_ARG := -DFETCHCONTENT_SOURCE_DIR_QTAWESOME=$(QTAWESOME_SRC)
+endif
 
 ifeq ($(OS),Windows_NT)
   IS_WINDOWS := 1
@@ -38,7 +47,8 @@ ifeq ($(OFFLINE),1)
   CMAKE_ARGS += -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
 endif
 
-.PHONY: all configure build release debug run package clean distclean help
+.PHONY: all configure build release debug run package clean distclean help \
+        configure-tests test fixtures lint lint-report check
 
 all: build
 
@@ -50,6 +60,11 @@ help:
 	@echo "  make debug        Build with Debug symbols (LTO=OFF)"
 	@echo "  make run          Build and launch FFChan"
 	@echo "  make package      Assemble portable bundle in $(DIST_DIR)/"
+	@echo "  make test         Configure + build + run the unit/GUI/E2E test suite"
+	@echo "  make fixtures     Generate deterministic media fixtures only"
+	@echo "  make lint         Run QML/i18n/qrc/shell/C++ lint (strict)"
+	@echo "  make lint-report  Run lint without failing the shell"
+	@echo "  make check        Run lint and the full test suite"
 	@echo "  make clean        Remove compiled targets (keeps _deps cache)"
 	@echo "  make distclean    Remove $(BUILD_DIR)/ and $(DIST_DIR)/ completely"
 	@echo ""
@@ -59,6 +74,8 @@ help:
 	@echo "  OFFLINE=1                             Skip FetchContent git updates"
 	@echo "  QT_DIR=/path/to/Qt/6.x/gcc_64         Custom Qt6 prefix path"
 	@echo "  JOBS=N                                Parallel build jobs (default: $(JOBS))"
+	@echo "  TEST_BUILD_DIR=build-tests            Test build directory"
+	@echo "  CTEST_ARGS='-j4 --output-on-failure'  Extra ctest arguments"
 
 configure:
 	$(CMAKE) $(CMAKE_ARGS)
@@ -105,8 +122,32 @@ else
 	  echo "Packaged: $(DIST_DIR)/FFChan-linux-$$ARCH.tar.gz"
 endif
 
+configure-tests:
+	$(CMAKE) -B $(TEST_BUILD_DIR) -G Ninja \
+	  -DCMAKE_BUILD_TYPE=Debug \
+	  -DFFCHAN_BUILD_TESTS=ON \
+	  -DFFCHAN_ENABLE_LTO=OFF \
+	  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+	  -DFETCHCONTENT_UPDATES_DISCONNECTED=ON \
+	  $(TEST_QTAWESOME_ARG)
+
+test: configure-tests
+	$(CMAKE) --build $(TEST_BUILD_DIR) --parallel $(JOBS)
+	ctest --test-dir $(TEST_BUILD_DIR) $(CTEST_ARGS)
+
+fixtures: configure-tests
+	@bash tests/fixtures/generate_fixtures.sh "$(abspath $(TEST_BUILD_DIR))/test-fixtures"
+
+lint: configure-tests
+	$(PYTHON) tools/lint/run_lint.py --all --jobs $(JOBS)
+
+lint-report: configure-tests
+	$(PYTHON) tools/lint/run_lint.py --all --no-strict --jobs $(JOBS)
+
+check: lint test
+
 clean:
 	@if [ -d "$(BUILD_DIR)" ]; then $(CMAKE) --build $(BUILD_DIR) --target clean; fi
 
 distclean:
-	rm -rf $(BUILD_DIR) $(DIST_DIR)
+	rm -rf $(BUILD_DIR) $(DIST_DIR) $(TEST_BUILD_DIR) build-lint

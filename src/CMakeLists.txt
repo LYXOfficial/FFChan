@@ -1,5 +1,4 @@
-set(SOURCES
-  main.cpp
+set(FFCHAN_CORE_SOURCES
   app/Loader.cpp
   app/Loader.h
   app/Settings.cpp
@@ -25,13 +24,71 @@ set(SOURCES
   services/ImageService.h
 )
 
+# Reusable static library with every application component except main().
+# The executable and every test binary link against this so tested code is
+# byte-for-byte the code that ships.
+add_library(ffchan_core STATIC ${FFCHAN_CORE_SOURCES})
+
+target_include_directories(ffchan_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+target_link_libraries(ffchan_core PUBLIC
+  Qt6::Quick
+  Qt6::QuickControls2
+  Qt6::Qml
+  Qt6::Widgets
+  Qt6::Multimedia
+  ZLIB::ZLIB
+)
+
+if(TARGET Qt6::Pdf)
+  target_link_libraries(ffchan_core PUBLIC Qt6::Pdf)
+  target_compile_definitions(ffchan_core PUBLIC FFCHAN_HAS_QT_PDF=1)
+endif()
+
+if(TARGET QtAwesome::QtAwesome)
+  target_link_libraries(ffchan_core PUBLIC QtAwesome::QtAwesome)
+elseif(TARGET QtAwesome)
+  target_link_libraries(ffchan_core PUBLIC QtAwesome)
+endif()
+
+if(TARGET yaml-cpp::yaml-cpp)
+  target_link_libraries(ffchan_core PUBLIC yaml-cpp::yaml-cpp)
+elseif(TARGET yaml-cpp)
+  target_link_libraries(ffchan_core PUBLIC yaml-cpp)
+endif()
+
+if(WIN32)
+  target_link_libraries(ffchan_core PUBLIC dxgi)
+endif()
+
+target_compile_definitions(ffchan_core PUBLIC
+  FFCHAN_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+  FFCHAN_VERSION_MINOR=${PROJECT_VERSION_MINOR})
+
+if(FFCHAN_STRICT_WARNINGS AND NOT MSVC)
+  target_compile_options(ffchan_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# Size & Performance Optimizations for Release / MinSizeRel builds
+if(MSVC)
+  target_compile_options(ffchan_core PRIVATE
+    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/Gy /Gw /DNDEBUG>
+  )
+else()
+  target_compile_options(ffchan_core PRIVATE
+    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-ffunction-sections -fdata-sections -fvisibility=hidden -DNDEBUG>
+  )
+endif()
+
+set(FFCHAN_EXE_SOURCES main.cpp)
+
 if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/icon.ico")
   message(STATUS "Embedding Windows application icon from icon.ico")
-  list(APPEND SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/icon.rc")
+  list(APPEND FFCHAN_EXE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/icon.rc")
 endif()
 
 qt_add_executable(FFChan
-  ${SOURCES}
+  ${FFCHAN_EXE_SOURCES}
   qml.qrc
 )
 
@@ -47,50 +104,17 @@ set_target_properties(FFChan PROPERTIES
   MACOSX_BUNDLE TRUE
 )
 
-target_include_directories(FFChan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(FFChan PRIVATE ffchan_core)
 
-target_link_libraries(FFChan PRIVATE
-  Qt6::Quick
-  Qt6::QuickControls2
-  Qt6::Qml
-  Qt6::Widgets
-  Qt6::Multimedia
-  ZLIB::ZLIB
-)
-
-if(TARGET Qt6::Pdf)
-  target_link_libraries(FFChan PRIVATE Qt6::Pdf)
-  target_compile_definitions(FFChan PRIVATE FFCHAN_HAS_QT_PDF=1)
+if(FFCHAN_STRICT_WARNINGS AND NOT MSVC)
+  target_compile_options(FFChan PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-if(TARGET QtAwesome::QtAwesome)
-  target_link_libraries(FFChan PRIVATE QtAwesome::QtAwesome)
-elseif(TARGET QtAwesome)
-  target_link_libraries(FFChan PRIVATE QtAwesome)
-endif()
-
-if(TARGET yaml-cpp::yaml-cpp)
-  target_link_libraries(FFChan PRIVATE yaml-cpp::yaml-cpp)
-elseif(TARGET yaml-cpp)
-  target_link_libraries(FFChan PRIVATE yaml-cpp)
-endif()
-
-if(WIN32)
-  target_link_libraries(FFChan PRIVATE dxgi)
-endif()
-
-# Size & Performance Optimizations for Release / MinSizeRel builds
 if(MSVC)
-  target_compile_options(FFChan PRIVATE
-    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/Gy /Gw /DNDEBUG>
-  )
   target_link_options(FFChan PRIVATE
     $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/OPT:REF /OPT:ICF /INCREMENTAL:NO>
   )
 else()
-  target_compile_options(FFChan PRIVATE
-    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-ffunction-sections -fdata-sections -fvisibility=hidden -DNDEBUG>
-  )
   target_link_options(FFChan PRIVATE
     $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-Wl,--gc-sections -Wl,--as-needed -s>
   )
@@ -101,11 +125,9 @@ if(FFCHAN_ENABLE_LTO)
   include(CheckIPOSupported)
   check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
   if(ipo_supported)
+    set_property(TARGET ffchan_core PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+    set_property(TARGET ffchan_core PROPERTY INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
     set_property(TARGET FFChan PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
     set_property(TARGET FFChan PROPERTY INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE)
   endif()
 endif()
-
-target_compile_definitions(FFChan PRIVATE
-  FFCHAN_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
-  FFCHAN_VERSION_MINOR=${PROJECT_VERSION_MINOR})

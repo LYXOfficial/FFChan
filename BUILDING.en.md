@@ -78,6 +78,25 @@ cmake --build build --parallel
 ./build/src/FFChan
 ```
 
+### 4. Tests and lint
+
+Requires `ffmpeg`/`ffprobe`, `python3`, `qmllint` and `clang-tidy` on `PATH`
+(on Debian/Ubuntu: `ffmpeg clang-tidy qt6-declarative-dev`).
+
+```bash
+make test          # configure/build build-tests/ and run unit + gui + e2e
+make fixtures      # regenerate deterministic fixtures (lavfi, local only)
+make lint          # strict lint (QML / i18n / qrc / shell / C++ warnings + clang-tidy)
+make lint-report   # report known baseline findings without failing
+make check         # lint + test
+```
+
+- Test targets are auto-discovered by `tests/CMakeLists.txt`; `build-tests/` is
+  independent from the main `build/` tree (`TEST_BUILD_DIR` overrides it).
+- `tests/e2e/*.sh` runs on Linux only; on Windows use `nmake -f Makefile.win test`
+  for unit tests (`-LE e2e`).
+- Offline builds reuse `build/_deps/qtawesome-src`.
+
 ---
 
 ## Windows (x64 / ARM64)

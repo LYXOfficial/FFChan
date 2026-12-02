@@ -129,9 +129,13 @@ RowLayout {
                 }
             }
 
-            // Text / CSV / Markdown / JSON / YAML Live Content Preview
+            // Markdown Rendered Preview (inherits application default sans-serif font chain)
             ScrollView {
-                visible: docsPage.inputPath.length > 0 && docsPage.previewText.length > 0
+                readonly property bool isMarkdown: {
+                    const ext = sysfetch.fileExtension(docsPage.inputPath)
+                    return ext === "md" || ext === "markdown"
+                }
+                visible: docsPage.inputPath.length > 0 && docsPage.previewText.length > 0 && isMarkdown
                 anchors.fill: parent
                 anchors.margins: 16
                 anchors.bottomMargin: 64
@@ -139,11 +143,44 @@ RowLayout {
 
                 TextArea {
                     readOnly: true
-                    text: docsPage.previewText
+                    selectByMouse: true
+                    textFormat: TextEdit.MarkdownText
+                    text: visible ? docsPage.previewText : ""
+                    color: theme.textColor
+                    font.pixelSize: 14
+                    wrapMode: TextEdit.Wrap
+                    padding: 16
+                    background: Rectangle {
+                        radius: 10
+                        color: theme.surfaceColor
+                        border.width: 1
+                        border.color: theme.borderColor
+                    }
+                }
+            }
+
+            // Plain Text / CSV / JSON / YAML Live Content Preview
+            ScrollView {
+                readonly property bool isMarkdown: {
+                    const ext = sysfetch.fileExtension(docsPage.inputPath)
+                    return ext === "md" || ext === "markdown"
+                }
+                visible: docsPage.inputPath.length > 0 && docsPage.previewText.length > 0 && !isMarkdown
+                anchors.fill: parent
+                anchors.margins: 16
+                anchors.bottomMargin: 64
+                clip: true
+
+                TextArea {
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    text: visible ? docsPage.previewText : ""
                     color: theme.textColor
                     font.family: "monospace"
                     font.pixelSize: 12
                     wrapMode: TextEdit.Wrap
+                    padding: 12
                     background: Rectangle {
                         radius: 10
                         color: theme.surfaceColor

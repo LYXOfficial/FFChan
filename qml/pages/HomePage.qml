@@ -189,6 +189,7 @@ Item {
                     PillButton { iconName: "bolt"; text: (i18n.locale, i18n.tr("preset.remux")); onClicked: homePage.openMedia("", "remux") }
                     PillButton { iconName: "music"; text: (i18n.locale, i18n.tr("preset.audio")); onClicked: homePage.openMedia("", "audio_mp3") }
                     PillButton { iconName: "camera"; text: (i18n.locale, i18n.tr("preset.extractFrame")); onClicked: homePage.openMedia("", "extract_frame") }
+                    PillButton { iconName: "video"; text: (i18n.locale, i18n.tr("preset.gifToVideo")); onClicked: homePage.openMedia("", "gif_to_video") }
                     PillButton { iconName: "image"; text: (i18n.locale, i18n.tr("preset.webp")); onClicked: homePage.openImage("", "webp") }
                     PillButton { iconName: "icons"; text: (i18n.locale, i18n.tr("preset.ico")); onClicked: homePage.openImage("", "ico") }
                     PillButton { iconName: "file-alt"; text: (i18n.locale, i18n.tr("preset.docs")); onClicked: homePage.openDocument("") }

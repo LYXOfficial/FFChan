@@ -36,6 +36,7 @@ public:
   Q_INVOKABLE QString fileExtension(const QString &path) const;
   Q_INVOKABLE QString joinPath(const QString &dir, const QString &file) const;
   Q_INVOKABLE bool pathExists(const QString &path) const;
+  Q_INVOKABLE bool deleteFile(const QString &path) const;
 
   // Open exported file or highlight it in native OS file manager
   Q_INVOKABLE bool openInDefaultApp(const QString &path) const;

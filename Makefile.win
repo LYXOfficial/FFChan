@@ -4,14 +4,15 @@
 #   nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
 #   nmake -f Makefile.win package
 
-BUILD_DIR  = build
-DIST_DIR   = dist
-BUILD_TYPE = MinSizeRel
-LTO        = ON
-OFFLINE    = 0
-QT_DIR     =
-CMAKE      = cmake
-BIN        = $(BUILD_DIR)\src\FFChan.exe
+BUILD_DIR      = build
+DIST_DIR       = dist
+BUILD_TYPE     = MinSizeRel
+LTO            = ON
+OFFLINE        = 0
+QT_DIR         =
+CMAKE          = cmake
+TEST_BUILD_DIR = build-tests
+BIN            = $(BUILD_DIR)\src\FFChan.exe
 
 CMAKE_FLAGS = -B $(BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) -DFFCHAN_ENABLE_LTO=$(LTO)
 
@@ -33,6 +34,8 @@ help:
 	@echo   nmake -f Makefile.win debug        Build Debug configuration (LTO=OFF)
 	@echo   nmake -f Makefile.win run          Build and run FFChan.exe
 	@echo   nmake -f Makefile.win package      Deploy portable bundle via windeployqt
+	@echo   nmake -f Makefile.win test         Build and run the Qt Test suite
+	@echo   nmake -f Makefile.win lint         Run the lint suite (Python 3 required)
 	@echo   nmake -f Makefile.win clean        Clean compiled outputs
 	@echo   nmake -f Makefile.win distclean    Remove build\ and dist\ directories
 	@echo.
@@ -65,8 +68,19 @@ package: build
 	@for %%D in (FluentWinUI3 Imagine Material Universal Fusion Windows macOS) do @if exist "$(DIST_DIR)\FFChan-Windows\qml\QtQuick\Controls\%%D" rmdir /S /Q "$(DIST_DIR)\FFChan-Windows\qml\QtQuick\Controls\%%D"
 	@echo Portable package ready at $(DIST_DIR)\FFChan-Windows
 
+configure-tests:
+	$(CMAKE) -B $(TEST_BUILD_DIR) -G Ninja -DCMAKE_BUILD_TYPE=Debug -DFFCHAN_BUILD_TESTS=ON -DFFCHAN_ENABLE_LTO=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+test: configure-tests
+	$(CMAKE) --build $(TEST_BUILD_DIR) --parallel
+	@rem Media/GUI fixtures are Linux-only for now; run the platform-independent core tests.
+	ctest --test-dir $(TEST_BUILD_DIR) --output-on-failure -R tst_core_utils
+
+lint:
+	python tools/lint/run_lint.py --all
+
 clean:
-	@if exist "$(BUILD_DIR)" $(CMAKE) --build $(BUILD_DIR) --target clean
+	@if exist "$(BUILD_DIR)" $(CMAKE) --build "$(BUILD_DIR)" --target clean
 
 distclean:
 	@if exist "$(BUILD_DIR)" rmdir /S /Q "$(BUILD_DIR)"

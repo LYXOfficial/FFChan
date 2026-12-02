@@ -8,6 +8,7 @@ RowLayout {
     spacing: 0
 
     property var confirmDialog: null
+    signal convertToVideo(string path)
 
     // 6 clean tabs: 0=Format/Scale/ICO, 1=Crop, 2=Rotate/Corner, 3=Matting, 4=Filters, 5=Color
     property int inspectorTab: 0
@@ -1152,6 +1153,15 @@ RowLayout {
                                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                                 text: (i18n.locale, i18n.tr("pictures.staticFrameHint")) + " #" + (imageService.currentFrame + 1)
                                 color: theme.mutedTextColor; font.pixelSize: 11
+                            }
+
+                            PillButton {
+                                visible: sysfetch.fileExtension(picturesPage.inputPath) === "gif"
+                                Layout.fillWidth: true
+                                iconName: "video"
+                                text: (i18n.locale, i18n.tr("pictures.convertToVideo"))
+                                verticalPadding: 5
+                                onClicked: picturesPage.convertToVideo(picturesPage.inputPath)
                             }
                         }
 

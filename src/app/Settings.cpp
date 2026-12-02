@@ -12,8 +12,7 @@ namespace FFChan {
 bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   // Set sensible defaults from the system if not already present
   if (!qsettings.contains("theme/color")) {
-    QColor c = Sysfetch().getSystemThemeColor();
-    qsettings.setValue("theme/color", c.name());
+    qsettings.setValue("theme/color", Sysfetch().getSystemThemeColor().name());
   }
   if (!qsettings.contains("theme/mode")) {
     qsettings.setValue("theme/mode", "auto");
@@ -22,7 +21,7 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
     qsettings.setValue("ffmpeg-path", QString());
   }
   if (!qsettings.contains("language")) {
-    qsettings.setValue("language", Sysfetch().getSystemLanguage());
+    qsettings.setValue("language", QStringLiteral("zh_CN"));
   }
 
   try {
@@ -56,6 +55,10 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
       QString lang =
           QString::fromStdString(config["language"].as<std::string>());
       qsettings.setValue("language", lang);
+    }
+    if (config["history"] && config["history"]["enabled"]) {
+      qsettings.setValue("history/enabled",
+                         QString::fromStdString(config["history"]["enabled"].as<std::string>()));
     }
     if (config["ffmpeg"]) {
       YAML::Node ff = config["ffmpeg"];
@@ -102,6 +105,12 @@ bool SettingsManager::saveYaml(const QString &path,
           << qsettings.value("language").toString().toStdString();
     }
 
+    out << YAML::Key << "history";
+    out << YAML::BeginMap;
+    out << YAML::Key << "enabled" << YAML::Value
+        << qsettings.value("history/enabled", "false").toString().toStdString();
+    out << YAML::EndMap;
+
     out << YAML::Key << "ffmpeg";
     out << YAML::BeginMap;
     out << YAML::Key << "hwaccel" << YAML::Value
@@ -140,8 +149,7 @@ void initializeSettings(const QString &configPath) {
 
   // Populate defaults from system
   if (!g_settings->contains("theme/color")) {
-    QColor c = sysfetch->getSystemThemeColor();
-    g_settings->setValue("theme/color", c.name());
+    g_settings->setValue("theme/color", sysfetch->getSystemThemeColor().name());
   }
   if (!g_settings->contains("theme/mode")) {
     g_settings->setValue("theme/mode", "auto");
@@ -151,7 +159,7 @@ void initializeSettings(const QString &configPath) {
     g_settings->setValue("ffmpeg-path", found.isEmpty() ? QString() : found.first());
   }
   if (!g_settings->contains("language")) {
-    g_settings->setValue("language", sysfetch->getSystemLanguage());
+    g_settings->setValue("language", QStringLiteral("zh_CN"));
   }
 
   SettingsManager mgr;

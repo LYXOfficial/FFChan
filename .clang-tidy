@@ -1,0 +1,26 @@
+---
+# FFChan C++ static analysis profile.
+#
+# Correctness-oriented checks only: the goal is to catch real defects
+# (use-after-free, narrowing, suspicious logic, accidental copies) without
+# drowning the codebase in style churn. Run via `make lint-cpp`.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-reserved-identifier,
+  -bugprone-unchecked-optional-access,
+  -bugprone-unsafe-functions,
+  -performance-enum-size,
+  -performance-unnecessary-value-param,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+WarningsAsErrors: ''
+HeaderFilterRegex: '.*src/.*'
+FormatStyle: none
+SystemHeaders: false
+...

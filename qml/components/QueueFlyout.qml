@@ -8,6 +8,7 @@ Popup {
 
     // Persist expanded log task IDs OUTSIDE Repeater so live progress ticks never collapse open logs!
     property var expandedLogIds: ({})
+    property var confirmDialog: null
 
     function isLogExpanded(taskId) {
         return expandedLogIds[taskId] === true
@@ -22,7 +23,7 @@ Popup {
     width: 420
     implicitHeight: Math.min(520, contentCol.implicitHeight + 28)
     padding: 14
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     enter: Transition {
         ParallelAnimation {
@@ -222,6 +223,33 @@ Popup {
                                     iconName: "folder-open"
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: sysfetch.revealInFileManager(modelData.outputPath)
+                                }
+
+                                // Retry interrupted / cancelled / failed task
+                                PillButton {
+                                    visible: modelData.status === "cancelled" || modelData.status === "failed"
+                                    iconName: "redo"
+                                    text: (i18n.locale, i18n.tr("queue.rerun"))
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: taskQueue.rerunTask(modelData.id)
+                                }
+
+                                // Delete output file (with confirmation)
+                                PillButton {
+                                    visible: modelData.status === "completed" && sysfetch.pathExists(modelData.outputPath)
+                                    iconName: "trash"
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: {
+                                        const tid = modelData.id
+                                        const path = modelData.outputPath
+                                        flyout.confirmDialog.ask(
+                                            (i18n.locale, i18n.tr("queue.deleteTitle")),
+                                            (i18n.locale, i18n.tr("queue.deleteBody")) + "\n" + path,
+                                            (i18n.locale, i18n.tr("common.delete")),
+                                            function() {
+                                                if (sysfetch.deleteFile(path)) taskQueue.removeTask(tid)
+                                            })
+                                    }
                                 }
 
                                 // Remove finished item

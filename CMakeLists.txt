@@ -13,10 +13,22 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
 option(FFCHAN_ENABLE_LTO "Enable Link-Time Optimization (IPO/LTO) in Release/MinSizeRel builds" ON)
+option(FFCHAN_BUILD_TESTS "Build the FFChan unit / integration test suite" OFF)
+option(FFCHAN_STRICT_WARNINGS "Compile with -Wall -Wextra -Wpedantic (GCC/Clang)" OFF)
+
+if(NOT CMAKE_EXPORT_COMPILE_COMMANDS)
+  set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Export compile_commands.json for clang-tidy" FORCE)
+endif()
 
 # Silence Qt6 QML policy noise and disable unnecessary QML tooling overhead
 find_package(Qt6 COMPONENTS Quick QuickControls2 Widgets Qml Multimedia ShaderTools REQUIRED)
 find_package(Qt6 COMPONENTS Pdf QUIET)
+find_package(Qt6 COMPONENTS Test QUIET)
+
+find_program(FFMPEG_EXECUTABLE NAMES ffmpeg)
+if(NOT FFMPEG_EXECUTABLE)
+  set(FFMPEG_EXECUTABLE "ffmpeg")
+endif()
 
 include(FetchContent)
 
@@ -63,3 +75,11 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(QtAwesome)
 
 add_subdirectory(src)
+
+if(FFCHAN_BUILD_TESTS)
+  if(NOT TARGET Qt6::Test)
+    message(FATAL_ERROR "FFCHAN_BUILD_TESTS=ON requires the Qt6 Test module (install qt6-base-dev / Qt Test).")
+  endif()
+  enable_testing()
+  add_subdirectory(tests)
+endif()

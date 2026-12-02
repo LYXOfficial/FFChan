@@ -70,7 +70,7 @@ private:
   bool resolveEffectiveDark() const;
   void applyPalette(bool dark) const;
 
-  QColor m_color = QColor("#39c5bb");
+  QColor m_color = QColor("#f5b1c3");
   QString m_mode = QStringLiteral("auto");
   bool m_dark = false;
   bool m_systemDark = false;

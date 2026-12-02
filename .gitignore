@@ -1,4 +1,11 @@
 build
+build-tests
+build-lint
 dist
 config.yaml
 src/output
+tests/fixtures/media
+*.core
+core.*
+__pycache__/
+*.pyc
