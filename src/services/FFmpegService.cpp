@@ -673,22 +673,19 @@ QVariantMap FFmpegService::probeMedia(const QString &filePath) const {
 
 QStringList FFmpegService::availableContainers() const {
   QStringList list = {
-      // Mainstream video
-      QStringLiteral("mp4"),  QStringLiteral("mkv"),  QStringLiteral("webm"),
-      QStringLiteral("mov"),  QStringLiteral("flv"),  QStringLiteral("avi"),
-      // Niche / broadcast / legacy video
-      QStringLiteral("ts"),   QStringLiteral("m4v"),  QStringLiteral("3gp"),
-      QStringLiteral("ogv"),  QStringLiteral("wmv"),  QStringLiteral("asf"),
-      QStringLiteral("mpg"),  QStringLiteral("vob"),  QStringLiteral("mxf"),
+      // Video containers (ordered by everyday popularity: mainstream -> broadcast/niche)
+      QStringLiteral("mp4"),  QStringLiteral("mkv"),  QStringLiteral("mov"),
+      QStringLiteral("webm"), QStringLiteral("avi"),  QStringLiteral("flv"),
+      QStringLiteral("ts"),   QStringLiteral("m4v"),  QStringLiteral("wmv"),
+      QStringLiteral("mpg"),  QStringLiteral("3gp"),  QStringLiteral("ogv"),
+      QStringLiteral("vob"),  QStringLiteral("asf"),  QStringLiteral("mxf"),
       QStringLiteral("f4v"),  QStringLiteral("nut"),
-      // Mainstream audio
+      // Audio containers (ordered by everyday popularity: mainstream -> lossless/niche)
       QStringLiteral("mp3"),  QStringLiteral("m4a"),  QStringLiteral("flac"),
-      QStringLiteral("wav"),  QStringLiteral("ogg"),  QStringLiteral("opus"),
-      QStringLiteral("aac"),
-      // Niche / lossless / telecom audio
-      QStringLiteral("ac3"),  QStringLiteral("aiff"), QStringLiteral("wma"),
-      QStringLiteral("amr"),  QStringLiteral("wv"),   QStringLiteral("mka"),
-      QStringLiteral("caf"),  QStringLiteral("au")};
+      QStringLiteral("wav"),  QStringLiteral("opus"), QStringLiteral("aac"),
+      QStringLiteral("ogg"),  QStringLiteral("ac3"),  QStringLiteral("aiff"),
+      QStringLiteral("wma"),  QStringLiteral("mka"),  QStringLiteral("wv"),
+      QStringLiteral("caf"),  QStringLiteral("amr"),  QStringLiteral("au")};
 
   // Do not advertise output containers we cannot encode. AMR is hidden on
   // distro FFmpeg builds without libopencore_amrnb (e.g. Ubuntu 24.04); APV

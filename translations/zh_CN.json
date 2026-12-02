@@ -354,5 +354,7 @@
   "convert.opusVoip": "语音通话",
   "convert.opusLowDelay": "低延迟",
   "convert.aacProfile": "AAC 规格",
-  "queue.eta": "剩余"
+  "queue.eta": "剩余",
+  "convert.containerVideo": "视频容器",
+  "convert.containerAudio": "音频容器"
 }

@@ -124,6 +124,21 @@ ColumnLayout {
     property bool previewMuted: false
 
     property var containerList: ffmpeg.availableContainers()
+    property string selectedContainer: "mp4"
+    readonly property var videoContainers: {
+        let out = []
+        for (let i = 0; i < containerList.length; i++) {
+            if (!ffmpeg.isAudioOnlyContainer(containerList[i])) out.push(containerList[i])
+        }
+        return out
+    }
+    readonly property var audioContainers: {
+        let out = []
+        for (let i = 0; i < containerList.length; i++) {
+            if (ffmpeg.isAudioOnlyContainer(containerList[i])) out.push(containerList[i])
+        }
+        return out
+    }
     property var videoCodecOptions: []
     property var audioCodecOptions: []
     property var scaleAlgoOptions: ffmpeg.scalingAlgorithms()
@@ -543,7 +558,16 @@ ColumnLayout {
         }
     }
 
-    function currentContainer() { return containerList[containerBox.currentIndex] || "mp4" }
+    function currentContainer() { return selectedContainer || "mp4" }
+    function selectContainer(cont, syncNow) {
+        if (!cont || containerList.indexOf(cont) < 0) return
+        if (selectedContainer !== cont) {
+            selectedContainer = cont
+            if (syncNow !== false) syncCodecsForContainer(false)
+        } else if (syncNow === true) {
+            syncCodecsForContainer(false)
+        }
+    }
     function selectedVideoCodecId() { const o = videoCodecOptions[videoCodecBox.currentIndex]; return o ? o.id : "none" }
     function selectedAudioCodecId() { const o = audioCodecOptions[audioCodecBox.currentIndex]; return o ? o.id : "none" }
     function selectedScaleAlgoId() { const o = scaleAlgoOptions[scaleAlgoBox.currentIndex]; return o ? o.id : "lanczos" }
@@ -780,8 +804,7 @@ ColumnLayout {
 
         if (mediaInfo.valid && !mediaInfo.hasVideo && mediaInfo.hasAudio) {
             if (!ffmpeg.isAudioOnlyContainer(currentContainer())) {
-                const mp3Idx = containerList.indexOf("mp3")
-                if (mp3Idx >= 0) containerBox.currentIndex = mp3Idx
+                selectContainer("mp3", false)
             }
         }
         syncCodecsForContainer(true)
@@ -827,25 +850,25 @@ ColumnLayout {
     function applyPreset(presetId) {
         studioMode = 0
         if (presetId === "mp4_h264") {
-            containerBox.currentIndex = containerList.indexOf("mp4"); syncCodecsForContainer(false)
+            selectContainer("mp4", true)
             videoCodecBox.currentIndex = Math.max(0, findCodecIndex(videoCodecOptions, "libx264"))
             audioCodecBox.currentIndex = Math.max(0, findCodecIndex(audioCodecOptions, "aac"))
             crfSlider.value = 23
         } else if (presetId === "mkv_h265") {
-            containerBox.currentIndex = containerList.indexOf("mkv"); syncCodecsForContainer(false)
+            selectContainer("mkv", true)
             videoCodecBox.currentIndex = Math.max(0, findCodecIndex(videoCodecOptions, "libx265"))
             audioCodecBox.currentIndex = Math.max(0, findCodecIndex(audioCodecOptions, "aac"))
             crfSlider.value = 26
         } else if (presetId === "remux") {
-            containerBox.currentIndex = containerList.indexOf("mkv"); syncCodecsForContainer(false)
+            selectContainer("mkv", true)
             videoCodecBox.currentIndex = Math.max(0, findCodecIndex(videoCodecOptions, "copy"))
             audioCodecBox.currentIndex = Math.max(0, findCodecIndex(audioCodecOptions, "copy"))
         } else if (presetId === "audio_mp3") {
-            containerBox.currentIndex = containerList.indexOf("mp3"); syncCodecsForContainer(false)
+            selectContainer("mp3", true)
         } else if (presetId === "extract_frame" && allowVideoTools) {
             studioMode = 1
         } else if (presetId === "gif_to_video") {
-            containerBox.currentIndex = containerList.indexOf("mp4"); syncCodecsForContainer(false)
+            selectContainer("mp4", true)
             videoCodecBox.currentIndex = Math.max(0, findCodecIndex(videoCodecOptions, "libx264"))
             const noAudioIdx = findCodecIndex(audioCodecOptions, "none")
             if (noAudioIdx >= 0) audioCodecBox.currentIndex = noAudioIdx
@@ -1952,7 +1975,245 @@ ColumnLayout {
                                     Item { Layout.fillWidth: true }
                                     Label { visible: ffmpeg.isAudioOnlyContainer(convertPage.currentContainer()); text: (i18n.locale, i18n.tr("convert.audioOnlyTag")); color: theme.accentTextColor; font.pixelSize: 11 }
                                 }
-                                AppComboBox { id: containerBox; Layout.fillWidth: true; model: convertPage.containerList; onCurrentIndexChanged: convertPage.syncCodecsForContainer(false) }
+                                // Two-Column Container Selector (Video | Audio, ordered by popularity)
+                                Rectangle {
+                                    id: containerTrigger
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 36
+                                    radius: 9
+                                    color: containerPopup.visible
+                                           ? theme.surfaceColor
+                                           : containerTriggerHover.hovered
+                                             ? theme.surfaceHoverColor
+                                             : theme.inputColor
+                                    border.width: containerPopup.visible ? 1.5 : 1
+                                    border.color: containerPopup.visible
+                                                  ? theme.accentTextColor
+                                                  : containerTriggerHover.hovered
+                                                    ? theme.accentBorderColor
+                                                    : theme.borderColor
+
+                                    Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                    HoverHandler { id: containerTriggerHover; cursorShape: Qt.PointingHandCursor }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            if (containerPopup.opened || containerPopup.visible) {
+                                                containerPopup.close()
+                                            } else if (Date.now() - containerPopup.lastHideMs > 250) {
+                                                containerPopup.open()
+                                            }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 14; anchors.rightMargin: 11
+                                        spacing: 8
+
+                                        Label {
+                                            text: convertPage.currentContainer().toUpperCase()
+                                            color: theme.textColor
+                                            font.pixelSize: 13; font.weight: Font.DemiBold
+                                        }
+                                        Label {
+                                            text: ffmpeg.isAudioOnlyContainer(convertPage.currentContainer())
+                                                  ? (i18n.locale, i18n.tr("convert.containerAudio"))
+                                                  : (i18n.locale, i18n.tr("convert.containerVideo"))
+                                            color: theme.mutedTextColor
+                                            font.pixelSize: 11
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        FaIcon {
+                                            name: "chevron-down"
+                                            size: 11
+                                            color: (containerPopup.visible || containerTriggerHover.hovered) ? theme.accentTextColor : theme.mutedTextColor
+                                            rotation: containerPopup.visible ? 180 : 0
+                                            Behavior on rotation { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                                        }
+                                    }
+
+                                    Popup {
+                                        id: containerPopup
+                                        property double lastHideMs: 0
+                                        y: containerTrigger.height + 5
+                                        width: Math.max(containerTrigger.width, 300)
+                                        height: 310
+                                        topMargin: 8; bottomMargin: 8
+                                        padding: 8
+                                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                                        onAboutToHide: lastHideMs = Date.now()
+
+                                        enter: Transition {
+                                            ParallelAnimation {
+                                                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                                                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                                            }
+                                        }
+                                        exit: Transition {
+                                            ParallelAnimation {
+                                                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 110; easing.type: Easing.InCubic }
+                                                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 110; easing.type: Easing.InCubic }
+                                            }
+                                        }
+
+                                        background: Rectangle {
+                                            radius: 12
+                                            color: theme.surfaceColor
+                                            border.width: 1
+                                            border.color: theme.borderColor
+                                        }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            spacing: 8
+
+                                            // Left Column: Video Containers
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; Layout.fillHeight: true
+                                                spacing: 6
+                                                Label {
+                                                    Layout.leftMargin: 6
+                                                    text: (i18n.locale, i18n.tr("convert.containerVideo"))
+                                                    color: theme.mutedTextColor
+                                                    font.pixelSize: 11; font.weight: Font.DemiBold
+                                                }
+                                                ListView {
+                                                    id: videoContList
+                                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                                    clip: true
+                                                    interactive: false
+                                                    boundsBehavior: Flickable.StopAtBounds
+                                                    spacing: 2
+                                                    model: convertPage.videoContainers
+                                                    ScrollBar.vertical: ScrollBar {
+                                                        policy: videoContList.contentHeight > videoContList.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                                        interactive: true
+                                                        width: 6
+                                                    }
+                                                    WheelHandler {
+                                                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                                        onWheel: (event) => {
+                                                            const minY = videoContList.originY
+                                                            const maxY = minY + Math.max(0, videoContList.contentHeight - videoContList.height)
+                                                            if (maxY > minY) {
+                                                                const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y / 120.0) * 64
+                                                                videoContList.contentY = Math.max(minY, Math.min(maxY, videoContList.contentY - delta))
+                                                            }
+                                                            event.accepted = true
+                                                        }
+                                                    }
+                                                    delegate: Rectangle {
+                                                        required property string modelData
+                                                        readonly property bool isSel: convertPage.selectedContainer === modelData
+                                                        width: videoContList.width - 8
+                                                        height: 30; radius: 7
+                                                        color: vDelHover.hovered
+                                                               ? theme.surfaceHoverColor
+                                                               : isSel ? theme.accentSoftColor : "transparent"
+                                                        HoverHandler { id: vDelHover; cursorShape: Qt.PointingHandCursor }
+                                                        MouseArea {
+                                                            anchors.fill: parent
+                                                            onClicked: {
+                                                                convertPage.selectContainer(modelData, true)
+                                                                containerPopup.close()
+                                                            }
+                                                        }
+                                                        Rectangle {
+                                                            visible: parent.isSel
+                                                            width: 3; height: 14; radius: 1.5
+                                                            color: theme.accentTextColor
+                                                            anchors.left: parent.left; anchors.leftMargin: 4
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                        }
+                                                        Label {
+                                                            anchors.fill: parent; anchors.leftMargin: 13; anchors.rightMargin: 8
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            text: parent.modelData.toUpperCase()
+                                                            color: parent.isSel ? theme.accentTextColor : theme.textColor
+                                                            font.pixelSize: 12
+                                                            font.weight: parent.isSel ? Font.DemiBold : Font.Normal
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.borderColor }
+
+                                            // Right Column: Audio Containers
+                                            ColumnLayout {
+                                                Layout.fillWidth: true; Layout.fillHeight: true
+                                                spacing: 6
+                                                Label {
+                                                    Layout.leftMargin: 6
+                                                    text: (i18n.locale, i18n.tr("convert.containerAudio"))
+                                                    color: theme.mutedTextColor
+                                                    font.pixelSize: 11; font.weight: Font.DemiBold
+                                                }
+                                                ListView {
+                                                    id: audioContList
+                                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                                    clip: true
+                                                    interactive: false
+                                                    boundsBehavior: Flickable.StopAtBounds
+                                                    spacing: 2
+                                                    model: convertPage.audioContainers
+                                                    ScrollBar.vertical: ScrollBar {
+                                                        policy: audioContList.contentHeight > audioContList.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                                        interactive: true
+                                                        width: 6
+                                                    }
+                                                    WheelHandler {
+                                                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                                        onWheel: (event) => {
+                                                            const minY = audioContList.originY
+                                                            const maxY = minY + Math.max(0, audioContList.contentHeight - audioContList.height)
+                                                            if (maxY > minY) {
+                                                                const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y / 120.0) * 64
+                                                                audioContList.contentY = Math.max(minY, Math.min(maxY, audioContList.contentY - delta))
+                                                            }
+                                                            event.accepted = true
+                                                        }
+                                                    }
+                                                    delegate: Rectangle {
+                                                        required property string modelData
+                                                        readonly property bool isSel: convertPage.selectedContainer === modelData
+                                                        width: audioContList.width - 8
+                                                        height: 30; radius: 7
+                                                        color: aDelHover.hovered
+                                                               ? theme.surfaceHoverColor
+                                                               : isSel ? theme.accentSoftColor : "transparent"
+                                                        HoverHandler { id: aDelHover; cursorShape: Qt.PointingHandCursor }
+                                                        MouseArea {
+                                                            anchors.fill: parent
+                                                            onClicked: {
+                                                                convertPage.selectContainer(modelData, true)
+                                                                containerPopup.close()
+                                                            }
+                                                        }
+                                                        Rectangle {
+                                                            visible: parent.isSel
+                                                            width: 3; height: 14; radius: 1.5
+                                                            color: theme.accentTextColor
+                                                            anchors.left: parent.left; anchors.leftMargin: 4
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                        }
+                                                        Label {
+                                                            anchors.fill: parent; anchors.leftMargin: 13; anchors.rightMargin: 8
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            text: parent.modelData.toUpperCase()
+                                                            color: parent.isSel ? theme.accentTextColor : theme.textColor
+                                                            font.pixelSize: 12
+                                                            font.weight: parent.isSel ? Font.DemiBold : Font.Normal
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             // --- Sub-tab 0: Video & Hardware Accel ---

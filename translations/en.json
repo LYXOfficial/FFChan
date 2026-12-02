@@ -354,5 +354,7 @@
   "convert.opusVoip": "VoIP",
   "convert.opusLowDelay": "Low Delay",
   "convert.aacProfile": "AAC Profile",
-  "queue.eta": "ETA"
+  "queue.eta": "ETA",
+  "convert.containerVideo": "Video",
+  "convert.containerAudio": "Audio"
 }
