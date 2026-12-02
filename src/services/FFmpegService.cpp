@@ -1,4 +1,5 @@
 #include "services/FFmpegService.h"
+#include "core/AppPaths.h"
 #include "services/AudioPreviewEngine.h"
 #include "app/Settings.h"
 
@@ -91,12 +92,18 @@ QString FFmpegService::bundledFfmpegPath() const {
   const QString ffName = QStringLiteral("ffmpeg");
 #endif
   const QString appDir = QCoreApplication::applicationDirPath();
-  const QStringList dirs{
+  QStringList dirs{
       QDir(appDir).filePath(QStringLiteral("ffmpeg")),
       appDir,
       QDir(appDir).filePath(QStringLiteral("bin")),
       QDir(appDir).filePath(QStringLiteral("ffmpeg/bin")),
   };
+  // Portable extras: an ffmpeg/ folder next to the .AppImage (or the AppImage
+  // itself) lets users swap in their own build without repacking the image.
+  const QString appImageDir = AppPaths::appImageDirectory();
+  if (!appImageDir.isEmpty()) {
+    dirs << QDir(appImageDir).filePath(QStringLiteral("ffmpeg")) << appImageDir;
+  }
   for (const QString &dir : dirs) {
     const QString candidate = QDir(dir).filePath(ffName);
     const QFileInfo fi(candidate);
@@ -763,8 +770,9 @@ QVariantList FFmpegService::compatibleAudioCodecs(const QString &container) cons
     list << makeOption("pcm_s16le", "PCM 16-bit")
          << makeOption("pcm_s24le", "PCM 24-bit");
   } else if (c == "3gp") {
+    // Ubuntu/Debian FFmpeg builds commonly omit libopencore_amr; advertising
+    // the AMR encoder there makes every 3GP/AMR export fail at mux time.
     list << makeOption("aac", "AAC")
-         << makeOption("libopencore_amrnb", "AMR-NB")
          << makeOption("copy", "直接复制 · Copy");
   } else if (c == "flv" || c == "f4v") {
     list << makeOption("aac", "AAC")
