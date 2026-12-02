@@ -59,7 +59,10 @@ if(NOT yaml-cpp_FOUND)
   FetchContent_Declare(
     yaml-cpp
     GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
-    GIT_TAG        0.8.0
+    # 0.8.0 declares cmake_minimum_required(VERSION 3.4); CMake 4.x refuses
+    # to configure it ("Compatibility with CMake < 3.5 has been removed").
+    # 0.9.0 declares 3.5...3.30 and configures cleanly on CMake 4.x.
+    GIT_TAG        yaml-cpp-0.9.0
     GIT_SHALLOW    TRUE
   )
   FetchContent_MakeAvailable(yaml-cpp)
