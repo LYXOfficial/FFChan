@@ -49,13 +49,18 @@ if(NOT ZLIB_FOUND)
   endif()
 endif()
 
-# yaml-cpp: prefer system package, fallback to FetchContent
-find_package(yaml-cpp QUIET)
-if(NOT yaml-cpp_FOUND)
-  set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-  set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-  set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
-  set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+# yaml-cpp: link it statically so the portable Linux tarball does not depend on
+# the build machine's libyaml-cpp soname (Ubuntu ships 0.8, Arch 0.9, etc.).
+# Set -DFFCHAN_BUNDLE_YAMLCPP=OFF to use a system package instead.
+option(FFCHAN_BUNDLE_YAMLCPP "Build and link yaml-cpp statically (portable artifacts)" ON)
+
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+set(YAML_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+
+if(FFCHAN_BUNDLE_YAMLCPP)
   FetchContent_Declare(
     yaml-cpp
     GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
@@ -66,6 +71,17 @@ if(NOT yaml-cpp_FOUND)
     GIT_SHALLOW    TRUE
   )
   FetchContent_MakeAvailable(yaml-cpp)
+else()
+  find_package(yaml-cpp QUIET)
+  if(NOT yaml-cpp_FOUND)
+    FetchContent_Declare(
+      yaml-cpp
+      GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
+      GIT_TAG        yaml-cpp-0.9.0
+      GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(yaml-cpp)
+  endif()
 endif()
 
 # QtAwesome (Font Awesome vector icon provider)
