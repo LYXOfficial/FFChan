@@ -5,6 +5,11 @@ on:
     # Run daily at 18:00 UTC (02:00 UTC+8)
     - cron: '0 18 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Build even if there are no new commits since the last nightly"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,8 +22,51 @@ env:
   QT_VERSION: '6.8.3'
 
 jobs:
+  check-changes:
+    name: Check for new commits
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare HEAD with the last nightly release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.force }}" = "true" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "Forced by workflow_dispatch input."
+            exit 0
+          fi
+
+          last=""
+          last="$(gh api "repos/${{ github.repository }}/releases/tags/nightly" --jq '.updated_at' 2>/dev/null || true)"
+          if [ -n "$last" ] && [ "$last" != "null" ]; then
+            count="$(git rev-list --count --since="$last" HEAD)"
+            echo "Last nightly: $last; commits since: $count"
+          else
+            echo "No previous nightly release; publishing the first one."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$count" -gt 0 ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "No code changes since the last nightly; skipping build."
+          fi
+
   build-windows:
     name: Windows ${{ matrix.label }} (MSVC)
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -146,6 +194,8 @@ jobs:
 
   build-linux:
     name: Linux ${{ matrix.label }} (GCC)
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -220,10 +270,32 @@ jobs:
 
   publish-nightly:
     name: Publish Rolling Nightly Release
-    needs: [build-windows, build-linux]
-    if: always() && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
+    needs: [check-changes, build-windows, build-linux]
+    if: always() && needs.check-changes.outputs.should_build == 'true' && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version and commit message
+        id: meta
+        run: |
+          set -euo pipefail
+          version="$(bash tools/version.sh)"
+          sha="$(git rev-parse HEAD)"
+          short="$(git rev-parse --short=8 HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          {
+            echo "message<<EOF"
+            git log -1 --pretty=format:'%s%n%n%b'
+            echo
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Download all nightly artifacts
         uses: actions/download-artifact@v4
         with:
@@ -234,11 +306,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
-          name: "FFChan Nightly (${{ github.run_number }})"
+          name: "FFChan Nightly ${{ steps.meta.outputs.version }}"
           prerelease: true
           make_latest: false
           body: |
-            Automated nightly build from commit `${{ github.sha }}`.
+            **Version:** `${{ steps.meta.outputs.version }}`
+            **Commit:** [`${{ steps.meta.outputs.short }}`](https://github.com/${{ github.repository }}/commit/${{ steps.meta.outputs.sha }})
+
+            **Commit message:**
+            ```
+            ${{ steps.meta.outputs.message }}
+            ```
+
+            Automated nightly build from `${{ github.ref_name }}` at `${{ github.sha }}`.
 
             - **Windows x64**: `FFChan-nightly-windows-x64.zip`
             - **Windows ARM64**: `FFChan-nightly-windows-arm64.zip`
