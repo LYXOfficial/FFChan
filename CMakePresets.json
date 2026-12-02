@@ -1,6 +1,10 @@
 {
   "version": 3,
-  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
   "configurePresets": [
     {
       "name": "windows-msvc",
@@ -8,7 +12,11 @@
       "description": "Official MSVC x64/ARM64 build. Use a VS Developer Prompt or CI MSVC environment.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-msvc",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_PREFIX_PATH": "$env{QT_DIR}"
@@ -20,7 +28,11 @@
       "description": "No MSVC required. QT_DIR must point at the Qt win64_mingw kit (e.g. C:/Qt/6.8.3/mingw_64).",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-mingw",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_C_COMPILER": "gcc",
@@ -34,7 +46,11 @@
       "description": "No MSVC required. QT_DIR must point at the Qt win64_llvm_mingw kit.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-clang-mingw",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_C_COMPILER": "clang",
@@ -48,13 +64,35 @@
       "description": "Uses the MSVC ABI and the official MSVC Qt kit; requires a VS/MSVC environment.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-clang-cl",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_C_COMPILER": "clang-cl",
         "CMAKE_CXX_COMPILER": "clang-cl",
         "CMAKE_PREFIX_PATH": "$env{QT_DIR}"
       }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-msvc",
+      "configurePreset": "windows-msvc"
+    },
+    {
+      "name": "windows-mingw",
+      "configurePreset": "windows-mingw"
+    },
+    {
+      "name": "windows-clang-mingw",
+      "configurePreset": "windows-clang-mingw"
+    },
+    {
+      "name": "windows-clang-cl",
+      "configurePreset": "windows-clang-cl"
     }
   ]
 }
