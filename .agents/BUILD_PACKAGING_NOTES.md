@@ -49,6 +49,16 @@
 - release 正文明确推荐 `_with_ffmpeg`；无后缀版需系统 PATH 或 `ffmpeg/` 目录；
 - 内置 FFmpeg 解析逻辑仍优先使用 `ffmpeg/`，因此 `_with_ffmpeg` 开箱即用。
 
+## BLD-05（已实现）按 FFmpeg 实际能力过滤编码器 / APV / AMR
+
+- `refreshVersion()` 缓存 `ffmpeg -encoders` 与 `-decoders`；容器 codec 列表经过 `filterAvailableCodecs()`。
+- Ubuntu 24.04 无 `libopencore_amrnb`：3GP AMR 选项隐藏，**AMR 容器整体从输出容器列表隐藏**（不再用 copy 兜底）。
+- APV：
+  - 有 `apv` 解码器才允许 `.apv` 导入；MP4/MKV/MOV 中的 APV 输入经 `probeMedia` 校验；
+  - 只有 `apv_vulkan` 编码器存在且空探测成功，才在 raw `apv` / MP4/MKV/MOV 输出列表中出现；
+  - 命令使用 `-init_hw_device vulkan` + `format=nv12,hwupload` + `-c:v apv_vulkan`。
+- 验证：本地无 Vulkan 时 APV 输出隐藏；fake ffmpeg 探针验证 APV 参数与容器；无 AMR 的 wrapper 验证 AMR 隐藏。
+
 ## 其它 CI 调整
 
 - `7cab5f7`：Linux CI 补装 `poppler-utils`（PDF→TXT）与 `libjpeg-turbo-progs`（4:4:4 渐进 JPEG），保证测试环境与本地一致。

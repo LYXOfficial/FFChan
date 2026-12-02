@@ -180,6 +180,8 @@ private:
   QStringList m_availableHwApis;
   QStringList m_hwEncoders;
   QSet<QString> m_availableEncoders;
+  bool m_apvInputAvailable = false;
+  bool m_apvOutputAvailable = false;
   QStringList m_tempFiles;
   int m_previewSeq = 0;
   QString m_logs;

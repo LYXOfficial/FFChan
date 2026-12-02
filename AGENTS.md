@@ -48,7 +48,7 @@ FFChan/
     ├── main.cpp                  # 程序入口
     ├── app/
     │   ├── Loader.cpp/.h         # QML 引擎初始化与上下文属性注册
-    │   ├── Settings.cpp/.h       # YAML 持久化配置（config.yaml）
+    │   ├── Settings.cpp/.h       # YAML 持久化配置（ffchan_config.yaml）
     │   └── SettingsBridge.cpp/.h # 设置页 QML 桥接（`settings`）
     ├── core/
     │   ├── Sysfetch.cpp/.h       # 文件对话框、系统辅助、路径/URL 工具（`sysfetch`）
@@ -153,6 +153,16 @@ make check         # lint + test
 - Windows nightly 会打包固定版本的 BtbN FFmpeg n8.1.3 GPL shared（`ffmpeg/` 子目录，含 DLL 与许可证）；见 `packaging/FFMPEG_BUNDLE.md`。
 - 内置 FFmpeg 是独立进程，不链接进 MIT 的 FFChan；分发时须遵守 GPL 并提供对应源码。
 
+### 便携配置路径（`AppPaths`）
+- 自身文件统一带 `ffchan_` 前缀：`ffchan_config.yaml`、`ffchan_history.json`；旧版 `config.yaml` / `history.json` 会在首次启动时自动改名迁移。
+- 目录解析顺序（`src/core/AppPaths.cpp`）：`FFCHAN_CONFIG_DIR` 环境变量 → `.AppImage` 所在目录 → 可执行文件目录 → 当前工作目录 → `QStandardPaths::AppConfigLocation`；优先选择已存在配置文件的目录，其次选择第一个可写目录。
+- AppImage 从任意工作目录启动时，配置读写都发生在 `.AppImage` 同目录；解压式便携包则发生在 `FFChan` 可执行文件同目录，因此「当前路径」始终是可预期的。
+
+### 编解码能力过滤（`FFmpegService.cpp`）
+- `refreshVersion()` 缓存 `ffmpeg -encoders` / `-decoders`；UI 的容器 codec 列表必须经过 `filterAvailableCodecs()`，不得提供本机 FFmpeg 未编译的编码器。
+- AMR：缺少 `libopencore_amrnb` 时隐藏 3GP AMR 与 **整个 AMR 输出容器**，不要用 `copy` 伪造可选项。
+- APV：仅当存在 `apv` 解码器时允许 `.apv`/容器内 APV 输入；仅当 `apv_vulkan` 编码器存在且实际探测成功时开放 raw `apv` 与 MP4/MKV/MOV 的 APV 输出；命令需 `-init_hw_device vulkan` + `format=nv12,hwupload`。
+
 ### 硬件加速（`FFmpegService.cpp`）
 - 硬件加速 API 仅在**设置页**（`SettingsPage.qml`）选择，转码页（`ConvertPage.qml`）只保留单一开关并展示实际解析到的硬编器名称。
 - 原生识别本机显卡厂商（Linux 读取 `/sys/class/drm/card*/device/vendor`，Windows 调用 DXGI `CreateDXGIFactory1` 并过滤软件渲染器，macOS 识别 Apple），并对候选硬编器做真实空编码探测（AMF/QSV/NVENC 传 `-pix_fmt nv12`，VA-API 传 `-vaapi_device` + `format=nv12,hwupload`）。不要在纯 AMD 机器上暴露 NVIDIA CUDA / NVENC。
@@ -163,7 +173,7 @@ make check         # lint + test
 - 抠图「标记保留」必须恢复原像素透明度 `origAlpha[idx]`（绝不能把原本透明的区域涂黑）；动图自动禁用抠图；「标记保留 / 标记删除」画笔按钮只在区域抠图选项卡下显示。
 
 ### 首次启动向导（`Wizard.qml`）
-- 仅在工作目录下不存在 `config.yaml` 时由 `Loader.cpp` 加载，共 5 步：欢迎与语言 → 主题（明暗模式 + 主题色）→ FFmpeg 路径 → 硬件加速 → 完成。
+- 仅在可写目录下不存在 `ffchan_config.yaml` 时由 `Loader.cpp` 加载，共 5 步：欢迎与语言 → 主题（明暗模式 + 主题色）→ FFmpeg 路径 → 硬件加速 → 完成。
 - 向导结束后用 `Qt.createComponent(...).createObject(null)` 创建主窗口，**必须**把对象保存在 `mainWin` 属性里，否则会被 QML 垃圾回收导致闪退或主窗口不弹出；不要把主窗口设为向导的子对象（向导关闭时会被一并隐藏）。
 - 没有检测到硬件编码器时，隐藏「硬件加速接口」下拉框，只显示「未检测到可用硬件编码器」；Linux 的 VA-API 设备输入框保留。
 
@@ -173,12 +183,12 @@ make check         # lint + test
 - Linux 取色顺序：`kdeglobals` 的 `AccentColor`（注意 QSettings 中 `[General]` 段的键不带 `General/` 前缀）→ `QPalette::Accent`（排除 Qt 默认蓝）→ GNOME `gsettings accent-color` → `~/.config/gtk-{4,3}.0/gtk.css` 的 `@define-color` → `Colors:Selection/BackgroundNormal` → `Highlight`。
 - Windows 取色顺序：`QPalette::Accent` → `Explorer\Accent\AccentColorMenu`（`0xAABBGGRR`）→ `DWM\ColorizationColor`（`0xAARRGGBB`，仅旧系统）→ `Highlight`。
 - 明暗识别：优先 `QStyleHints::colorScheme()`；未知时依次尝试 GNOME `color-scheme`、`GTK_THEME`、各 DE 的 `gtk-theme` gsettings、`gtk-*/settings.ini`，最后才按窗口背景亮度推断。
-- 已保存的 `theme/color` 不会被系统色覆盖：调试系统色时需删除 `config.yaml` 与 `~/.config/FFChan/`。
+- 已保存的 `theme/color` 不会被系统色覆盖：调试系统色时需删除 `ffchan_config.yaml` 与 `~/.config/FFChan/`。
 - `Settings.cpp` 的 `loadYaml` / `saveYaml` 对键做了白名单，新增设置项必须同时在两处登记。
 
 ### 任务队列：删除、历史与重试（`TaskQueueManager` + `QueueFlyout.qml`）
 - 已完成且输出文件仍存在的任务显示垃圾桶按钮，经 `globalConfirm` 二次确认后，`sysfetch.deleteFile()` 优先移入回收站（`QFile::moveToTrash`），再从列表移除。
-- 历史记录默认关闭（设置页开关，`history/enabled`），单独存为 `history.json`（与 `config.yaml` 同目录，原子写入 `QSaveFile`，任务变化后 400 ms 防抖保存，退出时再存一次）；关闭开关会删除该文件。
+- 历史记录默认关闭（设置页开关，`history/enabled`），单独存为 `ffchan_history.json`（与 `ffchan_config.yaml` 同目录，原子写入 `QSaveFile`，任务变化后 400 ms 防抖保存，退出时再存一次）；关闭开关会删除该文件。
 - 启动时按 `initHistory()` 读回，未完成（排队、运行中、暂停）的任务一律转为 `cancelled`（「已中断」），不自动重跑；历史只保存日志末尾 8 KB。
 - 失败 / 已取消的任务显示「重试」按钮（`rerunTask(id)`），按原参数重新排队，本次运行内的失败任务同样可用。
 

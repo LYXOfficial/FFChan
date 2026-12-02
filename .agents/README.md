@@ -15,6 +15,7 @@
 10. `.agents/TEST_METHODOLOGY.md` — 测试方法论、隔离方案、案例目录、Round-2 结果。
 11. `.agents/MANUAL_ROUND2.md` / `.agents/FEAT_ROUND2.md` — 第二轮人工/自动化独立报告。
 12. `.agents/BUILD_PACKAGING_NOTES.md` — Windows nightly CMake 4 / Linux 便携包 libyaml-cpp 故障与修复记录。
+13. `.agents/IMPLEMENTATION_LOG.md` — 本轮构建、发布、版本、FFmpeg 内置、APV/AMR 能力过滤的实现总览。
 
 ## 重要前提
 
