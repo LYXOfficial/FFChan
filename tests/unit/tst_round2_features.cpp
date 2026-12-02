@@ -450,12 +450,13 @@ void TestRound2Features::initTestCase() {
   QVERIFY2(std::abs(gifInfo.duration() - 1.0) < 0.05,
            qPrintable(QStringLiteral("sample_anim.gif 时长不是 1.0 s: %1").arg(gifInfo.duration())));
 
-  // 101x99 palette GIF (testsrc2 rounds to even, so use a color source + drawbox).
+  // 101x99 palette GIF. `color`/`testsrc2` round to even on FFmpeg 6.1;
+  // nullsrc keeps the odd size and works on both 6.1 and 9.x.
   m_gifOdd = mediaPath(QStringLiteral("odd_101x99.gif"));
   err = generate({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
-                  QStringLiteral("color=c=navy:s=101x99:rate=10:duration=1"),
-                  QStringLiteral("-vf"),
-                  QStringLiteral("drawbox=x=0:y=0:w=51:h=50:color=red:t=fill")},
+                  QStringLiteral("nullsrc=s=101x99:d=1"), QStringLiteral("-vf"),
+                  QStringLiteral("drawbox=x=0:y=0:w=51:h=50:color=red:t=fill,format=rgb24"),
+                  QStringLiteral("-f"), QStringLiteral("gif")},
                  m_gifOdd, QStringLiteral("odd_101x99.gif"));
   QVERIFY2(err.isEmpty(), qPrintable(err));
   const ProbeInfo oddInfo = probeFile(m_gifOdd);
@@ -491,7 +492,8 @@ void TestRound2Features::initTestCase() {
   // 1x1 GIF (degenerate but valid).
   m_gifOne = mediaPath(QStringLiteral("one_1x1.gif"));
   err = generate({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
-                  QStringLiteral("color=c=red:s=1x1:rate=10:duration=1")},
+                  QStringLiteral("nullsrc=s=1x1:d=1"), QStringLiteral("-frames:v"),
+                  QStringLiteral("1"), QStringLiteral("-f"), QStringLiteral("gif")},
                  m_gifOne, QStringLiteral("one_1x1.gif"));
   QVERIFY2(err.isEmpty(), qPrintable(err));
   const ProbeInfo oneInfo = probeFile(m_gifOne);

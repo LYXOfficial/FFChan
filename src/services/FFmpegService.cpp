@@ -1250,10 +1250,10 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
               {"medium", "medium"},      {"slow", "slow"},         {"veryslow", "veryslow"}};
           args << QStringLiteral("-preset") << qsvMap.value(preset, "medium");
         } else if (videoCodec.endsWith("_vaapi")) {
-          static const QMap<QString, QString> vaMap = {
-              {"ultrafast", "7"}, {"veryfast", "6"}, {"fast", "5"},
-              {"medium", "4"},    {"slow", "2"},     {"veryslow", "1"}};
-          args << QStringLiteral("-compression_level") << vaMap.value(preset, "4");
+          // FFmpeg 6.x (Ubuntu 24.04 and many distro packages) does not expose
+          // -compression_level for VA-API encoders; sending it aborts the
+          // whole encode ("Option not found"). Presets are ignored for VA-API
+          // to keep hardware encoding working across FFmpeg versions.
         } else if (videoCodec.endsWith("_amf")) {
           const QString q = (preset == "ultrafast" || preset == "veryfast" || preset == "fast")
                                 ? QStringLiteral("speed")
