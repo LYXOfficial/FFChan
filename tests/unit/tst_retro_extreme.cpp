@@ -706,6 +706,17 @@ void TestRetroExtreme::audioOnlySources_synthesizeValidVideo() {
 void TestRetroExtreme::gifExtremes_areAligned() {
   const QString gif1 = m_outDir->filePath(QStringLiteral("retro_one_1x1.gif"));
   const QString gif101 = m_outDir->filePath(QStringLiteral("retro_odd_101x99.gif"));
+  // Vendored 1x1 GIF89a (single red pixel). FFmpeg 6.1 on Ubuntu 24.04 rejects
+  // 1x1 GIF encoding even with an explicit bgr8 format, and Qt's image plugins
+  // only read GIF here, so write the smallest valid fixture directly.
+  static const char kOneByOneGifHex[] =
+      "47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b";
+  {
+    QFile onePixel(gif1);
+    QVERIFY2(onePixel.open(QIODevice::WriteOnly), "write 1x1 gif");
+    onePixel.write(QByteArray::fromHex(kOneByOneGifHex));
+    onePixel.close();
+  }
   const auto createGif = [](const QString &path, const QString &src) {
     return FFChanTest::runProcess(FFChanTest::ffmpegBin(),
                                   {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"),
@@ -713,9 +724,7 @@ void TestRetroExtreme::gifExtremes_areAligned() {
                                    QStringLiteral("-i"), src, QStringLiteral("-loop"), QStringLiteral("0"), path})
         .ok();
   };
-  // Request bgr8 directly so lavfi does not try to swscale 1x1 yuv420p (rejected by FFmpeg 6.1).
-  QVERIFY2(createGif(gif1, QStringLiteral("color=red:s=1x1:d=0.3:r=10,format=bgr8")), "1x1 gif");
-  QVERIFY2(createGif(gif101, QStringLiteral("testsrc2=s=101x99:d=0.3:r=10")), "101x99 gif");
+  QVERIFY2(createGif(gif101, QStringLiteral("color=red:s=101x99:d=0.3:r=10,format=bgr8")), "101x99 gif");
 
   struct GifCase {
     QString codec;
