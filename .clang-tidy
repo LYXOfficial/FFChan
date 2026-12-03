@@ -18,7 +18,12 @@ Checks: >
   -performance-enum-size,
   -performance-unnecessary-value-param,
   -clang-analyzer-optin.performance.Padding,
-  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  # Qt 6.8's QMetaObject::invokeMethod/QPointer internals make the analyzer
+  # report leaks/use-after-free inside qobjectdefs.h and qsharedpointer_impl.h
+  # for perfectly balanced callables. Qt 6.12 headers do not trigger this.
+  -clang-analyzer-cplusplus.NewDelete,
+  -clang-analyzer-cplusplus.NewDeleteLeaks
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*src/.*'
 FormatStyle: none

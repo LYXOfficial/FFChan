@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 
 // Small "?" icon that explains a non-obvious parameter on hover. Use it next to
 // labels of encoder/format options that ordinary users cannot be expected to
