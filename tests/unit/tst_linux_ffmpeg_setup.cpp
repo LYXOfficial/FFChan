@@ -2,6 +2,7 @@
 
 #include "services/LinuxFFmpegSetup.h"
 
+#include <QSignalSpy>
 #include <QStandardPaths>
 
 using namespace FFChan;
@@ -24,6 +25,22 @@ private slots:
   void installedFfmpegPath_usesPlatformBinaryName();
   void windowsPowerShellArgs_areNonInteractive();
   void windowsInstallScript_containsDownloadExtractAndCleanup();
+
+  // task-14: real mirror/source ids + winget package-manager track.
+  void binaryDownloadUrlForSource_buildsPerSourceUrls_data();
+  void binaryDownloadUrlForSource_buildsPerSourceUrls();
+  void binarySourceCatalogue_matchesPlatform();
+  void sourceAvailability_matrix_data();
+  void sourceAvailability_matrix();
+  void sourceTrack_classifiesTracks();
+  void wingetInstallArgs_buildsCommand();
+  void parseWingetAvailability_readsWhereOutput_data();
+  void parseWingetAvailability_readsWhereOutput();
+  void parseWhereExecutable_picksMatchingLine();
+  void wingetPackageMissing_detectsMissingId();
+  void wingetFfmpegSearchRoots_usesLocalAppData();
+  void isPathUnderDirectory_handlesPrefixes();
+  void startBinaryInstallFrom_wingetOnlyFailsOnLinux();
 };
 
 void TestLinuxFFmpegSetup::inspectEnvironment_detectsLinuxFields() {
@@ -34,6 +51,9 @@ void TestLinuxFFmpegSetup::inspectEnvironment_detectsLinuxFields() {
   QVERIFY(info.value(QStringLiteral("supported")).toBool());
   QVERIFY(!info.value(QStringLiteral("distroName")).toString().isEmpty());
   QVERIFY(!info.value(QStringLiteral("drmFixCommand")).toString().isEmpty());
+
+  QCOMPARE(info.value(QStringLiteral("binarySources")).toStringList(),
+           (QStringList{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast")}));
 
   const QString sysFFmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
   if (!sysFFmpeg.isEmpty()) {
@@ -210,6 +230,211 @@ void TestLinuxFFmpegSetup::windowsInstallScript_containsDownloadExtractAndCleanu
   QVERIFY(!script.contains(QStringLiteral("__ZIP__")));
   QVERIFY(!script.contains(QStringLiteral("__EXTRACT__")));
   QVERIFY(!script.contains(QStringLiteral("__TARGET__")));
+}
+
+// ---------------------------------------------------------------------------
+// task-14: source/mirror ids + winget track
+// ---------------------------------------------------------------------------
+
+void TestLinuxFFmpegSetup::binaryDownloadUrlForSource_buildsPerSourceUrls_data() {
+  QTest::addColumn<QString>("source");
+  QTest::addColumn<QString>("cpuArch");
+  QTest::addColumn<bool>("windows");
+  QTest::addColumn<QString>("expected");
+
+  const QString base = QStringLiteral("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/");
+  const QString win64 = base + QStringLiteral("ffmpeg-master-latest-win64-gpl.zip");
+  const QString winArm = base + QStringLiteral("ffmpeg-master-latest-winarm64-gpl.zip");
+  const QString linux64 = base + QStringLiteral("ffmpeg-master-latest-linux64-gpl.tar.xz");
+  const QString linuxArm = base + QStringLiteral("ffmpeg-master-latest-linuxarm64-gpl.tar.xz");
+
+  QTest::newRow("github-win64") << "github" << "x86_64" << true << win64;
+  QTest::newRow("ghproxy-winarm64") << "ghproxy" << "aarch64" << true
+                                    << QStringLiteral("https://gh-proxy.com/") + winArm;
+  QTest::newRow("ghfast-linux64") << "ghfast" << "x86_64" << false << QStringLiteral("https://ghfast.top/") + linux64;
+  QTest::newRow("ghfast-linuxarm64") << "ghfast" << "arm64" << false
+                                     << QStringLiteral("https://ghfast.top/") + linuxArm;
+  QTest::newRow("gyan-win64") << "gyan" << "x86_64" << true
+                              << QStringLiteral("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip");
+  // gyan has no winarm64 (or non-Windows) archive: fall back to official BtbN.
+  QTest::newRow("gyan-winarm64-falls-back") << "gyan" << "arm64" << true << winArm;
+  QTest::newRow("gyan-linux-falls-back") << "gyan" << "x86_64" << false << linux64;
+  QTest::newRow("unknown-source-falls-back") << "definitely-not-a-source" << "x86_64" << true << win64;
+  QTest::newRow("gh-proxy-alias") << "GH-PROXY" << "x86_64" << false
+                                  << QStringLiteral("https://gh-proxy.com/") + linux64;
+}
+
+void TestLinuxFFmpegSetup::binaryDownloadUrlForSource_buildsPerSourceUrls() {
+  QFETCH(QString, source);
+  QFETCH(QString, cpuArch);
+  QFETCH(bool, windows);
+  QFETCH(QString, expected);
+
+  QCOMPARE(LinuxFFmpegSetup::binaryDownloadUrlForSource(source, cpuArch, windows), expected);
+}
+
+void TestLinuxFFmpegSetup::binarySourceCatalogue_matchesPlatform() {
+  const QStringList windows = LinuxFFmpegSetup::binarySourceIds(true);
+  QCOMPARE(windows, (QStringList{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast"),
+                                 QStringLiteral("gyan")}));
+  QCOMPARE(LinuxFFmpegSetup::binarySourceIds(false),
+           (QStringList{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast")}));
+  QVERIFY2(!windows.contains(QStringLiteral("winget")),
+           "winget is a separate package-manager track, not a binary source id");
+
+  // Availability lookup primitives use where.exe, not a shell.
+  QCOMPARE(LinuxFFmpegSetup::wingetExecutableLookupProgram(), QStringLiteral("where"));
+  QCOMPARE(LinuxFFmpegSetup::wingetExecutableLookupArgs(QStringLiteral("winget")),
+           QStringList{QStringLiteral("winget")});
+  QCOMPARE(LinuxFFmpegSetup::wingetExecutableLookupArgs(QStringLiteral("ffmpeg")),
+           QStringList{QStringLiteral("ffmpeg")});
+
+  LinuxFFmpegSetup setup;
+#if defined(Q_OS_LINUX)
+  QCOMPARE(setup.binarySources(),
+           (QStringList{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast")}));
+#elif defined(Q_OS_WIN)
+  QCOMPARE(setup.binarySources(), windows);
+#endif
+}
+
+void TestLinuxFFmpegSetup::sourceAvailability_matrix_data() {
+  QTest::addColumn<QString>("source");
+  QTest::addColumn<bool>("windows");
+  QTest::addColumn<QString>("cpuArch");
+  QTest::addColumn<bool>("expected");
+
+  QTest::newRow("github-win") << "github" << true << "x86_64" << true;
+  QTest::newRow("ghproxy-linux") << "ghproxy" << false << "x86_64" << true;
+  QTest::newRow("ghfast-linux-arm") << "ghfast" << false << "arm64" << true;
+  QTest::newRow("gyan-win64") << "gyan" << true << "x86_64" << true;
+  QTest::newRow("gyan-winarm64") << "gyan" << true << "arm64" << false;
+  QTest::newRow("gyan-linux") << "gyan" << false << "x86_64" << false;
+  QTest::newRow("winget-win") << "winget" << true << "x86_64" << true;
+  QTest::newRow("winget-linux") << "winget" << false << "x86_64" << false;
+  QTest::newRow("system-linux") << "system" << false << "x86_64" << true;
+  QTest::newRow("system-win") << "system" << true << "x86_64" << false;
+  QTest::newRow("unknown") << "nope" << false << "x86_64" << false;
+}
+
+void TestLinuxFFmpegSetup::sourceAvailability_matrix() {
+  QFETCH(QString, source);
+  QFETCH(bool, windows);
+  QFETCH(QString, cpuArch);
+  QFETCH(bool, expected);
+
+  QCOMPARE(LinuxFFmpegSetup::sourceAvailable(source, windows, cpuArch), expected);
+}
+
+void TestLinuxFFmpegSetup::sourceTrack_classifiesTracks() {
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("github")), QStringLiteral("binary"));
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("ghproxy")), QStringLiteral("binary"));
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("ghfast")), QStringLiteral("binary"));
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("gyan")), QStringLiteral("binary"));
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("winget")), QStringLiteral("winget"));
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("system")), QStringLiteral("system"));
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("package")), QStringLiteral("system"));
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("unexpected")), QStringLiteral("binary"));
+}
+
+void TestLinuxFFmpegSetup::wingetInstallArgs_buildsCommand() {
+  const QStringList gyan = LinuxFFmpegSetup::wingetInstallArgs();
+  QCOMPARE(gyan,
+           (QStringList{QStringLiteral("install"), QStringLiteral("--id"), QStringLiteral("Gyan.FFmpeg"),
+                        QStringLiteral("-e"), QStringLiteral("--accept-source-agreements"),
+                        QStringLiteral("--accept-package-agreements"), QStringLiteral("--disable-interactivity")}));
+
+  const QStringList btbn = LinuxFFmpegSetup::wingetInstallArgs(QStringLiteral("BtbN.FFmpeg"));
+  QCOMPARE(btbn.at(2), QStringLiteral("BtbN.FFmpeg"));
+  const QStringList expectedBtbn{gyan.at(0), gyan.at(1), QStringLiteral("BtbN.FFmpeg"), gyan.at(3), gyan.at(4),
+                                 gyan.at(5), gyan.at(6)};
+  QCOMPARE(btbn, expectedBtbn);
+}
+
+void TestLinuxFFmpegSetup::parseWingetAvailability_readsWhereOutput_data() {
+  QTest::addColumn<QString>("output");
+  QTest::addColumn<bool>("expected");
+
+  QTest::newRow("path") << QStringLiteral("C:\\Users\\Test\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe\r\n")
+                        << true;
+  QTest::newRow("two-paths") << QStringLiteral("C:\\a\\winget.exe\nD:\\b\\winget.exe\n") << true;
+  QTest::newRow("info-only") << QStringLiteral("INFO: Could not find files for the given pattern(s).\r\n") << false;
+  QTest::newRow("empty") << QString() << false;
+  QTest::newRow("noise") << QStringLiteral("just some output") << false;
+}
+
+void TestLinuxFFmpegSetup::parseWingetAvailability_readsWhereOutput() {
+  QFETCH(QString, output);
+  QFETCH(bool, expected);
+
+  QCOMPARE(LinuxFFmpegSetup::parseWingetAvailability(output), expected);
+}
+
+void TestLinuxFFmpegSetup::parseWhereExecutable_picksMatchingLine() {
+  const QString ffmpeg = QStringLiteral("C:\\Users\\Test\\AppData\\Local\\Microsoft\\WinGet\\Links\\ffmpeg.exe");
+  const QString winget = QStringLiteral("C:\\Users\\Test\\AppData\\Local\\Microsoft\\WindowsApps\\winget.exe");
+  QCOMPARE(LinuxFFmpegSetup::parseWhereExecutable(ffmpeg + QStringLiteral("\r\n"), QStringLiteral("ffmpeg.exe")),
+           ffmpeg);
+  QCOMPARE(LinuxFFmpegSetup::parseWhereExecutable(winget + QStringLiteral("\r\n") + ffmpeg + QStringLiteral("\n"),
+                                                  QStringLiteral("ffmpeg.exe")),
+           ffmpeg);
+  // Case-insensitive suffix match, but a different executable must not match.
+  QCOMPARE(
+      LinuxFFmpegSetup::parseWhereExecutable(QStringLiteral("C:\\Bin\\FFMPEG.EXE\r\n"), QStringLiteral("ffmpeg.exe")),
+      QStringLiteral("C:\\Bin\\FFMPEG.EXE"));
+  QVERIFY(LinuxFFmpegSetup::parseWhereExecutable(winget, QStringLiteral("ffmpeg.exe")).isEmpty());
+  QVERIFY(LinuxFFmpegSetup::parseWhereExecutable(
+              QStringLiteral("INFO: Could not find files for the given pattern(s).\r\n"), QStringLiteral("ffmpeg.exe"))
+              .isEmpty());
+  QVERIFY(LinuxFFmpegSetup::parseWhereExecutable(QString(), QStringLiteral("ffmpeg.exe")).isEmpty());
+}
+
+void TestLinuxFFmpegSetup::wingetPackageMissing_detectsMissingId() {
+  QVERIFY(LinuxFFmpegSetup::wingetPackageMissing(QStringLiteral("No package found matching input criteria.")));
+  QVERIFY(LinuxFFmpegSetup::wingetPackageMissing(QStringLiteral("exit code: 0x8A150014")));
+  QVERIFY(LinuxFFmpegSetup::wingetPackageMissing(QStringLiteral("找不到与输入条件匹配的已安装包")));
+  QVERIFY(!LinuxFFmpegSetup::wingetPackageMissing(QStringLiteral("network connection lost")));
+  QVERIFY(!LinuxFFmpegSetup::wingetPackageMissing(QString()));
+}
+
+void TestLinuxFFmpegSetup::wingetFfmpegSearchRoots_usesLocalAppData() {
+  const QString localAppData = QStringLiteral("C:/Users/Test/AppData/Local");
+  const QStringList roots = LinuxFFmpegSetup::wingetFfmpegSearchRoots(localAppData);
+  QCOMPARE(roots.size(), 2);
+  QCOMPARE(roots.at(0), localAppData + QStringLiteral("/Microsoft/WinGet/Links"));
+  QCOMPARE(roots.at(1), localAppData + QStringLiteral("/Microsoft/WinGet/Packages"));
+
+  // Empty LOCALAPPDATA still yields usable roots (home fallback), never "".
+  const QStringList fallback = LinuxFFmpegSetup::wingetFfmpegSearchRoots(QString());
+  QCOMPARE(fallback.size(), 2);
+  QVERIFY(!fallback.at(0).isEmpty());
+  QVERIFY(!fallback.at(1).isEmpty());
+}
+
+void TestLinuxFFmpegSetup::isPathUnderDirectory_handlesPrefixes() {
+  QVERIFY(LinuxFFmpegSetup::isPathUnderDirectory(QStringLiteral("/opt/FFChan/ffmpeg/ffmpeg.exe"),
+                                                 QStringLiteral("/opt/FFChan")));
+  QVERIFY(LinuxFFmpegSetup::isPathUnderDirectory(QStringLiteral("/opt/FFChan"), QStringLiteral("/opt/FFChan")));
+  QVERIFY2(
+      !LinuxFFmpegSetup::isPathUnderDirectory(QStringLiteral("/opt/FFChan2/ffmpeg.exe"), QStringLiteral("/opt/FFChan")),
+      "sibling directories sharing a prefix must not match");
+  QVERIFY(!LinuxFFmpegSetup::isPathUnderDirectory(QString(), QStringLiteral("/opt/FFChan")));
+  QVERIFY(!LinuxFFmpegSetup::isPathUnderDirectory(QStringLiteral("/opt/FFChan/x"), QString()));
+}
+
+void TestLinuxFFmpegSetup::startBinaryInstallFrom_wingetOnlyFailsOnLinux() {
+#if defined(Q_OS_LINUX)
+  LinuxFFmpegSetup setup;
+  QSignalSpy finished(&setup, &LinuxFFmpegSetup::installFinished);
+  QVERIFY2(!setup.startBinaryInstallFrom(QStringLiteral("winget"), false), "winget is a Windows-only track");
+  QCOMPARE(finished.count(), 1);
+  QCOMPARE(finished.at(0).at(0).toBool(), false);
+  QVERIFY(!setup.installing());
+  QCOMPARE(setup.installStatus(), QStringLiteral("failed"));
+  QVERIFY(setup.installLog().contains(QStringLiteral("winget")));
+#else
+  QSKIP("Linux-only unsupported-track check");
+#endif
 }
 
 QTEST_MAIN(TestLinuxFFmpegSetup)

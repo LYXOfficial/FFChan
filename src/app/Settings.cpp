@@ -472,7 +472,13 @@ void initializeSettings(const QString &configPath) {
   if (g_settings)
     return;
 
-  g_settings = new QSettings();
+  const QString org =
+      QCoreApplication::organizationName().isEmpty() ? QStringLiteral("FFChan") : QCoreApplication::organizationName();
+  const QString app =
+      QCoreApplication::applicationName().isEmpty() ? QStringLiteral("FFChan") : QCoreApplication::applicationName();
+  // Use IniFormat with explicit org/app fallbacks so unit tests that omit
+  // organizationName() never hit QSettings::AccessError on Windows Registry.
+  g_settings = new QSettings(QSettings::IniFormat, QSettings::UserScope, org, app);
   g_configPath = configPath;
   qAddPostRoutine(&cleanupGlobalSettings);
 

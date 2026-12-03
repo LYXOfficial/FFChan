@@ -229,10 +229,15 @@ void TestCoreUtils::settings_globalYamlIsAuthoritative() {
   QVERIFY(dir.isValid());
 
   // Simulate a stale QSettings backend left over from an older run/machine.
+  QSettings::setDefaultFormat(QSettings::IniFormat);
   QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, dir.path());
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
   {
-    QSettings stale;
+    const QString org = QCoreApplication::organizationName().isEmpty() ? QStringLiteral("FFChan")
+                                                                       : QCoreApplication::organizationName();
+    const QString app =
+        QCoreApplication::applicationName().isEmpty() ? QStringLiteral("FFChan") : QCoreApplication::applicationName();
+    QSettings stale(QSettings::IniFormat, QSettings::UserScope, org, app);
     stale.setValue("history/enabled", "true");
     stale.setValue("output/name-replace", "STALE");
     stale.sync();

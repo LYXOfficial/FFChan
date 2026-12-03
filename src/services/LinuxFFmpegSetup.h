@@ -35,10 +35,24 @@ public:
 
   Q_INVOKABLE QVariantMap inspectEnvironment(const QString &currentFFmpegPath = QString()) const;
 
+  // --- Portable-binary sources & winget track ------------------------------
+  //  Source ids: "github" (BtbN official), "ghproxy" (gh-proxy.com mirror),
+  //  "ghfast" (ghfast.top mirror), "gyan" (www.gyan.dev, Windows x64 only),
+  //  "winget" (Windows package-manager track).  "system" is the distro
+  //  package-manager track (Linux startPackageInstall).
+  //  startBinaryInstall(bool) maps to github/ghproxy for compatibility.
+  Q_INVOKABLE QStringList binarySources() const;
+  Q_INVOKABLE bool wingetAvailable() const;
+  Q_INVOKABLE bool startBinaryInstallFrom(const QString &source, bool useChinaMirror = false);
+  Q_INVOKABLE bool startWingetInstall();
+
   // --- Pure helpers (unit-tested on any host, no process or OS call) --------
   //  * binaryArchPart(): BtbN archive architecture token for a CPU arch string.
   //  * binaryDownloadUrl(): full BtbN "latest" asset URL (Linux tar.xz or
   //    Windows zip), optionally behind the gh-proxy.com mirror prefix.
+  //  * binaryDownloadUrlForSource(): same for a source id, including the
+  //    gyan.dev x64 URL and the gyan->github fallback for arm64/other OSes.
+  //  * binarySourceIds()/sourceAvailable()/sourceTrack(): source catalogue.
   //  * chooseInstallDir(): <app-dir>/ffmpeg when that directory is writable,
   //    otherwise <data-dir>/ffmpeg.
   //  * isPortableTarget(): true when installDir is the app-dir ffmpeg folder
@@ -56,6 +70,19 @@ public:
   static QStringList windowsPowerShellArgs();
   static QString windowsInstallScript(const QString &url, const QString &targetDir, const QString &tempZipPath,
                                       const QString &tempExtractDir);
+  static QStringList binarySourceIds(bool windows);
+  static bool sourceAvailable(const QString &source, bool windows, const QString &cpuArch);
+  static QString sourceTrack(const QString &source);
+  static QString binaryDownloadUrlForSource(const QString &source, const QString &cpuArch, bool windows);
+  // winget command/response construction (pure; no process started).
+  static QStringList wingetInstallArgs(const QString &packageId = QStringLiteral("Gyan.FFmpeg"));
+  static QString wingetExecutableLookupProgram();
+  static QStringList wingetExecutableLookupArgs(const QString &executableName);
+  static bool parseWingetAvailability(const QString &lookupOutput);
+  static bool wingetPackageMissing(const QString &wingetOutput);
+  static QString parseWhereExecutable(const QString &lookupOutput, const QString &executableName);
+  static QStringList wingetFfmpegSearchRoots(const QString &localAppData);
+  static bool isPathUnderDirectory(const QString &path, const QString &directory);
   Q_INVOKABLE bool startPackageInstall();
   Q_INVOKABLE bool startBinaryInstall(bool useChinaMirror = false);
   Q_INVOKABLE void cancelInstall();
@@ -70,13 +97,18 @@ signals:
   void installFinished(bool success, const QString &message);
 
 private:
-  bool startWindowsBinaryInstall(bool useChinaMirror);
+  bool startWindowsBinaryInstallFrom(const QString &source);
+  bool startWingetInstallForPackage(const QString &packageId, bool retried);
+  QString locateWingetFfmpeg() const;
   void removeInstallTempDir();
   void setInstalling(bool installing);
   void setInstallStatus(const QString &status);
   void appendLog(const QString &chunk);
 
   QProcess *m_installProc = nullptr;
+  mutable bool m_wingetAvailable = false;
+  mutable bool m_wingetProbed = false;
+  QString m_installSource;
   QString m_installTempDir;
   QString m_installTargetDir;
   bool m_installPortableTarget = false;

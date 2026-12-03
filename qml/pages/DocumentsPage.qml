@@ -1311,6 +1311,10 @@ RowLayout {
                                 color: theme.mutedTextColor
                                 font.pixelSize: 12
                             }
+                            HelpTip {
+                                Layout.alignment: Qt.AlignVCenter
+                                text: (i18n.locale, i18n.tr("docs.help.targetFormat"))
+                            }
                             Item { Layout.fillWidth: true }
                             PillButton {
                                 visible: docsPage.formatPartitions.extra.length > 0
@@ -1414,6 +1418,10 @@ RowLayout {
                                 color: theme.mutedTextColor
                                 font.pixelSize: 12
                             }
+                            HelpTip {
+                                Layout.alignment: Qt.AlignVCenter
+                                text: (i18n.locale, i18n.tr("docs.help.imageMode"))
+                            }
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 8
@@ -1448,6 +1456,10 @@ RowLayout {
                                     text: (i18n.locale, i18n.tr("docs.stitchGrid"))
                                     color: theme.mutedTextColor
                                     font.pixelSize: 12
+                                }
+                                HelpTip {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: (i18n.locale, i18n.tr("docs.help.stitchGrid"))
                                 }
                                 Item { Layout.fillWidth: true }
                                 AppTextField {
@@ -1513,6 +1525,10 @@ RowLayout {
                                     color: theme.mutedTextColor
                                     font.pixelSize: 12
                                 }
+                                HelpTip {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: (i18n.locale, i18n.tr("docs.help.renderDpi"))
+                                }
                                 Item { Layout.fillWidth: true }
                                 AppTextField {
                                     Layout.preferredWidth: 74
@@ -1573,6 +1589,11 @@ RowLayout {
                             if (docsPage.batchMode) docsPage.batchOutputDir = text
                             else docsPage.applyOutputStem(text)
                         }
+                    }
+                    HelpTip {
+                        Layout.alignment: Qt.AlignVCenter
+                        // Only meaningful in batch mode; the empty text hides it otherwise.
+                        text: docsPage.batchMode ? (i18n.locale, i18n.tr("docs.help.batchOutput")) : ""
                     }
                     Rectangle {
                         visible: !docsPage.batchMode

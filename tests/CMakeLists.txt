@@ -69,6 +69,8 @@ endforeach()
 foreach(slow_test tst_codec_matrix tst_document_service)
   if(TARGET ${slow_test})
     set_tests_properties(${slow_test} PROPERTIES TIMEOUT 1800)
+    # Qt Test's internal per-slot timer defaults to 300 s and aborts before CTest's 1800 s budget.
+    set_property(TEST ${slow_test} APPEND PROPERTY ENVIRONMENT "QTEST_FUNCTION_TIMEOUT=1800000")
   endif()
 endforeach()
 

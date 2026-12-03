@@ -151,11 +151,13 @@ Rectangle {
                     }
                 }
 
-                ToolTip.visible: outDirHover.hovered
-                ToolTip.delay: 400
-                ToolTip.text: root.outputDir.length > 0
+                HelpToolTip {
+                    visible: outDirHover.hovered
+                    delay: 400
+                    text: root.outputDir.length > 0
                               ? root.outputDir
                               : (i18n.locale, i18n.tr("batch.outputDirTip"))
+                }
             }
 
             PillButton {
@@ -279,13 +281,15 @@ Rectangle {
                     }
                 }
 
-                ToolTip.visible: chipHover.hovered
-                ToolTip.delay: 450
-                ToolTip.text: {
-                    if (!chip.modelData) return ""
-                    const base = String(chip.modelData.path || chip.modelData.name || "")
-                    const reason = String(chip.modelData.skipReason || "")
-                    return reason.length > 0 ? (base + "\n" + reason) : base
+                HelpToolTip {
+                    visible: chipHover.hovered
+                    delay: 450
+                    text: {
+                        if (!chip.modelData) return ""
+                        const base = String(chip.modelData.path || chip.modelData.name || "")
+                        const reason = String(chip.modelData.skipReason || "")
+                        return reason.length > 0 ? (base + "\n" + reason) : base
+                    }
                 }
             }
         }

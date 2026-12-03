@@ -129,7 +129,9 @@ private slots:
   void convertPage_singleSpaceShortcut();
   void convertPage_trimValidationClampsRanges();
   void convertPage_batchRemovePreservesParams();
+  void convertPage_bitrateDefaultsFollowSource();
   void convertPage_subtitleTrackEditor();
+  void convertPage_subtitleBilingualPreview();
   void convertPage_subtitleBatchPayload();
   void convertPage_codecConstraintsAndCombination();
   void wizard_fiveStepFlow();
@@ -1065,6 +1067,9 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     }
     return nullptr;
   };
+  const auto bitrateFieldItem = [this]() -> QQuickItem * {
+    return qobject_cast<QQuickItem *>(m_convertPage->findChild<QObject *>(QStringLiteral("videoBitrateField")));
+  };
   const auto findTextFieldWithText = [this](const QString &text) -> QQuickItem * {
     auto *rootItem = qobject_cast<QQuickItem *>(m_convertPage);
     QList<QQuickItem *> items;
@@ -1164,7 +1169,7 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     QVERIFY2(!rateMode || !rateMode->isVisible(), "rate-control selector must be hidden for a fixed-rate encoder");
     QQuickItem *crfSlider = findSliderByRange(14.0, 35.0);
     QVERIFY2(!crfSlider || !crfSlider->isVisible(), "CRF slider must be hidden for a fixed-rate encoder");
-    QQuickItem *bitrateField = findTextFieldWithText(QStringLiteral("4000"));
+    QQuickItem *bitrateField = bitrateFieldItem();
     QVERIFY2(!bitrateField || !bitrateField->isVisible(),
              "video bitrate field must be hidden for a fixed-rate encoder");
     QVERIFY2(findVisibleText(QStringLiteral("4 对齐")) != nullptr ||
@@ -1188,7 +1193,7 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     QCOMPARE(cap.value(QStringLiteral("supportsCrf")).toBool(), false);
     QQuickItem *rateMode = findComboWithLabel(m_translator.tr(QStringLiteral("convert.rateMode.bitrate")));
     QVERIFY2(!rateMode || !rateMode->isVisible(), "bitrate-only encoder must hide the CRF/rate-mode selector");
-    QQuickItem *bitrateField = findTextFieldWithText(QStringLiteral("4000"));
+    QQuickItem *bitrateField = bitrateFieldItem();
     QVERIFY2(bitrateField && bitrateField->isVisible(), "bitrate-only encoder must show the video bitrate field");
     QQuickItem *crfSlider = findSliderByRange(14.0, 35.0);
     QVERIFY2(!crfSlider || !crfSlider->isVisible(), "bitrate-only encoder must not show the CRF slider");
@@ -1205,7 +1210,7 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     QCOMPARE(cap.value(QStringLiteral("supportsCrf")).toBool(), false);
     QQuickItem *rateMode = findComboWithLabel(m_translator.tr(QStringLiteral("convert.rateMode.bitrate")));
     QVERIFY2(!rateMode || !rateMode->isVisible(), "lossless encoder must hide the rate-control selector");
-    QQuickItem *bitrateField = findTextFieldWithText(QStringLiteral("4000"));
+    QQuickItem *bitrateField = bitrateFieldItem();
     QVERIFY2(!bitrateField || !bitrateField->isVisible(), "lossless encoder must hide the bitrate field");
   }
 
@@ -1994,6 +1999,65 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
 
 // Regression for review P1-1 / R3-P1-16: two enabled `Space` shortcuts inside
 // one window make Qt report "Ambiguous shortcut overload" and neither fires.
+void TestQmlSmoke::convertPage_bitrateDefaultsFollowSource() {
+  const auto expectedKbps = [this](const QString &path) {
+    const QVariantMap info = m_ffmpegService.probeMedia(path);
+    const qint64 vbr = info.value(QStringLiteral("videoBitRate")).toLongLong();
+    const qint64 total = info.value(QStringLiteral("bitRate")).toLongLong();
+    const qint64 abr = info.value(QStringLiteral("audioBitRate")).toLongLong();
+    qint64 estimate = vbr;
+    if (estimate <= 0 && total > 0)
+      estimate = qMax<qint64>(200000,
+                              total - (abr > 0 ? abr : (info.value(QStringLiteral("hasAudio")).toBool() ? 128000 : 0)));
+    if (estimate <= 0)
+      return 4000;
+    return qBound(200, int(qRound(estimate / 1000.0 / 50.0) * 50), 100000);
+  };
+
+  const QString fixtureA = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const QString fixtureB = FFChanTest::fixturePath(QStringLiteral("sample_mpeg2.mpg"));
+  QVERIFY2(QFileInfo::exists(fixtureA) && QFileInfo::exists(fixtureB), "missing bitrate fixtures");
+  const int expectedA = expectedKbps(fixtureA);
+  const int expectedB = expectedKbps(fixtureB);
+  QVERIFY2(expectedA > 0 && expectedB > 0, "probe returned no bitrate");
+  QVERIFY2(expectedA != expectedB, "fixtures must have different bitrates to prove per-source defaults");
+
+  QVERIFY(m_convertPage);
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", fixtureA), "load fixture A failed");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+
+  QObject *bitrateField = m_convertPage->findChild<QObject *>(QStringLiteral("videoBitrateField"));
+  QVERIFY2(bitrateField, "videoBitrateField objectName not found");
+  QTRY_COMPARE_WITH_TIMEOUT(bitrateField->property("text").toString(), QString::number(expectedA), 5000);
+  QCOMPARE(readProperty(m_convertPage, "bitrateUserEdited").toBool(), false);
+
+  // Batch: each entry keeps its own source default, not one shared value.
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "loadInputFiles", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(QStringList{fixtureB})), Q_ARG(QVariant, QVariant(true))));
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "batchEntries").toList().size(), 2, 10000);
+
+  QVariant br0;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "effectiveBatchVideoBitrate", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, br0), Q_ARG(QVariant, QVariant(0))));
+  QCOMPARE(br0.toInt(), expectedA);
+  QVariant br1;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "effectiveBatchVideoBitrate", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, br1), Q_ARG(QVariant, QVariant(1))));
+  QCOMPARE(br1.toInt(), expectedB);
+
+  // A manual edit overrides every entry (existing single-value behaviour).
+  QVERIFY(bitrateField->setProperty("text", QStringLiteral("1234")));
+  QVERIFY(m_convertPage->setProperty("bitrateUserEdited", true));
+  QVariant overridden;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "effectiveBatchVideoBitrate", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, overridden), Q_ARG(QVariant, QVariant(1))));
+  QCOMPARE(overridden.toInt(), 1234);
+
+  QVERIFY(m_convertPage->setProperty("bitrateUserEdited", false));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "clearLoadedFile"), "clearLoadedFile is not invokable");
+}
+
 void TestQmlSmoke::convertPage_singleSpaceShortcut() {
   QVERIFY(m_convertPage);
   QVERIFY(m_window->setProperty("currentTab", 1));
@@ -2141,6 +2205,11 @@ void TestQmlSmoke::convertPage_subtitleTrackEditor() {
   QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 0);
   QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 0);
 
+  // With "no subtitles" selected, adding a file must be greyed out.
+  QObject *addFileButton = m_convertPage->findChild<QObject *>(QStringLiteral("subtitleAddFileButton"));
+  QVERIFY2(addFileButton, "subtitleAddFileButton objectName not found");
+  QCOMPARE(addFileButton->property("enabled").toBool(), false);
+
   const QString srtPath = m_workDir.filePath(QStringLiteral("subtitle_ui.srt"));
   QFile srt(srtPath);
   QVERIFY(srt.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -2165,6 +2234,7 @@ void TestQmlSmoke::convertPage_subtitleTrackEditor() {
   QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 2);
   QCOMPARE(readProperty(m_convertPage, "subtitleBurnMode").toBool(), true);
   QCOMPARE(readProperty(m_convertPage, "subtitleMainTrackIndex").toInt(), 0);
+  QCOMPARE(addFileButton->property("enabled").toBool(), true);
 
   const auto payload = [this]() {
     QVariant payloadVariant;
@@ -2267,7 +2337,13 @@ void TestQmlSmoke::convertPage_subtitleTrackEditor() {
                                     Q_RETURN_ARG(QQuickItem *, trackDelegate), Q_ARG(int, 0)));
   QVERIFY2(trackDelegate, "subtitle track delegate not found");
   QVERIFY(trackDelegate->setProperty("styleExpanded", true));
+  QQuickItem *styleEditor = trackDelegate->findChild<QQuickItem *>(QStringLiteral("subtitleStyleEditor"));
+  QVERIFY2(styleEditor, "inline subtitleStyleEditor not found inside trackDelegate");
+  QTRY_VERIFY_WITH_TIMEOUT(styleEditor->isVisible(), 1000);
   QTest::qWait(200);
+  QVERIFY2(styleEditor->height() > 100.0, "inline subtitleStyleEditor did not expand in height");
+  QVERIFY2(styleEditor->width() <= trackDelegate->width() + 0.5,
+           "inline subtitleStyleEditor overflows trackDelegate horizontally");
   QVERIFY(m_convertPage->setProperty("subtitlePreviewText", QStringLiteral("Preview cue · 预览字幕")));
   QTest::qWait(150);
   QVERIFY2(!grabScreenshot(QStringLiteral("smoke-10-subtitle-track-editor")).isEmpty(),
@@ -2299,6 +2375,169 @@ void TestQmlSmoke::convertPage_subtitleTrackEditor() {
 
 // Batch mode must carry external subtitle tracks (shared file) and drop embedded
 // tracks (per-entry streams) from the queued per-file command.
+void TestQmlSmoke::convertPage_subtitleBilingualPreview() {
+  QVERIFY(m_convertPage);
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(300);
+  // Start from a clean page so the screenshot is not covered by the unsaved
+  // changes confirmation of a previous test.
+  QVERIFY2(invokeQmlFunction(m_convertPage, "clearLoadedFile"), "clearLoadedFile is not invokable");
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+
+  const QString zhPath = m_workDir.filePath(QStringLiteral("preview_zh.srt"));
+  const QString enPath = m_workDir.filePath(QStringLiteral("preview_en.srt"));
+  const auto writeSrt = [](const QString &path, const QByteArray &cue) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+      return false;
+    file.write(cue);
+    return true;
+  };
+  QVERIFY(writeSrt(zhPath, "1\n00:00:00,000 --> 00:00:04,000\n\xE7\xAC\xAC\xE4\xBA\x8C\xE6\x9D\xA1\xEF\xBC\x9A"
+                           "\xE4\xB8\xBB\xE5\xAD\x97\xE5\xB9\x95\xE5\x9C\xA8\xE7\x94\xBB\xE9\x9D\xA2"
+                           "\xE4\xB8\x8B\xE6\x96\xB9\n\n"));
+  QVERIFY(writeSrt(enPath, "1\n00:00:00,000 --> 00:00:04,000\nSecond cue: the main track sits at the bottom\n\n"));
+
+  QVariantMap mainTrack;
+  mainTrack[QStringLiteral("source")] = QStringLiteral("external");
+  mainTrack[QStringLiteral("path")] = zhPath;
+  mainTrack[QStringLiteral("language")] = QStringLiteral("chi");
+  mainTrack[QStringLiteral("mode")] = QStringLiteral("burnMain");
+  QVERIFY2(invokeQmlFunction(m_convertPage, "addSubtitleTrack", mainTrack), "add main track failed");
+  QVERIFY2(invokeQmlFunction(m_convertPage, "setSubtitlePanelMode", 2), "setSubtitlePanelMode failed");
+  QVERIFY2(invokeQmlFunction(m_convertPage, "refreshSubtitlePreviewState"), "refresh subtitle preview failed");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "subtitleMainTrackIndex").toInt(), 0, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "subtitleCues").toList().size(), 1, 5000);
+
+  // 1) Single track look (only the main cue layer exists at this point, so the
+  // periodic preview refresh cannot re-add a secondary line).
+  QVariantMap singleStyle;
+  singleStyle[QStringLiteral("fontSize")] = 30;
+  singleStyle[QStringLiteral("color")] = QStringLiteral("#FFFFFF");
+  singleStyle[QStringLiteral("outlineColor")] = QStringLiteral("#000000");
+  singleStyle[QStringLiteral("outlineWidth")] = 1.5;
+  singleStyle[QStringLiteral("marginV")] = 30;
+  singleStyle[QStringLiteral("alignment")] = 2;
+  QVERIFY(m_convertPage->setProperty("subtitlePreviewStyle", singleStyle));
+  QTest::qWait(400);
+  grabScreenshot(QStringLiteral("smoke-10c-subtitle-preview-single"));
+
+  // 1b) Style editor accordion: use a taller window so the whole editor fits.
+  QVERIFY(m_window->setProperty("height", 1000));
+  QCOMPARE(m_window->property("width").toInt(), 1180);
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleStyleEditorExpanded", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(true))));
+  QObject *trackRepeater = m_convertPage->findChild<QObject *>(QStringLiteral("subtitleTrackRepeater"));
+  QVERIFY2(trackRepeater, "subtitle track repeater not found");
+  QQuickItem *trackDelegate = nullptr;
+  QVERIFY(QMetaObject::invokeMethod(trackRepeater, "itemAt", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QQuickItem *, trackDelegate), Q_ARG(int, 0)));
+  QVERIFY2(trackDelegate, "subtitle track delegate not found");
+  QVERIFY(trackDelegate->property("styleExpanded").toBool());
+  QQuickItem *styleEditor = trackDelegate->findChild<QQuickItem *>(QStringLiteral("subtitleStyleEditor"));
+  QVERIFY2(styleEditor, "inline subtitleStyleEditor not found inside trackDelegate");
+  QTRY_VERIFY_WITH_TIMEOUT(styleEditor->isVisible(), 1000);
+  QTest::qWait(600);
+  QVERIFY2(styleEditor->height() > 100.0, "inline subtitleStyleEditor did not expand in height");
+  QVERIFY2(styleEditor->width() <= trackDelegate->width() + 0.5,
+           "inline subtitleStyleEditor overflows trackDelegate horizontally");
+  QQuickItem *inspectorScroll = m_convertPage->findChild<QQuickItem *>(QStringLiteral("inspectorScroll"));
+  QVERIFY2(inspectorScroll, "inspectorScroll not found");
+  QTRY_VERIFY_WITH_TIMEOUT(
+      styleEditor->mapToItem(inspectorScroll, QPointF(0.0, styleEditor->height())).y() <=
+          inspectorScroll->height() + 0.5,
+      1000);
+  const QPointF editorTopInScroll = styleEditor->mapToItem(inspectorScroll, QPointF(0.0, 0.0));
+  QVERIFY2(editorTopInScroll.y() >= -0.5, "inline subtitleStyleEditor top scrolled above inspectorScroll");
+  QVERIFY2(!grabScreenshot(QStringLiteral("smoke-10c-subtitle-style-editor")).isEmpty(),
+           "inline subtitle style editor screenshot could not be captured");
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleStyleEditorExpanded", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(false))));
+  QTRY_VERIFY_WITH_TIMEOUT(!styleEditor->isVisible(), 1000);
+  QVERIFY(!trackDelegate->property("styleExpanded").toBool());
+  QVERIFY(m_window->setProperty("height", 730));
+  QTest::qWait(300);
+
+  // 2) Bilingual: add the burnSub track and resolve its own cue layer+style.
+  QVariantMap subTrack;
+  subTrack[QStringLiteral("source")] = QStringLiteral("external");
+  subTrack[QStringLiteral("path")] = enPath;
+  subTrack[QStringLiteral("language")] = QStringLiteral("eng");
+  subTrack[QStringLiteral("mode")] = QStringLiteral("burnSub");
+  QVERIFY2(invokeQmlFunction(m_convertPage, "addSubtitleTrack", subTrack), "add sub track failed");
+  QVERIFY2(invokeQmlFunction(m_convertPage, "refreshSubtitlePreviewState"), "refresh subtitle preview failed");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "subtitleSubTrackIndex").toInt(), 1, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "subtitleSubCues").toList().size(), 1, 5000);
+
+  QVariant subCue;
+  QVERIFY(QMetaObject::invokeMethod(
+      m_convertPage, "subtitleCueAtIn", Qt::DirectConnection, Q_RETURN_ARG(QVariant, subCue),
+      Q_ARG(QVariant, readProperty(m_convertPage, "subtitleSubCues")), Q_ARG(QVariant, QVariant(1500))));
+  QVERIFY2(subCue.toString().contains(QStringLiteral("Second cue")), qPrintable(subCue.toString()));
+
+  // Default bilingual look: the secondary track is white (not yellow) and clearly
+  // smaller than the 24pt main cue.
+  QVariant payloadVariant;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "subtitleTracksPayload", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, payloadVariant), Q_ARG(QVariant, QVariant(false))));
+  const QVariantList payloadTracks = payloadVariant.toList();
+  QCOMPARE(payloadTracks.size(), 2);
+  const QVariantMap subEntry = payloadTracks.value(1).toMap();
+  const QVariantMap subEntryStyle = subEntry.value(QStringLiteral("style")).toMap();
+  QCOMPARE(subEntryStyle.value(QStringLiteral("color")).toString(), QStringLiteral("#FFFFFF"));
+  QCOMPARE(subEntryStyle.value(QStringLiteral("fontSize")).toInt(), 19); // 80% of the 24pt main cue
+
+  QObject *mainOverlay = m_convertPage->findChild<QObject *>(QStringLiteral("subtitlePreviewOverlay"));
+  QObject *subOverlay = m_convertPage->findChild<QObject *>(QStringLiteral("subtitlePreviewSubOverlay"));
+  QVERIFY2(mainOverlay, "main subtitle overlay not found");
+  QVERIFY2(subOverlay, "subtitle overlay for the secondary track not found");
+
+  QVariantMap subStyle;
+  subStyle[QStringLiteral("fontSize")] = 22;
+  subStyle[QStringLiteral("color")] = QStringLiteral("#FFD700");
+  subStyle[QStringLiteral("outlineColor")] = QStringLiteral("#000000");
+  subStyle[QStringLiteral("outlineWidth")] = 1.2;
+  subStyle[QStringLiteral("marginV")] = 30;
+  subStyle[QStringLiteral("bold")] = true;
+  subStyle[QStringLiteral("alignment")] = 2;
+  QVERIFY(m_convertPage->setProperty("subtitlePreviewSubStyle", subStyle));
+  QTest::qWait(400);
+  grabScreenshot(QStringLiteral("smoke-10c-subtitle-preview-bilingual"));
+
+  // 3) Special style: top-aligned boxed red main cue + green secondary cue.
+  QVariantMap specialStyle;
+  specialStyle[QStringLiteral("fontSize")] = 34;
+  specialStyle[QStringLiteral("color")] = QStringLiteral("#FF3030");
+  specialStyle[QStringLiteral("outlineColor")] = QStringLiteral("#FFD700");
+  specialStyle[QStringLiteral("outlineWidth")] = 3;
+  specialStyle[QStringLiteral("shadow")] = 2;
+  specialStyle[QStringLiteral("backColor")] = QStringLiteral("#80000000");
+  specialStyle[QStringLiteral("marginV")] = 18;
+  specialStyle[QStringLiteral("alignment")] = 8;
+  QVERIFY(m_convertPage->setProperty("subtitlePreviewStyle", specialStyle));
+  QVariantMap greenStyle;
+  greenStyle[QStringLiteral("fontSize")] = 20;
+  greenStyle[QStringLiteral("color")] = QStringLiteral("#40FF40");
+  greenStyle[QStringLiteral("outlineColor")] = QStringLiteral("#000000");
+  greenStyle[QStringLiteral("outlineWidth")] = 1.2;
+  greenStyle[QStringLiteral("marginV")] = 24;
+  greenStyle[QStringLiteral("alignment")] = 2;
+  QVERIFY(m_convertPage->setProperty("subtitlePreviewSubStyle", greenStyle));
+  QTest::qWait(400);
+  grabScreenshot(QStringLiteral("smoke-10c-subtitle-preview-special"));
+
+  QVERIFY2(checkpoint(QStringLiteral("bilingual subtitle preview")),
+           "QML warnings/errors after the bilingual subtitle preview");
+
+  // Leave the page clean for the following batch-payload test.
+  QVERIFY2(invokeQmlFunction(m_convertPage, "resetSubtitleTracks"), "resetSubtitleTracks is not invokable");
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 0);
+}
+
 void TestQmlSmoke::convertPage_subtitleBatchPayload() {
   QVERIFY(m_convertPage);
   const QString first = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));

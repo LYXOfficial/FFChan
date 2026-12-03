@@ -153,7 +153,7 @@ private slots:
   void concurrency_runsAtMostConfiguredJobs();
   void concurrency_raisingLimitStartsWaitingJobs();
   void pauseResumeAndCancel_applyToSingleJob();
-  void capabilities_areFalseForAsyncTasks();
+  void capabilities_softCancelAsyncTasks();
   void outputEqualsInput_isRejected();
   void failedRun_keepsPreexistingOutput();
   void successfulRun_replacesPreexistingOutputAtomically();
@@ -324,7 +324,7 @@ void TestTaskQueue::maxConcurrency_isInvokableFromQml() {
   m_queue->setMaxConcurrency(2);
 }
 
-void TestTaskQueue::capabilities_areFalseForAsyncTasks() {
+void TestTaskQueue::capabilities_softCancelAsyncTasks() {
   QTemporaryDir outDir;
   QVERIFY(outDir.isValid());
   m_queue->clearFinished();
@@ -339,17 +339,21 @@ void TestTaskQueue::capabilities_areFalseForAsyncTasks() {
                                            opts.value("outputPath").toString(), opts);
   QVERIFY(id > 0);
   QCOMPARE(m_queue->taskCategory(id), QStringLiteral("image"));
-  // The worker has been dispatched but runs on a separate thread and cannot be
-  // paused/cancelled: the queued completion has not been delivered yet, so the
-  // task must still be "running" here.
+  // The worker runs on a separate thread: it cannot be paused, but it can be
+  // soft-cancelled (the result is discarded and run artifacts are cleaned when
+  // the service call returns).
   QCOMPARE(taskById(m_queue->tasks(), id).value(QStringLiteral("status")).toString(), QStringLiteral("running"));
   QVERIFY(!m_queue->canPause(id));
-  QVERIFY(!m_queue->canCancel(id));
+  QVERIFY(m_queue->canCancel(id));
 
-  QElapsedTimer timer;
-  timer.start();
-  while (timer.elapsed() < 60000 && countUnfinished(m_queue->tasks()) > 0)
-    QTest::qWait(20);
+  QSignalSpy completedSpy(m_queue.get(), &TaskQueueManager::taskCompleted);
+  m_queue->cancelTask(id);
+  QCOMPARE(taskById(m_queue->tasks(), id).value(QStringLiteral("status")).toString(), QStringLiteral("cancelled"));
+  QVERIFY(!m_queue->canCancel(id));
+  QTRY_COMPARE_WITH_TIMEOUT(completedSpy.count(), 1, 60000);
+  QCOMPARE(taskById(m_queue->tasks(), id).value(QStringLiteral("status")).toString(), QStringLiteral("cancelled"));
+  QVERIFY2(!QFileInfo::exists(opts.value("outputPath").toString()),
+           "soft-cancelled image task must not publish its output");
   QCOMPARE(countUnfinished(m_queue->tasks()), 0);
 }
 

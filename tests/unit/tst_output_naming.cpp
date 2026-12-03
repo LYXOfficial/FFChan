@@ -79,7 +79,7 @@ void TestOutputNaming::indexedStem_supportsZeroPadding() {
 
 void TestOutputNaming::indexedStem_invalidRegexFallsBack() {
   Sysfetch sys;
-  setSetting(QStringLiteral("output/index-regex"), QStringLiteral("(["));    // invalid
+  setSetting(QStringLiteral("output/index-regex"), QStringLiteral("([")); // invalid
   setSetting(QStringLiteral("output/index-replace"), QStringLiteral("\\1_{n}"));
   QCOMPARE(sys.formatIndexedStem(QStringLiteral("clip"), 4), QStringLiteral("clip_4"));
 }

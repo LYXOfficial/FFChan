@@ -578,6 +578,8 @@ void TaskQueueManager::rerunTask(int id) {
   QueueTask &t = m_tasks[idx];
   if (t.status != "completed" && t.status != "failed" && t.status != "cancelled")
     return;
+  if (jobFor(id))
+    return; // the previous (soft-cancelled) run is still unwinding
   if (!t.inputPath.isEmpty() && !QFileInfo::exists(t.inputPath)) {
     t.message = QStringLiteral("源文件不存在，无法重跑");
     emit tasksChanged();
@@ -656,7 +658,7 @@ bool TaskQueueManager::canCancel(int id) const {
     return false;
   const Job *job = jobFor(id);
   if (job)
-    return job->process != nullptr; // running image/doc job cannot be interrupted
+    return !job->cancelRequested; // image/doc jobs stop at the next safe point
   return task->status == QStringLiteral("queued") || task->status == QStringLiteral("paused") ||
          task->status == QStringLiteral("conflict");
 }
@@ -906,8 +908,18 @@ void TaskQueueManager::cancelTask(int id) {
 
   Job *job = jobFor(id);
   if (job) {
-    if (!job->process)
-      return; // asynchronous image/document job cannot be interrupted
+    if (job->cancelRequested)
+      return;
+    if (!job->process) {
+      // Image/document work runs synchronously inside the worker pool and has no
+      // safe abort point. Mark the row cancelled immediately; when the service
+      // returns, finishJob() discards the result and cleans run artifacts.
+      job->cancelRequested = true;
+      m_tasks[idx].status = QStringLiteral("cancelled");
+      m_tasks[idx].message = QStringLiteral("已取消");
+      emit tasksChanged();
+      return;
+    }
     if (job->process->state() == QProcess::NotRunning) {
       // finished() is already queued: let handleJobFinished decide. Success is
       // checked first, so a process that completed normally is never reported
@@ -1171,6 +1183,10 @@ void TaskQueueManager::finishJob(Job *job, bool ok, const QString &message, bool
   const int idx = findTaskIndex(taskId);
   QString outPath;
   QString msg = message;
+  // A cancel requested while an image/document job was already inside its
+  // synchronous service call must win over a successful return.
+  if (job->cancelRequested)
+    cancelled = true;
 
   if (idx >= 0) {
     QueueTask &task = m_tasks[idx];

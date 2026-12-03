@@ -578,9 +578,13 @@ void TestExtraFormats::mp4LegacyCodecs() {
     const QString expectedAudio = c.audio == QStringLiteral("dca")         ? QStringLiteral("dts")
                                   : c.audio == QStringLiteral("libvorbis") ? QStringLiteral("vorbis")
                                                                            : c.audio;
-    if (!info.parsed || videoCodec(info) != expectedVideo || audioCodec(info) != expectedAudio) {
+    const QString actualAudio = audioCodec(info);
+    // FFmpeg 6.1's mov demuxer reports 24-bit ipcm in MP4 as pcm_s32le (fixed in FFmpeg 7+).
+    const bool audioOk = (actualAudio == expectedAudio) ||
+                         (c.audio == QStringLiteral("pcm_s24le") && actualAudio == QStringLiteral("pcm_s32le"));
+    if (!info.parsed || videoCodec(info) != expectedVideo || !audioOk) {
       failures << QStringLiteral("%1: got %2/%3 expected %4/%5")
-                      .arg(label, videoCodec(info), audioCodec(info), expectedVideo, expectedAudio);
+                      .arg(label, videoCodec(info), actualAudio, expectedVideo, expectedAudio);
     } else if (!decodesCleanly(result.output)) {
       failures << QStringLiteral("%1: decode errors").arg(label);
     }

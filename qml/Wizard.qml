@@ -426,17 +426,49 @@ ApplicationWindow {
                     }
                 }
 
-                // One-click portable FFmpeg download (Windows uses the new dialog;
-                // Linux keeps the existing LinuxFFmpegWizardDialog flow).
-                PillButton {
+                // Compact install-source selector. The dialog itself carries the
+                // full dual-track list (package manager vs binary download).
+                RowLayout {
                     Layout.fillWidth: true
+                    spacing: 8
                     visible: wizardWindow.isWindows || linuxFFmpegSetup.supported
-                    iconName: "download"
-                    text: (i18n.locale, i18n.tr("ffmpegDownload.openButton"))
-                    verticalPadding: 5
-                    onClicked: {
-                        if (wizardWindow.isWindows) ffmpegDownloadDialog.openDialog()
-                        else linuxFFmpegWizard.openWizard(wizardWindow.selectedFFmpeg)
+
+                    Label {
+                        text: (i18n.locale, i18n.tr("ffmpegSource.label"))
+                        color: theme.mutedTextColor
+                        font.pixelSize: 11
+                    }
+
+                    AppComboBox {
+                        id: wizardSourceBox
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 120
+                        model: ffmpegDownloadDialog.platformSources
+                        textRole: "label"
+                        currentIndex: {
+                            const sources = ffmpegDownloadDialog.platformSources
+                            const chosen = ffmpegDownloadDialog.sourceId
+                            for (let i = 0; i < sources.length; i++) {
+                                if (sources[i].id === chosen) return i
+                            }
+                            for (let i = 0; i < sources.length; i++) {
+                                if (sources[i].id === "github") return i
+                            }
+                            return 0
+                        }
+                        onActivated: (idx) => {
+                            if (idx >= 0 && idx < model.length) {
+                                ffmpegDownloadDialog.sourceId = model[idx].id
+                            }
+                        }
+                    }
+
+                    PillButton {
+                        iconName: "download"
+                        text: (i18n.locale, i18n.tr("ffmpegDownload.openButton"))
+                        verticalPadding: 5
+                        horizontalPadding: 11
+                        onClicked: ffmpegDownloadDialog.openDialog(ffmpegDownloadDialog.sourceId)
                     }
                 }
 

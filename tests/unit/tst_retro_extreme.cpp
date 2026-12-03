@@ -713,7 +713,8 @@ void TestRetroExtreme::gifExtremes_areAligned() {
                                    QStringLiteral("-i"), src, QStringLiteral("-loop"), QStringLiteral("0"), path})
         .ok();
   };
-  QVERIFY2(createGif(gif1, QStringLiteral("color=red:s=1x1:d=0.3:r=10")), "1x1 gif");
+  // Request bgr8 directly so lavfi does not try to swscale 1x1 yuv420p (rejected by FFmpeg 6.1).
+  QVERIFY2(createGif(gif1, QStringLiteral("color=red:s=1x1:d=0.3:r=10,format=bgr8")), "1x1 gif");
   QVERIFY2(createGif(gif101, QStringLiteral("testsrc2=s=101x99:d=0.3:r=10")), "101x99 gif");
 
   struct GifCase {

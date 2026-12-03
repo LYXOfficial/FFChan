@@ -177,7 +177,7 @@ make check         # lint + test
 - 当前额外覆盖的格式族：MP2、RMVB、H.263、Speex、DTS、MPEG-1 Part 2（`mpeg1video` + `m1v` + MP2）、M3U/M3U8（HLS）。
 - UI 约定：默认速率控制为**目标码率**（CRF 需显式切换）；硬件编码器紧跟软件 H.264/H.265，不沉底；容器/编码器按常用度排序。非主流/复古编码器用 `makeUncommonOption()` 标记，容器用 `isUncommonContainer()` 标记，`AppComboBox`/容器选择器显示“不推荐 / Not recommended”；MP4 的 Opus/MP3/FLAC/PCM 等少见搭配也会标记。
 - HLS：`m3u8`/`m3u` 支持 `hlsTime`（1–60s）、`hlsListSize`（0–1000）、`hlsSegmentType`（MPEG-TS/fMP4）；自动 `-force_key_frames`，fMP4 init 文件名必须相对播放列表目录。
-- 字幕：多轨（外挂文件 + 源内嵌轨，每条可设语言 ISO 639-2/标题/default/forced/模式）、软字幕（MP4/MOV/MKV/WebM/HLS，多语言元数据）、主/副双语烧录（每轨独立字体/字号/颜色/描边/阴影/背景框/边距/对齐，`si=N` 支持内嵌轨，trim 用 `setpts` 偏移）、播放画面 QML 实时近似预览（`ffmpeg.subtitleCues()` 缓存，不逐帧起进程）。**sidecar「仅外挂」模式已移除**；烧录+copy 自动改用容器兼容编码器；缺 libass 时按 烧录→软字幕→无 降级并在 UI 显示原因。选项经 `subtitleTracks` 传递，旧 `subtitlePath/subtitleMode` 键兼容历史/重试。容器矩阵见 `CODEC.md` 11.2 与 `.agents/HLS_SUBTITLE_PLAN.md`。
+- 字幕：多轨（外挂文件 + 源内嵌轨，每条可设语言 ISO 639-2/标题/default/forced/模式）、软字幕（MP4/MOV/MKV/WebM/HLS，多语言元数据）、主/副双语烧录（每轨独立字体/字号/颜色/描边/阴影/背景框/边距/对齐，`si=N` 支持内嵌轨，trim 用 `setpts` 偏移）、播放画面 QML 实时近似预览（主/副两层，`ffmpeg.subtitleCues()` 缓存，不逐帧起进程）。**默认样式**：字号 24、白色、黑色描边 1.5、无阴影/背景框、MarginH 10 / MarginV 20、底部居中，字体留空按语言自动（中文 Noto Sans CJK SC / 日文 JP / 韩文 KR / 其他 DejaVu Sans）；**双语副轨**默认同为白色、字号约主轨 80%（≥12）并自动叠在主轨上方（仅对未手动改过的样式生效）。字幕模式为「不烧录」时添加文件按钮禁用；每轨「样式」按钮在轨道卡片下方内嵌展开样式编辑器（字体/字号/颜色/描边/阴影/背景框/边距/对齐，卡片高度随内容增长并自动滚入视野），字体一行必须明确标注「字体」。`tools/demo/subtitle_demo.sh` 可生成单语/双语/特别样式/多软轨演示素材。**sidecar「仅外挂」模式已移除**；烧录+copy 自动改用容器兼容编码器；缺 libass 时按 烧录→软字幕→无 降级并在 UI 显示原因。选项经 `subtitleTracks` 传递，旧 `subtitlePath/subtitleMode` 键兼容历史/重试。容器矩阵见 `CODEC.md` 11.2 与 `.agents/HLS_SUBTITLE_PLAN.md`。
 - `libjxl_anim` 不作为转码目标：FFmpeg 没有可承载动画 JPEG XL 的 muxer（MKV/MP4/MOV/NUT 拒绝、AVI 退化成 rawvideo）；静态 JPEG XL 属于图片工坊。
 - 回归用例：`tests/unit/tst_extra_formats.cpp`（RMVB/H.263/Speex/DTS/M1V/HLS）、`tst_mp2_support.cpp`、`tst_retro_extreme.cpp`、`tst_capability_filter.cpp`；UI 用例在 `tests/gui/tst_qml_smoke.cpp`。
 - 本机 `/tmp` 为 tmpfs 且会被全量 codec matrix 写满时，构建/测试请设置
@@ -214,7 +214,10 @@ make check         # lint + test
 
 ### 首次启动向导（`Wizard.qml`）
 - 仅在可写目录下不存在 `ffchan_config.yaml` 时由 `Loader.cpp` 加载，共 6 步：欢迎与语言 → 主题（明暗模式 + 主题色）→ FFmpeg 路径 → 文档转换引擎 → 硬件加速 → 完成；顶部为编号圆形步骤条（连接进度线、已完成打勾、当前步骤显示标题、`n / 6`），窄窗口自动省略标题。
-- **FFmpeg 下载向导**：Windows 的欢迎向导与设置页都提供下载入口（`FFmpegDownloadDialog.qml`），可切换国内镜像（`gh-proxy.com` 前缀），后端 `LinuxFFmpegSetup::startBinaryInstall(useChinaMirror)` 下载 BtbN `ffmpeg-master-latest-win64|winarm64-gpl.zip`，优先 curl.exe + tar.exe，回退 PowerShell，安装到 `<app-dir>/ffmpeg`（可写）或配置目录并写 `ffmpeg-path`，装完跑 `ffmpeg.exe -version` 校验并清理临时文件。Linux 保留原有包管理器/便携包向导。
+- **FFmpeg 下载向导（双轨制）**：欢迎向导与设置页统一入口（`FFmpegDownloadDialog.qml`），分「包管理器」与「二进制下载」两条轨道：
+  - 包管理器：Windows `winget`（`winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements --disable-interactivity`，缺 id 时回退 BtbN.FFmpeg；`wingetAvailable()` 探测后才启用）；Linux 用发行版包管理器（`startPackageInstall()`，pkexec）。
+  - 二进制：`github`（BtbN 官方构建）/ `ghproxy`（gh-proxy.com 前缀）/ `ghfast`（ghfast.top 前缀）/ `gyan`（`ffmpeg-release-essentials.zip`，仅 Windows x64；arm64 回退 github）。FFmpeg 官方不发布二进制，GitHub/gyan 都是第三方构建，镜像只是代理 GitHub。
+  - 安装：Windows 优先 curl.exe + tar.exe，回退 PowerShell；装到 `<app-dir>/ffmpeg`（可写，便携）或配置目录并写 `ffmpeg-path`；装后跑 `-version` 校验、清理临时文件；取消/状态/日志语义一致。
 - 文档转换引擎（LibreOffice/Pandoc）向导已从 FFmpeg 步骤拆成独立步骤；主页不再提供「安装向导」按钮，入口只在首次向导、设置页与文档页。
 - 向导结束后用 `Qt.createComponent(...).createObject(null)` 创建主窗口，**必须**把对象保存在 `mainWin` 属性里，否则会被 QML 垃圾回收导致闪退或主窗口不弹出；不要把主窗口设为向导的子对象（向导关闭时会被一并隐藏）。
 - 没有检测到硬件编码器时，隐藏「硬件加速接口」下拉框，只显示「未检测到可用硬件编码器」；Linux 的 VA-API 设备输入框保留。
@@ -233,10 +236,11 @@ make check         # lint + test
 - 历史记录默认关闭（设置页开关，`history/enabled`），单独存为 `ffchan_history.json`（与 `ffchan_config.yaml` 同目录，原子写入 `QSaveFile`，任务变化后 400 ms 防抖保存，退出时再存一次）；关闭开关会删除该文件。
 - 启动时按 `initHistory()` 读回，未完成（排队、运行中、暂停）的任务一律转为 `cancelled`（「已中断」），不自动重跑；历史只保存日志末尾 8 KB。
 - 失败 / 已取消的任务显示「重试」按钮（`rerunTask(id)`），按原参数重新排队，本次运行内的失败任务同样可用。
-- **并发执行**：设置页「并行任务数」（`queue/concurrency`，默认 2，范围 1..8）决定同时运行的媒体（FFmpeg）任务数；`TaskQueueManager` 用 `Job` 槽位管理多个 `QProcess`，`runningTaskId` 指向最早启动的任务，其余并发行由 `QueueFlyout` 通过 `taskProgress()/taskStats()/taskEta()` 轮询刷新（不触发 `tasksChanged()` 重建委托）。图像/文档任务在 1 线程 worker 池串行执行，**不占媒体并发槽位**，因此不可暂停/取消；QML 用 `canPause(id)`/`canCancel(id)`/`taskCategory(id)` 隐藏死按钮。
+- **并发执行**：设置页「并行任务数」（`queue/concurrency`，默认 2，范围 1..8）决定同时运行的媒体（FFmpeg）任务数；`TaskQueueManager` 用 `Job` 槽位管理多个 `QProcess`，`runningTaskId` 指向最早启动的任务，其余并发行由 `QueueFlyout` 通过 `taskProgress()/taskStats()/taskEta()` 轮询刷新（不触发 `tasksChanged()` 重建委托）。图像/文档任务在 1 线程 worker 池串行执行，**不占媒体并发槽位**；不能暂停（无安全挂起点），但**可以软取消**：`canCancel(id)` 为 true，取消后行立即变为「已取消」，服务调用返回时 `finishJob` 丢弃结果并清理本次产物（同步服务内部无法中断，CPU 可能继续到当前操作返回）；媒体任务的取消仍是直接 kill QProcess。QML 用 `canPause(id)`/`canCancel(id)`/`taskCategory(id)` 控制按钮。
 - **输出安全**：入队时记录目标「运行前状态」并拒绝 `output == input`（规范化路径、Windows 大小写不敏感）；单文件媒体输出先写同目录 `.<name>.ffchan-tmp-<id>.<ext>`，成功后再原子 rename；HLS（`.m3u8`/`.m3u`）与批量抽帧目录/模板输出仍原地写。失败/取消只清理本次产生的临时文件，**绝不删除运行前已存在的用户文件**。目录输出用 `outputIsDirectory(id)` 标记，`sysfetch.deleteFile(目录)` 拒绝整目录进回收站。
 - **日志与配置**：`tasks()` 不再包含每任务日志（避免逐 tick 全量拷贝）；日志用 `taskLog(id)` / `taskLogTail(id, maxChars)`。配置以 YAML 为唯一真源（加载前清空 QSettings），`QSaveFile` 原子写、损坏备份为 `.bad-<ts>`；历史 ≤200 行且日志有上限。
 - **单实例**：锁按 `AppPaths::dataDirectory()` 哈希隔离（不同 `FFCHAN_CONFIG_DIR` 可并行）；第二个实例经 `QLocalServer` 让已有窗口激活后退出。
+- **码率默认跟随源**：目标码率输入框未手改时，单文件默认取源视频流码率（无流码率时用总码率减音频码率估算），按 50 kbps 网格取整并限制 200–100000；批量模式下每个条目各用自己源文件的默认值；用户一旦编辑/应用码率则所有条目统一使用该值。回归：`tst_qml_smoke::convertPage_bitrateDefaultsFollowSource`。
 - **序号命名**：单文件仍用 `output/name-regex` + `output/name-replace`；批量/多页/多图用 `output/index-regex` + `output/index-replace`（默认 `(.+)` / `\1_{n}`，支持 `{n:02d}`），统一由 `Sysfetch::formatIndexedStem(stem, index)` 生成（含 CodeShot 分页、文档多页 `pageIndexRegex/pageIndexReplace`、批量媒体）。设置页有「序号命名规则」卡片与实时预览。
 - **批量冲突**：`QueueFlyout` 在冲突 ≥2 时显示「全部替换 / 全部重命名 / 全部跳过」（`resolveAllConflicts`），单行冲突按钮保留；失败原因不再截断，行内「详情」可展开完整 stderr/引擎名/退出码（`taskErrorMessage(id)`）。
 - **语言切换**：选项标签必须显式依赖 `i18n.locale`（禁止在创建时捕获一次字符串），切换语言后 codec/容器/硬件/批量状态标签即时刷新。
@@ -246,6 +250,11 @@ make check         # lint + test
 - **Fluent 切页动画（`AnimatedTabContainer.qml`）**：不要对 `anchors.fill: parent` 的元素直接做 `y` 属性动画（应使用 `transform: Translate { y: ... }`）；不要同时声明式绑定 `opacity: active ? 1 : 0` 并用 `enterAnim` 驱动透明度（会导致切换前闪 1 帧）。
 - **任务队列防抽搐（`TaskQueueManager`）**：高频进度与日志更新必须发轻量的 `runningProgressChanged()` / `logRevisionChanged()`，避免频繁发 `tasksChanged()` 导致 QML `Repeater` 重建委托。
 - **右上角悬浮队列按钮避让**：右侧参数栏顶部（`PicturesPage`、`CodeShotPage`、`DocumentsPage`、`HomePage` 及 `ConvertPage` 顶栏）需保留顶部/右侧安全边距，防止选项卡与悬浮「队列」按钮重叠。
+- **参数说明 tooltip**：普通用户不理解的参数（码率/CRF/预设/像素格式/线程/HLS/调色/压缩等）在 label 旁放 `HelpTip { text: i18n.tr("...help.*") }`（`qml/components/HelpTip.qml` → `HelpToolTip.qml` 主题化圆角卡片，问号图标 + 悬浮说明，文案必须用大白话）。所有 ToolTip 统一用 `HelpToolTip`，不要直接裸 `ToolTip`。`ConvertPage`/`PicturesPage`/`CodeShotPage`/`DocumentsPage`/`SettingsPage` 均已覆盖主要参数；新增参数时同步补 `*.help.*` 键。
+- **「不推荐」原因**：编码器/容器的 `uncommon` 徽标必须带悬浮原因（`qml/components/UncommonReason.js` 的 `codecReason/containerReason` → `uncommon.*`）。后端对「技术合法但与当前容器少见搭配」的编码器（MP4 的 MPEG-1/2、MJPEG、Opus/MP3/FLAC/PCM 等）在 option 里带 `uncommonReason: "container"`，工具提示用 `uncommon.containerMismatch`（「该编码通常不搭配当前容器使用」），不要笼统说「非主流编码」。
+- **MP4 网页快启（faststart）**：开关位于视频编码器设置区（仅 MP4 容器显示），旁边问号 tooltip 解释 `-movflags +faststart`（moov 前置、边下边播、不影响画质）。
+- **下拉框边界**：`AppComboBox` 的 Popup 右对齐字段并夹在窗口宽度内，空间不足时自动向上展开，避免在右侧窄栏里溢出屏幕。
+- **图片清除元数据**：图片导出提供「清除元数据」开关（默认开），经 `stripMetadata` 传入 ImageService；FFmpeg 编码加 `-map_metadata -1`，jpegtran 用 `-copy none`。
 
 ---
 

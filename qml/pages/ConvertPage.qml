@@ -4,10 +4,54 @@ import QtQuick.Layouts
 import QtMultimedia
 import QtQml.Models
 import "../components"
+import "../components/UncommonReason.js" as UncommonReason
 
 ColumnLayout {
     id: convertPage
     spacing: 0
+
+    // Compact swatch + hex field used by the inline subtitle style editor.
+    component SubtitleColorField: Rectangle {
+        id: colorField
+        property string value: "#FFFFFF"
+        signal clicked()
+
+        implicitHeight: 34
+        radius: 8
+        color: colorFieldHover.hovered ? theme.surfaceHoverColor : theme.inputColor
+        border.width: 1
+        border.color: colorFieldHover.hovered ? theme.accentBorderColor : theme.borderColor
+
+        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+        HoverHandler { id: colorFieldHover; cursorShape: Qt.PointingHandCursor }
+        MouseArea { anchors.fill: parent; onClicked: colorField.clicked() }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 7
+            anchors.rightMargin: 7
+            spacing: 7
+            Rectangle {
+                implicitWidth: 18
+                implicitHeight: 18
+                radius: 5
+                color: colorField.value
+                border.width: 1
+                border.color: theme.borderColor
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: String(colorField.value || "").toUpperCase()
+                color: theme.textColor
+                font.pixelSize: 11
+                font.family: "monospace"
+                elide: Text.ElideRight
+            }
+        }
+    }
 
     property bool isActivePage: false
     property var confirmDialog: null
@@ -18,6 +62,9 @@ ColumnLayout {
     property string inputPath: ""
     property string outputPath: ""
     property bool userEditedOutputStem: false
+    // Target-bitrate field: untouched => follow each source video (single or per
+    // batch entry); once the user edits/applies a value it wins for every entry.
+    property bool bitrateUserEdited: false
     property string batchOutputDir: ""
     property var batchEntries: [] // array of { path, info }
     property int batchActiveIndex: 0
@@ -394,9 +441,14 @@ ColumnLayout {
     property var subtitleCueCache: ({})
     property var subtitleCues: []
     property string subtitleCueKey: ""
+    property var subtitleSubCues: []
+    property string subtitleSubCueKey: ""
     property string subtitlePreviewText: ""
+    property string subtitlePreviewSubText: ""
     property int subtitleMainTrackIndex: -1
+    property int subtitleSubTrackIndex: -1
     property var subtitlePreviewStyle: ({})
+    property var subtitlePreviewSubStyle: ({})
     property var subtitlePlanReasonTokens: []
     property var subtitleColorTarget: ({})
     readonly property bool subtitleApiReady: typeof ffmpeg !== "undefined" &&
@@ -611,6 +663,16 @@ ColumnLayout {
         return -1
     }
 
+    function findSubtitleSubTrackIndex() {
+        if (subtitlePanelMode !== 2)
+            return -1
+        for (let i = 0; i < subtitleTrackModel.count; i++) {
+            if (subtitleTrackModel.get(i).mode === "burnSub")
+                return i
+        }
+        return -1
+    }
+
     function subtitleMainTrackMarginV() {
         for (let i = 0; i < subtitleTrackModel.count; i++) {
             const track = subtitleTrackModel.get(i)
@@ -685,13 +747,73 @@ ColumnLayout {
         return sysfetch.fileName(String(track.path || ""))
     }
 
+    function subtitleMainBurnStyle() {
+        for (let i = 0; i < subtitleTrackModel.count; i++) {
+            if (subtitleTrackModel.get(i).mode === "burnMain")
+                return subtitleTrackStyle(i)
+        }
+        return defaultSubtitleStyle()
+    }
+
+    // Defaults for the secondary (bilingual) burn track: same white colour as the
+    // main cue but clearly smaller, stacked above it. Only auto-tune untouched
+    // styles so an explicit user choice is never overwritten.
+    function applySubtitleSubDefaults(style) {
+        const base = style
+        const untouched = String(base.font || "").trim().length === 0
+                          && Number(base.fontSize || 24) === 24
+                          && String(base.color || "#FFFFFF").toUpperCase() === "#FFFFFF"
+        if (untouched) {
+            const mainSize = Number(subtitleMainBurnStyle().fontSize || 24)
+            base.fontSize = Math.max(12, Math.min(mainSize - 1, Math.round(mainSize * 0.8)))
+        }
+        base.color = "#FFFFFF"
+        base.marginV = subtitleAutoSubMarginV()
+        return base
+    }
+
+    function scrollSubtitleTrackIntoView(item) {
+        if (!item || !inspectorScroll)
+            return
+        const flick = inspectorScroll.contentItem
+        if (!flick || flick.contentY === undefined || !flick.contentItem)
+            return
+        const pos = item.mapToItem(flick.contentItem, 0, 0)
+        const top = pos.y
+        const bottom = top + item.height
+        const viewTop = flick.contentY
+        const viewBottom = viewTop + flick.height
+        const maxY = Math.max(0, flick.contentHeight - flick.height)
+        let nextY = viewTop
+        if (bottom > viewBottom - 8)
+            nextY = bottom - flick.height + 12
+        if (item.height <= flick.height - 20 && top < nextY + 8)
+            nextY = top - 8
+        flick.contentY = Math.max(0, Math.min(maxY, nextY))
+    }
+
+    function setSubtitleStyleEditorExpanded(index, expanded) {
+        if (index < 0 || index >= subtitleTrackRepeater.count)
+            return false
+        const row = subtitleTrackRepeater.itemAt(index)
+        if (!row)
+            return false
+        row.styleExpanded = (expanded === true)
+        return true
+    }
+
+    function openSubtitleStyleEditor(index) {
+        return setSubtitleStyleEditorExpanded(index, true)
+    }
+
     function subtitleStyleSummary(index) {
         if (index < 0 || index >= subtitleTrackModel.count)
             return ""
         const style = subtitleTrackStyle(index)
         const font = String(style.font || "").trim()
         const fontLabel = font.length > 0 ? font : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
-        return fontLabel + " · " + Number(style.fontSize) + "pt · " + String(style.color)
+        return (i18n.locale, i18n.tr("convert.subtitleFont")) + ": " + fontLabel + " · "
+               + Number(style.fontSize) + "pt · " + String(style.color)
     }
 
     function addSubtitleTrack(track) {
@@ -713,8 +835,7 @@ ColumnLayout {
                          : "soft"
         }
         if (entry.mode === "burnSub") {
-            const entryStyle = parseSubtitleStyleJson(entry.styleJson)
-            entryStyle.marginV = subtitleAutoSubMarginV()
+            const entryStyle = applySubtitleSubDefaults(parseSubtitleStyleJson(entry.styleJson))
             entry.styleJson = JSON.stringify(entryStyle)
         }
         subtitleTrackModel.append(entry)
@@ -782,8 +903,7 @@ ColumnLayout {
         }
         subtitleTrackModel.setProperty(index, "mode", mode)
         if (mode === "burnSub") {
-            const style = subtitleTrackStyle(index)
-            style.marginV = Math.max(Number(style.marginV || 0), subtitleAutoSubMarginV())
+            const style = applySubtitleSubDefaults(subtitleTrackStyle(index))
             subtitleTrackModel.setProperty(index, "styleJson", JSON.stringify(style))
         }
         subtitleRevision++
@@ -823,8 +943,7 @@ ColumnLayout {
             if (mainAssigned) {
                 for (let k = 0; k < subtitleTrackModel.count; k++) {
                     if (subtitleTrackModel.get(k).mode === "burnSub") {
-                        const style = subtitleTrackStyle(k)
-                        style.marginV = Math.max(Number(style.marginV || 0), subtitleAutoSubMarginV())
+                        const style = applySubtitleSubDefaults(subtitleTrackStyle(k))
                         subtitleTrackModel.setProperty(k, "styleJson", JSON.stringify(style))
                     }
                 }
@@ -842,9 +961,14 @@ ColumnLayout {
         embeddedSubtitleStreams = []
         subtitleCues = []
         subtitleCueKey = ""
+        subtitleSubCues = []
+        subtitleSubCueKey = ""
         subtitlePreviewText = ""
+        subtitlePreviewSubText = ""
         subtitleMainTrackIndex = -1
+        subtitleSubTrackIndex = -1
         subtitlePreviewStyle = defaultSubtitleStyle()
+        subtitlePreviewSubStyle = defaultSubtitleStyle()
         subtitlePlanReasonTokens = []
         subtitleRevision++
         if (subtitleModeBox)
@@ -1036,67 +1160,87 @@ ColumnLayout {
 
     function refreshSubtitlePreviewState() {
         subtitleMainTrackIndex = findSubtitleMainTrackIndex()
+        subtitleSubTrackIndex = findSubtitleSubTrackIndex()
         subtitlePreviewStyle = subtitleMainTrackIndex >= 0
                                ? subtitleTrackStyle(subtitleMainTrackIndex)
                                : defaultSubtitleStyle()
+        subtitlePreviewSubStyle = subtitleSubTrackIndex >= 0
+                                  ? subtitleTrackStyle(subtitleSubTrackIndex)
+                                  : defaultSubtitleStyle()
         reloadSubtitleCues()
         updateSubtitlePreviewText()
     }
 
-    function reloadSubtitleCues() {
-        subtitleCueKey = ""
-        subtitleCues = []
-        if (!subtitleBurnMode || inputPath.length === 0 || mediaInfo.hasVideo !== true)
-            return
-        if (subtitleMainTrackIndex < 0 || subtitleMainTrackIndex >= subtitleTrackModel.count)
-            return
-        if (typeof ffmpeg === "undefined" || typeof ffmpeg.subtitleCues !== "function")
-            return
-        const track = subtitleTrackModel.get(subtitleMainTrackIndex)
+    function parseSubtitleCueList(raw) {
+        let list = []
+        if (raw && raw.length !== undefined) {
+            for (let i = 0; i < raw.length; i++) {
+                const cue = raw[i]
+                const start = Number(cue.start === undefined ? 0 : cue.start)
+                const end = Number(cue.end === undefined ? 0 : cue.end)
+                const text = String(cue.text === undefined ? "" : cue.text)
+                if (end > start && text.length > 0)
+                    list.push({ start: start, end: end, text: text })
+            }
+        }
+        return list
+    }
+
+    function loadSubtitleCuesForTrack(track) {
+        if (!track || typeof ffmpeg === "undefined" || typeof ffmpeg.subtitleCues !== "function")
+            return []
         const path = track.source === "embedded" ? inputPath : String(track.path || "")
         if (path.length === 0)
-            return
+            return []
         const key = path + "|" + (track.source === "embedded" ? String(track.streamIndex) : "-1")
-        subtitleCueKey = key
         const cached = subtitleCueCache[key]
-        if (cached !== undefined) {
-            subtitleCues = cached
-            return
-        }
+        if (cached !== undefined)
+            return cached
         try {
             const raw = ffmpeg.subtitleCues(path, track.source === "embedded" ? Number(track.streamIndex) : -1, 2000)
-            let list = []
-            if (raw && raw.length !== undefined) {
-                for (let i = 0; i < raw.length; i++) {
-                    const cue = raw[i]
-                    const start = Number(cue.start === undefined ? 0 : cue.start)
-                    const end = Number(cue.end === undefined ? 0 : cue.end)
-                    const text = String(cue.text === undefined ? "" : cue.text)
-                    if (end > start && text.length > 0)
-                        list.push({ start: start, end: end, text: text })
-                }
-            }
+            const list = parseSubtitleCueList(raw)
             let cache = Object.assign({}, subtitleCueCache)
             if (Object.keys(cache).length >= 48)
                 cache = ({})
             cache[key] = list
             subtitleCueCache = cache
-            subtitleCues = list
+            return list
         } catch (error) {
-            subtitleCues = []
+            return []
+        }
+    }
+
+    function reloadSubtitleCues() {
+        subtitleCueKey = ""
+        subtitleSubCueKey = ""
+        subtitleCues = []
+        subtitleSubCues = []
+        if (!subtitleBurnMode || inputPath.length === 0 || mediaInfo.hasVideo !== true)
+            return
+        if (subtitleMainTrackIndex >= 0 && subtitleMainTrackIndex < subtitleTrackModel.count) {
+            const mainTrack = subtitleTrackModel.get(subtitleMainTrackIndex)
+            subtitleCueKey = (mainTrack.source === "embedded" ? inputPath : String(mainTrack.path || "")) + "|"
+                             + (mainTrack.source === "embedded" ? String(mainTrack.streamIndex) : "-1")
+            subtitleCues = loadSubtitleCuesForTrack(mainTrack)
+        }
+        if (subtitleSubTrackIndex >= 0 && subtitleSubTrackIndex < subtitleTrackModel.count) {
+            const subTrack = subtitleTrackModel.get(subtitleSubTrackIndex)
+            subtitleSubCueKey = (subTrack.source === "embedded" ? inputPath : String(subTrack.path || "")) + "|"
+                                + (subTrack.source === "embedded" ? String(subTrack.streamIndex) : "-1")
+            subtitleSubCues = loadSubtitleCuesForTrack(subTrack)
         }
         updateSubtitlePreviewText()
     }
 
-    function subtitleCueAt(positionMs) {
+    function subtitleCueAtIn(cues, positionMs) {
         const positionSec = Math.max(0, Number(positionMs || 0)) / 1000.0
-        if (subtitleCues.length === 0)
+        if (!cues || cues.length === 0)
             return ""
         let lo = 0
-        let hi = subtitleCues.length - 1
+        let hi = cues.length - 1
         while (lo <= hi) {
             const mid = (lo + hi) >> 1
-            const cue = subtitleCues[mid]
+            const cue = cues[mid]
             if (positionSec < Number(cue.start))
                 hi = mid - 1
             else if (positionSec >= Number(cue.end))
@@ -1107,10 +1251,17 @@ ColumnLayout {
         return ""
     }
 
+    function subtitleCueAt(positionMs) {
+        return subtitleCueAtIn(subtitleCues, positionMs)
+    }
+
     function updateSubtitlePreviewText() {
         const text = subtitleCueAt(mediaPlayer.position)
         if (text !== subtitlePreviewText)
             subtitlePreviewText = text
+        const subText = subtitleCueAtIn(subtitleSubCues, mediaPlayer.position)
+        if (subText !== subtitlePreviewSubText)
+            subtitlePreviewSubText = subText
     }
 
     function scheduleSubtitlePreviewRefresh() {
@@ -1475,6 +1626,27 @@ ColumnLayout {
         }
     }
 
+    function defaultVideoBitrateForInfo(info) {
+        if (!info) return 4000
+        const vbr = Number(info.videoBitRate || 0)
+        const total = Number(info.bitRate || 0)
+        const abr = Number(info.audioBitRate || 0)
+        let estimate = vbr
+        if (!(estimate > 0) && total > 0)
+            estimate = Math.max(200000, total - (abr > 0 ? abr : (info.hasAudio === true ? 128000 : 0)))
+        if (!(estimate > 0))
+            return 4000
+        // Snap to a 50 kbps grid and keep it inside a sane encoder range.
+        return Math.max(200, Math.min(100000, Math.round(estimate / 1000.0 / 50.0) * 50))
+    }
+
+    function effectiveBatchVideoBitrate(index) {
+        if (bitrateUserEdited)
+            return parseInt(vBitrateField.text) || 4000
+        const entry = (index >= 0 && index < batchEntries.length) ? batchEntries[index] : null
+        return defaultVideoBitrateForInfo(entry ? entry.info : mediaInfo)
+    }
+
     function resolvedAudioBitrate() {
         const opt = audioBitrateOptions[aBitrateBox.currentIndex]
         if (!opt) return 192
@@ -1632,12 +1804,20 @@ ColumnLayout {
     // stream" entries carry user-facing words, so localize those by id and
     // keep the rest as neutral technical tokens.
     function localizedCodecLabel(item) {
+        const _locale = i18n.locale
         const id = String(item.id || "")
         if (id === "copy")
-            return (i18n.locale, i18n.tr("convert.codec.copy"))
+            return i18n.tr("convert.codec.copy")
         if (id === "none")
-            return (i18n.locale, i18n.tr("convert.codec.none"))
-        return String(item.label || id)
+            return i18n.tr("convert.codec.none")
+        let label = String(item.label || id)
+        // Hardware/copy suffixes come from FFmpegService as language-neutral
+        // tokens; localise the tail while keeping the codec names intact.
+        if (label.endsWith(" · HW"))
+            label = label.slice(0, -5) + " · " + i18n.tr("convert.codec.hwSuffix")
+        else if (label.endsWith(" · Copy"))
+            label = label.slice(0, -7) + " · " + i18n.tr("convert.codec.copySuffix")
+        return label
     }
 
     function syncCodecsForContainer(preserveIfValid) {
@@ -1658,9 +1838,12 @@ ColumnLayout {
             if (item.id === "copy" && mediaInfo.valid && !mediaInfo.hasVideo) continue
             const vLabel = localizedCodecLabel(item)
             if (item.id === "copy" && srcVCodec.length > 0) {
-                vList.push({ id: item.id, label: vLabel + " (" + srcVCodec + ")", uncommon: item.uncommon === true })
+                vList.push({ id: item.id, label: vLabel + " (" + srcVCodec + ")",
+                             uncommon: item.uncommon === true,
+                             uncommonReason: item.uncommonReason })
             } else {
-                vList.push({ id: item.id, label: vLabel, uncommon: item.uncommon === true })
+                vList.push({ id: item.id, label: vLabel, uncommon: item.uncommon === true,
+                             uncommonReason: item.uncommonReason })
             }
         }
         let aList = []
@@ -1668,9 +1851,12 @@ ColumnLayout {
             const item = rawAList[ai]
             const aLabel = localizedCodecLabel(item)
             if (item.id === "copy" && srcACodec.length > 0) {
-                aList.push({ id: item.id, label: aLabel + " (" + srcACodec + ")", uncommon: item.uncommon === true })
+                aList.push({ id: item.id, label: aLabel + " (" + srcACodec + ")",
+                             uncommon: item.uncommon === true,
+                             uncommonReason: item.uncommonReason })
             } else {
-                aList.push({ id: item.id, label: aLabel, uncommon: item.uncommon === true })
+                aList.push({ id: item.id, label: aLabel, uncommon: item.uncommon === true,
+                             uncommonReason: item.uncommonReason })
             }
         }
         videoCodecOptions = vList
@@ -1776,7 +1962,8 @@ ColumnLayout {
             customFpsField.text = "29.97"
             rateModeBox.currentIndex = 0
             crfSlider.value = 23
-            vBitrateField.text = "4000"
+            bitrateUserEdited = false
+            vBitrateField.text = String(defaultVideoBitrateForInfo(mediaInfo))
             pixFmtBox.currentIndex = pixFmtOptions.length > 0 ? 0 : -1
             aBitrateBox.currentIndex = 3 // 192 kbps default (see the combo's currentIndex)
             sampleRateBox.currentIndex = 0
@@ -1909,6 +2096,8 @@ ColumnLayout {
         ffmpeg.cleanupTempFiles()
 
         batchActiveIndex = idx
+        if (!bitrateUserEdited)
+            vBitrateField.text = String(defaultVideoBitrateForInfo(entry.info))
         inputPath = entry.path
         mediaInfo = entry.info
         refreshEmbeddedSubtitleStreams()
@@ -2044,7 +2233,8 @@ ColumnLayout {
             hwEncode: false,
             rateMode: rateModeBox.currentIndex === 0 ? "bitrate" : "crf",
             crf: Math.round(crfSlider.value),
-            videoBitrateKbps: parseInt(vBitrateField.text) || 4000,
+            videoBitrateKbps: bitrateUserEdited ? (parseInt(vBitrateField.text) || 4000)
+                                                : defaultVideoBitrateForInfo(info),
             preset: (speedPresetBox.currentIndex >= 0 && speedPresetBox.currentIndex < presetOptions.length)
                     ? (presetOptions[speedPresetBox.currentIndex].id || "auto")
                     : "auto",
@@ -3176,120 +3366,35 @@ ColumnLayout {
                                 }
                             }
                         }
-                        // Burn-in subtitle preview: a QML approximation of libass.
-                        // Cue text comes from the per-track cue cache (no ffmpeg on
-                        // playhead ticks); Alignment/Margin/Outline/Shadow/BackColour
-                        // mirror the force_style values sent to the encoder.
-                        Item {
+                        // Burn-in subtitle preview: QML approximations of libass.
+                        // Main + optional secondary (bilingual) cue layers; text comes
+                        // from the per-track cue cache (no ffmpeg on playhead ticks).
+                        SubtitleCueOverlay {
                             id: subtitlePreviewOverlay
+                            objectName: "subtitlePreviewOverlay"
                             anchors.fill: parent
                             z: 3
-                            visible: convertPage.subtitleBurnMode &&
-                                     convertPage.subtitlePreviewText.length > 0 &&
-                                     convertPage.inputPath.length > 0
+                            text: convertPage.subtitlePreviewText
+                            style: convertPage.subtitlePreviewStyle
+                            scaleFactor: Math.max(0.35, Math.min(4.0, height / 288.0))
+                            visible: convertPage.subtitleBurnMode && text.length > 0
+                                     && convertPage.inputPath.length > 0
+                        }
 
-                            readonly property var style: convertPage.subtitlePreviewStyle
-                            readonly property real cueScale: Math.max(0.35, Math.min(4.0, height / 288.0))
-                            readonly property int alignmentValue: Number(style.alignment || 2)
-                            readonly property int alignColumn: (alignmentValue - 1) % 3
-                            readonly property int alignRow: Math.floor((alignmentValue - 1) / 3)
-                            readonly property string horizontalKind: alignColumn === 0 ? "left"
-                                                                       : (alignColumn === 2 ? "right" : "center")
-                            readonly property string verticalKind: alignRow === 0 ? "bottom"
-                                                                     : (alignRow === 2 ? "top" : "middle")
-                            readonly property real horizontalMargin: Math.max(0, Number(style.marginH || 0)) * cueScale
-                            readonly property real verticalMargin: Math.max(0, Number(style.marginV || 0)) * cueScale
-                            readonly property real cueFontSize: Math.max(8, Number(style.fontSize || 24) * cueScale)
-                            readonly property real outlineWidth: Math.max(0, Number(style.outlineWidth || 0) * cueScale)
-                            readonly property real shadowOffset: Math.max(0, Number(style.shadow || 0) * cueScale)
-                            readonly property color cueColor: String(style.color || "").length > 0 ? Qt.color(style.color) : "#FFFFFF"
-                            readonly property color cueOutlineColor: String(style.outlineColor || "").length > 0 ? Qt.color(style.outlineColor) : "#000000"
-                            readonly property color cueBackColor: String(style.backColor || "").length > 0 ? Qt.color(style.backColor) : "transparent"
-                            readonly property bool hasBackBox: String(style.backColor || "").length > 0
-                            readonly property string cueFontFamily: String(style.font || "").length > 0
-                                                                    ? String(style.font)
-                                                                    : Qt.application.font.family
-                            readonly property var outlineOffsets: [
-                                [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]
-                            ]
-                            readonly property real cueBoxWidth: Math.max(24, width - 2 * horizontalMargin)
-                            readonly property real cueBoxHeight: cueMain.implicitHeight
-                            readonly property real cueBoxX: horizontalKind === "left" ? horizontalMargin
-                                                          : (horizontalKind === "right"
-                                                             ? Math.max(0, width - cueBoxWidth - horizontalMargin)
-                                                             : Math.max(0, (width - cueBoxWidth) / 2))
-                            readonly property real cueBoxY: verticalKind === "top" ? verticalMargin
-                                                          : (verticalKind === "bottom"
-                                                             ? Math.max(0, height - cueBoxHeight - verticalMargin)
-                                                             : Math.max(0, (height - cueBoxHeight) / 2))
-
-                            Item {
-                                id: cueBox
-                                x: subtitlePreviewOverlay.cueBoxX
-                                y: subtitlePreviewOverlay.cueBoxY
-                                width: subtitlePreviewOverlay.cueBoxWidth
-                                height: subtitlePreviewOverlay.cueBoxHeight
-
-                                Rectangle {
-                                    visible: subtitlePreviewOverlay.hasBackBox
-                                    anchors.fill: parent
-                                    anchors.margins: -(subtitlePreviewOverlay.outlineWidth * 2 + 2)
-                                    radius: 4
-                                    color: subtitlePreviewOverlay.cueBackColor
-                                }
-
-                                Repeater {
-                                    model: subtitlePreviewOverlay.outlineWidth > 0.1 ? subtitlePreviewOverlay.outlineOffsets : []
-                                    delegate: Text {
-                                        required property var modelData
-                                        x: modelData[0] * subtitlePreviewOverlay.outlineWidth
-                                        y: modelData[1] * subtitlePreviewOverlay.outlineWidth
-                                        width: cueBox.width
-                                        text: convertPage.subtitlePreviewText
-                                        color: subtitlePreviewOverlay.cueOutlineColor
-                                        font.family: subtitlePreviewOverlay.cueFontFamily
-                                        font.pixelSize: subtitlePreviewOverlay.cueFontSize
-                                        font.bold: subtitlePreviewOverlay.style.bold === true
-                                        font.italic: subtitlePreviewOverlay.style.italic === true
-                                        wrapMode: Text.WordWrap
-                                        horizontalAlignment: subtitlePreviewOverlay.horizontalKind === "left" ? Text.AlignLeft
-                                                             : (subtitlePreviewOverlay.horizontalKind === "right" ? Text.AlignRight
-                                                                                                                  : Text.AlignHCenter)
-                                    }
-                                }
-
-                                Text {
-                                    visible: subtitlePreviewOverlay.shadowOffset > 0.1
-                                    x: subtitlePreviewOverlay.shadowOffset
-                                    y: subtitlePreviewOverlay.shadowOffset
-                                    width: cueBox.width
-                                    text: convertPage.subtitlePreviewText
-                                    color: "#99000000"
-                                    font.family: subtitlePreviewOverlay.cueFontFamily
-                                    font.pixelSize: subtitlePreviewOverlay.cueFontSize
-                                    font.bold: subtitlePreviewOverlay.style.bold === true
-                                    font.italic: subtitlePreviewOverlay.style.italic === true
-                                    wrapMode: Text.WordWrap
-                                    horizontalAlignment: subtitlePreviewOverlay.horizontalKind === "left" ? Text.AlignLeft
-                                                         : (subtitlePreviewOverlay.horizontalKind === "right" ? Text.AlignRight
-                                                                                                              : Text.AlignHCenter)
-                                }
-
-                                Text {
-                                    id: cueMain
-                                    width: cueBox.width
-                                    text: convertPage.subtitlePreviewText
-                                    color: subtitlePreviewOverlay.cueColor
-                                    font.family: subtitlePreviewOverlay.cueFontFamily
-                                    font.pixelSize: subtitlePreviewOverlay.cueFontSize
-                                    font.bold: subtitlePreviewOverlay.style.bold === true
-                                    font.italic: subtitlePreviewOverlay.style.italic === true
-                                    wrapMode: Text.WordWrap
-                                    horizontalAlignment: subtitlePreviewOverlay.horizontalKind === "left" ? Text.AlignLeft
-                                                         : (subtitlePreviewOverlay.horizontalKind === "right" ? Text.AlignRight
-                                                                                                              : Text.AlignHCenter)
-                                }
-                            }
+                        SubtitleCueOverlay {
+                            id: subtitlePreviewSubOverlay
+                            objectName: "subtitlePreviewSubOverlay"
+                            anchors.fill: parent
+                            z: 3
+                            text: convertPage.subtitlePreviewSubText
+                            style: convertPage.subtitlePreviewSubStyle
+                            scaleFactor: subtitlePreviewOverlay.scaleFactor
+                            stackOffsetPx: (subtitlePreviewOverlay.visible
+                                            && subtitlePreviewOverlay.verticalKind === "bottom"
+                                            && verticalKind === "bottom")
+                                           ? subtitlePreviewOverlay.cueHeightPx + 6 * scaleFactor : 0
+                            visible: convertPage.subtitleBurnMode && text.length > 0
+                                     && convertPage.inputPath.length > 0
                         }
                     }
 
@@ -3575,13 +3680,16 @@ ColumnLayout {
                 Rectangle { visible: convertPage.studioMode === 0; Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
 
                 ScrollView {
+                    id: inspectorScroll
+                    objectName: "inspectorScroll"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                     clip: true
 
                     ColumnLayout {
-                        width: parent.width
+                        width: inspectorScroll.availableWidth
                         spacing: 14
                         Item { Layout.preferredHeight: 2 }
 
@@ -3771,6 +3879,7 @@ ColumnLayout {
                                                             elide: Text.ElideRight
                                                         }
                                                         Rectangle {
+                                                            id: vContBadge
                                                             visible: parent.uncommonCont
                                                             anchors.right: parent.right; anchors.rightMargin: 6
                                                             anchors.verticalCenter: parent.verticalCenter
@@ -3778,6 +3887,14 @@ ColumnLayout {
                                                             height: 14; radius: 3
                                                             color: theme.accentSoftColor
                                                             border.width: 1; border.color: theme.accentBorderColor
+
+                                                            readonly property string reasonText: {
+                                                                void i18n.locale
+                                                                return parent.uncommonCont
+                                                                       ? i18n.tr(UncommonReason.containerReason(parent.modelData))
+                                                                       : ""
+                                                            }
+
                                                             Text {
                                                                 id: vContBadgeText
                                                                 anchors.centerIn: parent
@@ -3785,6 +3902,9 @@ ColumnLayout {
                                                                 color: theme.accentTextColor
                                                                 font.pixelSize: 8; font.weight: Font.DemiBold
                                                             }
+
+                                                            HoverHandler { id: vContBadgeHover; cursorShape: Qt.WhatHandCursor }
+                                                            HelpToolTip { visible: vContBadgeHover.hovered; text: vContBadge.reasonText }
                                                         }
                                                     }
                                                 }
@@ -3863,6 +3983,7 @@ ColumnLayout {
                                                             elide: Text.ElideRight
                                                         }
                                                         Rectangle {
+                                                            id: aContBadge
                                                             visible: parent.uncommonCont
                                                             anchors.right: parent.right; anchors.rightMargin: 6
                                                             anchors.verticalCenter: parent.verticalCenter
@@ -3870,6 +3991,14 @@ ColumnLayout {
                                                             height: 14; radius: 3
                                                             color: theme.accentSoftColor
                                                             border.width: 1; border.color: theme.accentBorderColor
+
+                                                            readonly property string reasonText: {
+                                                                void i18n.locale
+                                                                return parent.uncommonCont
+                                                                       ? i18n.tr(UncommonReason.containerReason(parent.modelData))
+                                                                       : ""
+                                                            }
+
                                                             Text {
                                                                 id: aContBadgeText
                                                                 anchors.centerIn: parent
@@ -3877,6 +4006,9 @@ ColumnLayout {
                                                                 color: theme.accentTextColor
                                                                 font.pixelSize: 8; font.weight: Font.DemiBold
                                                             }
+
+                                                            HoverHandler { id: aContBadgeHover; cursorShape: Qt.WhatHandCursor }
+                                                            HelpToolTip { visible: aContBadgeHover.hovered; text: aContBadge.reasonText }
                                                         }
                                                     }
                                                 }
@@ -3908,9 +4040,14 @@ ColumnLayout {
                                         Layout.fillWidth: true
                                         ColumnLayout {
                                             Layout.fillWidth: true; spacing: 2
-                                            Label {
-                                                text: (i18n.locale, i18n.tr("convert.hwDecodeToggle"))
-                                                color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                Label {
+                                                    text: (i18n.locale, i18n.tr("convert.hwDecodeToggle"))
+                                                    color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold
+                                                }
+                                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.hwDecode")) }
                                             }
                                             Label {
                                                 readonly property string activeApi: ffmpeg.activeHwApi()
@@ -4011,10 +4148,15 @@ ColumnLayout {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 4
-                                            Label {
-                                                text: (i18n.locale, i18n.tr("convert.hlsSegmentDuration"))
-                                                color: theme.mutedTextColor
-                                                font.pixelSize: 11
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                Label {
+                                                    text: (i18n.locale, i18n.tr("convert.hlsSegmentDuration"))
+                                                    color: theme.mutedTextColor
+                                                    font.pixelSize: 11
+                                                }
+                                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.hlsTime")) }
                                             }
                                             AppSpinBox {
                                                 id: hlsTimeField
@@ -4030,10 +4172,15 @@ ColumnLayout {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 4
-                                            Label {
-                                                text: (i18n.locale, i18n.tr("convert.hlsSegmentCount"))
-                                                color: theme.mutedTextColor
-                                                font.pixelSize: 11
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                Label {
+                                                    text: (i18n.locale, i18n.tr("convert.hlsSegmentCount"))
+                                                    color: theme.mutedTextColor
+                                                    font.pixelSize: 11
+                                                }
+                                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.hlsList")) }
                                             }
                                             AppSpinBox {
                                                 id: hlsListSizeField
@@ -4049,10 +4196,15 @@ ColumnLayout {
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 4
-                                        Label {
-                                            text: (i18n.locale, i18n.tr("convert.hlsSegmentType"))
-                                            color: theme.mutedTextColor
-                                            font.pixelSize: 11
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Label {
+                                                text: (i18n.locale, i18n.tr("convert.hlsSegmentType"))
+                                                color: theme.mutedTextColor
+                                                font.pixelSize: 11
+                                            }
+                                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.hlsType")) }
                                         }
                                         AppComboBox {
                                             id: hlsSegmentTypeBox
@@ -4116,10 +4268,11 @@ ColumnLayout {
                                             onActivated: convertPage.setSubtitlePanelMode(currentIndex)
                                         }
                                         PillButton {
+                                            objectName: "subtitleAddFileButton"
                                             iconName: "plus"
                                             text: (i18n.locale, i18n.tr("convert.subtitleAddFile"))
                                             verticalPadding: 5
-                                            enabled: convertPage.inputPath.length > 0
+                                            enabled: convertPage.inputPath.length > 0 && convertPage.subtitlePanelMode > 0
                                             onClicked: {
                                                 const chosen = sysfetch.openFile(
                                                     "Subtitle Files (*.srt *.ass *.ssa *.vtt *.sub);;All Files (*)",
@@ -4136,6 +4289,7 @@ ColumnLayout {
                                         PillButton {
                                             visible: !convertPage.batchMode &&
                                                      convertPage.embeddedSubtitleStreams.length > 0
+                                            enabled: convertPage.subtitlePanelMode > 0
                                             iconName: "layer-group"
                                             text: (i18n.locale, i18n.tr("convert.subtitleAddEmbedded"))
                                             verticalPadding: 5
@@ -4219,10 +4373,38 @@ ColumnLayout {
                                             // properties; capture the row index for callbacks.
                                             readonly property int trackIndex: index
                                             property bool styleExpanded: false
+                                            property bool pendingStyleScroll: false
                                             property bool customLanguage: convertPage.subtitleLanguageIsCustom(language)
                                             readonly property var languageOptions: convertPage.subtitleLanguageOptions(language)
                                             readonly property var trackStyle: convertPage.parseSubtitleStyleJson(styleJson)
                                             readonly property bool burnTrack: mode === "burnMain" || mode === "burnSub"
+
+                                            Timer {
+                                                id: styleScrollTimer
+                                                interval: 40
+                                                repeat: false
+                                                onTriggered: {
+                                                    if (trackCard.pendingStyleScroll && trackCard.styleExpanded) {
+                                                        trackCard.pendingStyleScroll = false
+                                                        convertPage.scrollSubtitleTrackIntoView(trackCard)
+                                                    }
+                                                }
+                                            }
+
+                                            onStyleExpandedChanged: {
+                                                if (styleExpanded) {
+                                                    pendingStyleScroll = true
+                                                    styleScrollTimer.restart()
+                                                } else {
+                                                    pendingStyleScroll = false
+                                                    styleScrollTimer.stop()
+                                                }
+                                            }
+
+                                            onHeightChanged: {
+                                                if (pendingStyleScroll && styleExpanded)
+                                                    styleScrollTimer.restart()
+                                            }
 
                                             Component.onCompleted: {
                                                 modeBox.currentIndex = convertPage.subtitleModeIndex(mode)
@@ -4251,7 +4433,13 @@ ColumnLayout {
 
                                             ColumnLayout {
                                                 id: trackColumn
-                                                anchors.fill: parent
+                                                // Anchor only left/right/top: the card height is
+                                                // driven by this layout's implicitHeight, so the
+                                                // expanded style editor grows the row instead of
+                                                // being clipped by the following sections.
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.top: parent.top
                                                 anchors.margins: 8
                                                 spacing: 6
 
@@ -4265,6 +4453,7 @@ ColumnLayout {
                                                     }
                                                     Label {
                                                         Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
                                                         text: convertPage.subtitleTrackLabel({
                                                             source: source, title: title, path: path, streamIndex: streamIndex
                                                         })
@@ -4315,6 +4504,7 @@ ColumnLayout {
                                                     AppTextField {
                                                         id: titleField
                                                         Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
                                                         text: title
                                                         placeholderText: (i18n.locale, i18n.tr("convert.subtitleTitle"))
                                                         onEditingFinished: convertPage.setSubtitleTrackField(trackCard.trackIndex, "title", text)
@@ -4327,6 +4517,7 @@ ColumnLayout {
                                                     AppComboBox {
                                                         id: modeBox
                                                         Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
                                                         textRole: "label"
                                                         model: convertPage.subtitleModeOptions()
                                                         onActivated: {
@@ -4365,6 +4556,7 @@ ColumnLayout {
                                                     }
                                                     Label {
                                                         Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
                                                         text: convertPage.subtitleStyleSummary(trackCard.trackIndex)
                                                         color: theme.mutedTextColor
                                                         font.pixelSize: 10
@@ -4372,227 +4564,331 @@ ColumnLayout {
                                                     }
                                                 }
 
-                                                ColumnLayout {
+                                                Rectangle {
+                                                    id: styleEditorBox
+                                                    objectName: "subtitleStyleEditor"
                                                     Layout.fillWidth: true
-                                                    spacing: 8
                                                     visible: trackCard.styleExpanded &&
                                                              convertPage.subtitlePanelMode === 2 &&
                                                              trackCard.burnTrack
+                                                    implicitHeight: visible ? styleEditorCol.implicitHeight + 20 : 0
+                                                    radius: 8
+                                                    color: theme.surfaceColor
+                                                    border.width: 1
+                                                    border.color: theme.borderColor
 
-                                                    RowLayout {
-                                                        Layout.fillWidth: true
-                                                        spacing: 6
-                                                        PillButton {
-                                                            Layout.fillWidth: true
-                                                            text: String(trackCard.trackStyle.font || "").length > 0
-                                                                  ? String(trackCard.trackStyle.font)
-                                                                  : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
-                                                            verticalPadding: 5
-                                                            onClicked: convertPage.openSubtitleFont(trackCard.trackIndex)
-                                                        }
-                                                        AppSpinBox {
-                                                            id: fontSizeSpin
-                                                            Layout.preferredWidth: 104
-                                                            value: Number(trackCard.trackStyle.fontSize || 24)
-                                                            from: 4
-                                                            to: 200
-                                                            stepSize: 1
-                                                            suffix: "pt"
-                                                            onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "fontSize", v)
-                                                        }
-                                                    }
-
-                                                    RowLayout {
-                                                        Layout.fillWidth: true
+                                                    ColumnLayout {
+                                                        id: styleEditorCol
+                                                        anchors.left: parent.left
+                                                        anchors.right: parent.right
+                                                        anchors.top: parent.top
+                                                        anchors.margins: 10
                                                         spacing: 8
+
                                                         ColumnLayout {
+                                                            Layout.fillWidth: true
                                                             spacing: 3
                                                             Label {
-                                                                text: (i18n.locale, i18n.tr("convert.subtitleColor"))
+                                                                text: (i18n.locale, i18n.tr("convert.subtitleFont"))
                                                                 color: theme.mutedTextColor
                                                                 font.pixelSize: 10
+                                                                font.weight: Font.Medium
                                                             }
                                                             Rectangle {
-                                                                implicitWidth: 34
-                                                                implicitHeight: 26
-                                                                radius: 6
-                                                                color: String(trackCard.trackStyle.color || "").length > 0
-                                                                       ? trackCard.trackStyle.color : "#FFFFFF"
+                                                                Layout.fillWidth: true
+                                                                implicitHeight: 32
+                                                                radius: 8
+                                                                color: fontBtnHover.hovered ? theme.surfaceHoverColor : theme.inputColor
                                                                 border.width: 1
-                                                                border.color: theme.borderColor
+                                                                border.color: fontBtnHover.hovered ? theme.accentBorderColor : theme.borderColor
+
+                                                                Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                                                Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+                                                                HoverHandler { id: fontBtnHover; cursorShape: Qt.PointingHandCursor }
                                                                 MouseArea {
                                                                     anchors.fill: parent
-                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: convertPage.openSubtitleFont(trackCard.trackIndex)
+                                                                }
+
+                                                                RowLayout {
+                                                                    anchors.fill: parent
+                                                                    anchors.leftMargin: 9
+                                                                    anchors.rightMargin: 9
+                                                                    spacing: 7
+                                                                    FaIcon {
+                                                                        name: "font"
+                                                                        size: 11
+                                                                        color: theme.accentTextColor
+                                                                    }
+                                                                    Label {
+                                                                        Layout.fillWidth: true
+                                                                        Layout.minimumWidth: 0
+                                                                        text: String(trackCard.trackStyle.font || "").trim().length > 0
+                                                                              ? String(trackCard.trackStyle.font)
+                                                                              : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
+                                                                        color: theme.textColor
+                                                                        font.pixelSize: 12
+                                                                        elide: Text.ElideRight
+                                                                    }
+                                                                    FaIcon {
+                                                                        name: "chevron-right"
+                                                                        size: 10
+                                                                        color: theme.mutedTextColor
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        GridLayout {
+                                                            Layout.fillWidth: true
+                                                            columns: 2
+                                                            columnSpacing: 8
+                                                            rowSpacing: 8
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 3
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleColor"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                SubtitleColorField {
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    value: String(trackCard.trackStyle.color || "#FFFFFF")
                                                                     onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "color")
                                                                 }
                                                             }
-                                                        }
-                                                        ColumnLayout {
-                                                            spacing: 3
-                                                            Label {
-                                                                text: (i18n.locale, i18n.tr("convert.subtitleOutlineColor"))
-                                                                color: theme.mutedTextColor
-                                                                font.pixelSize: 10
-                                                            }
-                                                            Rectangle {
-                                                                implicitWidth: 34
-                                                                implicitHeight: 26
-                                                                radius: 6
-                                                                color: String(trackCard.trackStyle.outlineColor || "").length > 0
-                                                                       ? trackCard.trackStyle.outlineColor : "#000000"
-                                                                border.width: 1
-                                                                border.color: theme.borderColor
-                                                                MouseArea {
-                                                                    anchors.fill: parent
-                                                                    cursorShape: Qt.PointingHandCursor
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 3
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleOutlineColor"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                SubtitleColorField {
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    value: String(trackCard.trackStyle.outlineColor || "#000000")
                                                                     onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "outlineColor")
                                                                 }
                                                             }
-                                                        }
-                                                        ColumnLayout {
-                                                            spacing: 3
-                                                            Label {
-                                                                text: (i18n.locale, i18n.tr("convert.subtitleOutlineWidth"))
-                                                                color: theme.mutedTextColor
-                                                                font.pixelSize: 10
-                                                            }
-                                                            AppSpinBox {
-                                                                id: outlineWidthSpin
-                                                                Layout.preferredWidth: 92
-                                                                value: Math.round(Number(trackCard.trackStyle.outlineWidth || 0))
-                                                                from: 0
-                                                                to: 10
-                                                                stepSize: 1
-                                                                onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "outlineWidth", v)
-                                                            }
-                                                        }
-                                                        ColumnLayout {
-                                                            spacing: 3
-                                                            Label {
-                                                                text: (i18n.locale, i18n.tr("convert.subtitleShadow"))
-                                                                color: theme.mutedTextColor
-                                                                font.pixelSize: 10
-                                                            }
-                                                            AppSpinBox {
-                                                                id: shadowSpin
-                                                                Layout.preferredWidth: 92
-                                                                value: Math.round(Number(trackCard.trackStyle.shadow || 0))
-                                                                from: 0
-                                                                to: 10
-                                                                stepSize: 1
-                                                                onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "shadow", v)
-                                                            }
-                                                        }
-                                                    }
 
-                                                    RowLayout {
-                                                        Layout.fillWidth: true
-                                                        spacing: 8
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 3
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleFontSize"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                AppSpinBox {
+                                                                    id: fontSizeSpin
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    value: Math.round(Number(trackCard.trackStyle.fontSize || 24))
+                                                                    from: 4
+                                                                    to: 200
+                                                                    stepSize: 1
+                                                                    suffix: "pt"
+                                                                    onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "fontSize", v)
+                                                                }
+                                                            }
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 3
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleOutlineWidth"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                AppSpinBox {
+                                                                    id: outlineWidthSpin
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    value: Math.round(Number(trackCard.trackStyle.outlineWidth || 0))
+                                                                    from: 0
+                                                                    to: 10
+                                                                    stepSize: 1
+                                                                    onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "outlineWidth", v)
+                                                                }
+                                                            }
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 3
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleMarginH"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                AppSpinBox {
+                                                                    id: marginHSpin
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    value: Math.round(Number(trackCard.trackStyle.marginH || 0))
+                                                                    from: 0
+                                                                    to: 640
+                                                                    stepSize: 2
+                                                                    onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "marginH", v)
+                                                                }
+                                                            }
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 3
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleMarginV"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                AppSpinBox {
+                                                                    id: marginVSpin
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    value: Math.round(Number(trackCard.trackStyle.marginV || 0))
+                                                                    from: 0
+                                                                    to: 640
+                                                                    stepSize: 2
+                                                                    onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "marginV", v)
+                                                                }
+                                                            }
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 3
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleShadow"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                AppSpinBox {
+                                                                    id: shadowSpin
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    value: Math.round(Number(trackCard.trackStyle.shadow || 0))
+                                                                    from: 0
+                                                                    to: 10
+                                                                    stepSize: 1
+                                                                    onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "shadow", v)
+                                                                }
+                                                            }
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 3
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleAlignment"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                Rectangle {
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    implicitHeight: 36
+                                                                    radius: 9
+                                                                    color: theme.inputColor
+                                                                    border.width: 1
+                                                                    border.color: theme.borderColor
+
+                                                                    Grid {
+                                                                        anchors.centerIn: parent
+                                                                        columns: 3
+                                                                        spacing: 3
+                                                                        Repeater {
+                                                                            // ASS numpad layout: 7-9 top, 4-6 middle, 1-3 bottom.
+                                                                            model: [7, 8, 9, 4, 5, 6, 1, 2, 3]
+                                                                            delegate: Rectangle {
+                                                                                required property int modelData
+                                                                                readonly property bool selected: Number(trackCard.trackStyle.alignment || 2) === modelData
+                                                                                width: 16
+                                                                                height: 8
+                                                                                radius: 2
+                                                                                color: selected
+                                                                                       ? theme.accentTextColor
+                                                                                       : (alignCellHover.hovered ? theme.accentSoftColor : theme.subtleColor)
+                                                                                border.width: 1
+                                                                                border.color: selected
+                                                                                              ? theme.accentTextColor
+                                                                                              : (alignCellHover.hovered ? theme.accentBorderColor : theme.borderColor)
+                                                                                HoverHandler { id: alignCellHover; cursorShape: Qt.PointingHandCursor }
+                                                                                MouseArea {
+                                                                                    anchors.fill: parent
+                                                                                    onClicked: convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "alignment", modelData)
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
                                                         ColumnLayout {
+                                                            id: backBoxSection
+                                                            Layout.fillWidth: true
                                                             spacing: 3
+                                                            readonly property bool hasBackBox: String(trackCard.trackStyle.backColor || "").length > 0
                                                             Label {
                                                                 text: (i18n.locale, i18n.tr("convert.subtitleBackground"))
                                                                 color: theme.mutedTextColor
                                                                 font.pixelSize: 10
                                                             }
                                                             RowLayout {
-                                                                spacing: 4
+                                                                Layout.fillWidth: true
+                                                                spacing: 8
                                                                 PillButton {
-                                                                    active: String(trackCard.trackStyle.backColor || "").length > 0
+                                                                    Layout.fillWidth: !backBoxSection.hasBackBox
+                                                                    active: backBoxSection.hasBackBox
+                                                                    iconName: backBoxSection.hasBackBox ? "check" : ""
                                                                     text: (i18n.locale, i18n.tr("convert.subtitleBackgroundBox"))
-                                                                    verticalPadding: 4
-                                                                    horizontalPadding: 8
+                                                                    verticalPadding: 5
+                                                                    horizontalPadding: 10
                                                                     onClicked: {
-                                                                        const enabled = String(trackCard.trackStyle.backColor || "").length > 0
+                                                                        const enabled = backBoxSection.hasBackBox
                                                                         convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "backColor", enabled ? "" : "#CC000000")
                                                                     }
                                                                 }
-                                                                Rectangle {
-                                                                    visible: String(trackCard.trackStyle.backColor || "").length > 0
-                                                                    implicitWidth: 26
-                                                                    implicitHeight: 22
-                                                                    radius: 5
-                                                                    color: trackCard.trackStyle.backColor
-                                                                    border.width: 1
-                                                                    border.color: theme.borderColor
-                                                                    MouseArea {
-                                                                        anchors.fill: parent
-                                                                        cursorShape: Qt.PointingHandCursor
-                                                                        onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "backColor")
-                                                                    }
+                                                                SubtitleColorField {
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    visible: backBoxSection.hasBackBox
+                                                                    value: String(trackCard.trackStyle.backColor || "#CC000000")
+                                                                    onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "backColor")
                                                                 }
                                                             }
                                                         }
-                                                        ColumnLayout {
-                                                            spacing: 3
-                                                            Label {
-                                                                text: (i18n.locale, i18n.tr("convert.subtitleMarginH"))
-                                                                color: theme.mutedTextColor
-                                                                font.pixelSize: 10
-                                                            }
-                                                            AppSpinBox {
-                                                                id: marginHSpin
-                                                                Layout.preferredWidth: 96
-                                                                value: Number(trackCard.trackStyle.marginH || 0)
-                                                                from: 0
-                                                                to: 640
-                                                                stepSize: 2
-                                                                onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "marginH", v)
-                                                            }
-                                                        }
-                                                        ColumnLayout {
-                                                            spacing: 3
-                                                            Label {
-                                                                text: (i18n.locale, i18n.tr("convert.subtitleMarginV"))
-                                                                color: theme.mutedTextColor
-                                                                font.pixelSize: 10
-                                                            }
-                                                            AppSpinBox {
-                                                                id: marginVSpin
-                                                                Layout.preferredWidth: 96
-                                                                value: Number(trackCard.trackStyle.marginV || 0)
-                                                                from: 0
-                                                                to: 640
-                                                                stepSize: 2
-                                                                onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "marginV", v)
-                                                            }
-                                                        }
-                                                    }
 
-                                                    RowLayout {
-                                                        Layout.fillWidth: true
-                                                        spacing: 8
                                                         Label {
-                                                            text: (i18n.locale, i18n.tr("convert.subtitleAlignment"))
+                                                            Layout.fillWidth: true
+                                                            wrapMode: Text.WordWrap
+                                                            text: (i18n.locale, i18n.tr("convert.subtitleStyleHint"))
                                                             color: theme.mutedTextColor
                                                             font.pixelSize: 10
                                                         }
-                                                        Grid {
-                                                            columns: 3
-                                                            spacing: 3
-                                                            Repeater {
-                                                                model: 9
-                                                                delegate: Rectangle {
-                                                                    required property int index
-                                                                    width: 18
-                                                                    height: 15
-                                                                    radius: 3
-                                                                    color: Number(trackCard.trackStyle.alignment || 2) === (index + 1)
-                                                                           ? theme.accentSoftColor : theme.subtleColor
-                                                                    border.width: 1
-                                                                    border.color: Number(trackCard.trackStyle.alignment || 2) === (index + 1)
-                                                                                  ? theme.accentTextColor : theme.borderColor
-                                                                    MouseArea {
-                                                                        anchors.fill: parent
-                                                                        cursorShape: Qt.PointingHandCursor
-                                                                        onClicked: convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "alignment", index + 1)
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                        Item { Layout.fillWidth: true }
                                                     }
                                                 }
+
                                             }
                                         }
                                     }
@@ -4695,7 +4991,12 @@ ColumnLayout {
                                 ColumnLayout {
                                     visible: parent.encodingVideo && convertPage.videoCap.supportsRateControl === true && convertPage.videoCap.supportsCrf === true
                                     Layout.fillWidth: true; spacing: 5
-                                    Label { text: (i18n.locale, i18n.tr("convert.rateControl")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.rateControl")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.rateControl")) }
+                                    }
                                     AppComboBox {
                                         id: rateModeBox
                                         Layout.fillWidth: true
@@ -4712,6 +5013,7 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Label { text: (convertPage.videoCap.crfLabel || "CRF"); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.crf")) }
                                         Item { Layout.fillWidth: true }
                                         Label {
                                             text: Math.round(crfSlider.value) + " · " + (Math.round(crfSlider.value) <= (crfSlider.from + (crfSlider.to - crfSlider.from) * 0.3) ? (i18n.locale, i18n.tr("convert.crf.high")) : Math.round(crfSlider.value) <= (crfSlider.from + (crfSlider.to - crfSlider.from) * 0.65) ? (i18n.locale, i18n.tr("convert.crf.balanced")) : (i18n.locale, i18n.tr("convert.crf.compact")))
@@ -4724,9 +5026,23 @@ ColumnLayout {
                                 ColumnLayout {
                                     visible: parent.encodingVideo && convertPage.videoCap.supportsRateControl === true && (rateModeBox.currentIndex === 0 || convertPage.videoCap.supportsCrf !== true)
                                     Layout.fillWidth: true; spacing: 5
-                                    Label { text: (i18n.locale, i18n.tr("convert.videoBitrate")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                                    AppTextField { id: vBitrateField; Layout.fillWidth: true; text: "4000"; validator: IntValidator { bottom: 100; top: 200000 }
-                                        onTextEdited: convertPage.markParamsDirty() }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.videoBitrate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.bitrate")) }
+                                    }
+                                    AppTextField {
+                                        id: vBitrateField
+                                        objectName: "videoBitrateField"
+                                        Layout.fillWidth: true
+                                        text: "4000"
+                                        validator: IntValidator { bottom: 100; top: 200000 }
+                                        onTextEdited: {
+                                            convertPage.bitrateUserEdited = true
+                                            convertPage.markParamsDirty()
+                                        }
+                                    }
                                 }
 
                                 // Target File Size -> Suggested Bitrate / Quality Estimator
@@ -4838,7 +5154,12 @@ ColumnLayout {
 
                                 ColumnLayout {
                                     visible: parent.encodingVideo; Layout.fillWidth: true; spacing: 5
-                                    Label { text: (i18n.locale, i18n.tr("convert.resolution")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.resolution")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.resolution")) }
+                                    }
                                     AppComboBox {
                                         id: resPresetBox
                                         enabled: !convertPage.codecResolutionLocked
@@ -4906,13 +5227,23 @@ ColumnLayout {
                                     visible: parent.encodingVideo; Layout.fillWidth: true; spacing: 8
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 5
-                                        Label { text: (i18n.locale, i18n.tr("convert.fps")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Label { text: (i18n.locale, i18n.tr("convert.fps")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.fps")) }
+                                        }
                                         AppComboBox { id: fpsBox; Layout.fillWidth: true; enabled: !convertPage.codecFpsLocked; model: convertPage.fpsOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
                                     }
                                     ColumnLayout {
                                         visible: convertPage.presetOptions.length > 0
                                         Layout.fillWidth: true; spacing: 5
-                                        Label { text: (i18n.locale, i18n.tr("convert.encoderPreset")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Label { text: (i18n.locale, i18n.tr("convert.encoderPreset")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.preset")) }
+                                        }
                                         AppComboBox { id: speedPresetBox; Layout.fillWidth: true; model: convertPage.presetOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
                                     }
                                 }
@@ -4941,7 +5272,12 @@ ColumnLayout {
                                 ColumnLayout {
                                     visible: parent.encodingVideo && convertPage.pixFmtOptions.length > 0
                                     Layout.fillWidth: true; spacing: 5
-                                    Label { text: (i18n.locale, i18n.tr("convert.pixFmt")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.pixFmt")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.pixfmt")) }
+                                    }
                                     AppComboBox { id: pixFmtBox; Layout.fillWidth: true; model: convertPage.pixFmtOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
                                 }
 
@@ -4960,27 +5296,46 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true; spacing: 8
                                         ColumnLayout {
-                                            Layout.fillWidth: true; spacing: 4
-                                            Label { text: (i18n.locale, i18n.tr("convert.threadLimit")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                                            AppSpinBox {
-                                                id: threadLimitSpin
-                                                objectName: "threadLimitSpin"
+                                            Layout.fillWidth: true
+                                            Layout.alignment: Qt.AlignTop
+                                            spacing: 4
+                                            RowLayout {
                                                 Layout.fillWidth: true
-                                                value: convertPage.threadLimitVal
-                                                from: 0
-                                                to: Math.max(1, ffmpeg.cpuCoreCount())
-                                                stepSize: 1
-                                                onValueModified: (v) => convertPage.threadLimitVal = v
+                                                spacing: 4
+                                                Label { text: (i18n.locale, i18n.tr("convert.threadLimit")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.threads")) }
                                             }
-                                            Label {
-                                                text: (i18n.locale, i18n.tr("convert.threadAutoHint"))
-                                                color: theme.mutedTextColor
-                                                font.pixelSize: 9
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 6
+                                                AppSpinBox {
+                                                    id: threadLimitSpin
+                                                    objectName: "threadLimitSpin"
+                                                    Layout.fillWidth: true
+                                                    value: convertPage.threadLimitVal
+                                                    from: 0
+                                                    to: Math.max(1, ffmpeg.cpuCoreCount())
+                                                    stepSize: 1
+                                                    onValueModified: (v) => convertPage.threadLimitVal = v
+                                                }
+                                                Label {
+                                                    text: (i18n.locale, i18n.tr("convert.threadAutoHint"))
+                                                    color: theme.mutedTextColor
+                                                    font.pixelSize: 9
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                }
                                             }
                                         }
                                         ColumnLayout {
-                                            Layout.fillWidth: true; spacing: 4
-                                            Label { text: (i18n.locale, i18n.tr("convert.cpuPriority")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            Layout.fillWidth: true
+                                            Layout.alignment: Qt.AlignTop
+                                            spacing: 4
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                Label { text: (i18n.locale, i18n.tr("convert.cpuPriority")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.priority")) }
+                                            }
                                             AppComboBox {
                                                 Layout.fillWidth: true
                                                 model: convertPage.cpuPriorityOptions
@@ -4997,6 +5352,7 @@ ColumnLayout {
                                         visible: convertPage.videoCap.parallelMode === "tile_rowmt"
                                         Layout.fillWidth: true
                                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.rowMt")); color: theme.textColor; font.pixelSize: 11 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.rowMt")) }
                                         AppSwitch {
                                             checked: convertPage.encRowMt
                                             onToggled: convertPage.encRowMt = checked
@@ -5009,7 +5365,12 @@ ColumnLayout {
                                         Layout.fillWidth: true; spacing: 8
                                         ColumnLayout {
                                             Layout.fillWidth: true; spacing: 4
-                                            Label { text: (i18n.locale, i18n.tr("convert.tileCols")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                Label { text: (i18n.locale, i18n.tr("convert.tileCols")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.tileCols")) }
+                                            }
                                             AppComboBox {
                                                 Layout.fillWidth: true
                                                 model: ["auto",
@@ -5022,7 +5383,12 @@ ColumnLayout {
                                         }
                                         ColumnLayout {
                                             Layout.fillWidth: true; spacing: 4
-                                            Label { text: (i18n.locale, i18n.tr("convert.tileRows")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 4
+                                                Label { text: (i18n.locale, i18n.tr("convert.tileRows")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.tileRows")) }
+                                            }
                                             AppComboBox {
                                                 Layout.fillWidth: true
                                                 model: ["auto",
@@ -5038,6 +5404,7 @@ ColumnLayout {
                                         visible: convertPage.videoCap.parallelMode === "rav1e_tiles"
                                         Layout.fillWidth: true; spacing: 8
                                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.rav1eTiles")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.rav1eTiles")) }
                                         AppComboBox {
                                             Layout.preferredWidth: 120
                                             model: [
@@ -5054,6 +5421,7 @@ ColumnLayout {
                                         visible: convertPage.videoCap.parallelMode === "ffv1_slices"
                                         Layout.fillWidth: true; spacing: 8
                                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.ffv1Slices")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.ffv1Slices")) }
                                         AppComboBox {
                                             Layout.preferredWidth: 120
                                             model: [
@@ -5065,6 +5433,38 @@ ColumnLayout {
                                             onActivated: (idx) => convertPage.encFfv1Slices = model[idx].val
                                         }
                                     }
+                                }
+
+                                // MP4 faststart: belongs with the MP4 encoder settings.
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: convertPage.currentContainer() === "mp4"
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: (i18n.locale, i18n.tr("convert.faststart"))
+                                        color: theme.textColor
+                                        font.pixelSize: 13
+                                    }
+                                    Item {
+                                        id: faststartHelp
+                                        implicitWidth: 16
+                                        implicitHeight: 16
+                                        FaIcon {
+                                            anchors.centerIn: parent
+                                            name: "question-circle"
+                                            size: 11
+                                            color: theme.mutedTextColor
+                                        }
+                                        HoverHandler {
+                                            id: faststartHover
+                                            cursorShape: Qt.WhatHandCursor
+                                        }
+                                        HelpToolTip {
+                                            visible: faststartHover.hovered
+                                            text: (i18n.locale, i18n.tr("convert.faststartHint"))
+                                        }
+                                    }
+                                    AppSwitch { id: faststartSwitch; checked: true; onToggled: convertPage.markParamsDirty() }
                                 }
 
                                 ColumnLayout {
@@ -5155,7 +5555,12 @@ ColumnLayout {
                                     visible: parent.encodingAudio && convertPage.audioCap.supportsBitrate === true &&
                                              !(convertPage.audioCap.supportsVbrQuality === true && convertPage.audioRateModeIdx === 1)
                                     Layout.fillWidth: true; spacing: 5
-                                    Label { text: (i18n.locale, i18n.tr("convert.audioBitrate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.audioBitrate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.audioBitrate")) }
+                                    }
                                     AppComboBox { id: aBitrateBox; Layout.fillWidth: true; model: convertPage.audioBitrateOptions; textRole: "label"; currentIndex: 3; onActivated: convertPage.markParamsDirty() }
                                 }
 
@@ -5233,7 +5638,12 @@ ColumnLayout {
                                 ColumnLayout {
                                     visible: parent.encodingAudio && convertPage.audioCap.isAac === true
                                     Layout.fillWidth: true; spacing: 5
-                                    Label { text: (i18n.locale, i18n.tr("convert.aacProfile")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.aacProfile")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.aacProfile")) }
+                                    }
                                     AppComboBox {
                                         Layout.fillWidth: true
                                         model: [
@@ -5251,12 +5661,22 @@ ColumnLayout {
                                     visible: parent.encodingAudio; Layout.fillWidth: true; spacing: 8
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 5
-                                        Label { text: (i18n.locale, i18n.tr("convert.sampleRate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Label { text: (i18n.locale, i18n.tr("convert.sampleRate")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.sampleRate")) }
+                                        }
                                         AppComboBox { id: sampleRateBox; Layout.fillWidth: true; enabled: !convertPage.codecAudioLocked; model: convertPage.sampleRateOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 5
-                                        Label { text: (i18n.locale, i18n.tr("convert.channels")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Label { text: (i18n.locale, i18n.tr("convert.channels")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.channels")) }
+                                        }
                                         AppComboBox { id: channelsBox; Layout.fillWidth: true; enabled: !convertPage.codecAudioLocked; model: convertPage.channelOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
                                     }
                                 }
@@ -5307,6 +5727,7 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Label { text: (i18n.locale, i18n.tr("convert.eqTitle")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.eq")) }
                                         Item { Layout.fillWidth: true }
                                         PillButton {
                                             text: (i18n.locale, i18n.tr("common.reset"))
@@ -5332,6 +5753,7 @@ ColumnLayout {
                                         RowLayout {
                                             Layout.fillWidth: true
                                             Label { text: (i18n.locale, i18n.tr("convert.volumeGain")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.volume")) }
                                             Item { Layout.fillWidth: true }
                                             Label { text: convertPage.masterVolumeMuted ? "−∞ dB" : ((volumeSlider.value > 0 ? "+" : "") + (Math.round(volumeSlider.value * 2) / 2).toFixed(1) + " dB"); color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
                                         }
@@ -5368,6 +5790,7 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Label { text: (i18n.locale, i18n.tr("mix.reverbTitle")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.reverb")) }
                                         Item { Layout.fillWidth: true }
                                         PillButton {
                                             visible: convertPage.reverbPreset !== "none"
@@ -5441,6 +5864,7 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("mix.compressor")); color: theme.textColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.compressor")) }
                                         AppSwitch { checked: convertPage.compEnabled; onToggled: { convertPage.compEnabled = checked; convertPage.hasUnsavedChanges = true } }
                                     }
 
@@ -5512,6 +5936,7 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("mix.limiter")); color: theme.textColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.limiter")) }
                                         AppSwitch { checked: convertPage.limiterEnabled; onToggled: { convertPage.limiterEnabled = checked; convertPage.hasUnsavedChanges = true } }
                                     }
 
@@ -5533,6 +5958,7 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("mix.loudnorm")); color: theme.textColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.loudnorm")) }
                                         AppSwitch { checked: convertPage.loudnormEnabled; onToggled: { convertPage.loudnormEnabled = checked; convertPage.hasUnsavedChanges = true } }
                                     }
 
@@ -5559,7 +5985,12 @@ ColumnLayout {
 
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 6
-                                    Label { text: (i18n.locale, i18n.tr("pictures.tab.transform")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("pictures.tab.transform")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.transform")) }
+                                    }
                                     Flow {
                                         Layout.fillWidth: true; spacing: 6
                                         PillButton { text: "0°"; active: convertPage.vRotateDeg === 0; horizontalPadding: 10; verticalPadding: 4; onClicked: { convertPage.vRotateDeg = 0; convertPage.hasUnsavedChanges = true } }
@@ -5576,6 +6007,7 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Label { text: (i18n.locale, i18n.tr("convert.videoCrop")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.crop")) }
                                         Item { Layout.fillWidth: true }
                                         PillButton {
                                             visible: convertPage.sourceDispW > 0 && convertPage.sourceDispH > 0
@@ -5691,13 +6123,23 @@ ColumnLayout {
                                     Layout.fillWidth: true; spacing: 8
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 4
-                                        Label { text: (i18n.locale, i18n.tr("convert.startTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Label { text: (i18n.locale, i18n.tr("convert.startTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.trimStart")) }
+                                        }
                                         AppTextField { Layout.fillWidth: true; text: convertPage.startSec > 0 ? String(convertPage.startSec) : ""; placeholderText: "0.0 s"; validator: DoubleValidator { bottom: 0; decimals: 2; notation: DoubleValidator.StandardNotation }
                                         onEditingFinished: convertPage.applyTrimStart(text) }
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 4
-                                        Label { text: (i18n.locale, i18n.tr("convert.endTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            Label { text: (i18n.locale, i18n.tr("convert.endTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.trimEnd")) }
+                                        }
                                         AppTextField { Layout.fillWidth: true; text: convertPage.endSec > 0 ? String(convertPage.endSec) : ""; placeholderText: "0.0 s"; validator: DoubleValidator { bottom: 0; decimals: 2; notation: DoubleValidator.StandardNotation }
                                         onEditingFinished: convertPage.applyTrimEnd(text) }
                                     }
@@ -5716,17 +6158,18 @@ ColumnLayout {
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.faststart")); color: theme.textColor; font.pixelSize: 13 }
-                                    AppSwitch { id: faststartSwitch; checked: true; onToggled: convertPage.markParamsDirty() }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
                                     Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.stripMeta")); color: theme.textColor; font.pixelSize: 13 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.stripMeta")) }
                                     AppSwitch { id: stripMetaSwitch; checked: false; onToggled: convertPage.markParamsDirty() }
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 4
-                                    Label { text: (i18n.locale, i18n.tr("convert.extraArgs")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.extraArgs")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.extraArgs")) }
+                                    }
                                     AppTextField { id: extraArgsField; Layout.fillWidth: true; placeholderText: "-tune animation"; onTextEdited: convertPage.markParamsDirty() }
                                 }
                             }
@@ -5820,13 +6263,23 @@ ColumnLayout {
                                 Layout.fillWidth: true; spacing: 8
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 4
-                                    Label { text: (i18n.locale, i18n.tr("convert.startTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.startTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.trimStart")) }
+                                    }
                                     AppTextField { Layout.fillWidth: true; text: convertPage.startSec > 0 ? String(convertPage.startSec) : ""; placeholderText: "0.0 s"; validator: DoubleValidator { bottom: 0; decimals: 2; notation: DoubleValidator.StandardNotation }
                                         onEditingFinished: convertPage.applyTrimStart(text) }
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 4
-                                    Label { text: (i18n.locale, i18n.tr("convert.endTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("convert.endTime")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.trimEnd")) }
+                                    }
                                     AppTextField { Layout.fillWidth: true; text: convertPage.endSec > 0 ? String(convertPage.endSec) : ""; placeholderText: "0.0 s"; validator: DoubleValidator { bottom: 0; decimals: 2; notation: DoubleValidator.StandardNotation }
                                         onEditingFinished: convertPage.applyTrimEnd(text) }
                                 }
@@ -6021,4 +6474,5 @@ ColumnLayout {
             }
         }
     }
+
 }

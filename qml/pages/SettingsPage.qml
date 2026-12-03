@@ -23,7 +23,17 @@ ScrollView {
     readonly property var hwAccelOptions: {
         const localeTick = i18n.locale
         void localeTick
-        return ffmpeg.hwAccelModes()
+        const modes = ffmpeg.hwAccelModes()
+        let out = []
+        for (let i = 0; i < modes.length; i++) {
+            const item = modes[i]
+            // Only the generic "auto" entry needs translated copy; the rest are
+            // product names (VA-API / AMF / QSV / ...).
+            out.push(item.id === "auto"
+                     ? ({ id: item.id, label: i18n.tr("settings.hwApi.auto") })
+                     : item)
+        }
+        return out
     }
 
     Component.onCompleted: {
@@ -112,11 +122,18 @@ ScrollView {
                 Layout.margins: 18
                 spacing: 12
 
-                Label {
-                    text: (i18n.locale, i18n.tr("wizard.theme.mode"))
-                    color: theme.textColor
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
+                RowLayout {
+                    spacing: 6
+                    Label {
+                        text: (i18n.locale, i18n.tr("wizard.theme.mode"))
+                        color: theme.textColor
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                    }
+                    HelpTip {
+                        Layout.alignment: Qt.AlignVCenter
+                        text: (i18n.locale, i18n.tr("settings.help.themeMode"))
+                    }
                 }
 
                 RowLayout {
@@ -190,11 +207,18 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 2
 
-                    Label {
-                        text: (i18n.locale, i18n.tr("wizard.theme.color"))
-                        color: theme.textColor
-                        font.pixelSize: 14
-                        font.weight: Font.DemiBold
+                    RowLayout {
+                        spacing: 6
+                        Label {
+                            text: (i18n.locale, i18n.tr("wizard.theme.color"))
+                            color: theme.textColor
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                        }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.themeColor"))
+                        }
                     }
                     Label {
                         text: theme.color.toString().toUpperCase()
@@ -315,14 +339,50 @@ ScrollView {
                     horizontalPadding: 10
                     onClicked: linuxFFmpegWizard.openWizard(settingsPage.currentFFmpegPath)
                 }
+            }
+
+            // Install source + download entry (Windows). Linux keeps the package
+            // manager wizard button above; the dialog also offers both tracks.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                visible: Qt.platform.os === "windows"
+
+                Label {
+                    text: (i18n.locale, i18n.tr("ffmpegSource.label"))
+                    color: theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+
+                AppComboBox {
+                    id: settingsInstallSourceBox
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 140
+                    model: ffmpegDownloadDialog.platformSources
+                    textRole: "label"
+                    currentIndex: {
+                        const sources = ffmpegDownloadDialog.platformSources
+                        for (let i = 0; i < sources.length; i++) {
+                            if (sources[i].id === ffmpegDownloadDialog.sourceId) return i
+                        }
+                        return 0
+                    }
+                    onActivated: (idx) => {
+                        if (idx >= 0 && idx < model.length) {
+                            ffmpegDownloadDialog.sourceId = model[idx].id
+                        }
+                    }
+                }
 
                 PillButton {
-                    visible: Qt.platform.os === "windows"
                     iconName: "download"
                     text: (i18n.locale, i18n.tr("ffmpegDownload.openButton"))
                     verticalPadding: 4
                     horizontalPadding: 10
-                    onClicked: ffmpegDownloadDialog.openDialog()
+                    onClicked: {
+                        const entry = settingsInstallSourceBox.model[settingsInstallSourceBox.currentIndex]
+                        ffmpegDownloadDialog.openDialog(entry ? entry.id : "")
+                    }
                 }
             }
 
@@ -334,10 +394,17 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Label {
-                        text: (i18n.locale, i18n.tr("settings.useBundledFfmpeg"))
-                        color: theme.textColor
-                        font.pixelSize: 13
+                    RowLayout {
+                        spacing: 6
+                        Label {
+                            text: (i18n.locale, i18n.tr("settings.useBundledFfmpeg"))
+                            color: theme.textColor
+                            font.pixelSize: 13
+                        }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.useBundled"))
+                        }
                     }
                     Label {
                         Layout.fillWidth: true
@@ -434,6 +501,10 @@ ScrollView {
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                 }
+                HelpTip {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: (i18n.locale, i18n.tr("settings.help.enginePriority"))
+                }
                 Item { Layout.fillWidth: true }
                 PillButton {
                     iconName: "sync-alt"
@@ -441,6 +512,10 @@ ScrollView {
                     verticalPadding: 5
                     horizontalPadding: 10
                     onClicked: docService.detectEngines()
+                }
+                HelpTip {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: (i18n.locale, i18n.tr("settings.help.rescanEngines"))
                 }
                 PillButton {
                     iconName: "magic"
@@ -576,6 +651,10 @@ ScrollView {
                 spacing: 12
                 visible: ffmpeg.hwEncoders.length > 0
                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.hwApiSelect")); color: theme.textColor; font.pixelSize: 13 }
+                HelpTip {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: (i18n.locale, i18n.tr("settings.help.hwAccel"))
+                }
                 AppComboBox {
                     id: settingsHwBox
                     Layout.preferredWidth: 230
@@ -596,6 +675,10 @@ ScrollView {
                 spacing: 12
                 visible: Qt.platform.os === "linux"
                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.vaapiDevice")); color: theme.textColor; font.pixelSize: 13 }
+                HelpTip {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: (i18n.locale, i18n.tr("settings.help.vaapiDevice"))
+                }
                 AppTextField {
                     id: vaapiField
                     Layout.preferredWidth: 230
@@ -620,7 +703,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Label { text: (i18n.locale, i18n.tr("settings.historyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.historyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.history"))
+                        }
+                    }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.historyDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
                 }
                 AppSwitch {
@@ -640,7 +730,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Label { text: (i18n.locale, i18n.tr("settings.overwriteWarnTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.overwriteWarnTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.overwrite"))
+                        }
+                    }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.overwriteWarnDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
                 }
                 AppSwitch {
@@ -660,7 +757,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Label { text: (i18n.locale, i18n.tr("settings.concurrencyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.concurrencyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.concurrency"))
+                        }
+                    }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.concurrencyDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
                 }
                 AppComboBox {
@@ -769,7 +873,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Label { text: (i18n.locale, i18n.tr("settings.namingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.namingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.naming"))
+                        }
+                    }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.namingDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
                 }
                 PillButton {
@@ -796,7 +907,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 4
-                    Label { text: (i18n.locale, i18n.tr("settings.namingPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.namingPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.namingPattern"))
+                        }
+                    }
                     AppTextField {
                         id: namePatternField
                         Layout.fillWidth: true
@@ -812,7 +930,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 4
-                    Label { text: (i18n.locale, i18n.tr("settings.namingReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.namingReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.namingReplace"))
+                        }
+                    }
                     AppTextField {
                         id: nameReplaceField
                         Layout.fillWidth: true
@@ -856,7 +981,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    Label { text: (i18n.locale, i18n.tr("settings.indexNamingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.indexNamingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.indexNaming"))
+                        }
+                    }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.indexNamingDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
                 }
                 PillButton {
@@ -880,7 +1012,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 4
-                    Label { text: (i18n.locale, i18n.tr("settings.indexPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.indexPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.indexPattern"))
+                        }
+                    }
                     AppTextField {
                         id: indexPatternField
                         Layout.fillWidth: true
@@ -895,7 +1034,14 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 4
-                    Label { text: (i18n.locale, i18n.tr("settings.indexReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    RowLayout {
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("settings.indexReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                        HelpTip {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: (i18n.locale, i18n.tr("settings.help.indexReplace"))
+                        }
+                    }
                     AppTextField {
                         id: indexReplaceField
                         Layout.fillWidth: true

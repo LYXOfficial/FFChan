@@ -107,6 +107,8 @@ RowLayout {
     property int webpMethod: 4
     property string jpgSubsampling: "420" // "420", "422", "444"
     property bool jpgProgressive: false
+    // Privacy: strip EXIF/GPS/XMP and other container metadata on export.
+    property bool stripMetadata: true
     property int avifSpeed: 6
     property int avifBitDepth: 8
     property string tiffCompression: "deflate"
@@ -372,6 +374,7 @@ RowLayout {
             webpMethod: webpMethod,
             jpgSubsampling: jpgSubsampling,
             jpgProgressive: jpgProgressive,
+            stripMetadata: stripMetadata,
             avifSpeed: avifSpeed,
             avifBitDepth: avifBitDepth,
             tiffCompression: tiffCompression,
@@ -1471,7 +1474,12 @@ RowLayout {
                             ColumnLayout {
                                 visible: imageService.isAnimated && picturesPage.exportAnimated
                                 Layout.fillWidth: true; spacing: 4
-                                Label { text: (i18n.locale, i18n.tr("pictures.gifPaletteMode")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("pictures.gifPaletteMode")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.gifPalette")) }
+                                }
                                 AppComboBox {
                                     Layout.fillWidth: true; model: picturesPage.gifStatsOptions; textRole: "label"; currentIndex: 1
                                     onActivated: (idx) => { picturesPage.gifStatsMode = picturesPage.gifStatsOptions[idx].id; picturesPage.hasUnsavedChanges = true }
@@ -1483,6 +1491,7 @@ RowLayout {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Label { text: (i18n.locale, i18n.tr("pictures.gifMaxColors")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.gifColors")) }
                                     Item { Layout.fillWidth: true }
                                     Label { text: picturesPage.gifMaxColors + (i18n.locale, i18n.tr("pictures.colorsSuffix")); color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
                                 }
@@ -1491,7 +1500,12 @@ RowLayout {
 
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 4
-                                Label { text: (i18n.locale, i18n.tr("pictures.gifDither")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("pictures.gifDither")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.gifDither")) }
+                                }
                                 AppComboBox {
                                     Layout.fillWidth: true; model: picturesPage.gifDitherOptions; textRole: "label"; currentIndex: 0
                                     onActivated: (idx) => { picturesPage.gifDither = picturesPage.gifDitherOptions[idx].id; picturesPage.hasUnsavedChanges = true }
@@ -1504,6 +1518,7 @@ RowLayout {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Label { text: (i18n.locale, i18n.tr("pictures.gifBayerScale")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.gifBayer")) }
                                     Item { Layout.fillWidth: true }
                                     Label { text: picturesPage.gifBayerScale; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
                                 }
@@ -1513,6 +1528,7 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.gifReserveAlpha")); color: theme.textColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.gifTransparency")) }
                                 AppSwitch { checked: picturesPage.gifReserveTransparent; onToggled: { picturesPage.gifReserveTransparent = checked; picturesPage.hasUnsavedChanges = true } }
                             }
 
@@ -1520,6 +1536,7 @@ RowLayout {
                                 visible: imageService.isAnimated && picturesPage.exportAnimated
                                 Layout.fillWidth: true; spacing: 8
                                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.animLoop")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.gifLoop")) }
                                 AppTextField {
                                     Layout.preferredWidth: 88; text: String(picturesPage.gifLoop)
                                     validator: IntValidator { bottom: 0; top: 999 }
@@ -1536,7 +1553,12 @@ RowLayout {
 
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 4
-                                Label { text: (i18n.locale, i18n.tr("pictures.pngColorMode")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("pictures.pngColorMode")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.pngColorMode")) }
+                                }
                                 AppComboBox {
                                     Layout.fillWidth: true; model: picturesPage.pngColorOptions; textRole: "label"; currentIndex: 0
                                     onActivated: (idx) => { picturesPage.pngColorMode = picturesPage.pngColorOptions[idx].id; picturesPage.hasUnsavedChanges = true }
@@ -1547,6 +1569,7 @@ RowLayout {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Label { text: (i18n.locale, i18n.tr("pictures.pngCompression")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.pngCompression")) }
                                     Item { Layout.fillWidth: true }
                                     Label { text: picturesPage.pngCompression; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
                                 }
@@ -1563,6 +1586,7 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.lossless")); color: theme.textColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.webpLossless")) }
                                 AppSwitch { checked: picturesPage.webpLossless; onToggled: { picturesPage.webpLossless = checked; picturesPage.hasUnsavedChanges = true } }
                             }
                             ColumnLayout {
@@ -1570,6 +1594,7 @@ RowLayout {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Label { text: (i18n.locale, i18n.tr("pictures.webpMethod")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.webpEffort")) }
                                     Item { Layout.fillWidth: true }
                                     Label { text: picturesPage.webpMethod; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
                                 }
@@ -1579,10 +1604,39 @@ RowLayout {
                                 visible: imageService.isAnimated && picturesPage.exportAnimated
                                 Layout.fillWidth: true; spacing: 8
                                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.animLoop")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.gifLoop")) }
                                 AppTextField {
                                     Layout.preferredWidth: 88; text: String(picturesPage.gifLoop)
                                     validator: IntValidator { bottom: 0; top: 999 }
                                     onEditingFinished: { picturesPage.gifLoop = parseInt(text) || 0; picturesPage.hasUnsavedChanges = true }
+                                }
+                            }
+                        }
+
+                        // Shared export options (all formats)
+                        Card {
+                            visible: picturesPage.inputPath.length > 0
+                            Layout.fillWidth: true
+                            subtle: true; contentPadding: 11; contentSpacing: 9
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("pictures.stripMetadata"))
+                                    color: theme.textColor
+                                    font.pixelSize: 12
+                                }
+                                HelpTip {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: (i18n.locale, i18n.tr("pictures.help.stripMetadata"))
+                                }
+                                AppSwitch {
+                                    checked: picturesPage.stripMetadata
+                                    onToggled: {
+                                        picturesPage.stripMetadata = checked
+                                        picturesPage.hasUnsavedChanges = true
+                                    }
                                 }
                             }
                         }
@@ -1595,7 +1649,12 @@ RowLayout {
 
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 4
-                                Label { text: (i18n.locale, i18n.tr("pictures.jpgSubsampling")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("pictures.jpgSubsampling")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.jpgSubsampling")) }
+                                }
                                 AppComboBox {
                                     Layout.fillWidth: true; model: picturesPage.jpgSubOptions; textRole: "label"; currentIndex: 0
                                     onActivated: (idx) => { picturesPage.jpgSubsampling = picturesPage.jpgSubOptions[idx].id; picturesPage.hasUnsavedChanges = true }
@@ -1605,6 +1664,7 @@ RowLayout {
                                 visible: picturesPage.jpgSubsampling === "420"
                                 Layout.fillWidth: true
                                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.jpgProgressive")); color: theme.textColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.jpgProgressive")) }
                                 AppSwitch { checked: picturesPage.jpgProgressive; onToggled: { picturesPage.jpgProgressive = checked; picturesPage.hasUnsavedChanges = true } }
                             }
                         }
@@ -1620,6 +1680,7 @@ RowLayout {
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Label { text: (i18n.locale, i18n.tr("pictures.avifSpeed")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.avifSpeed")) }
                                     Item { Layout.fillWidth: true }
                                     Label { text: picturesPage.avifSpeed; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
                                 }
@@ -1628,6 +1689,7 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 6
                                 Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.bitDepth")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.avifBitDepth")) }
                                 PillButton { text: "8-bit"; active: picturesPage.avifBitDepth === 8; verticalPadding: 3; horizontalPadding: 9; onClicked: picturesPage.avifBitDepth = 8 }
                                 PillButton { text: "10-bit"; active: picturesPage.avifBitDepth === 10; verticalPadding: 3; horizontalPadding: 9; onClicked: picturesPage.avifBitDepth = 10 }
                             }
@@ -1637,7 +1699,12 @@ RowLayout {
                         ColumnLayout {
                             visible: picturesPage.currentFormat() === "tiff"
                             Layout.fillWidth: true; spacing: 5
-                            Label { text: (i18n.locale, i18n.tr("pictures.compressionAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.compressionAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.tiffCompression")) }
+                            }
                             AppComboBox {
                                 Layout.fillWidth: true; model: picturesPage.tiffCompOptions; textRole: "label"; currentIndex: 0
                                 onActivated: (idx) => { picturesPage.tiffCompression = picturesPage.tiffCompOptions[idx].id; picturesPage.hasUnsavedChanges = true }
@@ -1648,6 +1715,7 @@ RowLayout {
                             visible: picturesPage.currentFormat() === "tga"
                             Layout.fillWidth: true
                             Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.tgaRle")); color: theme.textColor; font.pixelSize: 12 }
+                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.tgaRle")) }
                             AppSwitch { checked: picturesPage.tgaRle; onToggled: { picturesPage.tgaRle = checked; picturesPage.hasUnsavedChanges = true } }
                         }
 
@@ -1655,13 +1723,19 @@ RowLayout {
                             visible: picturesPage.currentFormat() === "jp2"
                             Layout.fillWidth: true
                             Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.lossless")); color: theme.textColor; font.pixelSize: 12 }
+                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.jp2Lossless")) }
                             AppSwitch { checked: picturesPage.jp2Lossless; onToggled: { picturesPage.jp2Lossless = checked; picturesPage.hasUnsavedChanges = true } }
                         }
 
                         ColumnLayout {
                             visible: picturesPage.currentFormat() === "exr"
                             Layout.fillWidth: true; spacing: 5
-                            Label { text: (i18n.locale, i18n.tr("pictures.compressionAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.compressionAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.exrCompression")) }
+                            }
                             AppComboBox {
                                 Layout.fillWidth: true; model: picturesPage.exrCompOptions; textRole: "label"; currentIndex: 0
                                 onActivated: (idx) => { picturesPage.exrCompression = picturesPage.exrCompOptions[idx].id; picturesPage.hasUnsavedChanges = true }
@@ -1673,7 +1747,12 @@ RowLayout {
                             visible: picturesPage.isNonAlphaFormat()
                             Layout.fillWidth: true; spacing: 8
 
-                            Label { text: (i18n.locale, i18n.tr("pictures.alphaFill")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.alphaFill")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.alphaFill")) }
+                            }
 
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 6
@@ -1710,7 +1789,12 @@ RowLayout {
                         ColumnLayout {
                             visible: picturesPage.currentFormat() === "ico"
                             Layout.fillWidth: true; spacing: 8
-                            Label { text: (i18n.locale, i18n.tr("pictures.icoSizes")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.icoSizes")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.icoSizes")) }
+                            }
                             Flow {
                                 Layout.fillWidth: true; spacing: 6
                                 Repeater {
@@ -1741,6 +1825,7 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { text: (i18n.locale, i18n.tr("pictures.quality")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.quality")) }
                                 Item { Layout.fillWidth: true }
                                 Label { text: Math.round(qualitySlider.value) + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                             }
@@ -1878,7 +1963,12 @@ RowLayout {
 
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 6
-                            Label { text: (i18n.locale, i18n.tr("pictures.cropRatios")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.cropRatios")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.cropRatios")) }
+                            }
                             Flow {
                                 Layout.fillWidth: true; spacing: 6
                                 PillButton { text: (i18n.locale, i18n.tr("pictures.cropNone")); active: !picturesPage.cropEnabled; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(0) }
@@ -1977,6 +2067,7 @@ RowLayout {
                         RowLayout {
                             Layout.fillWidth: true
                             Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.regionBox")); color: theme.textColor; font.pixelSize: 13 }
+                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.regionBox")) }
                             AppSwitch { checked: picturesPage.useRegionBox; onToggled: { picturesPage.useRegionBox = checked; picturesPage.schedulePreview(true) } }
                         }
 
@@ -1992,6 +2083,7 @@ RowLayout {
                             PillButton { iconName: "eraser"; text: (i18n.locale, i18n.tr("pictures.brushRemove")); active: picturesPage.canvasTool === "removeBrush"; horizontalPadding: 10; verticalPadding: 5; onClicked: picturesPage.canvasTool = (picturesPage.canvasTool === "removeBrush") ? "none" : "removeBrush" }
                             PillButton { iconName: "undo"; enabled: imageService.strokeCount > 0; text: (i18n.locale, i18n.tr("pictures.undoStroke")); horizontalPadding: 10; verticalPadding: 5; onClicked: { imageService.undoStroke(); picturesPage.schedulePreview(true) } }
                             PillButton { iconName: "trash"; enabled: imageService.strokeCount > 0; text: (i18n.locale, i18n.tr("pictures.clearStrokes")); horizontalPadding: 10; verticalPadding: 5; onClicked: { imageService.clearStrokes(); picturesPage.schedulePreview(true) } }
+                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.brushes")) }
                         }
 
                         ColumnLayout {
@@ -2008,6 +2100,7 @@ RowLayout {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 8
                             Label { text: (i18n.locale, i18n.tr("pictures.keyColor")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.keyColor")) }
                             Rectangle {
                                 Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
                                 color: picturesPage.keyColor; border.width: 1; border.color: theme.borderColor
@@ -2025,6 +2118,7 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { text: (i18n.locale, i18n.tr("pictures.tolerance")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.tolerance")) }
                                 Item { Layout.fillWidth: true }
                                 Label { text: picturesPage.mattingTolerance; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                             }
@@ -2036,6 +2130,7 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { text: (i18n.locale, i18n.tr("pictures.feather")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.feather")) }
                                 Item { Layout.fillWidth: true }
                                 Label { text: picturesPage.mattingFeather; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                             }

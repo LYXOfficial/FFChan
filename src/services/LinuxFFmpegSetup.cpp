@@ -5,9 +5,11 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTextStream>
@@ -20,6 +22,30 @@
 namespace FFChan {
 
 namespace {
+
+// --- Portable-binary source ids (Linux + Windows) ---------------------------
+
+// Normalises the public source ids.  Unknown/empty ids fall back to the
+// official BtbN GitHub build so an old caller can never break the wizard.
+QString normalizedSourceId(const QString &source) {
+  QString id = source.trimmed().toLower();
+  if (id.isEmpty() || id == QLatin1String("official") || id == QLatin1String("btbn"))
+    return QStringLiteral("github");
+  if (id == QLatin1String("gh-proxy") || id == QLatin1String("ghproxy.com"))
+    return QStringLiteral("ghproxy");
+  if (id == QLatin1String("gh-fast") || id == QLatin1String("ghfast.top"))
+    return QStringLiteral("ghfast");
+  if (id == QLatin1String("gyan.dev") || id == QLatin1String("gyandev"))
+    return QStringLiteral("gyan");
+  return id;
+}
+
+QString btbNOriginUrl(const QString &cpuArch, bool windows) {
+  return QStringLiteral("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
+                        "ffmpeg-master-latest-%1-gpl.%2")
+      .arg(LinuxFFmpegSetup::binaryArchPart(cpuArch, windows),
+           windows ? QStringLiteral("zip") : QStringLiteral("tar.xz"));
+}
 
 // --- Cross-platform helpers (Linux + Windows) -------------------------------
 
@@ -320,11 +346,135 @@ QString LinuxFFmpegSetup::binaryArchPart(const QString &cpuArch, bool windows) {
 }
 
 QString LinuxFFmpegSetup::binaryDownloadUrl(const QString &cpuArch, bool windows, bool useChinaMirror) {
-  const QString origin =
-      QStringLiteral("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
-                     "ffmpeg-master-latest-%1-gpl.%2")
-          .arg(binaryArchPart(cpuArch, windows), windows ? QStringLiteral("zip") : QStringLiteral("tar.xz"));
-  return useChinaMirror ? (QStringLiteral("https://gh-proxy.com/") + origin) : origin;
+  return binaryDownloadUrlForSource(useChinaMirror ? QStringLiteral("ghproxy") : QStringLiteral("github"), cpuArch,
+                                    windows);
+}
+
+QString LinuxFFmpegSetup::binaryDownloadUrlForSource(const QString &source, const QString &cpuArch, bool windows) {
+  QString id = normalizedSourceId(source);
+  if (id == QLatin1String("gyan")) {
+    const bool arm64 = binaryArchPart(cpuArch, windows).endsWith(QStringLiteral("arm64"));
+    if (windows && !arm64)
+      return QStringLiteral("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip");
+    // gyan ships x64 Windows builds only: arm64 and non-Windows hosts fall
+    // back to the official BtbN archive (callers log the downgrade).
+    id = QStringLiteral("github");
+  }
+  QString origin = btbNOriginUrl(cpuArch, windows);
+  if (id == QLatin1String("ghproxy"))
+    return QStringLiteral("https://gh-proxy.com/") + origin;
+  if (id == QLatin1String("ghfast"))
+    return QStringLiteral("https://ghfast.top/") + origin;
+  return origin;
+}
+
+QStringList LinuxFFmpegSetup::binarySourceIds(bool windows) {
+  QStringList ids{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast")};
+  if (windows)
+    ids << QStringLiteral("gyan");
+  return ids;
+}
+
+bool LinuxFFmpegSetup::sourceAvailable(const QString &source, bool windows, const QString &cpuArch) {
+  const QString id = normalizedSourceId(source);
+  if (id == QLatin1String("github") || id == QLatin1String("ghproxy") || id == QLatin1String("ghfast"))
+    return true;
+  if (id == QLatin1String("gyan"))
+    return windows && !binaryArchPart(cpuArch, windows).endsWith(QStringLiteral("arm64"));
+  if (id == QLatin1String("winget"))
+    return windows;
+  if (id == QLatin1String("system") || id == QLatin1String("package") || id == QLatin1String("package-manager"))
+    return !windows;
+  return false;
+}
+
+QString LinuxFFmpegSetup::sourceTrack(const QString &source) {
+  const QString id = normalizedSourceId(source);
+  if (id == QLatin1String("winget"))
+    return QStringLiteral("winget");
+  if (id == QLatin1String("system") || id == QLatin1String("package") || id == QLatin1String("package-manager"))
+    return QStringLiteral("system");
+  return QStringLiteral("binary");
+}
+
+QStringList LinuxFFmpegSetup::wingetInstallArgs(const QString &packageId) {
+  return {QStringLiteral("install"),
+          QStringLiteral("--id"),
+          packageId,
+          QStringLiteral("-e"),
+          QStringLiteral("--accept-source-agreements"),
+          QStringLiteral("--accept-package-agreements"),
+          QStringLiteral("--disable-interactivity")};
+}
+
+QString LinuxFFmpegSetup::wingetExecutableLookupProgram() { return QStringLiteral("where"); }
+
+QStringList LinuxFFmpegSetup::wingetExecutableLookupArgs(const QString &executableName) { return {executableName}; }
+
+bool LinuxFFmpegSetup::parseWingetAvailability(const QString &lookupOutput) {
+  const QStringList lines = lookupOutput.split(QRegularExpression(QStringLiteral("[\r\n]+")), Qt::SkipEmptyParts);
+  for (const QString &raw : lines) {
+    const QString line = raw.trimmed();
+    if (line.isEmpty())
+      continue;
+    if (line.startsWith(QLatin1String("INFO:"), Qt::CaseInsensitive))
+      continue;
+    if (line.contains(QLatin1String("winget"), Qt::CaseInsensitive))
+      return true;
+  }
+  return false;
+}
+
+bool LinuxFFmpegSetup::wingetPackageMissing(const QString &wingetOutput) {
+  static const QStringList needles{
+      QStringLiteral("No package found"), QStringLiteral("No applications found"),
+      QStringLiteral("0x8A150014"),       QStringLiteral("找不到"),
+      QStringLiteral("未找到"),           QStringLiteral("没有找到"),
+  };
+  for (const QString &needle : needles) {
+    if (wingetOutput.contains(needle, Qt::CaseInsensitive))
+      return true;
+  }
+  return false;
+}
+
+QString LinuxFFmpegSetup::parseWhereExecutable(const QString &lookupOutput, const QString &executableName) {
+  if (executableName.trimmed().isEmpty())
+    return {};
+  const QStringList lines = lookupOutput.split(QRegularExpression(QStringLiteral("[\r\n]+")), Qt::SkipEmptyParts);
+  for (const QString &raw : lines) {
+    const QString line = raw.trimmed();
+    if (line.isEmpty())
+      continue;
+    if (line.startsWith(QLatin1String("INFO:"), Qt::CaseInsensitive))
+      continue;
+    if (line.endsWith(executableName, Qt::CaseInsensitive))
+      return line;
+  }
+  return {};
+}
+
+QStringList LinuxFFmpegSetup::wingetFfmpegSearchRoots(const QString &localAppData) {
+  const QString base =
+      localAppData.trimmed().isEmpty() ? QDir::homePath() + QStringLiteral("/AppData/Local") : localAppData.trimmed();
+  const QDir dir(base);
+  return {dir.filePath(QStringLiteral("Microsoft/WinGet/Links")),
+          dir.filePath(QStringLiteral("Microsoft/WinGet/Packages"))};
+}
+
+bool LinuxFFmpegSetup::isPathUnderDirectory(const QString &path, const QString &directory) {
+  if (path.trimmed().isEmpty() || directory.trimmed().isEmpty())
+    return false;
+  const QString dir = QDir::cleanPath(QFileInfo(directory).absoluteFilePath());
+  const QString candidate = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+#if defined(Q_OS_WIN)
+  constexpr Qt::CaseSensitivity kCase = Qt::CaseInsensitive;
+#else
+  constexpr Qt::CaseSensitivity kCase = Qt::CaseSensitive;
+#endif
+  if (candidate.compare(dir, kCase) == 0)
+    return true;
+  return candidate.startsWith(dir + QLatin1Char('/'), kCase);
 }
 
 QString LinuxFFmpegSetup::chooseInstallDir(const QString &appDir, const QString &dataDir, bool appDirWritable) {
@@ -464,6 +614,7 @@ QVariantMap LinuxFFmpegSetup::inspectEnvironment(const QString &currentFFmpegPat
   out.insert(QStringLiteral("diskEst"), QStringLiteral("~80–120 MB"));
   out.insert(QStringLiteral("portableDir"), AppPaths::dataDirectory());
   out.insert(QStringLiteral("canBinaryInstall"), true);
+  out.insert(QStringLiteral("binarySources"), binarySources());
   out.insert(QStringLiteral("distroName"), distro.prettyName);
   out.insert(QStringLiteral("distroId"), distro.id);
   out.insert(QStringLiteral("packageManager"), distro.packageManager);
@@ -497,6 +648,8 @@ QVariantMap LinuxFFmpegSetup::inspectEnvironment(const QString &currentFFmpegPat
   out.insert(QStringLiteral("diskEst"), QStringLiteral("~80–120 MB"));
   out.insert(QStringLiteral("portableDir"), AppPaths::dataDirectory());
   out.insert(QStringLiteral("canBinaryInstall"), true);
+  out.insert(QStringLiteral("binarySources"), binarySources());
+  out.insert(QStringLiteral("wingetAvailable"), wingetAvailable());
   out.insert(QStringLiteral("distroName"), QStringLiteral("Windows"));
   out.insert(QStringLiteral("distroId"), QStringLiteral("windows"));
   out.insert(QStringLiteral("packageManager"), QString());
@@ -545,6 +698,7 @@ bool LinuxFFmpegSetup::startPackageInstall() {
   m_cancelRequested = false;
   setInstalling(true);
   setInstallStatus(QStringLiteral("running"));
+  appendLog(QStringLiteral("# track: system\n"));
   appendLog(QStringLiteral("$ ") + program + QLatin1Char(' ') + args.join(QLatin1Char(' ')) + QLatin1Char('\n'));
 
   m_installProc = new QProcess(this);
@@ -600,23 +754,60 @@ bool LinuxFFmpegSetup::startPackageInstall() {
 }
 
 bool LinuxFFmpegSetup::startBinaryInstall(bool useChinaMirror) {
+  // Backwards-compatible mapping: `true` used to mean "gh-proxy.com mirror".
+  return startBinaryInstallFrom(useChinaMirror ? QStringLiteral("ghproxy") : QStringLiteral("github"), useChinaMirror);
+}
+
+QStringList LinuxFFmpegSetup::binarySources() const {
 #if defined(Q_OS_WIN)
-  return startWindowsBinaryInstall(useChinaMirror);
+  return binarySourceIds(true);
+#elif defined(Q_OS_LINUX)
+  return binarySourceIds(false);
+#else
+  return {};
+#endif
+}
+
+bool LinuxFFmpegSetup::startBinaryInstallFrom(const QString &source, bool useChinaMirror) {
+  const QString requested = normalizedSourceId(source);
+  // The legacy boolean only upgrades the official GitHub source to a mirror.
+  const QString effective =
+      (requested == QLatin1String("github") && useChinaMirror) ? QStringLiteral("ghproxy") : requested;
+
+  if (effective == QLatin1String("winget")) {
+#if defined(Q_OS_WIN)
+    return startWingetInstall();
+#else
+    clearLog();
+    appendLog(QStringLiteral("# track: winget\n"));
+    appendLog(QStringLiteral("winget 仅在 Windows 上可用。\n"));
+    setInstallStatus(QStringLiteral("failed"));
+    emit installFinished(false, QStringLiteral("winget 仅在 Windows 上可用"));
+    return false;
+#endif
+  }
+
+#if defined(Q_OS_WIN)
+  return startWindowsBinaryInstallFrom(effective);
 #elif !defined(Q_OS_LINUX)
   Q_UNUSED(useChinaMirror);
   return false;
 #else
   if (m_installing)
     return false;
-  const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
-  const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
-  const QString archPart = isArm64 ? QStringLiteral("linuxarm64") : QStringLiteral("linux64");
-  const QString originUrl =
-      QStringLiteral(
-          "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-%1-gpl.tar.xz")
-          .arg(archPart);
-  const QString url = useChinaMirror ? (QStringLiteral("https://gh-proxy.com/") + originUrl) : originUrl;
+  const bool gyanFallback = effective == QLatin1String("gyan");
+  const QString urlSource = gyanFallback ? QStringLiteral("github") : effective;
+  const QString cpuArch = QSysInfo::currentCpuArchitecture();
+  const QString archPart = binaryArchPart(cpuArch, false);
+  const QString url = binaryDownloadUrlForSource(urlSource, cpuArch, false);
   const QString targetDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("ffmpeg"));
+  auto sourceNote = [](const QString &src) -> QString {
+    if (src == QLatin1String("ghproxy"))
+      return QStringLiteral(", CN mirror");
+    if (src != QLatin1String("github"))
+      return QStringLiteral(", ") + src;
+    return {};
+  };
 
   const QString script =
       QStringLiteral("set -e\n"
@@ -634,11 +825,15 @@ bool LinuxFFmpegSetup::startBinaryInstall(bool useChinaMirror) {
 
   clearLog();
   m_cancelRequested = false;
+  m_installSource = urlSource;
   setInstalling(true);
   setInstallStatus(QStringLiteral("running"));
+  if (gyanFallback)
+    appendLog(QStringLiteral("# gyan 仅提供 Windows x64 构建，已回退到 github\n"));
+  appendLog(QStringLiteral("# track: binary (%1)\n").arg(urlSource));
   appendLog(QStringLiteral("$ Portable FFmpeg binary (%1%2) -> %3\n")
-                .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"),
-                     useChinaMirror ? QStringLiteral(", CN mirror") : QString(), targetDir));
+                .arg(archPart.contains(QStringLiteral("arm64")) ? QStringLiteral("arm64") : QStringLiteral("x64"),
+                     sourceNote(urlSource), targetDir));
 
   m_installProc = new QProcess(this);
   m_installProc->setProcessChannelMode(QProcess::MergedChannels);
@@ -674,9 +869,9 @@ bool LinuxFFmpegSetup::startBinaryInstall(bool useChinaMirror) {
 // bsdtar (tar.exe) or PowerShell, then install ffmpeg.exe/ffprobe.exe into a
 // bundled-first folder when possible and otherwise into the per-user data dir
 // (pointing `ffmpeg-path` at it).  Linux keeps its existing sh/tar.xz script.
-bool LinuxFFmpegSetup::startWindowsBinaryInstall(bool useChinaMirror) {
+bool LinuxFFmpegSetup::startWindowsBinaryInstallFrom(const QString &source) {
 #if !defined(Q_OS_WIN)
-  Q_UNUSED(useChinaMirror);
+  Q_UNUSED(source);
   return false;
 #else
   if (m_installing)
@@ -684,7 +879,12 @@ bool LinuxFFmpegSetup::startWindowsBinaryInstall(bool useChinaMirror) {
 
   const QString cpuArch = QSysInfo::currentCpuArchitecture();
   const QString archPart = binaryArchPart(cpuArch, true);
-  const QString url = binaryDownloadUrl(cpuArch, true, useChinaMirror);
+  const QString requested = normalizedSourceId(source);
+  // gyan only publishes an x64 Windows essentials build: arm64 falls back to
+  // the official BtbN winarm64 archive (reported in the install log).
+  const bool gyanFallback = requested == QLatin1String("gyan") && archPart.endsWith(QStringLiteral("arm64"));
+  const QString urlSource = gyanFallback ? QStringLiteral("github") : requested;
+  const QString url = binaryDownloadUrlForSource(urlSource, cpuArch, true);
 
   // Prefer <app-dir>/ffmpeg so the portable/bundled-first lookup finds it with
   // no setting change; otherwise install next to the user config data.
@@ -725,10 +925,20 @@ bool LinuxFFmpegSetup::startWindowsBinaryInstall(bool useChinaMirror) {
 
   clearLog();
   m_cancelRequested = false;
+  m_installSource = urlSource;
   setInstalling(true);
   setInstallStatus(QStringLiteral("running"));
-  appendLog(QStringLiteral("$ Portable FFmpeg binary (%1%2) -> %3\n")
-                .arg(archPart, useChinaMirror ? QStringLiteral(", CN mirror") : QString(), targetDir));
+  if (gyanFallback)
+    appendLog(QStringLiteral("# gyan 暂无 arm64 构建，已回退到 github\n"));
+  auto sourceNote = [](const QString &src) -> QString {
+    if (src == QLatin1String("ghproxy"))
+      return QStringLiteral(", CN mirror");
+    if (src != QLatin1String("github"))
+      return QStringLiteral(", ") + src;
+    return {};
+  };
+  appendLog(QStringLiteral("# track: binary (%1)\n").arg(urlSource));
+  appendLog(QStringLiteral("$ Portable FFmpeg binary (%1%2) -> %3\n").arg(archPart, sourceNote(urlSource), targetDir));
 
   const QString powerShell = QStandardPaths::findExecutable(QStringLiteral("powershell"));
   m_installProc = new QProcess(this);
@@ -811,6 +1021,204 @@ bool LinuxFFmpegSetup::startWindowsBinaryInstall(bool useChinaMirror) {
   });
 
   m_installProc->start(powerShell.isEmpty() ? QStringLiteral("powershell.exe") : powerShell, windowsPowerShellArgs());
+  return true;
+#endif
+}
+
+// --- winget package-manager track (Windows) --------------------------------
+
+bool LinuxFFmpegSetup::wingetAvailable() const {
+#if !defined(Q_OS_WIN)
+  return false;
+#else
+  if (m_wingetProbed)
+    return m_wingetAvailable;
+  m_wingetProbed = true;
+  // App Installer registers winget.exe on the user PATH; fall back to `where`
+  // for shells whose PATH the running process has not picked up yet.
+  m_wingetAvailable = !QStandardPaths::findExecutable(QStringLiteral("winget")).isEmpty();
+  if (!m_wingetAvailable) {
+    QProcess lookup;
+    lookup.start(wingetExecutableLookupProgram(), wingetExecutableLookupArgs(QStringLiteral("winget")));
+    if (lookup.waitForFinished(4000)) {
+      m_wingetAvailable = parseWingetAvailability(QString::fromLocal8Bit(lookup.readAllStandardOutput()));
+    }
+  }
+  return m_wingetAvailable;
+#endif
+}
+
+QString LinuxFFmpegSetup::locateWingetFfmpeg() const {
+#if !defined(Q_OS_WIN)
+  return {};
+#else
+  auto existing = [](const QString &candidate) -> QString {
+    if (candidate.trimmed().isEmpty())
+      return {};
+    const QFileInfo fi(candidate.trimmed());
+    if (!fi.exists() || !fi.isFile())
+      return {};
+    return fi.absoluteFilePath();
+  };
+
+  // 1) `where ffmpeg` in the environment winget just updated.
+  QProcess where;
+  where.start(wingetExecutableLookupProgram(), wingetExecutableLookupArgs(QStringLiteral("ffmpeg")));
+  if (where.waitForFinished(5000)) {
+    const QString hit = existing(
+        parseWhereExecutable(QString::fromLocal8Bit(where.readAllStandardOutput()), QStringLiteral("ffmpeg.exe")));
+    if (!hit.isEmpty())
+      return hit;
+  }
+
+  // 2) Process PATH (winget's Links shim is normally on it).
+  if (const QString hit = existing(QStandardPaths::findExecutable(QStringLiteral("ffmpeg"))); !hit.isEmpty())
+    return hit;
+
+  // 3) Fixed winget locations: this process' PATH may predate the install.
+  const QStringList roots = wingetFfmpegSearchRoots(qEnvironmentVariable("LOCALAPPDATA"));
+  if (const QString hit = existing(QDir(roots.first()).filePath(QStringLiteral("ffmpeg.exe"))); !hit.isEmpty())
+    return hit;
+  if (!roots.at(1).isEmpty() && QFileInfo::exists(roots.at(1))) {
+    QString fallback;
+    QDirIterator it(roots.at(1), {QStringLiteral("ffmpeg.exe")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      const QString hit = existing(it.next());
+      if (hit.isEmpty())
+        continue;
+      // Prefer the real payload (<pkg>/.../bin/ffmpeg.exe) over helper copies.
+      if (QFileInfo(hit).absolutePath().endsWith(QStringLiteral("/bin"), Qt::CaseInsensitive))
+        return hit;
+      if (fallback.isEmpty())
+        fallback = hit;
+    }
+    if (!fallback.isEmpty())
+      return fallback;
+  }
+  return {};
+#endif
+}
+
+bool LinuxFFmpegSetup::startWingetInstall() {
+#if !defined(Q_OS_WIN)
+  return false;
+#else
+  if (m_installing)
+    return false;
+  if (!wingetAvailable()) {
+    clearLog();
+    appendLog(QStringLiteral("# track: winget\n"));
+    appendLog(QStringLiteral("未找到 winget（App Installer）。\n"));
+    setInstallStatus(QStringLiteral("failed"));
+    emit installFinished(false, QStringLiteral("未找到 winget（App Installer）"));
+    return false;
+  }
+  return startWingetInstallForPackage(QStringLiteral("Gyan.FFmpeg"), false);
+#endif
+}
+
+bool LinuxFFmpegSetup::startWingetInstallForPackage(const QString &packageId, bool retried) {
+#if !defined(Q_OS_WIN)
+  Q_UNUSED(packageId);
+  Q_UNUSED(retried);
+  return false;
+#else
+  if (m_installing)
+    return false;
+
+  QString winget = QStandardPaths::findExecutable(QStringLiteral("winget"));
+  if (winget.isEmpty()) {
+    QProcess lookup;
+    lookup.start(wingetExecutableLookupProgram(), wingetExecutableLookupArgs(QStringLiteral("winget")));
+    if (lookup.waitForFinished(4000)) {
+      const QString hit =
+          parseWhereExecutable(QString::fromLocal8Bit(lookup.readAllStandardOutput()), QStringLiteral("winget.exe"));
+      if (QFileInfo::exists(hit))
+        winget = hit;
+    }
+  }
+  if (winget.isEmpty()) {
+    setInstallStatus(QStringLiteral("failed"));
+    appendLog(QStringLiteral("未找到 winget（App Installer）。\n"));
+    emit installFinished(false, QStringLiteral("未找到 winget（App Installer）"));
+    return false;
+  }
+
+  if (!retried)
+    clearLog();
+  m_cancelRequested = false;
+  m_installSource = QStringLiteral("winget");
+  setInstalling(true);
+  setInstallStatus(QStringLiteral("running"));
+  if (!retried)
+    appendLog(QStringLiteral("# track: winget\n"));
+  appendLog(QStringLiteral("$ winget %1\n").arg(wingetInstallArgs(packageId).join(QLatin1Char(' '))));
+
+  m_installProc = new QProcess(this);
+  m_installProc->setProcessChannelMode(QProcess::MergedChannels);
+  connect(m_installProc, &QProcess::readyReadStandardOutput, this, [this]() {
+    if (m_installProc)
+      appendLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
+  });
+  connect(m_installProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+          [this, packageId, retried](int exitCode, QProcess::ExitStatus exitStatus) {
+            if (m_installProc) {
+              appendLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
+              m_installProc->deleteLater();
+              m_installProc = nullptr;
+            }
+            setInstalling(false);
+            if (m_cancelRequested) {
+              setInstallStatus(QStringLiteral("cancelled"));
+              emit installFinished(false, QStringLiteral("已取消安装"));
+              return;
+            }
+            const bool ok = exitStatus == QProcess::NormalExit && exitCode == 0;
+            if (!ok) {
+              // Winget's Gyan.FFmpeg id is the common one; some sources only
+              // ship BtbN.FFmpeg.  Retry once when the id was not found.
+              if (!retried && packageId == QLatin1String("Gyan.FFmpeg") && wingetPackageMissing(m_installLog)) {
+                appendLog(QStringLiteral("# Gyan.FFmpeg 未找到，改用 BtbN.FFmpeg 重试\n"));
+                startWingetInstallForPackage(QStringLiteral("BtbN.FFmpeg"), true);
+                return;
+              }
+              setInstallStatus(QStringLiteral("failed"));
+              emit installFinished(false, QStringLiteral("winget 安装失败"));
+              return;
+            }
+
+            const QString ffmpegExe = locateWingetFfmpeg();
+            const QString version = probeBinaryVersion(ffmpegExe, QStringLiteral("ffmpeg"));
+            if (ffmpegExe.isEmpty() || version.isEmpty()) {
+              setInstallStatus(QStringLiteral("failed"));
+              appendLog(QStringLiteral("winget 安装完成，但未找到可用的 ffmpeg.exe。\n"));
+              emit installFinished(false, QStringLiteral("winget 安装完成，但未找到可用的 ffmpeg"));
+              return;
+            }
+            appendLog(QStringLiteral("# ffmpeg: %1\n%2\n").arg(ffmpegExe, version));
+            if (!isPathUnderDirectory(ffmpegExe, QCoreApplication::applicationDirPath())) {
+              // Built-in/bundled lookup must not shadow the package-manager
+              // copy: persist the resolved binary and stop preferring app-dir.
+              setSetting(QStringLiteral("ffmpeg-path"), ffmpegExe);
+              setSetting(QStringLiteral("ffmpeg/use-bundled"), QStringLiteral("false"));
+            }
+            setInstallStatus(QStringLiteral("success"));
+            emit installFinished(true, QStringLiteral("winget FFmpeg 安装完成"));
+          });
+  connect(m_installProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
+    if (err != QProcess::FailedToStart)
+      return;
+    if (m_installProc) {
+      m_installProc->deleteLater();
+      m_installProc = nullptr;
+    }
+    setInstalling(false);
+    setInstallStatus(QStringLiteral("failed"));
+    appendLog(QStringLiteral("Failed to launch winget.\n"));
+    emit installFinished(false, QStringLiteral("Failed to start winget"));
+  });
+
+  m_installProc->start(winget, wingetInstallArgs(packageId));
   return true;
 #endif
 }

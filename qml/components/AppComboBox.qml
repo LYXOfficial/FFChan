@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "UncommonReason.js" as UncommonReason
 
 ComboBox {
     id: control
@@ -55,6 +56,7 @@ ComboBox {
             elide: Text.ElideRight
         }
         Rectangle {
+            id: notRecCurrentBadge
             visible: control.currentUncommon
             Layout.alignment: Qt.AlignVCenter
             implicitWidth: notRecCurrent.implicitWidth + 6
@@ -63,6 +65,17 @@ ComboBox {
             color: theme.accentSoftColor
             border.width: 1
             border.color: theme.accentBorderColor
+
+            readonly property string reasonText: {
+                const item = (control.currentIndex >= 0 && control.model)
+                             ? control.model[control.currentIndex] : null
+                if (!item) return ""
+                if (typeof item === "object" && item.uncommonReason === "container")
+                    return (i18n.locale, i18n.tr("uncommon.containerMismatch"))
+                const id = (typeof item === "object" && item.id !== undefined) ? item.id : item
+                return (i18n.locale, i18n.tr(UncommonReason.codecReason(id)))
+            }
+
             Text {
                 id: notRecCurrent
                 anchors.centerIn: parent
@@ -71,6 +84,9 @@ ComboBox {
                 font.pixelSize: 8
                 font.weight: Font.DemiBold
             }
+
+            HoverHandler { id: notRecCurrentHover; cursorShape: Qt.WhatHandCursor }
+            HelpToolTip { visible: notRecCurrentHover.hovered; text: notRecCurrentBadge.reasonText }
         }
     }
 
@@ -131,6 +147,7 @@ ComboBox {
                     verticalAlignment: Text.AlignVCenter
                 }
                 Rectangle {
+                    id: notRecDelegateBadge
                     visible: !!(del.modelData && del.modelData.uncommon)
                     Layout.alignment: Qt.AlignVCenter
                     implicitWidth: notRecDelegate.implicitWidth + 6
@@ -139,6 +156,16 @@ ComboBox {
                     color: theme.accentSoftColor
                     border.width: 1
                     border.color: theme.accentBorderColor
+
+                    readonly property string reasonText: {
+                        const item = del.modelData
+                        if (!item) return ""
+                        if (typeof item === "object" && item.uncommonReason === "container")
+                            return (i18n.locale, i18n.tr("uncommon.containerMismatch"))
+                        const id = (typeof item === "object" && item.id !== undefined) ? item.id : item
+                        return (i18n.locale, i18n.tr(UncommonReason.codecReason(id)))
+                    }
+
                     Text {
                         id: notRecDelegate
                         anchors.centerIn: parent
@@ -147,6 +174,9 @@ ComboBox {
                         font.pixelSize: 8
                         font.weight: Font.DemiBold
                     }
+
+                    HoverHandler { id: notRecDelegateHover; cursorShape: Qt.WhatHandCursor }
+                    HelpToolTip { visible: notRecDelegateHover.hovered; text: notRecDelegateBadge.reasonText }
                 }
             }
         }
@@ -163,8 +193,22 @@ ComboBox {
     }
 
     popup: Popup {
-        y: control.height + 5
-        width: Math.max(control.width, 160)
+        // Right-align the popup with the field and drop it above the control when
+        // there is not enough room below, so it never overflows the window edge.
+        width: {
+            const available = control.Window && control.Window.width > 0
+                              ? control.Window.width - 16 : 2000
+            return Math.min(Math.max(control.width, 160), available)
+        }
+        x: control.width - width
+        y: {
+            const below = control.height + 5
+            const h = implicitHeight
+            const sceneY = control.mapToItem(null, 0, below + h).y
+            if (control.Window && sceneY > control.Window.height - 8)
+                return -h - 5
+            return below
+        }
         implicitHeight: Math.min(Math.max(popupList.contentHeight, control.count * 36) + 10, 280)
         topMargin: 8
         bottomMargin: 8

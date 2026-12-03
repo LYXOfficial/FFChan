@@ -109,3 +109,26 @@
 - mpeg1video/mpeg2video/dnxhd/svq3 的约束提示仍显示后端英文技术文案（已有 i18n 键的编码器已本地化）。
 - 自研词法器仍兜底 Markdown/TOML/Dockerfile/PowerShell/Kotlin/Swift/Ruby；QSourceHighlite 实际覆盖约 22 种语言（不是 100+）。
 - 批量媒体在文档页/代码页拖入的当前页优先规则已在 GUI 测试覆盖；仍建议 Windows 真机手动过一遍拖放。
+
+---
+
+## 9. 追加修复（2026-12-04 01:50，用户逐条反馈）
+
+- **汉化回归**：硬件加速下拉的 `Auto · best available hardware API` → 中文「自动 · 最佳可用硬件接口」（`settings.hwApi.auto`）；编码器标签的 `· HW` / `· Copy` 后缀在 QML 按 `convert.codec.hwSuffix`（硬件）/`copySuffix`（复制）本地化，codec 名保持原样。
+- **线程数对齐**：`ConvertPage` 并行限制卡片里「线程数限制」与右侧「进程优先级」两列 `Layout.alignment: Qt.AlignTop`；`0 = 自动` 提示从下方移到线程数 SpinBox 右侧（同一 RowLayout），两列标签/控件基线对齐。
+- **无字幕时禁用添加**：字幕模式为「不烧录」时「添加文件」/「添加内嵌轨」按钮禁用（灰显）；选中软字幕/烧录后恢复。回归断言在 `tst_qml_smoke::convertPage_subtitleTrackEditor`。
+- **码率默认跟随源**：新增 `videoBitRate`/`audioBitRate` 探测字段；默认码率由源视频码率推导（50 kbps 网格、200–100000），批量逐条跟随各自源；用户编辑后统一覆盖。回归 `convertPage_bitrateDefaultsFollowSource`（单文件 + 双文件批量 + 手动覆盖）。
+- **默认双语样式**：副轨默认与主轨同白色（不再默认黄色），字号约主轨 80%（24 → 19）并自动叠在主轨上方，仅对未手改样式生效；demo 的 bilingual 也改为白色小字。
+- **字幕预览**：新增 `SubtitleCueOverlay.qml`，主/副两条实时叠加层（副轨在主轨上方自动堆叠），仍是 QML 近似，播放位置 tick 不启动 ffmpeg；预览/导出截图见 `.agents/screenshots/smoke-10c-subtitle-preview-*.png`、`.agents/screenshots/smoke-10c-subtitle-style-editor.png`。
+- **FFmpeg 下载双轨制**：包管理器（Windows winget / Linux 发行版）与二进制下载（github/ghproxy/ghfast/gyan）并列可选，镜像说明注明 FFmpeg 不发布二进制、镜像只代理 GitHub。
+- **演示素材**：`tools/demo/subtitle_demo.sh` 生成 `default_style.mp4`（应用默认样式）、`single_zh.mp4`、`bilingual.mp4`（白色小字副轨）、`special_style.mp4`（顶部红字黄描边+背景框 / 底部绿字）、`soft_multitrack.mkv`（chi/eng 双软轨、default 标志）及 `compare.png`。
+
+## 10. UI 收口（2026-12-04 03:20）
+
+- **字幕样式编辑器改回内嵌**：删除 `SubtitleStyleDialog.qml`（及 qrc 条目），Style 药丸在轨道卡片下方展开；字体行明确标注「字体」；两列等宽（颜色/描边、字号/描边宽、边距、阴影/3×3 对齐），卡片高度随内容增长、展开后滚入视野（Qt 6 `ScrollView.flickableItem.contentY`）。
+- **参数 tooltip**：新增 `HelpToolTip.qml`（主题化圆角卡片、换行、最大 300px），`HelpTip`/`AppComboBox`/容器徽标/`BatchFileStrip` 统一使用；覆盖 ConvertPage 36 处、PicturesPage 28 处、CodeShotPage 16 处、DocumentsPage 5 处、SettingsPage 16 处。
+- **「不推荐」原因**：后端对容器少见搭配（MP4 的 MPEG-1/2、MJPEG、Opus/MP3/FLAC/PCM；AVI AAC；非法容器 MP2 等）输出 `uncommonReason: "container"`，tooltip 显示「该编码通常不搭配当前容器使用」；其余仍按 老旧/专业/新格式/非主流 分类。
+- **MP4 网页快启**移到 MP4 编码器设置区，旁边问号解释 `-movflags +faststart`。
+- **下拉框溢出修复**：`AppComboBox` Popup 右对齐字段、夹在窗口宽度内、空间不足向上展开。
+- **图片清除元数据**：PicturesPage 新增「清除元数据」开关（默认开），FFmpeg 导出加 `-map_metadata -1`，jpegtran 改 `-copy none`；不改像素。
+- **运行中任务取消**：媒体任务 kill 进程；图片/文档任务改为**软取消**——`canCancel` 为 true，点击后行立即「已取消」，服务返回时丢弃结果并清理本次产物（同步服务内部不可中断，CPU 可能持续到当前操作返回）；软取消未收尾前禁止重跑。

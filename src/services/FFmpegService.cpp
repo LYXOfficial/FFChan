@@ -1396,6 +1396,7 @@ QVariantMap FFmpegService::probeMedia(const QString &filePath) const {
     if (codecType == "video" && !isAttachedPic && !result["hasVideo"].toBool()) {
       result["hasVideo"] = true;
       result["videoCodec"] = stream.value("codec_name").toString();
+      result["videoBitRate"] = stream.value("bit_rate").toString().toLongLong();
       const int rawW = stream.value("width").toInt();
       const int rawH = stream.value("height").toInt();
       result["width"] = rawW;
@@ -1436,6 +1437,7 @@ QVariantMap FFmpegService::probeMedia(const QString &filePath) const {
     } else if (codecType == "audio" && !result["hasAudio"].toBool()) {
       result["hasAudio"] = true;
       result["audioCodec"] = stream.value("codec_name").toString();
+      result["audioBitRate"] = stream.value("bit_rate").toString().toLongLong();
       result["sampleRate"] = stream.value("sample_rate").toString().toInt();
       result["channels"] = stream.value("channels").toInt();
     }
@@ -2200,9 +2202,18 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
          << makeOption("libvpx-vp9", "VP9 · libvpx-vp9");
     if (c == "mp4") {
       // Legacy MPEG-1/2 and Motion JPEG can be tagged inside MP4, but players
-      // rarely expect them there; keep them available with the badge.
+      // rarely expect them there; keep them available, flagged as an unusual
+      // pairing for this container (not as a generally non-mainstream codec).
       list << makeUncommonOption("mpeg2video", "MPEG-2") << makeUncommonOption("mpeg1video", "MPEG-1")
            << makeUncommonOption("mjpeg", "Motion JPEG");
+      for (int i = 0; i < list.size(); ++i) {
+        QVariantMap option = list.at(i).toMap();
+        const QString id = option.value(QStringLiteral("id")).toString();
+        if (id == QStringLiteral("mpeg2video") || id == QStringLiteral("mpeg1video") || id == QStringLiteral("mjpeg")) {
+          option[QStringLiteral("uncommonReason")] = QStringLiteral("container");
+          list[i] = option;
+        }
+      }
     }
     if (m_apvOutputAvailable)
       list << makeOption("apv_vulkan", "APV · apv_vulkan · HW");
@@ -2353,6 +2364,9 @@ QVariantList FFmpegService::compatibleAudioCodecs(const QString &container) cons
       QVariantMap option = list.at(i).toMap();
       if (option.value(QStringLiteral("id")).toString() == id) {
         option[QStringLiteral("uncommon")] = true;
+        // These are codec/container pairings that are valid but unusual, not
+        // "non-mainstream codecs": tell the user the pairing is uncommon.
+        option[QStringLiteral("uncommonReason")] = QStringLiteral("container");
         list[i] = option;
       }
     }

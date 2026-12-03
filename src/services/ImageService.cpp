@@ -1881,6 +1881,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
 
   QStringList args;
   args << "-y" << "-i" << tmpName;
+  if (effectiveOpts.value(QStringLiteral("stripMetadata"), true).toBool())
+    args << "-map_metadata" << "-1";
   if (format == "gif") {
     args << "-vf" << buildGifPaletteFilter(false) << "-frames:v" << "1";
   } else if (format == "png") {
@@ -1942,9 +1944,12 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
             if (!outTemp)
               return finish(false, tempError);
             QProcess jtProc;
+            const QString jtCopyMode = effectiveOpts.value(QStringLiteral("stripMetadata"), true).toBool()
+                                           ? QStringLiteral("none")
+                                           : QStringLiteral("all");
             if (!startProcess(jtProc, jpegtranBin,
-                              QStringList() << "-progressive" << "-copy" << "all"
-                                            << "-outfile" << outTemp->fileName() << tmpJpgName,
+                              QStringList() << "-progressive" << "-copy" << jtCopyMode << "-outfile"
+                                            << outTemp->fileName() << tmpJpgName,
                               &procError)) {
               return finish(false, procError);
             }
