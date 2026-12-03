@@ -52,8 +52,9 @@ public:
   Q_INVOKABLE QString highlightHtml(const QString &code, const QString &languageId, const QString &themeId,
                                     bool highlight = true, int tabSize = 4) const;
 
-  // Local code file helpers used by the "Open Code File" button.
+  // Local code file helpers used by the "Open Code File" button and drag-and-drop routing.
   Q_INVOKABLE QString languageForPath(const QString &path) const;
+  Q_INVOKABLE bool isCodeFile(const QString &path) const;
   Q_INVOKABLE QVariantMap readCodeFile(const QString &path) const;
 
   // Rendering entry points.

@@ -225,15 +225,16 @@ RowLayout {
             codeShotPage.requestPreview()
     }
 
-    function openCodeFile() {
-        const path = sysfetch.openFile((i18n.locale, i18n.tr("codeShot.codeFilter")),
-                                       (i18n.locale, i18n.tr("codeShot.openFile")))
-        if (!path || path.length === 0) return
+    // Load a local text/code file into the editor. Used by the "Open Code File"
+    // button and by drag-and-drop routing from MainWindow (which prefers this
+    // page when a dropped file is also an office document).
+    function openCodePath(path) {
+        if (!path || path.length === 0) return false
         const result = codeShot.readCodeFile(path)
         if (!result.ok) {
             showStatus(false, (i18n.locale, i18n.tr("codeShot.openFailed")) + ": "
                              + (i18n.locale, i18n.tr(result.errorKey)))
-            return
+            return false
         }
         editor.text = result.text
         const languageId = result.language
@@ -244,6 +245,14 @@ RowLayout {
         codeShotPage.refreshHighlight()
         codeShotPage.requestPreview()
         showStatus(true, (i18n.locale, i18n.tr("codeShot.opened")) + " " + result.fileName)
+        return true
+    }
+
+    function openCodeFile() {
+        const path = sysfetch.openFile((i18n.locale, i18n.tr("codeShot.codeFilter")),
+                                       (i18n.locale, i18n.tr("codeShot.openFile")))
+        if (!path || path.length === 0) return
+        openCodePath(path)
     }
 
     function openPreviewLightbox() {

@@ -2092,6 +2092,15 @@ QString CodeShotService::languageForPath(const QString &path) const {
   return it == bySuffix.constEnd() ? QStringLiteral("plain") : it.value();
 }
 
+bool CodeShotService::isCodeFile(const QString &path) const {
+  // "plain" is the fallback for files the highlighter does not recognise (e.g.
+  // .txt), so those keep their existing document/media routing. Everything the
+  // lexer knows about is a code-shot candidate, even when an office format
+  // (Markdown/HTML/XML/JSON/YAML) could also open it: dragging such a file
+  // should prefer the code screenshot UI.
+  return !path.isEmpty() && languageForPath(path) != QStringLiteral("plain");
+}
+
 QVariantMap CodeShotService::readCodeFile(const QString &path) const {
   QVariantMap result;
   result.insert(QStringLiteral("ok"), false);

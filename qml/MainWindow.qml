@@ -26,6 +26,7 @@ ApplicationWindow {
         const isMedia = ffmpeg.isMediaFile(localPath)
         const isImage = ffmpeg.isImageFile(localPath)
         const isDoc = ffmpeg.isDocumentFile(localPath)
+        const isCode = codeShot.isCodeFile(localPath)
         const append = dropBehavior() === "append"
         const keepParams = !dropClearParams()
 
@@ -38,6 +39,10 @@ ApplicationWindow {
         if (isImage) {
             if (currentTab === 2 && append && picturesPage.inputPath.length > 0) picturesPage.loadInputFiles([localPath], true)
             else confirmThenLoad("image", function() { openInPictures(localPath, "", keepParams, true) })
+        } else if (isCode) {
+            // Markdown/HTML/XML/JSON/YAML are both office documents and code; when a
+            // file is supported by both, the code screenshot page wins.
+            confirmThenLoad("codeshot", function() { openInCodeShot(localPath) })
         } else if (isDoc) {
             if (currentTab === 4 && append && docsPage.inputPath.length > 0) docsPage.loadInputFiles([localPath], true)
             else confirmThenLoad("document", function() { openInDocuments(localPath, keepParams) })
@@ -54,6 +59,7 @@ ApplicationWindow {
         const pageHasFile = (kind === "media" && convertPage.inputPath.length > 0)
                           || (kind === "image" && picturesPage.inputPath.length > 0)
                           || (kind === "document" && docsPage.inputPath.length > 0)
+                          || (kind === "codeshot" && codeShotPage.openedFileName.length > 0)
         if (!pageHasFile || !dropClearParams() || !dropConfirmClear()) {
             loadCallback()
             return
@@ -75,6 +81,7 @@ ApplicationWindow {
         }
         let mediaFiles = []
         let imageFiles = []
+        let codeFiles = []
         let docFiles = []
         for (let i = 0; i < paths.length; i++) {
             const p = paths[i]
@@ -83,6 +90,8 @@ ApplicationWindow {
                 mediaFiles.push(p)
             } else if (ffmpeg.isImageFile(p)) {
                 imageFiles.push(p)
+            } else if (codeShot.isCodeFile(p)) {
+                codeFiles.push(p)
             } else if (ffmpeg.isDocumentFile(p)) {
                 docFiles.push(p)
             } else if (ffmpeg.isMediaFile(p)) {
@@ -97,15 +106,24 @@ ApplicationWindow {
         } else if (currentTab === 2 && imageFiles.length > 0) {
             target = "image"
             load = () => picturesPage.loadInputFiles(imageFiles, append)
+        } else if (currentTab === 3 && codeFiles.length > 0) {
+            target = "codeshot"
+            load = () => { currentTab = 3; codeShotPage.openCodePath(codeFiles[0]) }
         } else if (currentTab === 4 && docFiles.length > 0) {
             target = "document"
             load = () => docsPage.loadInputFiles(docFiles, append)
-        } else if (mediaFiles.length >= imageFiles.length && mediaFiles.length >= docFiles.length && mediaFiles.length > 0) {
+        } else if (mediaFiles.length >= imageFiles.length && mediaFiles.length >= docFiles.length
+                   && mediaFiles.length >= codeFiles.length && mediaFiles.length > 0) {
             target = "media"
             load = () => { currentTab = 1; convertPage.loadInputFiles(mediaFiles, append) }
-        } else if (imageFiles.length >= docFiles.length && imageFiles.length > 0) {
+        } else if (imageFiles.length >= docFiles.length && imageFiles.length >= codeFiles.length && imageFiles.length > 0) {
             target = "image"
             load = () => { currentTab = 2; picturesPage.loadInputFiles(imageFiles, append) }
+        } else if (codeFiles.length > 0) {
+            // Office-document formats that the code-shot lexer also understands
+            // (Markdown/HTML/XML/JSON/YAML) prefer the code screenshot page.
+            target = "codeshot"
+            load = () => { currentTab = 3; codeShotPage.openCodePath(codeFiles[0]) }
         } else if (docFiles.length > 0) {
             target = "document"
             load = () => { currentTab = 4; docsPage.loadInputFiles(docFiles, append) }
@@ -136,6 +154,12 @@ ApplicationWindow {
     function openInDocuments(filePath, preserveParams) {
         currentTab = 4
         if (filePath && filePath.length > 0) docsPage.loadInputFile(filePath, preserveParams === true)
+    }
+
+    function openInCodeShot(filePath) {
+        currentTab = 3
+        if (!filePath || filePath.length === 0) return
+        codeShotPage.openCodePath(filePath)
     }
 
     Connections {

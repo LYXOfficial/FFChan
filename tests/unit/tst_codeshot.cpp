@@ -99,6 +99,7 @@ private slots:
   void readsLocalCodeFile();
   void mapsLanguageSuffixes();
   void mapsExtendedSuffixes();
+  void isCodeFileDetectsDualPurposeFormats();
   void highlightsCssTokens();
   void highlightsScssTomlDockerfile();
   void improvesMarkdownHighlighting();
@@ -436,6 +437,31 @@ void TestCodeShot::mapsExtendedSuffixes() {
   for (const QString &required : {QStringLiteral("toml"), QStringLiteral("cmake"), QStringLiteral("dockerfile"),
                                   QStringLiteral("ini"), QStringLiteral("makefile"), QStringLiteral("powershell")}) {
     QVERIFY2(ids.contains(required), qPrintable(required));
+  }
+}
+
+void TestCodeShot::isCodeFileDetectsDualPurposeFormats() {
+  CodeShotService service;
+
+  // Pure code formats: drag-and-drop must route these to the code shot page.
+  for (const QString &name :
+       {QStringLiteral("main.py"), QStringLiteral("a.cpp"), QStringLiteral("nested/h.h"), QStringLiteral("app.js"),
+        QStringLiteral("q.sql"), QStringLiteral("run.sh"), QStringLiteral("deploy.ps1"),
+        QStringLiteral("CMakeLists.txt"), QStringLiteral("Dockerfile")}) {
+    QVERIFY2(service.isCodeFile(name), qPrintable(name));
+  }
+
+  // Formats the document converter supports too: code shot wins by design.
+  for (const QString &name : {QStringLiteral("README.md"), QStringLiteral("page.html"), QStringLiteral("data.json"),
+                              QStringLiteral("cfg.yaml"), QStringLiteral("doc.xml")}) {
+    QVERIFY2(service.isCodeFile(name), qPrintable(name));
+  }
+
+  // Document-only / media / image / unknown inputs keep their previous routing.
+  for (const QString &name :
+       {QStringLiteral("a.txt"), QStringLiteral("report.docx"), QStringLiteral("sheet.csv"),
+        QStringLiteral("photo.png"), QStringLiteral("movie.mp4"), QStringLiteral("blob.bin"), QString()}) {
+    QVERIFY2(!service.isCodeFile(name), qPrintable(name.isEmpty() ? "<empty>" : name));
   }
 }
 

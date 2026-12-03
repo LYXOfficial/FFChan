@@ -253,3 +253,20 @@
 - **测试目录**：`build-tests/`（Debug + ccache）。
 - **未提交**：本轮所有改动仍在工作树（`git status` 74 项），未 commit、未 revert 用户改动。
 - **新增依赖**：仅 vendored `third_party/miniz`（MIT，无系统依赖、无 configure 期网络）。
+
+---
+
+## 8. 追加修复（2026-12-03 23:10）：代码文件拖入 → 代码截图
+
+**问题**：把代码文件（`.py` / `.cpp` / `.js` 等）拖进窗口不会生成截图，而是落到「媒体工作台」并加载失败。
+
+**根因**：`qml/MainWindow.qml` 的 `routeDroppedFile()/routeDroppedFiles()` 只识别媒体/图片/文档三类，没有任何代码文件分支；`CodeShotPage` 也只提供弹出文件对话框的 `openCodeFile()`，没有可被路由复用的按路径加载入口。
+
+**修复**：
+- `CodeShotService` 新增 `Q_INVOKABLE bool isCodeFile(path)`：只要 `languageForPath()` 命中词法器（不是 `plain`）即为代码文件。
+- `CodeShotPage.qml` 拆出 `openCodePath(path)`（对话框与拖入共用，返回是否成功），`openCodeFile()` 仅负责选文件。
+- `MainWindow.qml`：新增 `openInCodeShot(path)`；单文件/多文件拖入都增加代码分类，并**在文档分支之前**判断——Markdown/HTML/XML/JSON/YAML 等「既是办公文档又能代码高亮」的格式按用户要求优先进入代码截图 UI；`confirmThenLoad` 增加 `codeshot` 页面状态，替换已打开文件时仍弹确认。
+- `HomePage` 的「智能拖放」文件对话框过滤器补齐代码扩展名（不影响全局拖放）。
+- 回归：`tst_codeshot::isCodeFileDetectsDualPurposeFormats`（纯代码/双用途/文档媒体未知三类）与 `tst_qml_smoke::routeDroppedCodeFile_opensCodeShotPage`（拖 `.py` → tab 3；拖 `.md` → tab 3；拖 `.csv` → 仍进文档页）。
+
+**验证**：`ctest` 20/20（298.8 s）、`lint --strict-format` 7/7、`build/src/FFChan` 离屏冒烟 `EXIT=124`。

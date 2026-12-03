@@ -120,6 +120,7 @@ private slots:
   void convertPage_mp2OutputAndCapabilities();
   void picturesPage_loadsImageFixture();
   void documentsPage_loadsMarkdownFixture();
+  void routeDroppedCodeFile_opensCodeShotPage();
   void themeAndLanguage_switchWithoutQmlErrors();
   void settingsPage_showsQueueConcurrency();
   void queueFlyout_opens();
@@ -1477,6 +1478,53 @@ void TestQmlSmoke::documentsPage_loadsMarkdownFixture() {
   grabScreenshot(QStringLiteral("smoke-04-documents-loaded"));
   QVERIFY2(checkpoint(QStringLiteral("DocumentsPage markdown load")),
            "QML warnings/errors after loading the markdown fixture");
+}
+
+void TestQmlSmoke::routeDroppedCodeFile_opensCodeShotPage() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  const auto writeFile = [&dir](const QString &name, const QByteArray &contents) {
+    const QString path = dir.filePath(name);
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+      return QString();
+    file.write(contents);
+    file.close();
+    return path;
+  };
+
+  // A plain code file used to fall through to the media page and fail to load.
+  const QString pyPath = writeFile(QStringLiteral("hello.py"), "def hello():\n    return 42\n");
+  QVERIFY(!pyPath.isEmpty());
+  m_codeShotPage->setProperty("openedFileName", QString());
+  QVERIFY(m_window->setProperty("currentTab", 0));
+  QVERIFY2(invokeQmlFunction(m_window, "routeDroppedFile", pyPath), "MainWindow.routeDroppedFile is not invokable");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_window, "currentTab").toInt(), 3, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_codeShotPage, "openedFileName").toString(), QStringLiteral("hello.py"),
+                            5000);
+
+  // Markdown is both an office document and a code file: the code shot page wins.
+  const QString mdPath = writeFile(QStringLiteral("notes.md"), "# Title\n\nbody\n");
+  QVERIFY(!mdPath.isEmpty());
+  m_codeShotPage->setProperty("openedFileName", QString());
+  QVERIFY(m_window->setProperty("currentTab", 0));
+  QVERIFY2(invokeQmlFunction(m_window, "routeDroppedFile", mdPath), "routeDroppedFile failed for .md");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_window, "currentTab").toInt(), 3, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_codeShotPage, "openedFileName").toString(), QStringLiteral("notes.md"),
+                            5000);
+
+  // A document-only file still routes to the documents page.
+  const QString csvPath = writeFile(QStringLiteral("table.csv"), "a,b\n1,2\n");
+  QVERIFY(!csvPath.isEmpty());
+  m_documentsPage->setProperty("inputPath", QString());
+  QVERIFY(m_window->setProperty("currentTab", 0));
+  QVERIFY2(invokeQmlFunction(m_window, "routeDroppedFile", csvPath), "routeDroppedFile failed for .csv");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_window, "currentTab").toInt(), 4, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_documentsPage, "inputPath").toString(), csvPath, 5000);
+
+  QVERIFY2(checkpoint(QStringLiteral("drag-and-drop code/file routing")),
+           "QML warnings/errors after dropping code and document files");
 }
 
 void TestQmlSmoke::themeAndLanguage_switchWithoutQmlErrors() {

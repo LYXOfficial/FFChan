@@ -204,6 +204,7 @@ make check         # lint + test
 - 编辑器实时高亮采用「透明 TextArea + 富文本 Text 叠加层」：TextArea 负责输入、选区与光标，`CodeShotService::highlightHtml()` 生成逐 token 的 `<span>`；普通文件同步刷新，超大文本回落为纯文本。图片的「语法高亮」开关同时作用于编辑器和导出/预览。
 - 「打开代码文件」读取本地 UTF-8 文本（≤512 KB，拒绝二进制），按扩展名自动切换语言并同步窗口标题；`CodeShotService::readCodeFile()` 返回 `ok/errorKey/text/language/fileName`。
 - 预览通过 `image://codeshot` 图像提供器返回最长边 ≤1600 px 的位图，点击预览可打开全窗口灯箱（Esc / 点击背景 / 关闭按钮退出），导出/复制时才按目标尺寸完整渲染；`codeShot.previewWidth/previewHeight` 始终报告逻辑导出尺寸。
+- **拖入文件路由**：代码文件（`CodeShotService::isCodeFile()`，即词法器能识别的扩展名）拖入窗口时进入代码截图页；Markdown/HTML/XML/JSON/YAML 等同时可被文档转换的格式按「优先代码截图」处理；`codeShotPage.openCodePath(path)` 是对话框与拖入共用的加载入口。
 - 新增语言/配色只需扩展 `CodeShotService.cpp` 内的静态表；新增界面文案必须同时更新 `translations/en.json` 与 `zh_CN.json`。回归用例：`tests/unit/tst_codeshot.cpp` 与 `tests/gui/tst_qml_smoke.cpp` 的 `codeShotPage_rendersPreview` / `codeShotPage_narrowLayout`。
 
 ### 首次启动向导（`Wizard.qml`）
