@@ -148,6 +148,18 @@ export QMAKE
 export QML_SOURCES_PATHS="$ROOT/qml"
 export LINUXDEPLOY_PLUGIN_QT="$CACHE_DIR/linuxdeploy-plugin-qt"
 
+# FFChan uses Qt's FFmpeg multimedia backend (the default since Qt 6.5). Qt also
+# ships a GStreamer backend plugin, but it is built against the *host* GStreamer
+# stack: whenever gstreamer-plugins-bad is not installed (e.g. the ubuntu-24.04-arm
+# CI runner), linuxdeploy aborts with
+#   ERROR: Could not find dependency: libgstplay-1.0.so.0
+# and on hosts that do have it we would bundle tens of MB of GStreamer libraries
+# that only that unused backend can load. Blacklist the plugin so only the FFmpeg
+# backend is deployed. linuxdeploy reads the list in both the main process and the
+# Qt plugin, and the Qt plugin deployer skips blacklisted plugin files before
+# tracing their dependencies.
+export LINUXDEPLOY_EXCLUDED_LIBRARIES="libgstreamermediaplugin.so${LINUXDEPLOY_EXCLUDED_LIBRARIES:+;$LINUXDEPLOY_EXCLUDED_LIBRARIES}"
+
 note "deploying Qt runtime + FFmpeg into $APPDIR"
 "$CACHE_DIR/linuxdeploy" --appdir "$APPDIR" \
   --desktop-file "$APPDIR/usr/share/applications/ffchan.desktop" \
@@ -190,6 +202,12 @@ prune_appdir() {
   # Input-method / style plugins drag in KDE/Fcitx5 stacks; FFChan uses the
   # compositor's IM through xcb/wayland, not a bundled IM plugin.
   rm -rf "$plugins/platforminputcontexts" "$plugins/styles" "$plugins/generic"
+  # Defensive cleanup: an older cached linuxdeploy that ignores
+  # LINUXDEPLOY_EXCLUDED_LIBRARIES would still deploy the GStreamer backend.
+  # FFChan only needs the FFmpeg backend, and its .so depends on a host GStreamer
+  # stack that the AppImage does not ship.
+  rm -f "$plugins"/multimedia/libgstreamermediaplugin.so
+  rm -f "$APPDIR"/usr/lib/libQt6MultimediaGstTools.so* "$APPDIR"/usr/lib/libgst*.so*
   # KDE imageformat extras are not part of the Qt imageformats set.
   rm -f "$plugins"/imageformats/kimg_*.so
   rm -f "$APPDIR"/usr/lib/libQt6VirtualKeyboard*.so*
@@ -210,6 +228,9 @@ export PATH="$HERE/usr/bin:${PATH:-/usr/bin:/bin}"
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export QT_PLUGIN_PATH="$HERE/usr/plugins"
 export QML2_IMPORT_PATH="$HERE/usr/qml"
+# Only the FFmpeg multimedia backend is bundled (see the deployment section),
+# so never let an older Qt fall back to its (absent) GStreamer backend.
+export QT_MEDIA_BACKEND=ffmpeg
 exec "$HERE/usr/bin/FFChan" "$@"
 EOF
   chmod 0755 "$APPDIR/AppRun"

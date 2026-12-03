@@ -23,9 +23,15 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install system dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          # Bound the network work: a stalled apt mirror used to occupy this step
+          # for the whole 60-minute job timeout.
+          sudo apt-get update -o Acquire::Retries=3 \
+            -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+          sudo timeout 900 apt-get install -y --no-install-recommends \
+            -o Dpkg::Options::=--force-confnew \
             build-essential cmake ninja-build ccache git python3 \
             ffmpeg clang-tidy clang-format poppler-utils libjpeg-turbo-progs \
             libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \

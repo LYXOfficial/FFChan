@@ -249,8 +249,8 @@ jobs:
           [ -f LICENSE.md ] && cp LICENSE.md "$DIST/"
           strip --strip-all "$DIST/FFChan" || true
           ls -lh "$DIST/FFChan"
-          tar -C dist -czf "${{ matrix.artifact }}.tar.gz" "${{ matrix.dist_dir }}"
-          ls -lh "${{ matrix.artifact }}.tar.gz"
+          tar -C dist -czf "dist/${{ matrix.artifact }}.tar.gz" "${{ matrix.dist_dir }}"
+          ls -lh "dist/${{ matrix.artifact }}.tar.gz"
 
       - name: Build AppImage (Qt runtime + FFmpeg)
         run: |
@@ -267,9 +267,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
+          # Both files must live directly under dist/: upload-artifact derives the
+          # archive root from the least common ancestor of the matched paths, so
+          # mixing root-level and dist/ files would nest the AppImage under dist/
+          # and silently break the release renaming step.
           path: |
-            ${{ matrix.artifact }}.tar.gz
-            ${{ matrix.artifact }}.AppImage
+            dist/${{ matrix.artifact }}.tar.gz
+            dist/${{ matrix.artifact }}.AppImage
+          if-no-files-found: error
           retention-days: 14
 
   publish-nightly:
@@ -310,6 +315,17 @@ jobs:
         run: |
           set -euo pipefail
           version="${{ steps.meta.outputs.version }}"
+          # Normally every asset is uploaded flat. Flatten defensively: if an
+          # artifact ever keeps a directory prefix (upload-artifact roots the
+          # archive at the least common ancestor of the uploaded paths), the
+          # release glob artifacts/* below would silently skip it.
+          while IFS= read -r -d '' nested; do
+            mv -f "$nested" "artifacts/$(basename "$nested")"
+            echo "flattened: $nested"
+          done < <(find artifacts -mindepth 2 -type f -print0)
+          # Drop directories left empty by the flattening; the release upload
+          # uses the artifacts/* glob and must only see regular files.
+          find artifacts -mindepth 1 -type d -empty -delete
           for pair in \
             "FFChan-nightly-windows-x64.zip:FFChan-${version}-windows-x64.zip" \
             "FFChan-nightly-windows-x64_with_ffmpeg.zip:FFChan-${version}-windows-x64_with_ffmpeg.zip" \
@@ -323,6 +339,8 @@ jobs:
             if [ -f "artifacts/$src" ]; then
               mv "artifacts/$src" "artifacts/$dst"
               echo "renamed: $src -> $dst"
+            else
+              echo "::warning::expected nightly asset was not produced: $src"
             fi
           done
           ls -lh artifacts
@@ -333,17 +351,44 @@ jobs:
           version="${{ steps.meta.outputs.version }}"
           sha="$(git rev-parse HEAD)"
           short="$(git rev-parse --short=8 HEAD)"
+          ref="${{ github.ref_name }}"
+          repo="${{ github.repository }}"
           {
-            printf '**Version:** `%s`\n' "$version"
-            printf '**Commit:** [`%s`](https://github.com/%s/commit/%s)\n\n' "$short" "${{ github.repository }}" "$sha"
-            printf '**Commit message:**\n```\n'
+            printf '**Version / 版本:** `%s`\n' "$version"
+            printf '**Commit / 提交:** [`%s`](https://github.com/%s/commit/%s)\n\n' "$short" "$repo" "$sha"
+            printf '**Commit message / 提交信息:**\n```\n'
             git log -1 --pretty=format:'%s%n%n%b'
             printf '\n```\n\n'
-            printf 'Nightly build from `%s` at `%s`.\n\n' "${{ github.ref_name }}" "$sha"
-            printf '**Recommended Windows download:** `FFChan-%s-windows-x64_with_ffmpeg.zip` (or the arm64 equivalent).\n' "$version"
-            printf 'The Windows ZIP without `_with_ffmpeg` does not bundle FFmpeg; install FFmpeg in PATH or place it under `ffmpeg/` next to FFChan.\n\n'
-            printf '**Linux:** use the `.AppImage` (complete Qt runtime + FFmpeg, portable config next to the file); the `.tar.gz` is a minimal build that relies on system Qt/FFmpeg.\n\n'
-            printf '**Artifacts:**\n'
+            printf -- '---\n\n'
+
+            # Release notes are bilingual: Chinese first, then English. Each
+            # section only describes artifacts that actually exist in this run.
+            printf '## 中文\n\n'
+            printf '来自 `%s` 的 nightly 构建，提交 `%s`。\n\n' "$ref" "$sha"
+            if compgen -G "artifacts/*windows-x64_with_ffmpeg.zip" > /dev/null; then
+              printf '**Windows 推荐下载：** `FFChan-%s-windows-x64_with_ffmpeg.zip`（或 arm64 版本）。\n' "$version"
+              printf '不带 `_with_ffmpeg` 的 Windows ZIP 未内置 FFmpeg；请将 FFmpeg 放入 PATH，或放在 FFChan 同级的 `ffmpeg/` 目录。\n\n'
+            fi
+            if compgen -G "artifacts/*.AppImage" > /dev/null; then
+              printf '**Linux：** 使用 `.AppImage`（自带 Qt 运行时与 FFmpeg，配置文件保存在文件同目录，便携）；`.tar.gz` 是依赖系统 Qt/FFmpeg 的精简版。\n\n'
+            elif compgen -G "artifacts/*linux*.tar.gz" > /dev/null; then
+              printf '**Linux：** 本次未生成 `.AppImage`；`.tar.gz` 是依赖系统 Qt/FFmpeg 的精简版。\n\n'
+            fi
+
+            printf '## English\n\n'
+            printf 'Nightly build from `%s` at `%s`.\n\n' "$ref" "$sha"
+            if compgen -G "artifacts/*windows-x64_with_ffmpeg.zip" > /dev/null; then
+              printf '**Recommended Windows download:** `FFChan-%s-windows-x64_with_ffmpeg.zip` (or the arm64 equivalent).\n' "$version"
+              printf 'The Windows ZIP without `_with_ffmpeg` does not bundle FFmpeg; install FFmpeg in PATH or place it under `ffmpeg/` next to FFChan.\n\n'
+            fi
+            if compgen -G "artifacts/*.AppImage" > /dev/null; then
+              printf '**Linux:** use the `.AppImage` (complete Qt runtime + FFmpeg, portable config next to the file); the `.tar.gz` is a minimal build that relies on system Qt/FFmpeg.\n\n'
+            elif compgen -G "artifacts/*linux*.tar.gz" > /dev/null; then
+              printf '**Linux:** no `.AppImage` was produced in this run; the `.tar.gz` is a minimal build that relies on system Qt/FFmpeg.\n\n'
+            fi
+
+            printf -- '---\n\n'
+            printf '**Artifacts / 产物:**\n'
             for f in artifacts/*; do
               [ -f "$f" ] || continue
               printf -- '- `%s`\n' "$(basename "$f")"
