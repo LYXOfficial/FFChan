@@ -23,6 +23,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMediaDevices>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSet>
 #include <QSignalSpy>
@@ -372,6 +373,89 @@ QStringList subtitlePacketPts(const QString &file) {
   return out;
 }
 
+// Every value following `key` (e.g. all `-metadata:s:s:0` entries), so a test
+// can prove that language and title are both written for the same stream.
+QStringList keyedValues(const QStringList &args, const QString &key) {
+  QStringList values;
+  for (int i = 0; i + 1 < args.size(); ++i) {
+    if (args.at(i) == key)
+      values << args.at(i + 1);
+  }
+  return values;
+}
+
+// `force_style='…'` bodies from one -vf graph, in filter order.
+QStringList forceStyleBodies(const QString &vfilter) {
+  QStringList styles;
+  const QRegularExpression re(QStringLiteral("force_style='([^']*)'"));
+  auto it = re.globalMatch(vfilter);
+  while (it.hasNext())
+    styles << it.next().captured(1);
+  return styles;
+}
+
+// Two embedded subtitle tracks (chi default / eng forced) inside a Matroska
+// clip, used by the probe, cue-parse and embedded burn/soft tests.
+bool generateEmbeddedSubtitleClip(const QString &outPath, const QString &chiSrt, const QString &engSrt,
+                                  double seconds = 1.5) {
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(),
+                                             {QStringLiteral("-y"),
+                                              QStringLiteral("-hide_banner"),
+                                              QStringLiteral("-v"),
+                                              QStringLiteral("error"),
+                                              QStringLiteral("-f"),
+                                              QStringLiteral("lavfi"),
+                                              QStringLiteral("-i"),
+                                              QStringLiteral("color=c=black:s=320x240:r=25:d=%1").arg(seconds),
+                                              QStringLiteral("-f"),
+                                              QStringLiteral("lavfi"),
+                                              QStringLiteral("-i"),
+                                              QStringLiteral("sine=r=48000:duration=%1").arg(seconds),
+                                              QStringLiteral("-i"),
+                                              chiSrt,
+                                              QStringLiteral("-i"),
+                                              engSrt,
+                                              QStringLiteral("-map"),
+                                              QStringLiteral("0:v"),
+                                              QStringLiteral("-map"),
+                                              QStringLiteral("1:a"),
+                                              QStringLiteral("-map"),
+                                              QStringLiteral("2:s"),
+                                              QStringLiteral("-map"),
+                                              QStringLiteral("3:s"),
+                                              QStringLiteral("-c:v"),
+                                              QStringLiteral("libx264"),
+                                              QStringLiteral("-preset"),
+                                              QStringLiteral("ultrafast"),
+                                              QStringLiteral("-pix_fmt"),
+                                              QStringLiteral("yuv420p"),
+                                              QStringLiteral("-c:a"),
+                                              QStringLiteral("aac"),
+                                              QStringLiteral("-c:s"),
+                                              QStringLiteral("srt"),
+                                              QStringLiteral("-metadata:s:s:0"),
+                                              QStringLiteral("language=chi"),
+                                              QStringLiteral("-metadata:s:s:0"),
+                                              QStringLiteral("title=Chinese"),
+                                              QStringLiteral("-metadata:s:s:1"),
+                                              QStringLiteral("language=eng"),
+                                              QStringLiteral("-metadata:s:s:1"),
+                                              QStringLiteral("title=English"),
+                                              QStringLiteral("-disposition:s:0"),
+                                              QStringLiteral("default"),
+                                              QStringLiteral("-disposition:s:1"),
+                                              QStringLiteral("forced"),
+                                              outPath},
+                                             60000);
+  return result.ok() && QFileInfo::exists(outPath);
+}
+
+bool hasSubtitleStream(const QString &file) {
+  const QByteArray json = FFChanTest::probeJson(file);
+  // `-print_format json` pretty-prints, so the value is separated by a space.
+  return json.contains("\"codec_type\": \"subtitle\"") || json.contains("\"codec_type\":\"subtitle\"");
+}
+
 // Solid-black clip with a tone: burn-in offset tests measure the frame luma, so
 // the source must not contain any bright picture content of its own.
 bool generateBlackClip(const QString &outPath, double seconds = 3.0, int width = 320, int height = 240, int fps = 25) {
@@ -406,7 +490,8 @@ bool generateBlackClip(const QString &outPath, double seconds = 3.0, int width =
 // Tiny fake FFmpeg: answers the capability probes, optionally fails `-version`
 // once a marker file exists (used to prove refreshVersion() clears the cache),
 // and echoes its arguments otherwise (used by the shell round-trip test).
-QString writeFakeFfmpeg(const QString &dir, const QString &name, const QString &breakMarker = QString()) {
+QString writeFakeFfmpeg(const QString &dir, const QString &name, const QString &breakMarker = QString(),
+                        bool subtitlesFilter = true) {
   const QString path = QDir(dir).filePath(name);
   QString body = QStringLiteral(R"SH(#!/usr/bin/env bash
 if [[ -n "__BREAK_MARKER__" && -f "__BREAK_MARKER__" ]]; then exit 1; fi
@@ -443,7 +528,7 @@ esac
 case "$*" in
   *-filters*)
     printf 'Filters:\n'
-    printf ' T.. subtitles V->V Render text subtitles\n'
+__SUBTITLES_FILTER_LINE__
     exit 0
     ;;
 esac
@@ -451,6 +536,9 @@ for a in "$@"; do printf '%s\n' "$a"; done
 exit 0
 )SH");
   body.replace(QStringLiteral("__BREAK_MARKER__"), breakMarker);
+  body.replace(QStringLiteral("__SUBTITLES_FILTER_LINE__"),
+               subtitlesFilter ? QStringLiteral("    printf ' T.. subtitles V->V Render text subtitles\\n'")
+                               : QString());
   if (writeTextFile(path, body).isEmpty())
     return QString();
   QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup |
@@ -566,6 +654,18 @@ private slots:
   void subtitleBurn_copyFallsBackToContainerCodec();
   void subtitleBurnAvailability_matchesFilterProbe();
   void subtitleTrim_offsetsBurnAndSoftPaths();
+  // 9b. Subtitle overhaul: multi-track, embedded discovery, cues, constraints
+  void subtitleTracks_softMultiTrackMappingAndMetadata();
+  void subtitleTracks_legacyKeysMapIntoSingleTrack();
+  void subtitleTracks_sidecarAndUnknownModeFallBackToNone();
+  void subtitlePlan_reportsFallbacksAndLimits();
+  void subtitleTracks_bilingualBurnFullStyle();
+  void subtitleTracks_embeddedSoftAndBurnMapping();
+  void probeSubtitleStreams_embeddedMkvTracks();
+  void subtitleCues_parsesTextAndExtractsEmbeddedTracks();
+  void codecSpecConstraints_matrix();
+  void validateCombination_matrix();
+  void apvOutput_isProbedAndAdvertised();
   void mxf_outputForces48k();
   void mxf_codecListExcludesVc2();
   void dnxhr_profileFollowsPixelFormat();
@@ -2573,6 +2673,649 @@ void TestFFmpegService::subtitleTrim_offsetsBurnAndSoftPaths() {
   }
   QVERIFY2(qAbs(pts.first().toDouble() - 0.2) < 0.2,
            qPrintable(QStringLiteral("expected the 2.2 s line at ~0.2 s, got %1").arg(pts.first())));
+}
+
+// ---------------------------------------------------------------------------
+// 9b. Subtitle overhaul: multi-track soft subs, bilingual burn, embedded
+//     discovery, cue preview, remove-sidecar and codec-constraint metadata.
+// ---------------------------------------------------------------------------
+
+void TestFFmpegService::subtitleTracks_softMultiTrackMappingAndMetadata() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString input = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const QString chi = dir.filePath(QStringLiteral("chi.srt"));
+  const QString eng = dir.filePath(QStringLiteral("eng.srt"));
+  QVERIFY(!writeTextFile(chi, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\n简体中文\n")).isEmpty());
+  QVERIFY(!writeTextFile(eng, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nEnglish line\n")).isEmpty());
+
+  const QString output = dir.filePath(QStringLiteral("multi.mkv"));
+  QVariantMap opts = transcodeOpts(input, output, QStringLiteral("mkv"));
+  opts[QStringLiteral("preset")] = QStringLiteral("ultrafast");
+  opts[QStringLiteral("crf")] = 32;
+  QVariantMap chinese;
+  chinese[QStringLiteral("source")] = QStringLiteral("external");
+  chinese[QStringLiteral("path")] = chi;
+  chinese[QStringLiteral("language")] = QStringLiteral("chi");
+  chinese[QStringLiteral("title")] = QStringLiteral("简体中文");
+  chinese[QStringLiteral("default")] = true;
+  chinese[QStringLiteral("forced")] = false;
+  chinese[QStringLiteral("mode")] = QStringLiteral("soft");
+  QVariantMap english = chinese;
+  english[QStringLiteral("path")] = eng;
+  english[QStringLiteral("language")] = QStringLiteral("eng");
+  english[QStringLiteral("title")] = QStringLiteral("English");
+  english[QStringLiteral("default")] = false;
+  english[QStringLiteral("forced")] = true;
+  opts[QStringLiteral("subtitleTracks")] = QVariantList{chinese, english};
+
+  const QStringList args = m_service->buildTranscodeArgs(opts);
+  QVERIFY(!args.isEmpty());
+  QCOMPARE(argValue(args, QStringLiteral("-c:s")), QStringLiteral("srt"));
+  QCOMPARE(argValues(args, QStringLiteral("-map")), (QStringList{QStringLiteral("0:v:0"), QStringLiteral("0:a:0?"),
+                                                                 QStringLiteral("1:s:0"), QStringLiteral("2:s:0")}));
+  QCOMPARE(keyedValues(args, QStringLiteral("-metadata:s:s:0")),
+           (QStringList{QStringLiteral("language=chi"), QStringLiteral("title=简体中文")}));
+  QCOMPARE(keyedValues(args, QStringLiteral("-metadata:s:s:1")),
+           (QStringList{QStringLiteral("language=eng"), QStringLiteral("title=English")}));
+  QCOMPARE(argValue(args, QStringLiteral("-disposition:s:0")), QStringLiteral("default"));
+  QCOMPARE(argValue(args, QStringLiteral("-disposition:s:1")), QStringLiteral("forced"));
+  QVERIFY2(!args.contains(QStringLiteral("-sn")), "soft tracks must not be disabled by -sn");
+
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
+  QVERIFY2(result.ok(), qPrintable("multi-track soft encode failed: " + stderrSummary(result, 3)));
+  QVERIFY(hasSubtitleStream(output));
+  const QByteArray json = FFChanTest::probeJson(output);
+  QCOMPARE(json.count("\"codec_name\": \"subrip\""), 2);
+  QVERIFY2(json.contains("\"language\": \"chi\""), "first soft track lost its language metadata");
+  QVERIFY2(json.contains("\"language\": \"eng\""), "second soft track lost its language metadata");
+  QVERIFY2(json.contains("\"title\": \"简体中文\""), "first soft track lost its title metadata");
+  QVERIFY2(json.contains("\"title\": \"English\""), "second soft track lost its title metadata");
+  QVERIFY2(json.contains("\"forced\": 1"), "forced disposition was not written");
+  QVERIFY2(decodesCleanly(output), "multi-track soft output has decode errors");
+}
+
+void TestFFmpegService::subtitleTracks_legacyKeysMapIntoSingleTrack() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString input = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const QString subtitle = dir.filePath(QStringLiteral("legacy.srt"));
+  QVERIFY(!writeTextFile(subtitle, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nLegacy\n")).isEmpty());
+
+  QVariantMap softOpts = transcodeOpts(input, dir.filePath(QStringLiteral("legacy.mkv")), QStringLiteral("mkv"));
+  softOpts[QStringLiteral("subtitlePath")] = subtitle;
+  softOpts[QStringLiteral("subtitleMode")] = QStringLiteral("soft");
+  softOpts[QStringLiteral("subtitleLanguage")] = QStringLiteral("chi");
+  softOpts[QStringLiteral("subtitleTitle")] = QStringLiteral("Legacy title");
+  const QStringList softArgs = m_service->buildTranscodeArgs(softOpts);
+  QCOMPARE(argValue(softArgs, QStringLiteral("-c:s")), QStringLiteral("srt"));
+  QCOMPARE(keyedValues(softArgs, QStringLiteral("-metadata:s:s:0")),
+           (QStringList{QStringLiteral("language=chi"), QStringLiteral("title=Legacy title")}));
+  QCOMPARE(argValue(softArgs, QStringLiteral("-disposition:s:0")), QStringLiteral("0"));
+  QCOMPARE(argValues(softArgs, QStringLiteral("-map")),
+           (QStringList{QStringLiteral("0:v:0"), QStringLiteral("0:a:0?"), QStringLiteral("1:s:0")}));
+
+  // The legacy font/size keys must still drive the burn-in style.
+  QVariantMap burnOpts = transcodeOpts(input, dir.filePath(QStringLiteral("legacy_burn.mp4")));
+  burnOpts[QStringLiteral("audioCodec")] = QStringLiteral("none");
+  burnOpts[QStringLiteral("subtitlePath")] = subtitle;
+  burnOpts[QStringLiteral("subtitleMode")] = QStringLiteral("burn");
+  burnOpts[QStringLiteral("subtitleFont")] = QStringLiteral("DejaVu Sans");
+  burnOpts[QStringLiteral("subtitleFontSize")] = 30;
+  const QStringList burnArgs = m_service->buildTranscodeArgs(burnOpts);
+  const QString vf = argValue(burnArgs, QStringLiteral("-vf"));
+  QVERIFY(vf.contains(QStringLiteral("subtitles=filename=")));
+  const QStringList styles = forceStyleBodies(vf);
+  QCOMPARE(styles.size(), 1);
+  QVERIFY2(styles.first().contains(QStringLiteral("FontName=DejaVu Sans")), qPrintable(styles.first()));
+  QVERIFY2(styles.first().contains(QStringLiteral("FontSize=30")), qPrintable(styles.first()));
+}
+
+void TestFFmpegService::subtitleTracks_sidecarAndUnknownModeFallBackToNone() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString input = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const QString subtitle = dir.filePath(QStringLiteral("sub.srt"));
+  QVERIFY(!writeTextFile(subtitle, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nSidecar\n")).isEmpty());
+
+  for (const QString &mode : {QStringLiteral("sidecar"), QStringLiteral("bogus-mode")}) {
+    QVariantMap opts = transcodeOpts(input, dir.filePath(QStringLiteral("out.mp4")));
+    opts[QStringLiteral("subtitlePath")] = subtitle;
+    opts[QStringLiteral("subtitleMode")] = mode;
+    const QStringList args = m_service->buildTranscodeArgs(opts);
+    QVERIFY2(!args.contains(QStringLiteral("-c:s")), qPrintable("removed mode leaked -c:s: " + mode));
+    QVERIFY2(!args.join(QLatin1Char(' ')).contains(QStringLiteral("subtitles=")),
+             qPrintable("removed mode leaked a burn filter: " + mode));
+    QVERIFY2(!args.contains(subtitle), qPrintable("removed mode still added the subtitle input: " + mode));
+    QVERIFY2(args.contains(QStringLiteral("-sn")), "no-subtitle outputs must disable subtitle streams");
+  }
+
+  // Explicit tracks with a removed/unknown mode are reported by the plan and
+  // encoded as "none" instead of failing the whole transcode.
+  QVariantMap track;
+  track[QStringLiteral("source")] = QStringLiteral("external");
+  track[QStringLiteral("path")] = subtitle;
+  track[QStringLiteral("mode")] = QStringLiteral("sidecar");
+  QVariantMap planOpts = transcodeOpts(input, dir.filePath(QStringLiteral("plan.mkv")), QStringLiteral("mkv"));
+  planOpts[QStringLiteral("subtitleTracks")] = QVariantList{track};
+  const QVariantList plan = m_service->resolveSubtitlePlan(planOpts).value(QStringLiteral("tracks")).toList();
+  QCOMPARE(plan.size(), 1);
+  QCOMPARE(plan.first().toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("none"));
+  QVERIFY2(plan.first().toMap().value(QStringLiteral("reason")).toString().contains(QStringLiteral("unknown-mode")),
+           "removed subtitle modes must be reported as unknown-mode");
+  const QStringList args = m_service->buildTranscodeArgs(planOpts);
+  QVERIFY(!args.contains(QStringLiteral("-c:s")));
+  QVERIFY(!args.join(QLatin1Char(' ')).contains(QStringLiteral("subtitles=")));
+}
+
+void TestFFmpegService::subtitlePlan_reportsFallbacksAndLimits() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString input = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const QString subtitle = dir.filePath(QStringLiteral("ok.srt"));
+  QVERIFY(!writeTextFile(subtitle, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nPlan\n")).isEmpty());
+
+  auto externalTrack = [&](const QString &path, const QString &mode) {
+    QVariantMap track;
+    track[QStringLiteral("source")] = QStringLiteral("external");
+    track[QStringLiteral("path")] = path;
+    track[QStringLiteral("mode")] = mode;
+    return track;
+  };
+
+  // AVI has no soft-subtitle codec -> burn-in fallback (libass is present on
+  // this machine; the availability test above proves the probe is truthful).
+  if (m_service->subtitleBurnAvailable()) {
+    QVariantMap aviOpts = transcodeOpts(input, dir.filePath(QStringLiteral("plan.avi")), QStringLiteral("avi"));
+    aviOpts[QStringLiteral("videoCodec")] = QStringLiteral("mpeg4");
+    aviOpts[QStringLiteral("audioCodec")] = QStringLiteral("libmp3lame");
+    aviOpts[QStringLiteral("subtitleTracks")] = QVariantList{externalTrack(subtitle, QStringLiteral("soft"))};
+    const QVariantMap aviPlanResult = m_service->resolveSubtitlePlan(aviOpts);
+    QVERIFY(aviPlanResult.value(QStringLiteral("reasons"))
+                .toStringList()
+                .contains(QStringLiteral("no-soft-subtitle-codec")));
+    const QVariantList aviPlan = aviPlanResult.value(QStringLiteral("tracks")).toList();
+    QCOMPARE(aviPlan.size(), 1);
+    QCOMPARE(aviPlan.first().toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("burnMain"));
+    QVERIFY(aviPlan.first()
+                .toMap()
+                .value(QStringLiteral("reason"))
+                .toString()
+                .contains(QStringLiteral("no-soft-subtitle-codec")));
+    const QStringList args = m_service->buildTranscodeArgs(aviOpts);
+    QVERIFY(args.join(QLatin1Char(' ')).contains(QStringLiteral("subtitles=filename=")));
+    QVERIFY(!args.contains(QStringLiteral("-c:s")));
+  }
+
+  // Missing external file and a placeholder embedded index are explicit drops.
+  QVariantMap missingOpts = transcodeOpts(input, dir.filePath(QStringLiteral("missing.mkv")), QStringLiteral("mkv"));
+  missingOpts[QStringLiteral("subtitleTracks")] =
+      QVariantList{externalTrack(dir.filePath(QStringLiteral("nope.srt")), QStringLiteral("soft"))};
+  const QVariantList missingPlan = m_service->resolveSubtitlePlan(missingOpts).value(QStringLiteral("tracks")).toList();
+  QCOMPARE(missingPlan.first().toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("none"));
+  QVERIFY(missingPlan.first()
+              .toMap()
+              .value(QStringLiteral("reason"))
+              .toString()
+              .contains(QStringLiteral("subtitle-file-missing")));
+
+  QVariantMap embedded;
+  embedded[QStringLiteral("source")] = QStringLiteral("embedded");
+  embedded[QStringLiteral("streamIndex")] = -1;
+  embedded[QStringLiteral("mode")] = QStringLiteral("soft");
+  QVariantMap badIndexOpts = transcodeOpts(input, dir.filePath(QStringLiteral("bad.mkv")), QStringLiteral("mkv"));
+  badIndexOpts[QStringLiteral("subtitleTracks")] = QVariantList{embedded};
+  const QVariantList badIndexPlan =
+      m_service->resolveSubtitlePlan(badIndexOpts).value(QStringLiteral("tracks")).toList();
+  QVERIFY(badIndexPlan.first()
+              .toMap()
+              .value(QStringLiteral("reason"))
+              .toString()
+              .contains(QStringLiteral("invalid-stream-index")));
+
+  // Only the first two burn-in tracks are applied; extras are reported/dropped.
+  const QString burnMainSrt = dir.filePath(QStringLiteral("burn_main.srt"));
+  const QString burnSubSrt = dir.filePath(QStringLiteral("burn_sub.srt"));
+  const QString burnExtraSrt = dir.filePath(QStringLiteral("burn_extra.srt"));
+  QVERIFY(!writeTextFile(burnMainSrt, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nMain\n")).isEmpty());
+  QVERIFY(!writeTextFile(burnSubSrt, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nSub\n")).isEmpty());
+  QVERIFY(!writeTextFile(burnExtraSrt, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nExtra\n")).isEmpty());
+  QVariantMap threeBurnOpts = transcodeOpts(input, dir.filePath(QStringLiteral("three.mp4")));
+  threeBurnOpts[QStringLiteral("subtitleTracks")] = QVariantList{
+      externalTrack(burnMainSrt, QStringLiteral("burnMain")), externalTrack(burnSubSrt, QStringLiteral("burnSub")),
+      externalTrack(burnExtraSrt, QStringLiteral("burnMain"))};
+  const QVariantList threePlan = m_service->resolveSubtitlePlan(threeBurnOpts).value(QStringLiteral("tracks")).toList();
+  QCOMPARE(threePlan.size(), 3);
+  QCOMPARE(threePlan.at(2).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("none"));
+  QVERIFY(
+      threePlan.at(2).toMap().value(QStringLiteral("reason")).toString().contains(QStringLiteral("burn-track-limit")));
+
+  // HLS can only reference one soft-subtitle rendition per variant.
+  QVariantMap hlsOpts = transcodeOpts(input, dir.filePath(QStringLiteral("stream.m3u8")), QStringLiteral("m3u8"));
+  hlsOpts[QStringLiteral("subtitleTracks")] = QVariantList{externalTrack(burnMainSrt, QStringLiteral("soft")),
+                                                           externalTrack(burnSubSrt, QStringLiteral("soft"))};
+  const QVariantList hlsPlan = m_service->resolveSubtitlePlan(hlsOpts).value(QStringLiteral("tracks")).toList();
+  QCOMPARE(hlsPlan.at(1).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("none"));
+  QVERIFY(hlsPlan.at(1)
+              .toMap()
+              .value(QStringLiteral("reason"))
+              .toString()
+              .contains(QStringLiteral("hls-multiple-subtitle-tracks-unsupported")));
+}
+
+void TestFFmpegService::subtitleTracks_bilingualBurnFullStyle() {
+  if (!m_service->subtitleBurnAvailable())
+    QSKIP("Local FFmpeg has no libass-backed `subtitles` filter");
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString input = dir.filePath(QStringLiteral("black.mp4"));
+  QVERIFY(generateBlackClip(input, 1.5));
+  const QString primarySrt = dir.filePath(QStringLiteral("primary.srt"));
+  const QString secondarySrt = dir.filePath(QStringLiteral("secondary.srt"));
+  QVERIFY(!writeTextFile(primarySrt, QStringLiteral("1\n00:00:00,000 --> 00:00:01,200\nMAIN LINE\n")).isEmpty());
+  QVERIFY(!writeTextFile(secondarySrt, QStringLiteral("1\n00:00:00,000 --> 00:00:01,200\nSUB LINE\n")).isEmpty());
+
+  QVariantMap primaryStyle;
+  primaryStyle[QStringLiteral("font")] = QStringLiteral("DejaVu Sans");
+  primaryStyle[QStringLiteral("fontSize")] = 40;
+  primaryStyle[QStringLiteral("color")] = QStringLiteral("#FFFF00");
+  primaryStyle[QStringLiteral("outlineColor")] = QStringLiteral("#000000");
+  primaryStyle[QStringLiteral("outlineWidth")] = 2;
+  primaryStyle[QStringLiteral("shadow")] = 1;
+  primaryStyle[QStringLiteral("marginH")] = 5;
+  primaryStyle[QStringLiteral("marginV")] = 10;
+  primaryStyle[QStringLiteral("alignment")] = 2;
+  primaryStyle[QStringLiteral("bold")] = true;
+
+  QVariantMap secondaryStyle;
+  secondaryStyle[QStringLiteral("font")] = QStringLiteral("DejaVu Sans");
+  secondaryStyle[QStringLiteral("fontSize")] = 28;
+  secondaryStyle[QStringLiteral("color")] = QStringLiteral("#00FFFF");
+  secondaryStyle[QStringLiteral("backColor")] = QStringLiteral("#80000000");
+  secondaryStyle[QStringLiteral("marginH")] = 4;
+
+  QVariantMap mainTrack;
+  mainTrack[QStringLiteral("source")] = QStringLiteral("external");
+  mainTrack[QStringLiteral("path")] = primarySrt;
+  mainTrack[QStringLiteral("language")] = QStringLiteral("chi");
+  mainTrack[QStringLiteral("mode")] = QStringLiteral("burnMain");
+  mainTrack[QStringLiteral("style")] = primaryStyle;
+  QVariantMap subTrack = mainTrack;
+  subTrack[QStringLiteral("path")] = secondarySrt;
+  subTrack[QStringLiteral("language")] = QStringLiteral("eng");
+  subTrack[QStringLiteral("mode")] = QStringLiteral("burnSub");
+  subTrack[QStringLiteral("style")] = secondaryStyle;
+
+  const QString output = dir.filePath(QStringLiteral("bilingual.mp4"));
+  QVariantMap opts = transcodeOpts(input, output);
+  opts[QStringLiteral("preset")] = QStringLiteral("ultrafast");
+  opts[QStringLiteral("crf")] = 28;
+  opts[QStringLiteral("audioCodec")] = QStringLiteral("none");
+  opts[QStringLiteral("subtitleTracks")] = QVariantList{mainTrack, subTrack};
+
+  const QStringList args = m_service->buildTranscodeArgs(opts);
+  const QString vf = argValue(args, QStringLiteral("-vf"));
+  QCOMPARE(vf.count(QStringLiteral("subtitles=filename=")), 2);
+  const QStringList styles = forceStyleBodies(vf);
+  QCOMPARE(styles.size(), 2);
+  const QString &mainStyle = styles.at(0);
+  const QString &subStyle = styles.at(1);
+  QVERIFY2(mainStyle.contains(QStringLiteral("FontName=DejaVu Sans")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("FontSize=40")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("PrimaryColour=&H0000FFFF")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("OutlineColour=&H00000000")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("Outline=2.0")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("Shadow=1.0")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("MarginL=5")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("MarginR=5")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("MarginV=10")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("Alignment=2")), qPrintable(mainStyle));
+  QVERIFY2(mainStyle.contains(QStringLiteral("Bold=-1")), qPrintable(mainStyle));
+
+  QVERIFY2(subStyle.contains(QStringLiteral("FontSize=28")), qPrintable(subStyle));
+  QVERIFY2(subStyle.contains(QStringLiteral("PrimaryColour=&H00FFFF00")), qPrintable(subStyle));
+  QVERIFY2(subStyle.contains(QStringLiteral("BackColour=&H7F000000")), qPrintable(subStyle));
+  QVERIFY2(subStyle.contains(QStringLiteral("BorderStyle=4")), qPrintable(subStyle));
+  QVERIFY2(subStyle.contains(QStringLiteral("MarginL=4")), qPrintable(subStyle));
+  // Secondary line stacked above the primary: marginV = primary margin + font + gap.
+  QVERIFY2(subStyle.contains(QStringLiteral("MarginV=58")), qPrintable(subStyle));
+  QVERIFY(!args.contains(QStringLiteral("-c:s")));
+  QVERIFY(args.contains(QStringLiteral("-sn")));
+
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
+  QVERIFY2(result.ok(), qPrintable("bilingual burn failed: " + stderrSummary(result, 3)));
+  QVERIFY2(!hasSubtitleStream(output), "burn-in must not create a subtitle stream");
+  QVERIFY2(decodesCleanly(output), "bilingual burn output has decode errors");
+  QVERIFY2(maxLumaAt(output, 0.5) > 100, "the burned bilingual subtitle text is missing");
+
+  // Trim + burn keeps the setpts window around both subtitle filters.
+  QVariantMap trimmedOpts = opts;
+  trimmedOpts[QStringLiteral("startTime")] = 0.5;
+  trimmedOpts[QStringLiteral("endTime")] = 1.5;
+  trimmedOpts[QStringLiteral("outputPath")] = dir.filePath(QStringLiteral("bilingual_trim.mp4"));
+  const QString trimmedVf = argValue(m_service->buildTranscodeArgs(trimmedOpts), QStringLiteral("-vf"));
+  QVERIFY2(trimmedVf.startsWith(QStringLiteral("setpts=PTS+0.500/TB")), qPrintable(trimmedVf));
+  QVERIFY2(trimmedVf.endsWith(QStringLiteral("setpts=PTS-STARTPTS")), qPrintable(trimmedVf));
+  QCOMPARE(trimmedVf.count(QStringLiteral("subtitles=filename=")), 2);
+}
+
+void TestFFmpegService::subtitleTracks_embeddedSoftAndBurnMapping() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString chi = dir.filePath(QStringLiteral("chi.srt"));
+  const QString eng = dir.filePath(QStringLiteral("eng.srt"));
+  QVERIFY(!writeTextFile(chi, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nEMBEDDED CHI\n")).isEmpty());
+  QVERIFY(!writeTextFile(eng, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nEMBEDDED ENG\n")).isEmpty());
+  const QString input = dir.filePath(QStringLiteral("embedded.mkv"));
+  QVERIFY(generateEmbeddedSubtitleClip(input, chi, eng));
+
+  QVariantMap embeddedTrack;
+  embeddedTrack[QStringLiteral("source")] = QStringLiteral("embedded");
+  embeddedTrack[QStringLiteral("streamIndex")] = 1;
+  embeddedTrack[QStringLiteral("language")] = QStringLiteral("eng");
+  embeddedTrack[QStringLiteral("title")] = QStringLiteral("English");
+  embeddedTrack[QStringLiteral("forced")] = true;
+
+  // Embedded soft subtitle: no extra input, mapped through 0:s:1.
+  QVariantMap softTrack = embeddedTrack;
+  softTrack[QStringLiteral("mode")] = QStringLiteral("soft");
+  const QString softOutput = dir.filePath(QStringLiteral("embedded_soft.mkv"));
+  QVariantMap softOpts = transcodeOpts(input, softOutput, QStringLiteral("mkv"));
+  softOpts[QStringLiteral("preset")] = QStringLiteral("ultrafast");
+  softOpts[QStringLiteral("crf")] = 32;
+  softOpts[QStringLiteral("subtitleTracks")] = QVariantList{softTrack};
+  const QStringList softArgs = m_service->buildTranscodeArgs(softOpts);
+  QCOMPARE(argValues(softArgs, QStringLiteral("-i")).size(), 1);
+  QVERIFY2(argValues(softArgs, QStringLiteral("-map")).contains(QStringLiteral("0:s:1")),
+           "embedded soft track must map 0:s:1");
+  QCOMPARE(argValue(softArgs, QStringLiteral("-c:s")), QStringLiteral("srt"));
+  QCOMPARE(keyedValues(softArgs, QStringLiteral("-metadata:s:s:0")),
+           (QStringList{QStringLiteral("language=eng"), QStringLiteral("title=English")}));
+  QCOMPARE(argValue(softArgs, QStringLiteral("-disposition:s:0")), QStringLiteral("forced"));
+  const auto softResult = FFChanTest::runProcess(FFChanTest::ffmpegBin(), softArgs, 120000);
+  QVERIFY2(softResult.ok(), qPrintable("embedded soft remux failed: " + stderrSummary(softResult, 3)));
+  const QByteArray softJson = FFChanTest::probeJson(softOutput);
+  QVERIFY(softJson.contains("\"codec_name\": \"subrip\""));
+  QVERIFY(softJson.contains("\"language\": \"eng\""));
+
+  // Embedded burn-in: the filter points at the main input with si=0.
+  QVariantMap burnTrack = embeddedTrack;
+  burnTrack[QStringLiteral("streamIndex")] = 0;
+  burnTrack[QStringLiteral("language")] = QStringLiteral("chi");
+  burnTrack[QStringLiteral("mode")] = QStringLiteral("burnMain");
+  QVariantMap burnStyle;
+  burnStyle[QStringLiteral("font")] = QStringLiteral("DejaVu Sans");
+  burnStyle[QStringLiteral("fontSize")] = 36;
+  burnTrack[QStringLiteral("style")] = burnStyle;
+  const QString burnOutput = dir.filePath(QStringLiteral("embedded_burn.mp4"));
+  QVariantMap burnOpts = transcodeOpts(input, burnOutput);
+  burnOpts[QStringLiteral("preset")] = QStringLiteral("ultrafast");
+  burnOpts[QStringLiteral("crf")] = 28;
+  burnOpts[QStringLiteral("audioCodec")] = QStringLiteral("none");
+  burnOpts[QStringLiteral("subtitleTracks")] = QVariantList{burnTrack};
+  if (!m_service->subtitleBurnAvailable())
+    QSKIP("Local FFmpeg has no libass-backed `subtitles` filter");
+  const QStringList burnArgs = m_service->buildTranscodeArgs(burnOpts);
+  const QString burnVf = argValue(burnArgs, QStringLiteral("-vf"));
+  QVERIFY2(burnVf.contains(QStringLiteral(":si=0")), qPrintable(burnVf));
+  QCOMPARE(burnVf.count(QStringLiteral("subtitles=filename=")), 1);
+  const auto burnResult = FFChanTest::runProcess(FFChanTest::ffmpegBin(), burnArgs, 120000);
+  QVERIFY2(burnResult.ok(), qPrintable("embedded burn failed: " + stderrSummary(burnResult, 3)));
+  QVERIFY2(!hasSubtitleStream(burnOutput), "burn-in must not create a subtitle stream");
+  QVERIFY2(maxLumaAt(burnOutput, 0.4) > 100, "the embedded subtitle was not burned into the picture");
+}
+
+void TestFFmpegService::probeSubtitleStreams_embeddedMkvTracks() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString chi = dir.filePath(QStringLiteral("chi.srt"));
+  const QString eng = dir.filePath(QStringLiteral("eng.srt"));
+  QVERIFY(!writeTextFile(chi, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nCHI\n")).isEmpty());
+  QVERIFY(!writeTextFile(eng, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nENG\n")).isEmpty());
+  const QString input = dir.filePath(QStringLiteral("embedded.mkv"));
+  QVERIFY(generateEmbeddedSubtitleClip(input, chi, eng));
+
+  const QVariantList streams = m_service->probeSubtitleStreams(input);
+  QCOMPARE(streams.size(), 2);
+  const QVariantMap first = streams.at(0).toMap();
+  QCOMPARE(first.value(QStringLiteral("index")).toInt(), 0);
+  QCOMPARE(first.value(QStringLiteral("absoluteIndex")).toInt(), 2);
+  QCOMPARE(first.value(QStringLiteral("codec")).toString(), QStringLiteral("subrip"));
+  QCOMPARE(first.value(QStringLiteral("language")).toString(), QStringLiteral("chi"));
+  QCOMPARE(first.value(QStringLiteral("title")).toString(), QStringLiteral("Chinese"));
+  QCOMPARE(first.value(QStringLiteral("default")).toBool(), true);
+  QCOMPARE(first.value(QStringLiteral("forced")).toBool(), false);
+  const QVariantMap second = streams.at(1).toMap();
+  QCOMPARE(second.value(QStringLiteral("index")).toInt(), 1);
+  QCOMPARE(second.value(QStringLiteral("absoluteIndex")).toInt(), 3);
+  QCOMPARE(second.value(QStringLiteral("language")).toString(), QStringLiteral("eng"));
+  QCOMPARE(second.value(QStringLiteral("forced")).toBool(), true);
+
+  // A file without subtitles (and a missing path) reports nothing.
+  QVERIFY(m_service->probeSubtitleStreams(FFChanTest::fixturePath(QStringLiteral("sample_hevc.mkv"))).isEmpty());
+  QVERIFY(m_service->probeSubtitleStreams(dir.filePath(QStringLiteral("missing.mkv"))).isEmpty());
+}
+
+void TestFFmpegService::subtitleCues_parsesTextAndExtractsEmbeddedTracks() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  const QString srt = dir.filePath(QStringLiteral("cues.srt"));
+  QVERIFY(
+      !writeTextFile(
+           srt, QStringLiteral("1\r\n00:00:00,000 --> 00:00:01,500\r\n<i>Hello</i> {\\an8}world\r\nsecond line\r\n\r\n"
+                               "2\r\n00:00:02,000 --> 00:00:03,000\r\nBye\r\n"))
+           .isEmpty());
+  const QVariantList srtCues = m_service->subtitleCues(srt);
+  QCOMPARE(srtCues.size(), 2);
+  const QVariantMap firstCue = srtCues.at(0).toMap();
+  QCOMPARE(firstCue.value(QStringLiteral("start")).toDouble(), 0.0);
+  QCOMPARE(firstCue.value(QStringLiteral("end")).toDouble(), 1.5);
+  QCOMPARE(firstCue.value(QStringLiteral("text")).toString(), QStringLiteral("Hello world\nsecond line"));
+  QCOMPARE(srtCues.at(1).toMap().value(QStringLiteral("text")).toString(), QStringLiteral("Bye"));
+  QCOMPARE(m_service->subtitleCues(srt, -1, 1).size(), 1);
+
+  const QString vtt = dir.filePath(QStringLiteral("cues.vtt"));
+  QVERIFY(!writeTextFile(vtt, QStringLiteral("WEBVTT\n\nNOTE a comment\n\ncue-id\n"
+                                             "00:00:01.000 --> 00:00:02.500 align:start position:10%\nVTT line\n\n"
+                                             "00:03.000 --> 00:04.000\nshort form\n"))
+               .isEmpty());
+  const QVariantList vttCues = m_service->subtitleCues(vtt);
+  QCOMPARE(vttCues.size(), 2);
+  QCOMPARE(vttCues.at(0).toMap().value(QStringLiteral("start")).toDouble(), 1.0);
+  QCOMPARE(vttCues.at(0).toMap().value(QStringLiteral("end")).toDouble(), 2.5);
+  QCOMPARE(vttCues.at(0).toMap().value(QStringLiteral("text")).toString(), QStringLiteral("VTT line"));
+  QCOMPARE(vttCues.at(1).toMap().value(QStringLiteral("start")).toDouble(), 3.0);
+  QCOMPARE(vttCues.at(1).toMap().value(QStringLiteral("text")).toString(), QStringLiteral("short form"));
+
+  // Embedded tracks are extracted through FFmpeg and parsed by the same code.
+  const QString chi = dir.filePath(QStringLiteral("chi.srt"));
+  const QString eng = dir.filePath(QStringLiteral("eng.srt"));
+  QVERIFY(!writeTextFile(chi, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nEMBEDDED CHI\n")).isEmpty());
+  QVERIFY(!writeTextFile(eng, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nEMBEDDED ENG\n")).isEmpty());
+  const QString input = dir.filePath(QStringLiteral("embedded.mkv"));
+  QVERIFY(generateEmbeddedSubtitleClip(input, chi, eng));
+  const QVariantList embeddedFirst = m_service->subtitleCues(input);
+  QCOMPARE(embeddedFirst.size(), 1);
+  QCOMPARE(embeddedFirst.first().toMap().value(QStringLiteral("text")).toString(), QStringLiteral("EMBEDDED CHI"));
+  const QVariantList embeddedSecond = m_service->subtitleCues(input, 1);
+  QCOMPARE(embeddedSecond.size(), 1);
+  QCOMPARE(embeddedSecond.first().toMap().value(QStringLiteral("text")).toString(), QStringLiteral("EMBEDDED ENG"));
+
+  QVERIFY(m_service->subtitleCues(dir.filePath(QStringLiteral("nope.srt"))).isEmpty());
+}
+
+void TestFFmpegService::codecSpecConstraints_matrix() {
+  QVERIFY2(m_service->codecSpecConstraints(QStringLiteral("mp4"), QStringLiteral("libx264")).isEmpty(),
+           "mainstream codecs must stay unconstrained");
+
+  const QVariantMap h261 = m_service->codecSpecConstraints(QStringLiteral("mov"), QStringLiteral("h261"));
+  QCOMPARE(h261.value(QStringLiteral("maxWidth")).toInt(), 352);
+  QCOMPARE(h261.value(QStringLiteral("maxHeight")).toInt(), 288);
+  QVERIFY(!h261.value(QStringLiteral("hint")).toString().isEmpty());
+
+  const QVariantMap h263 = m_service->codecSpecConstraints(QStringLiteral("3gp"), QStringLiteral("h263"));
+  QCOMPARE(h263.value(QStringLiteral("maxWidth")).toInt(), 352);
+  QCOMPARE(h263.value(QStringLiteral("maxHeight")).toInt(), 288);
+
+  const QVariantMap h263p = m_service->codecSpecConstraints(QStringLiteral("avi"), QStringLiteral("h263p"));
+  QCOMPARE(h263p.value(QStringLiteral("maxWidth")).toInt(), 2048);
+  QCOMPARE(h263p.value(QStringLiteral("maxHeight")).toInt(), 1152);
+
+  const QVariantMap dv = m_service->codecSpecConstraints(QStringLiteral("mov"), QStringLiteral("dvvideo"));
+  QCOMPARE(dv.value(QStringLiteral("maxWidth")).toInt(), 720);
+  QCOMPARE(dv.value(QStringLiteral("maxHeight")).toInt(), 576);
+  QCOMPARE(dv.value(QStringLiteral("audioRate")).toInt(), 48000);
+  QCOMPARE(dv.value(QStringLiteral("audioChannels")).toInt(), 2);
+
+  const QVariantMap amv = m_service->codecSpecConstraints(QStringLiteral("amv"), QStringLiteral("amv"));
+  QCOMPARE(amv.value(QStringLiteral("audioRate")).toInt(), 22050);
+  QCOMPARE(amv.value(QStringLiteral("audioChannels")).toInt(), 1);
+  QCOMPARE(amv.value(QStringLiteral("maxFps")).toDouble(), 25.0);
+
+  const QVariantMap svq1 = m_service->codecSpecConstraints(QStringLiteral("mov"), QStringLiteral("svq1"));
+  QCOMPARE(svq1.value(QStringLiteral("maxWidth")).toInt(), 2560);
+  const QVariantMap svq3 = m_service->codecSpecConstraints(QStringLiteral("mov"), QStringLiteral("svq3"));
+  QCOMPARE(svq3.value(QStringLiteral("maxWidth")).toInt(), 1920);
+  const QVariantMap rv = m_service->codecSpecConstraints(QStringLiteral("rm"), QStringLiteral("rv10"));
+  QCOMPARE(rv.value(QStringLiteral("maxWidth")).toInt(), 1280);
+  const QVariantMap rv20 = m_service->codecSpecConstraints(QStringLiteral("rm"), QStringLiteral("rv20"));
+  QCOMPARE(rv20.value(QStringLiteral("maxHeight")).toInt(), 720);
+
+  const QVariantMap mpeg1 = m_service->codecSpecConstraints(QStringLiteral("mpg"), QStringLiteral("mpeg1video"));
+  QCOMPARE(mpeg1.value(QStringLiteral("maxWidth")).toInt(), 720);
+  const QVariantMap mpeg2 = m_service->codecSpecConstraints(QStringLiteral("mpg"), QStringLiteral("mpeg2video"));
+  QCOMPARE(mpeg2.value(QStringLiteral("maxWidth")).toInt(), 1920);
+  const QVariantMap dnx = m_service->codecSpecConstraints(QStringLiteral("mxf"), QStringLiteral("dnxhd"));
+  QCOMPARE(dnx.value(QStringLiteral("audioRate")).toInt(), 48000);
+  QVERIFY(dnx.value(QStringLiteral("hint")).toString().contains(QStringLiteral("DNxHR")));
+
+  // MXF itself constrains audio even for a codec with no video spec.
+  const QVariantMap mxf = m_service->codecSpecConstraints(QStringLiteral("mxf"), QStringLiteral("pcm_s16le"));
+  QCOMPARE(mxf.value(QStringLiteral("audioRate")).toInt(), 48000);
+}
+
+void TestFFmpegService::validateCombination_matrix() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString input = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const QString subtitle = dir.filePath(QStringLiteral("validate.srt"));
+  QVERIFY(!writeTextFile(subtitle, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nValidate\n")).isEmpty());
+
+  // A mainstream combination is valid.
+  QVERIFY(m_service->validateCombination(transcodeOpts(input, dir.filePath(QStringLiteral("ok.mp4")))).isEmpty());
+
+  QVariantMap track;
+  track[QStringLiteral("source")] = QStringLiteral("external");
+  track[QStringLiteral("path")] = subtitle;
+  track[QStringLiteral("mode")] = QStringLiteral("soft");
+
+  QVariantMap aviOpts = transcodeOpts(input, dir.filePath(QStringLiteral("a.avi")), QStringLiteral("avi"));
+  aviOpts[QStringLiteral("videoCodec")] = QStringLiteral("mpeg4");
+  aviOpts[QStringLiteral("subtitleTracks")] = QVariantList{track};
+  QVERIFY2(m_service->validateCombination(aviOpts).contains(QStringLiteral("soft-subtitle codec")),
+           "AVI + soft subtitle must be rejected before enqueue");
+
+  // MXF + VC-2 is not muxable.
+  QVariantMap mxfOpts = transcodeOpts(input, dir.filePath(QStringLiteral("a.mxf")), QStringLiteral("mxf"));
+  mxfOpts[QStringLiteral("videoCodec")] = QStringLiteral("vc2");
+  mxfOpts[QStringLiteral("audioCodec")] = QStringLiteral("pcm_s16le");
+  QVERIFY(m_service->validateCombination(mxfOpts).contains(QStringLiteral("VC-2")));
+
+  // H.261/H.263 out-of-spec sizes and frame rates.
+  QVariantMap h261Opts = transcodeOpts(input, dir.filePath(QStringLiteral("a.mov")), QStringLiteral("mov"));
+  h261Opts[QStringLiteral("videoCodec")] = QStringLiteral("h261");
+  h261Opts[QStringLiteral("width")] = 640;
+  h261Opts[QStringLiteral("height")] = 480;
+  QVERIFY(m_service->validateCombination(h261Opts).contains(QStringLiteral("H.261")));
+  QVariantMap h263Opts = transcodeOpts(input, dir.filePath(QStringLiteral("a.3gp")), QStringLiteral("3gp"));
+  h263Opts[QStringLiteral("videoCodec")] = QStringLiteral("h263");
+  h263Opts[QStringLiteral("width")] = 640;
+  h263Opts[QStringLiteral("height")] = 480;
+  QVERIFY(m_service->validateCombination(h263Opts).contains(QStringLiteral("H.263")));
+  h263Opts[QStringLiteral("width")] = 352;
+  h263Opts[QStringLiteral("height")] = 288;
+  h263Opts[QStringLiteral("fps")] = 60.0;
+  QVERIFY(m_service->validateCombination(h263Opts).contains(QStringLiteral("30 fps")));
+
+  // AMV audio + geometry constraints.
+  QVariantMap amvOpts = transcodeOpts(input, dir.filePath(QStringLiteral("a.amv")), QStringLiteral("amv"));
+  amvOpts[QStringLiteral("videoCodec")] = QStringLiteral("amv");
+  amvOpts[QStringLiteral("audioCodec")] = QStringLiteral("aac");
+  amvOpts[QStringLiteral("width")] = 640;
+  amvOpts[QStringLiteral("height")] = 480;
+  const QString amvReason = m_service->validateCombination(amvOpts);
+  QVERIFY2(amvReason.contains(QStringLiteral("adpcm_ima_amv")), qPrintable(amvReason));
+  QVERIFY2(amvReason.contains(QStringLiteral("320x240")), qPrintable(amvReason));
+
+  // DNxHR pixel-format/profile mismatch.
+  QVariantMap dnxOpts = transcodeOpts(input, dir.filePath(QStringLiteral("a.mkv")), QStringLiteral("mkv"));
+  dnxOpts[QStringLiteral("videoCodec")] = QStringLiteral("dnxhd");
+  dnxOpts[QStringLiteral("pixFmt")] = QStringLiteral("yuv420p");
+  QVERIFY(m_service->validateCombination(dnxOpts).contains(QStringLiteral("DNxHD")));
+
+  // Burn-in without libass: use a fake FFmpeg that has no `subtitles` filter.
+#if !defined(Q_OS_WIN)
+  QTemporaryDir fakeDir;
+  QVERIFY(fakeDir.isValid());
+  const QString fake = writeFakeFfmpeg(fakeDir.path(), QStringLiteral("ffmpeg-nolibass.sh"), QString(),
+                                       /*subtitlesFilter=*/false);
+  QVERIFY(!fake.isEmpty());
+  {
+    SettingRestorer bundled(QStringLiteral("ffmpeg/use-bundled"));
+    SettingRestorer configured(QStringLiteral("ffmpeg-path"));
+    setSetting(QStringLiteral("ffmpeg/use-bundled"), QStringLiteral("false"));
+    setSetting(QStringLiteral("ffmpeg-path"), fake);
+    FFmpegService noLibass;
+    noLibass.refreshVersion();
+    QVERIFY2(!noLibass.subtitleBurnAvailable(), "the fake FFmpeg was supposed to lack the subtitles filter");
+    QVariantMap burnOnly = transcodeOpts(input, dir.filePath(QStringLiteral("b.mkv")), QStringLiteral("mkv"));
+    QVariantMap burnTrack = track;
+    burnTrack[QStringLiteral("mode")] = QStringLiteral("burnMain");
+    burnOnly[QStringLiteral("subtitleTracks")] = QVariantList{burnTrack};
+    const QString reason = noLibass.validateCombination(burnOnly);
+    QVERIFY2(reason.contains(QStringLiteral("libass")), qPrintable(reason));
+    // Without libass and with a soft-capable container the plan falls back to soft.
+    const QVariantList plan = noLibass.resolveSubtitlePlan(burnOnly).value(QStringLiteral("tracks")).toList();
+    QCOMPARE(plan.first().toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("soft"));
+    QVERIFY(
+        plan.first().toMap().value(QStringLiteral("reason")).toString().contains(QStringLiteral("libass-unavailable")));
+  }
+#endif
+}
+
+void TestFFmpegService::apvOutput_isProbedAndAdvertised() {
+  if (!m_service->apvOutputAvailable())
+    QSKIP("No working apv_vulkan encoder/GPU on this machine");
+
+  QVERIFY2(m_service->availableContainers().contains(QStringLiteral("apv")),
+           "APV output must be offered once apvOutputAvailable is true");
+  QVERIFY(optionIds(m_service->compatibleVideoCodecs(QStringLiteral("mp4"))).contains(QStringLiteral("apv_vulkan")));
+  QVERIFY(optionIds(m_service->compatibleVideoCodecs(QStringLiteral("apv"))).contains(QStringLiteral("apv_vulkan")));
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString output = dir.filePath(QStringLiteral("apv.mp4"));
+  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output);
+  opts[QStringLiteral("videoCodec")] = QStringLiteral("apv_vulkan");
+  opts[QStringLiteral("audioCodec")] = QStringLiteral("none");
+  opts[QStringLiteral("rateMode")] = QStringLiteral("crf");
+  opts[QStringLiteral("crf")] = 23;
+  opts[QStringLiteral("width")] = 128;
+  opts[QStringLiteral("height")] = 128;
+  opts[QStringLiteral("startTime")] = 0.0;
+  opts[QStringLiteral("endTime")] = 0.4;
+  const QStringList args = m_service->buildTranscodeArgs(opts);
+  QCOMPARE(argValue(args, QStringLiteral("-init_hw_device")), QStringLiteral("vulkan"));
+  QVERIFY2(argValue(args, QStringLiteral("-vf")).contains(QStringLiteral("format=yuv422p10le")),
+           "APV must upload yuv422p10le frames, not nv12");
+  QVERIFY(m_service->validateCombination(opts).isEmpty());
+
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
+  QVERIFY2(result.ok(), qPrintable("APV encode failed: " + stderrSummary(result, 3)));
+  QVERIFY2(FFChanTest::probeJson(output).contains("\"codec_name\": \"apv\""), "APV output lost its codec tag");
+  QVERIFY2(FFChanTest::probeJson(output).contains("\"pix_fmt\": \"yuv422p10le\""), "APV output is not 4:2:2 10-bit");
 }
 
 void TestFFmpegService::mxf_outputForces48k() {

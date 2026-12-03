@@ -305,6 +305,22 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
     if (outNode["name-replace"]) {
       qsettings.setValue("output/name-replace", sanitizedYamlScalar(outNode["name-replace"]));
     }
+    if (outNode["index-regex"]) {
+      qsettings.setValue("output/index-regex", sanitizedYamlScalar(outNode["index-regex"]));
+    }
+    if (outNode["index-replace"]) {
+      qsettings.setValue("output/index-replace", sanitizedYamlScalar(outNode["index-replace"]));
+    }
+  }
+  const YAML::Node fontNode = config["font"];
+  if (fontNode && fontNode.IsMap()) {
+    // JSON-encoded lists (recent fonts / favourites) stored as plain strings.
+    if (fontNode["recent"]) {
+      qsettings.setValue("font/recent", sanitizedYamlScalar(fontNode["recent"]));
+    }
+    if (fontNode["favorites"]) {
+      qsettings.setValue("font/favorites", sanitizedYamlScalar(fontNode["favorites"]));
+    }
   }
   const YAML::Node docNode = config["doc"];
   if (docNode && docNode.IsMap()) {
@@ -394,6 +410,18 @@ bool SettingsManager::saveYaml(const QString &path, const QSettings &qsettings) 
         << qsettings.value("output/name-regex", "(.+)").toString().toStdString();
     out << YAML::Key << "name-replace" << YAML::Value
         << qsettings.value("output/name-replace", "\\1_out").toString().toStdString();
+    out << YAML::Key << "index-regex" << YAML::Value
+        << qsettings.value("output/index-regex", "(.+)").toString().toStdString();
+    out << YAML::Key << "index-replace" << YAML::Value
+        << qsettings.value("output/index-replace", "\\1_{n}").toString().toStdString();
+    out << YAML::EndMap;
+
+    out << YAML::Key << "font";
+    out << YAML::BeginMap;
+    // Optional font picker state (JSON-encoded list strings); empty by default.
+    out << YAML::Key << "recent" << YAML::Value << qsettings.value("font/recent", QString()).toString().toStdString();
+    out << YAML::Key << "favorites" << YAML::Value
+        << qsettings.value("font/favorites", QString()).toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "doc";

@@ -1,5 +1,7 @@
 #include "services/CodeShotService.h"
 
+#include "core/Sysfetch.h"
+
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -13,10 +15,16 @@
 #include <QPainterPath>
 #include <QPen>
 #include <QStringList>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QtMath>
+
+#include <qsourcehighliter.h>
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 namespace FFChan {
@@ -32,6 +40,11 @@ constexpr int kMinReadableFontPx = 9;
 // Absolute long-edge guard for the auto canvas (PNG/QImage can technically go
 // higher, but 65535 keeps the encoded file usable by common viewers).
 constexpr int kMaxAutoCanvasLongEdge = 65535;
+// Pagination defaults: a single default page matches the 5120 px canvas cap.
+constexpr int kDefaultPageHeight = 5120;
+constexpr int kDefaultPageLines = 100;
+constexpr int kDefaultMaxLineWidth = 1600;
+constexpr int kMinMaxLineWidth = 200;
 
 enum class Role {
   Text,
@@ -1417,6 +1430,129 @@ struct PreparedText {
   QVector<QVector<Span>> spans;
 };
 
+// Languages whose token stream starts from the vendored QSourceHighlite engine.
+// The FFChan lexer still runs and supplies every character the library does not
+// format (its CodeBlock format), which keeps the formats upstream misses
+// (HTML comments, INI keys, CSS selectors, Python triple-quoted strings, ...)
+// exactly as before while the library drives keyword/string/comment/type/
+// number/builtin recognition.
+std::optional<QSourceHighlite::QSourceHighliter::Language> libraryLanguageFor(const QString &id) {
+  using Highlighter = QSourceHighlite::QSourceHighliter;
+  static const QHash<QString, Highlighter::Language> languages = {
+      {QStringLiteral("c"), Highlighter::CodeC},           {QStringLiteral("cpp"), Highlighter::CodeCpp},
+      {QStringLiteral("csharp"), Highlighter::CodeCSharp}, {QStringLiteral("cmake"), Highlighter::CodeCMake},
+      {QStringLiteral("css"), Highlighter::CodeCSS},       {QStringLiteral("go"), Highlighter::CodeGo},
+      {QStringLiteral("html"), Highlighter::CodeXML},      {QStringLiteral("xml"), Highlighter::CodeXML},
+      {QStringLiteral("ini"), Highlighter::CodeINI},       {QStringLiteral("java"), Highlighter::CodeJava},
+      {QStringLiteral("javascript"), Highlighter::CodeJs}, {QStringLiteral("typescript"), Highlighter::CodeTypeScript},
+      {QStringLiteral("json"), Highlighter::CodeJSON},     {QStringLiteral("makefile"), Highlighter::CodeMake},
+      {QStringLiteral("php"), Highlighter::CodePHP},       {QStringLiteral("python"), Highlighter::CodePython},
+      {QStringLiteral("rust"), Highlighter::CodeRust},     {QStringLiteral("sql"), Highlighter::CodeSQL},
+      {QStringLiteral("shell"), Highlighter::CodeBash},    {QStringLiteral("yaml"), Highlighter::CodeYAML},
+  };
+  const auto it = languages.constFind(id);
+  if (it == languages.constEnd())
+    return std::nullopt;
+  return it.value();
+}
+
+// The highlighter is created with its single Monokai theme; only the colour of
+// each format range is used, to recover the token role. FFChan's own themes
+// then decide the real colour. Unknown/block colours map to Text so the FFChan
+// lexer still provides the role for that character.
+Role roleForLibraryFormat(const QTextCharFormat &format) {
+  if (format.background().style() != Qt::NoBrush)
+    return Role::Number; // css "color: #hex" swatch
+  static const QHash<QRgb, Role> roles = {
+      {qRgb(249, 38, 114), Role::Keyword},  // keyword / other
+      {qRgb(230, 219, 116), Role::String},  // string
+      {qRgb(117, 113, 94), Role::Comment},  // comment
+      {qRgb(102, 217, 239), Role::Type},    // type
+      {qRgb(174, 129, 255), Role::Number},  // numeric literal
+      {qRgb(166, 226, 46), Role::Function}, // builtin
+      {qRgb(227, 226, 214), Role::Text},    // block / default text
+  };
+  const QColor color = format.foreground().color();
+  if (!color.isValid())
+    return Role::Text;
+  return roles.value(color.rgb(), Role::Text);
+}
+
+// Runs QSourceHighlite over an offscreen QTextDocument and merges the resulting
+// QTextLayout format ranges on top of the FFChan lexer's spans. Returns false
+// when the document does not round-trip (keeps the plain lexer result then).
+bool overlayLibraryTokens(const PreparedText &base, QSourceHighlite::QSourceHighliter::Language language,
+                          PreparedText *out) {
+  QTextDocument document;
+  QSourceHighlite::QSourceHighliter highlighter(&document, QSourceHighlite::QSourceHighliter::Themes::Monokai);
+  highlighter.setCurrentLanguage(language);
+  document.setPlainText(base.lines.join(QLatin1Char('\n')));
+  highlighter.rehighlight();
+  if (document.blockCount() != base.lines.size())
+    return false;
+
+  PreparedText merged;
+  merged.lines = base.lines;
+  merged.spans.reserve(base.lines.size());
+  QTextBlock block = document.firstBlock();
+  for (int index = 0; block.isValid(); block = block.next(), ++index) {
+    if (index >= base.lines.size())
+      return false;
+    const QString text = block.text();
+    if (text != base.lines.at(index))
+      return false;
+
+    QVector<Role> libraryRoles(text.size(), Role::Text);
+    if (block.layout()) {
+      const QVector<QTextLayout::FormatRange> ranges = block.layout()->formats();
+      for (const QTextLayout::FormatRange &range : ranges) {
+        if (range.length <= 0)
+          continue;
+        const int start = qBound(0, range.start, text.size());
+        const int end = qBound(start, range.start + range.length, text.size());
+        const Role role = roleForLibraryFormat(range.format);
+        if (role == Role::Text)
+          continue;
+        for (int i = start; i < end; ++i)
+          libraryRoles[i] = role;
+      }
+    }
+
+    QVector<Role> lineRoles(text.size(), Role::Text);
+    const QVector<Span> &fallback = base.spans.at(index);
+    for (const Span &span : fallback) {
+      const int start = qBound(0, span.start, text.size());
+      const int end = qBound(start, span.start + span.length, text.size());
+      for (int i = start; i < end; ++i)
+        lineRoles[i] = span.role;
+    }
+    for (int i = 0; i < text.size(); ++i) {
+      if (libraryRoles.at(i) != Role::Text)
+        lineRoles[i] = libraryRoles.at(i);
+    }
+
+    QVector<Span> spans;
+    if (!text.isEmpty()) {
+      int runStart = 0;
+      Role runRole = lineRoles.first();
+      for (int i = 1; i <= text.size(); ++i) {
+        const bool last = i == text.size();
+        const Role role = last ? runRole : lineRoles.at(i);
+        if (last || role != runRole) {
+          appendSpan(spans, runStart, i - runStart, runRole);
+          runStart = i;
+          runRole = role;
+        }
+      }
+    }
+    merged.spans.append(spans);
+  }
+  if (merged.spans.size() != merged.lines.size())
+    return false;
+  *out = std::move(merged);
+  return true;
+}
+
 PreparedText prepareText(const QString &code, const LangDef &lang, int tabSize) {
   PreparedText prepared;
   QString normalized = code;
@@ -1447,6 +1583,12 @@ PreparedText prepareText(const QString &code, const LangDef &lang, int tabSize) 
     prepared.lines.append(line);
     prepared.spans.append(lineSpans);
   }
+
+  if (const std::optional<QSourceHighlite::QSourceHighliter::Language> language = libraryLanguageFor(lang.id)) {
+    PreparedText merged;
+    if (overlayLibraryTokens(prepared, *language, &merged))
+      prepared = std::move(merged);
+  }
   return prepared;
 }
 
@@ -1470,6 +1612,15 @@ struct ParsedOptions {
   bool heightClamped = false;
   bool lineNumbers = true;
   bool highlight = true;
+  // Pagination: "off" | "height" | "lines".
+  QString pageMode = QStringLiteral("off");
+  int pageHeight = kDefaultPageHeight;
+  int pageLines = kDefaultPageLines;
+  // Horizontal overflow: "wrap" soft-wraps long rows, "nowrap" truncates with
+  // an ellipsis. maxLineWidthPx is measured in code pixels (the same
+  // coordinate system as fontSize/padding).
+  QString wrapMode = QStringLiteral("wrap");
+  int maxLineWidthPx = kDefaultMaxLineWidth;
 };
 
 ParsedOptions parseOptions(const QVariantMap &options) {
@@ -1491,6 +1642,21 @@ ParsedOptions parseOptions(const QVariantMap &options) {
   parsed.heightClamped = parsed.requestedHeight > kMaxCanvasDimension;
   parsed.lineNumbers = options.value(QStringLiteral("lineNumbers"), true).toBool();
   parsed.highlight = options.value(QStringLiteral("highlight"), true).toBool();
+  parsed.pageMode = options.value(QStringLiteral("pageMode"), QStringLiteral("off")).toString();
+  if (parsed.pageMode != QStringLiteral("off") && parsed.pageMode != QStringLiteral("height") &&
+      parsed.pageMode != QStringLiteral("lines")) {
+    parsed.pageMode = QStringLiteral("off");
+  }
+  parsed.pageHeight =
+      qBound(200, options.value(QStringLiteral("pageHeight"), kDefaultPageHeight).toInt(), kMaxCanvasDimension);
+  parsed.pageLines = qBound(1, options.value(QStringLiteral("pageLines"), kDefaultPageLines).toInt(), 10000);
+  parsed.wrapMode =
+      options.value(QStringLiteral("wrapMode"), QStringLiteral("wrap")).toString() == QStringLiteral("nowrap")
+          ? QStringLiteral("nowrap")
+          : QStringLiteral("wrap");
+  parsed.maxLineWidthPx =
+      qBound(kMinMaxLineWidth, options.value(QStringLiteral("maxLineWidthPx"), kDefaultMaxLineWidth).toInt(),
+             kMaxCanvasDimension);
 
   if (parsed.fontFamily.isEmpty())
     parsed.fontFamily = QString();
@@ -1566,12 +1732,211 @@ double measureLine(const QString &line, const QVector<Span> &spans, const QFontM
   return width;
 }
 
+// A painted row: a logical source line, or one soft-wrapped slice of it.
+// Continuation rows carry lineNumber == 0 so the gutter stays aligned with the
+// original source lines.
+struct RowLayout {
+  QString text;
+  QVector<Span> spans;
+  int lineNumber = 0;
+};
+
+struct LayoutRows {
+  QVector<RowLayout> rows;
+  int logicalLineCount = 1;
+  int truncatedLines = 0;
+  bool wrapped = false;
+  // Row index of the first visual row for each logical source line.
+  QVector<int> firstRowByLine;
+};
+
+QVector<Span> sliceSpans(const QVector<Span> &spans, int start, int end) {
+  QVector<Span> out;
+  if (start < 0)
+    start = 0;
+  for (const Span &span : spans) {
+    const int spanStart = span.start;
+    const int spanEnd = span.start + span.length;
+    if (spanEnd <= start || spanStart >= end)
+      continue;
+    const int from = qMax(spanStart, start);
+    const int to = qMin(spanEnd, end);
+    appendSpan(out, from - start, to - from, span.role);
+  }
+  return out;
+}
+
+void appendRow(LayoutRows &layout, const QString &line, const QVector<Span> &spans, int start, int length,
+               int lineNumber) {
+  RowLayout row;
+  row.text = line.mid(start, length);
+  row.spans = sliceSpans(spans, start, start + length);
+  row.lineNumber = lineNumber;
+  layout.rows.append(row);
+}
+
+// Splits each logical line into visual rows for the current wrap/truncate mode.
+LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options, const QFontMetricsF &metrics) {
+  LayoutRows layout;
+  const int logicalLines = qMax(1, prepared.lines.size());
+  layout.logicalLineCount = logicalLines;
+  layout.firstRowByLine.resize(logicalLines);
+  const double limit = qMax(1.0, static_cast<double>(options.maxLineWidthPx));
+  const QString ellipsis = QString(QChar(0x2026));
+  const double ellipsisWidth = metrics.horizontalAdvance(ellipsis);
+
+  for (int lineIndex = 0; lineIndex < prepared.lines.size(); ++lineIndex) {
+    const QString &line = prepared.lines.at(lineIndex);
+    const QVector<Span> &spans = prepared.spans.at(lineIndex);
+    layout.firstRowByLine[lineIndex] = layout.rows.size();
+    const int lineNumber = lineIndex + 1;
+    const double width = measureLine(line, spans, metrics);
+
+    if (options.wrapMode == QStringLiteral("nowrap") && width > limit) {
+      int low = 0;
+      int high = line.size();
+      int keep = 0;
+      while (low <= high) {
+        const int mid = (low + high) / 2;
+        if (metrics.horizontalAdvance(line.left(mid)) + ellipsisWidth <= limit) {
+          keep = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      // Never split a surrogate pair.
+      if (keep > 0 && keep < line.size() && line.at(keep - 1).isHighSurrogate() && line.at(keep).isLowSurrogate())
+        --keep;
+      if (keep < line.size()) {
+        RowLayout row;
+        row.text = line.left(keep) + ellipsis;
+        row.spans = sliceSpans(spans, 0, keep);
+        appendSpan(row.spans, keep, 1, Role::Text);
+        row.lineNumber = lineNumber;
+        layout.rows.append(row);
+        ++layout.truncatedLines;
+        continue;
+      }
+    }
+
+    if (options.wrapMode != QStringLiteral("nowrap") && width > limit) {
+      layout.wrapped = true;
+      int start = 0;
+      bool firstRow = true;
+      while (start < line.size()) {
+        if (metrics.horizontalAdvance(line.mid(start)) <= limit) {
+          appendRow(layout, line, spans, start, line.size() - start, firstRow ? lineNumber : 0);
+          break;
+        }
+        int low = 1;
+        int high = line.size() - start;
+        int best = 1;
+        while (low <= high) {
+          const int mid = (low + high) / 2;
+          if (metrics.horizontalAdvance(line.mid(start, mid)) <= limit) {
+            best = mid;
+            low = mid + 1;
+          } else {
+            high = mid - 1;
+          }
+        }
+        int end = start + best;
+        if (end < line.size()) {
+          int breakAt = -1;
+          for (int k = end - 1; k > start; --k) {
+            if (line.at(k).isSpace()) {
+              breakAt = k;
+              break;
+            }
+          }
+          if (breakAt > start)
+            end = breakAt + 1;
+          if (end < line.size() && line.at(end - 1).isHighSurrogate() && line.at(end).isLowSurrogate())
+            ++end;
+        }
+        appendRow(layout, line, spans, start, end - start, firstRow ? lineNumber : 0);
+        start = end;
+        firstRow = false;
+      }
+      continue;
+    }
+
+    appendRow(layout, line, spans, 0, line.size(), lineNumber);
+  }
+  return layout;
+}
+
+struct NaturalLayout {
+  QFont font;
+  QFontMetricsF metrics = QFontMetricsF(QFont());
+  LayoutRows rows;
+  double spaceWidth = 1.0;
+  double lineHeight = 1.0;
+  double maxLineWidth = 0.0;
+  double maxNumberWidth = 0.0;
+  double gutterWidth = 0.0;
+  double titleHeight = 0.0;
+  double outer = 0.0;
+  double padding = 0.0;
+  int cardWidth = 1;
+  int cardHeight = 1;
+  int imageWidth = 1;
+  int imageHeight = 1;
+};
+
+NaturalLayout computeNaturalLayout(const ParsedOptions &options, const PreparedText &prepared) {
+  NaturalLayout layout;
+  layout.font = makeFont(options);
+  layout.metrics = QFontMetricsF(layout.font);
+  layout.padding = options.padding;
+  layout.spaceWidth = qMax(1.0, layout.metrics.horizontalAdvance(QStringLiteral(" ")));
+  layout.lineHeight = qMax(1.0, layout.metrics.height() * 1.38);
+  layout.rows = layoutRows(prepared, options, layout.metrics);
+  for (const RowLayout &row : layout.rows.rows)
+    layout.maxLineWidth = qMax(layout.maxLineWidth, measureLine(row.text, row.spans, layout.metrics));
+
+  const int logicalLines = qMax(1, layout.rows.logicalLineCount);
+  const int visualRows = qMax(1, layout.rows.rows.size());
+  layout.maxNumberWidth = options.lineNumbers ? layout.metrics.horizontalAdvance(QString::number(logicalLines)) : 0.0;
+  layout.gutterWidth = options.lineNumbers ? layout.maxNumberWidth + 2.0 * layout.spaceWidth : 0.0;
+  layout.titleHeight =
+      options.frameId == QStringLiteral("window") ? qMax(32.0, static_cast<double>(options.fontSize) * 2.25) : 0.0;
+  layout.outer =
+      options.frameId == QStringLiteral("plain") ? 0.0 : qMax(12.0, static_cast<double>(options.padding) * 0.5);
+  layout.cardWidth = qMax(1, qCeil(2.0 * options.padding + layout.gutterWidth + layout.maxLineWidth));
+  layout.cardHeight = qMax(1, qCeil(2.0 * options.padding + layout.titleHeight + layout.lineHeight * visualRows));
+  layout.imageWidth = qMax(1, qCeil(layout.cardWidth + 2.0 * layout.outer));
+  layout.imageHeight = qMax(1, qCeil(layout.cardHeight + 2.0 * layout.outer));
+  return layout;
+}
+
+// Wraps/truncation depend only on the font size; scaling the font and the
+// max-line-width by the same factor keeps preview and export rows identical.
+ParsedOptions scaleOptions(const ParsedOptions &base, double scale) {
+  ParsedOptions scaled = base;
+  scaled.fontSize = qMax(1, qRound(static_cast<double>(base.fontSize) * scale));
+  scaled.padding = qMax(2, qRound(static_cast<double>(base.padding) * scale));
+  scaled.maxLineWidthPx = qMax(1, qRound(static_cast<double>(base.maxLineWidthPx) * scale));
+  return scaled;
+}
+
+struct PagePlan {
+  int pageCount = 1;
+  int pageWidth = 0;
+  QVector<int> pageHeights;
+};
+
+struct LayoutPlan;
+PagePlan computePagePlan(const LayoutPlan &plan, const QSize &canvas, double contentScale);
+
 struct LayoutPlan {
   ParsedOptions options;
   Theme theme;
   LangDef language;
   PreparedText text;
   QFont font;
+  LayoutRows rows;
   double lineHeight = 0.0;
   double spaceWidth = 1.0;
   double maxLineWidth = 0.0;
@@ -1588,28 +1953,18 @@ LayoutPlan buildPlan(const QVariantMap &rawOptions) {
   plan.theme = themeById(plan.options.themeId);
   plan.language = languageById(plan.options.languageId);
   plan.text = prepareText(plan.options.code, plan.language, plan.options.tabSize);
-  plan.font = makeFont(plan.options);
 
-  const QFontMetricsF metrics(plan.font);
-  plan.spaceWidth = qMax(1.0, metrics.horizontalAdvance(QStringLiteral(" ")));
-  plan.lineHeight = qMax(1.0, metrics.height() * 1.38);
-  for (int i = 0; i < plan.text.lines.size(); ++i) {
-    plan.maxLineWidth = qMax(plan.maxLineWidth, measureLine(plan.text.lines.at(i), plan.text.spans.at(i), metrics));
-  }
-
-  const int lineCount = qMax(1, plan.text.lines.size());
-  plan.maxNumberWidth = plan.options.lineNumbers ? metrics.horizontalAdvance(QString::number(lineCount)) : 0.0;
-  plan.gutterWidth = plan.options.lineNumbers ? plan.maxNumberWidth + 2.0 * plan.spaceWidth : 0.0;
-  plan.titleHeight = plan.options.frameId == QStringLiteral("window")
-                         ? qMax(32.0, static_cast<double>(plan.options.fontSize) * 2.25)
-                         : 0.0;
-  plan.outer = plan.options.frameId == QStringLiteral("plain")
-                   ? 0.0
-                   : qMax(12.0, static_cast<double>(plan.options.padding) * 0.5);
-
-  const double width = 2.0 * plan.outer + 2.0 * plan.options.padding + plan.gutterWidth + plan.maxLineWidth;
-  const double height = 2.0 * plan.outer + 2.0 * plan.options.padding + plan.titleHeight + plan.lineHeight * lineCount;
-  plan.baseSize = QSize(qMax(1, qCeil(width)), qMax(1, qCeil(height)));
+  const NaturalLayout natural = computeNaturalLayout(plan.options, plan.text);
+  plan.font = natural.font;
+  plan.rows = natural.rows;
+  plan.spaceWidth = natural.spaceWidth;
+  plan.lineHeight = natural.lineHeight;
+  plan.maxLineWidth = natural.maxLineWidth;
+  plan.maxNumberWidth = natural.maxNumberWidth;
+  plan.gutterWidth = natural.gutterWidth;
+  plan.titleHeight = natural.titleHeight;
+  plan.outer = natural.outer;
+  plan.baseSize = QSize(natural.imageWidth, natural.imageHeight);
   return plan;
 }
 
@@ -1696,29 +2051,91 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
   return QSize(canvasWidth, canvasHeight);
 }
 
-QImage paintNatural(const ParsedOptions &options, const Theme &theme, const PreparedText &text) {
-  const QFont font = makeFont(options);
-  const QFontMetricsF metrics(font);
-  const double spaceWidth = qMax(1.0, metrics.horizontalAdvance(QStringLiteral(" ")));
-  const double lineHeight = qMax(1.0, metrics.height() * 1.38);
-  const int lineCount = qMax(1, text.lines.size());
+PagePlan computePagePlan(const LayoutPlan &plan, const QSize &canvas, double contentScale) {
+  PagePlan pages;
+  pages.pageWidth = canvas.width();
+  const int canvasHeight = qMax(1, canvas.height());
+  const ParsedOptions &options = plan.options;
 
-  double maxLineWidth = 0.0;
-  for (int i = 0; i < text.lines.size(); ++i) {
-    maxLineWidth = qMax(maxLineWidth, measureLine(text.lines.at(i), text.spans.at(i), metrics));
+  if (options.pageMode == QStringLiteral("off")) {
+    pages.pageCount = 1;
+    pages.pageHeights = {canvasHeight};
+    return pages;
   }
 
-  const double maxNumberWidth = options.lineNumbers ? metrics.horizontalAdvance(QString::number(lineCount)) : 0.0;
-  const double gutterWidth = options.lineNumbers ? maxNumberWidth + 2.0 * spaceWidth : 0.0;
-  const double titleHeight =
-      options.frameId == QStringLiteral("window") ? qMax(32.0, static_cast<double>(options.fontSize) * 2.25) : 0.0;
-  const double outer =
-      options.frameId == QStringLiteral("plain") ? 0.0 : qMax(12.0, static_cast<double>(options.padding) * 0.5);
+  QVector<int> boundaries;
+  if (options.pageMode == QStringLiteral("height")) {
+    if (canvasHeight <= options.pageHeight) {
+      pages.pageCount = 1;
+      pages.pageHeights = {canvasHeight};
+      return pages;
+    }
+    boundaries.append(0);
+    for (int y = options.pageHeight; y < canvasHeight; y += options.pageHeight)
+      boundaries.append(y);
+    boundaries.append(canvasHeight);
+  } else {
+    const int logicalLines = qMax(1, plan.rows.logicalLineCount);
+    if (logicalLines <= options.pageLines) {
+      pages.pageCount = 1;
+      pages.pageHeights = {canvasHeight};
+      return pages;
+    }
 
-  const int cardWidth = qMax(1, qCeil(2.0 * options.padding + gutterWidth + maxLineWidth));
-  const int cardHeight = qMax(1, qCeil(2.0 * options.padding + titleHeight + lineHeight * lineCount));
-  const int imageWidth = qMax(1, qCeil(cardWidth + 2.0 * outer));
-  const int imageHeight = qMax(1, qCeil(cardHeight + 2.0 * outer));
+    // Align line-mode page breaks with the painted rows so glyphs are never cut
+    // in half. The geometry mirrors paintNatural() for the same content scale.
+    const ParsedOptions scaled = scaleOptions(options, contentScale);
+    const NaturalLayout layout = computeNaturalLayout(scaled, plan.text);
+    const int rows = qMax(1, layout.rows.rows.size());
+    const double fit = qMin(1.0, qMin(static_cast<double>(canvas.width()) / qMax(1, layout.imageWidth),
+                                      static_cast<double>(canvasHeight) / qMax(1, layout.imageHeight)));
+    const double targetY = (canvasHeight - layout.imageHeight * fit) / 2.0;
+    const double contentTop = layout.outer + layout.titleHeight + layout.padding;
+    auto rowTop = [&](int rowIndex) {
+      rowIndex = qBound(0, rowIndex, rows - 1);
+      return qBound(0, qRound(targetY + (contentTop + static_cast<double>(rowIndex) * layout.lineHeight) * fit),
+                    canvasHeight);
+    };
+
+    boundaries.append(0);
+    const int pageTotal = (logicalLines + options.pageLines - 1) / options.pageLines;
+    for (int page = 1; page < pageTotal; ++page) {
+      const int lineIndex = page * options.pageLines;
+      if (lineIndex >= logicalLines)
+        break;
+      const int rowIndex = layout.rows.firstRowByLine.value(lineIndex, rows - 1);
+      int boundary = rowTop(rowIndex);
+      if (boundary <= boundaries.last())
+        boundary = boundaries.last() + 1;
+      if (boundary >= canvasHeight)
+        break;
+      boundaries.append(boundary);
+    }
+    boundaries.append(canvasHeight);
+  }
+
+  pages.pageCount = qMax(1, boundaries.size() - 1);
+  pages.pageHeights.reserve(pages.pageCount);
+  for (int i = 1; i < boundaries.size(); ++i)
+    pages.pageHeights.append(qMax(1, boundaries.at(i) - boundaries.at(i - 1)));
+  return pages;
+}
+
+QImage paintNatural(const ParsedOptions &options, const Theme &theme, const PreparedText &text) {
+  const NaturalLayout layout = computeNaturalLayout(options, text);
+  const QFont &font = layout.font;
+  const QFontMetricsF &metrics = layout.metrics;
+  const double padding = layout.padding;
+  const double titleHeight = layout.titleHeight;
+  const double outer = layout.outer;
+  const double gutterWidth = layout.gutterWidth;
+  const double maxNumberWidth = layout.maxNumberWidth;
+  const double spaceWidth = layout.spaceWidth;
+  const double lineHeight = layout.lineHeight;
+  const int cardWidth = layout.cardWidth;
+  const int cardHeight = layout.cardHeight;
+  const int imageWidth = layout.imageWidth;
+  const int imageHeight = layout.imageHeight;
 
   QImage image(imageWidth, imageHeight, QImage::Format_ARGB32_Premultiplied);
   image.fill(options.frameId == QStringLiteral("plain") ? theme.background : theme.canvas);
@@ -1799,31 +2216,33 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme, const Prep
     painter.restore();
   }
 
-  const double contentX = card.x() + options.padding;
-  const double contentY = card.y() + titleHeight + options.padding;
+  const double contentX = card.x() + padding;
+  const double contentY = card.y() + titleHeight + padding;
   const double codeX = contentX + gutterWidth;
-  const double codeHeight = lineHeight * lineCount;
+  const int rowCount = qMax(1, layout.rows.rows.size());
+  const double codeHeight = lineHeight * rowCount;
 
   painter.save();
   painter.setClipPath(cardPath);
   painter.setFont(font);
 
-  for (int i = 0; i < lineCount; ++i) {
+  for (int i = 0; i < layout.rows.rows.size(); ++i) {
+    const RowLayout &row = layout.rows.rows.at(i);
     const double baseline = contentY + i * lineHeight + (lineHeight - metrics.height()) / 2.0 + metrics.ascent();
 
-    if (options.lineNumbers) {
-      const QString number = QString::number(i + 1);
+    // Wrapped continuation rows keep the gutter blank so the numbers still
+    // match the original source lines.
+    if (options.lineNumbers && row.lineNumber > 0) {
+      const QString number = QString::number(row.lineNumber);
       const double numberX = contentX + maxNumberWidth - metrics.horizontalAdvance(number);
       painter.setPen(theme.lineNumber);
       painter.drawText(QPointF(numberX, baseline), number);
     }
 
     double x = codeX;
-    const QString &line = text.lines.at(i);
-    const QVector<Span> &spans = text.spans.at(i);
-    for (const Span &span : spans) {
+    for (const Span &span : row.spans) {
       painter.setPen(options.highlight ? roleColor(span.role, theme) : theme.foreground);
-      const QString part = line.mid(span.start, span.length);
+      const QString part = row.text.mid(span.start, span.length);
       painter.drawText(QPointF(x, baseline), part);
       x += metrics.horizontalAdvance(part);
     }
@@ -1841,9 +2260,7 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme, const Prep
 }
 
 QImage paintPlan(const LayoutPlan &plan, const QSize &canvasSize, double contentScale) {
-  ParsedOptions scaled = plan.options;
-  scaled.fontSize = qMax(1, qRound(static_cast<double>(plan.options.fontSize) * contentScale));
-  scaled.padding = qMax(2, qRound(static_cast<double>(plan.options.padding) * contentScale));
+  const ParsedOptions scaled = scaleOptions(plan.options, contentScale);
 
   const QImage content = paintNatural(scaled, plan.theme, plan.text);
   if (content.isNull())
@@ -1869,30 +2286,49 @@ QImage paintPlan(const LayoutPlan &plan, const QSize &canvasSize, double content
 }
 
 QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension, QSize *logicalOut, QSize *naturalOut,
-                              QString *warningOut = nullptr, QStringList *warningCodesOut = nullptr) {
+                              QString *warningOut = nullptr, QStringList *warningCodesOut = nullptr,
+                              int *pageCountOut = nullptr) {
   const LayoutPlan plan = buildPlan(options);
   if (naturalOut)
     *naturalOut = plan.baseSize;
   double contentScale = 1.0;
   QString warning;
   QStringList warningCodes;
-  QSize canvas = logicalCanvasSize(plan, &contentScale, &warning, &warningCodes);
-  if (logicalOut)
-    *logicalOut = canvas;
+  const QSize canvas = logicalCanvasSize(plan, &contentScale, &warning, &warningCodes);
+  const PagePlan pages = computePagePlan(plan, canvas, contentScale);
+
+  // When a shot is split, the preview reports the first page size (the UI
+  // shows the full page count separately).
+  if (logicalOut) {
+    *logicalOut = pages.pageCount > 1 ? QSize(canvas.width(), pages.pageHeights.value(0, canvas.height())) : canvas;
+  }
+  if (pageCountOut)
+    *pageCountOut = pages.pageCount;
   if (warningOut)
     *warningOut = std::move(warning);
   if (warningCodesOut)
     *warningCodesOut = std::move(warningCodes);
 
-  if (maxDimension > 0) {
-    const int longest = qMax(canvas.width(), canvas.height());
-    if (longest > maxDimension) {
-      const double factor = static_cast<double>(maxDimension) / longest;
-      canvas = QSize(qMax(1, qRound(canvas.width() * factor)), qMax(1, qRound(canvas.height() * factor)));
-      contentScale *= factor;
-    }
+  if (maxDimension <= 0)
+    return paintPlan(plan, canvas, contentScale);
+
+  const int longest = qMax(canvas.width(), canvas.height());
+  double previewScale = 1.0;
+  QSize previewCanvas = canvas;
+  if (longest > maxDimension) {
+    previewScale = static_cast<double>(maxDimension) / longest;
+    previewCanvas =
+        QSize(qMax(1, qRound(canvas.width() * previewScale)), qMax(1, qRound(canvas.height() * previewScale)));
   }
-  return paintPlan(plan, canvas, contentScale);
+  QImage image = paintPlan(plan, previewCanvas, contentScale * previewScale);
+  if (image.isNull())
+    return QImage();
+  if (pages.pageCount > 1) {
+    const int firstHeight =
+        qBound(1, qRound(pages.pageHeights.value(0, canvas.height()) * previewScale), image.height());
+    image = image.copy(0, 0, image.width(), firstHeight);
+  }
+  return image;
 }
 
 } // namespace
@@ -1963,8 +2399,9 @@ void CodeShotService::updatePreview(const QVariantMap &options) {
   QSize natural;
   QString warning;
   QStringList warningCodes;
+  int pageCount = 1;
   const QImage preview =
-      renderWithPreviewLimit(options, kMaxPreviewDimension, &logical, &natural, &warning, &warningCodes);
+      renderWithPreviewLimit(options, kMaxPreviewDimension, &logical, &natural, &warning, &warningCodes, &pageCount);
   if (preview.isNull())
     return;
 
@@ -1972,6 +2409,7 @@ void CodeShotService::updatePreview(const QVariantMap &options) {
   m_outputHeight = logical.height();
   m_naturalWidth = natural.width();
   m_naturalHeight = natural.height();
+  m_pageCount = qMax(1, pageCount);
   m_preview = preview;
   m_previewWarning = std::move(warning);
   m_previewWarningCodes = std::move(warningCodes);
@@ -1979,26 +2417,91 @@ void CodeShotService::updatePreview(const QVariantMap &options) {
   emit previewChanged();
 }
 
-bool CodeShotService::exportImage(const QVariantMap &options, const QString &path) {
+QVariantList CodeShotService::exportImages(const QVariantMap &options, const QString &path) {
+  QVariantList written;
   QString target = path.trimmed();
   if (target.isEmpty()) {
     setStatus(QStringLiteral("No output path was selected."));
-    return false;
+    return written;
   }
   if (QFileInfo(target).suffix().isEmpty())
     target += QStringLiteral(".png");
 
-  const QImage image = renderImage(options);
+  const LayoutPlan plan = buildPlan(options);
+  double contentScale = 1.0;
+  const QSize canvas = logicalCanvasSize(plan, &contentScale, nullptr, nullptr);
+  const PagePlan pages = computePagePlan(plan, canvas, contentScale);
+  const QImage image = paintPlan(plan, canvas, contentScale);
   if (image.isNull()) {
     setStatus(QStringLiteral("The code screenshot could not be rendered."));
-    return false;
+    return written;
   }
-  if (!image.save(target)) {
-    setStatus(QStringLiteral("Cannot write %1").arg(QDir::toNativeSeparators(target)));
-    return false;
+
+  const QFileInfo info(target);
+  const QString suffix = info.suffix().isEmpty() ? QStringLiteral("png") : info.suffix();
+  if (pages.pageCount <= 1) {
+    if (!image.save(target)) {
+      setStatus(QStringLiteral("Cannot write %1").arg(QDir::toNativeSeparators(target)));
+      return written;
+    }
+    written.append(target);
+    setStatus(QString());
+    return written;
+  }
+
+  // Multi-page export: page stems come from the shared output/index-regex rule
+  // (Sysfetch::formatIndexedStem), e.g. "name_1.png", "name_2.png".
+  const Sysfetch sysfetch;
+  int top = 0;
+  for (int page = 0; page < pages.pageCount && top < image.height(); ++page) {
+    const int height = qBound(1, pages.pageHeights.value(page, image.height()), image.height() - top);
+    const QString stem = sysfetch.formatIndexedStem(info.completeBaseName(), page + 1);
+    const QString pagePath = QDir(info.absolutePath()).filePath(stem + QLatin1Char('.') + suffix);
+    const QImage pageImage = image.copy(0, top, image.width(), height);
+    if (pageImage.isNull() || !pageImage.save(pagePath)) {
+      setStatus(QStringLiteral("Cannot write %1").arg(QDir::toNativeSeparators(pagePath)));
+      return QVariantList();
+    }
+    written.append(pagePath);
+    top += height;
+  }
+  if (written.size() != pages.pageCount) {
+    setStatus(QStringLiteral("The code screenshot pages could not all be written."));
+    return QVariantList();
   }
   setStatus(QString());
-  return true;
+  return written;
+}
+
+bool CodeShotService::exportImage(const QVariantMap &options, const QString &path) {
+  return !exportImages(options, path).isEmpty();
+}
+
+QVariantMap CodeShotService::layoutMetrics(const QVariantMap &options) const {
+  const LayoutPlan plan = buildPlan(options);
+  double contentScale = 1.0;
+  const QSize canvas = logicalCanvasSize(plan, &contentScale, nullptr, nullptr);
+  const PagePlan pages = computePagePlan(plan, canvas, contentScale);
+
+  QVariantMap metrics;
+  metrics.insert(QStringLiteral("logicalLines"), plan.rows.logicalLineCount);
+  metrics.insert(QStringLiteral("rows"), plan.rows.rows.size());
+  int numberedRows = 0;
+  for (const RowLayout &row : plan.rows.rows) {
+    if (row.lineNumber > 0)
+      ++numberedRows;
+  }
+  metrics.insert(QStringLiteral("numberedRows"), numberedRows);
+  metrics.insert(QStringLiteral("wrapped"), plan.rows.wrapped);
+  metrics.insert(QStringLiteral("truncatedLines"), plan.rows.truncatedLines);
+  metrics.insert(QStringLiteral("naturalWidth"), plan.baseSize.width());
+  metrics.insert(QStringLiteral("naturalHeight"), plan.baseSize.height());
+  metrics.insert(QStringLiteral("canvasWidth"), canvas.width());
+  metrics.insert(QStringLiteral("canvasHeight"), canvas.height());
+  metrics.insert(QStringLiteral("pageCount"), pages.pageCount);
+  metrics.insert(QStringLiteral("pageWidth"), pages.pageWidth);
+  metrics.insert(QStringLiteral("pageHeight"), pages.pageHeights.value(0, canvas.height()));
+  return metrics;
 }
 
 bool CodeShotService::copyToClipboard(const QVariantMap &options) {

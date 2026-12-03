@@ -10,12 +10,14 @@
 
 namespace FFChan {
 
-// Zero-dependency code screenshot renderer.
+// QPainter code screenshot renderer.
 //
-// The service owns a small regex-free lexer (comments/strings/numbers/
-// keywords/functions plus dedicated markup and Markdown modes) and paints a
-// styled card with QPainter. No syntax-highlighting library or web engine is
-// involved, so the feature stays inside the existing Qt footprint.
+// Token roles come from the vendored QSourceHighlite engine (run over an
+// offscreen QTextDocument) for the languages it supports; the pre-existing
+// regex-free lexer supplies the roles the library does not format (and the
+// complete token stream for Markdown/TOML/Dockerfile/PowerShell/Kotlin/Swift/
+// Ruby/and every other language outside QSourceHighlite's set). The card is
+// painted with QPainter; FFChan's own themes remain the colour source.
 class CodeShotService : public QObject {
   Q_OBJECT
   Q_PROPERTY(int previewRevision READ previewRevision NOTIFY previewChanged)
@@ -23,6 +25,8 @@ class CodeShotService : public QObject {
   Q_PROPERTY(int previewHeight READ previewHeight NOTIFY previewChanged)
   Q_PROPERTY(int naturalWidth READ naturalWidth NOTIFY previewChanged)
   Q_PROPERTY(int naturalHeight READ naturalHeight NOTIFY previewChanged)
+  // Number of exported pages for the current preview options (1 = no split).
+  Q_PROPERTY(int pageCount READ pageCount NOTIFY previewChanged)
   Q_PROPERTY(QString lastMessage READ lastMessage NOTIFY statusChanged)
   // Non-fatal notice produced by the last updatePreview(), e.g. an auto canvas
   // that could not keep the requested 5120 px cap without shrinking the code to
@@ -43,6 +47,7 @@ public:
   QString lastMessage() const { return m_lastMessage; }
   QString previewWarning() const { return m_previewWarning; }
   QStringList previewWarningCodes() const { return m_previewWarningCodes; }
+  int pageCount() const { return m_pageCount; }
 
   // Metadata consumed by the QML pickers.
   Q_INVOKABLE QVariantList languages() const;
@@ -63,9 +68,19 @@ public:
 
   // Rendering entry points.
   Q_INVOKABLE void updatePreview(const QVariantMap &options);
+  // Saves every page of the shot next to `path`; a single page keeps `path`
+  // verbatim, multiple pages use the shared "_p<N>" numbering. Returns the
+  // written paths (empty on failure).
+  Q_INVOKABLE QVariantList exportImages(const QVariantMap &options, const QString &path);
+  // Backwards-compatible single/aggregate entry point used by tests and older
+  // callers; succeeds when at least one page was written.
   Q_INVOKABLE bool exportImage(const QVariantMap &options, const QString &path);
   Q_INVOKABLE bool copyToClipboard(const QVariantMap &options);
   Q_INVOKABLE void clearStatus();
+
+  // Deterministic layout introspection used by the unit tests (row wrapping,
+  // truncation and page splitting) without pixel comparisons.
+  Q_INVOKABLE QVariantMap layoutMetrics(const QVariantMap &options) const;
 
   // Full-resolution render used by exportImage(), copyToClipboard() and the
   // unit tests. Never returns a null image for non-empty input.
@@ -87,6 +102,7 @@ private:
   int m_outputHeight = 0;
   int m_naturalWidth = 0;
   int m_naturalHeight = 0;
+  int m_pageCount = 1;
   QString m_previewWarning;
   QStringList m_previewWarningCodes;
   QString m_lastMessage;

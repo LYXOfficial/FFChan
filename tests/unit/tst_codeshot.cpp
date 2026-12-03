@@ -7,6 +7,8 @@
 
 #include "services/CodeShotService.h"
 
+#include "app/Settings.h"
+
 #include <QColor>
 #include <QFile>
 #include <QFileInfo>
@@ -78,12 +80,24 @@ void verifyTokenColored(CodeShotService &service, const QString &html, const QSt
            qPrintable(QStringLiteral("token 与正文同色: %1").arg(token)));
 }
 
+// Checks that the token is painted with the exact FFChan role colour; used to
+// prove QSourceHighlite roles drive keyword/string/comment/type/number/builtin.
+void verifyTokenRole(CodeShotService &service, const QString &html, const QString &token, const QString &role) {
+  const QString expected = themeColor(service, QStringLiteral("one-dark"), role);
+  QVERIFY2(!expected.isEmpty(), qPrintable(QStringLiteral("unknown theme role %1").arg(role)));
+  const QString actual = colorForToken(html, token);
+  QVERIFY2(!actual.isEmpty(), qPrintable(QStringLiteral("token 未被 <span> 包裹: %1\n%2").arg(token, html)));
+  QVERIFY2(actual.compare(expected, Qt::CaseInsensitive) == 0,
+           qPrintable(QStringLiteral("token %1 的颜色 %2 != %3(%4)").arg(token, actual, role, expected)));
+}
+
 } // namespace
 
 class TestCodeShot : public QObject {
   Q_OBJECT
 
 private slots:
+  void initTestCase();
   void metadataIsComplete();
   void rendersAutoSizedImage();
   void lineNumbersWidenCodeArea();
@@ -105,7 +119,24 @@ private slots:
   void improvesMarkdownHighlighting();
   void longFileAutoCanvasKeepsReadableScale();
   void explicitCanvasClampReportsWarning();
+  // QSourceHighlite token mapping + pagination / wrapping internals.
+  void libraryTokenMapping();
+  void fallbackLanguagesKeepHighlighting();
+  void wrapSoftWrapsLongLines();
+  void nowrapTruncatesWithEllipsis();
+  void paginationByHeightExportsPages();
+  void paginationByLinesUsesIndexedNames();
+  void customIndexNamingRule();
+  void previewReportsFirstPage();
+
+private:
+  QTemporaryDir m_settingsDir;
 };
+
+void TestCodeShot::initTestCase() {
+  QVERIFY(m_settingsDir.isValid());
+  FFChan::initializeSettings(m_settingsDir.filePath(QStringLiteral("ffchan_config.yaml")));
+}
 
 void TestCodeShot::metadataIsComplete() {
   CodeShotService service;
@@ -585,6 +616,336 @@ void TestCodeShot::explicitCanvasClampReportsWarning() {
   service.updatePreview(options);
   QVERIFY2(service.previewWarning().isEmpty(), "无约束画布不应残留警告");
   QVERIFY2(service.previewWarningCodes().isEmpty(), "无约束画布不应残留警告码");
+}
+
+void TestCodeShot::libraryTokenMapping() {
+  CodeShotService service;
+  const QString theme = QStringLiteral("one-dark");
+  auto highlight = [&](const QString &code, const QString &language) {
+    return service.highlightHtml(code, language, theme, true, 4);
+  };
+
+  // C++ family (keyword / type / number / string / comment / builtin).
+  const QString cpp = highlight(QStringLiteral("int main() {\n  // note\n  return 42;\n  const char *s = \"hi\";\n}\n"),
+                                QStringLiteral("cpp"));
+  verifyTokenRole(service, cpp, QStringLiteral("int"), QStringLiteral("type"));
+  verifyTokenRole(service, cpp, QStringLiteral("return"), QStringLiteral("keyword"));
+  verifyTokenRole(service, cpp, QStringLiteral("42"), QStringLiteral("number"));
+  verifyTokenRole(service, cpp, QStringLiteral("\"hi\""), QStringLiteral("string"));
+  verifyTokenRole(service, cpp, QStringLiteral("// note"), QStringLiteral("comment"));
+  verifyTokenRole(service, cpp, QStringLiteral("main"), QStringLiteral("function"));
+
+  // Python.
+  const QString python = highlight(QStringLiteral("def greet(name):\n    # note\n    return \"hi\" + str(42)\n"),
+                                   QStringLiteral("python"));
+  verifyTokenRole(service, python, QStringLiteral("def"), QStringLiteral("keyword"));
+  verifyTokenRole(service, python, QStringLiteral("return"), QStringLiteral("keyword"));
+  verifyTokenRole(service, python, QStringLiteral("# note"), QStringLiteral("comment"));
+  verifyTokenRole(service, python, QStringLiteral("\"hi\""), QStringLiteral("string"));
+  verifyTokenRole(service, python, QStringLiteral("42"), QStringLiteral("number"));
+  verifyTokenRole(service, python, QStringLiteral("str"), QStringLiteral("function"));
+
+  // JavaScript / TypeScript.
+  const QString js = highlight(QStringLiteral("const answer = 42; // note\n"), QStringLiteral("javascript"));
+  verifyTokenRole(service, js, QStringLiteral("const"), QStringLiteral("keyword"));
+  verifyTokenRole(service, js, QStringLiteral("42"), QStringLiteral("number"));
+  verifyTokenRole(service, js, QStringLiteral("// note"), QStringLiteral("comment"));
+  const QString ts = highlight(QStringLiteral("interface Point { x: number }\n"), QStringLiteral("typescript"));
+  verifyTokenRole(service, ts, QStringLiteral("interface"), QStringLiteral("keyword"));
+  verifyTokenRole(service, ts, QStringLiteral("number"), QStringLiteral("function"));
+
+  // Java / C#.
+  const QString java = highlight(QStringLiteral("public class App { int x = 1; }\n"), QStringLiteral("java"));
+  verifyTokenRole(service, java, QStringLiteral("public"), QStringLiteral("keyword"));
+  // QSourceHighlite classifies "class" as a type token in its Java data.
+  verifyTokenRole(service, java, QStringLiteral("class"), QStringLiteral("type"));
+  verifyTokenRole(service, java, QStringLiteral("int"), QStringLiteral("type"));
+  const QString csharp =
+      highlight(QStringLiteral("public class App { string s = \"x\"; }\n"), QStringLiteral("csharp"));
+  verifyTokenRole(service, csharp, QStringLiteral("public"), QStringLiteral("keyword"));
+  verifyTokenRole(service, csharp, QStringLiteral("string"), QStringLiteral("type"));
+
+  // Go / Rust / PHP.
+  const QString go = highlight(QStringLiteral("func main() {\n  fmt.Println(\"hi\")\n}\n"), QStringLiteral("go"));
+  verifyTokenRole(service, go, QStringLiteral("func"), QStringLiteral("keyword"));
+  verifyTokenRole(service, go, QStringLiteral("\"hi\""), QStringLiteral("string"));
+  const QString rust = highlight(QStringLiteral("fn main() { let x: i32 = 1; }\n"), QStringLiteral("rust"));
+  verifyTokenRole(service, rust, QStringLiteral("fn"), QStringLiteral("keyword"));
+  verifyTokenRole(service, rust, QStringLiteral("let"), QStringLiteral("keyword"));
+  const QString php = highlight(QStringLiteral("function f() { return \"hi\"; }\n"), QStringLiteral("php"));
+  verifyTokenRole(service, php, QStringLiteral("function"), QStringLiteral("keyword"));
+  verifyTokenRole(service, php, QStringLiteral("\"hi\""), QStringLiteral("string"));
+
+  // SQL / Shell.
+  const QString sql = highlight(QStringLiteral("SELECT * FROM t WHERE id = 42; -- note\n"), QStringLiteral("sql"));
+  verifyTokenRole(service, sql, QStringLiteral("SELECT"), QStringLiteral("keyword"));
+  verifyTokenRole(service, sql, QStringLiteral("42"), QStringLiteral("number"));
+  verifyTokenRole(service, sql, QStringLiteral("-- note"), QStringLiteral("comment"));
+  const QString shell =
+      highlight(QStringLiteral("if [ -f x ]; then\n  echo \"hi\" # note\nfi\n"), QStringLiteral("shell"));
+  verifyTokenRole(service, shell, QStringLiteral("if"), QStringLiteral("keyword"));
+  verifyTokenRole(service, shell, QStringLiteral("echo"), QStringLiteral("function"));
+  verifyTokenRole(service, shell, QStringLiteral("# note"), QStringLiteral("comment"));
+
+  // YAML / JSON.
+  const QString yaml = highlight(QStringLiteral("# note\nserver:\n  port: 8080\n"), QStringLiteral("yaml"));
+  verifyTokenRole(service, yaml, QStringLiteral("server"), QStringLiteral("keyword"));
+  verifyTokenRole(service, yaml, QStringLiteral("8080"), QStringLiteral("number"));
+  verifyTokenRole(service, yaml, QStringLiteral("# note"), QStringLiteral("comment"));
+  const QString json =
+      highlight(QStringLiteral("{\"key\": \"value\", \"n\": 42, \"ok\": true}\n"), QStringLiteral("json"));
+  verifyTokenRole(service, json, QStringLiteral("\"key\""), QStringLiteral("string"));
+  verifyTokenRole(service, json, QStringLiteral("42"), QStringLiteral("number"));
+
+  // CMake / Make.
+  const QString cmake = highlight(QStringLiteral("set(SOURCES main.cpp)\n# note\n"), QStringLiteral("cmake"));
+  verifyTokenRole(service, cmake, QStringLiteral("set"), QStringLiteral("keyword"));
+  verifyTokenRole(service, cmake, QStringLiteral("# note"), QStringLiteral("comment"));
+  const QString make = highlight(QStringLiteral("all: build\n"), QStringLiteral("makefile"));
+  verifyTokenRole(service, make, QStringLiteral("all"), QStringLiteral("function"));
+
+  // HTML / XML.
+  const QString html =
+      highlight(QStringLiteral("<html lang=\"en\">\n<body>hi</body>\n</html>\n"), QStringLiteral("html"));
+  verifyTokenRole(service, html, QStringLiteral("html"), QStringLiteral("keyword"));
+  verifyTokenRole(service, html, QStringLiteral("lang"), QStringLiteral("function"));
+  verifyTokenRole(service, html, QStringLiteral("\"en\""), QStringLiteral("string"));
+
+  // CSS still keeps the FFChan lexer's selector/hex/!important coverage while
+  // the library handles class/id tokens.
+  const QString css = highlight(QStringLiteral("body, .btn #id:hover::after {\n  color: #4f8cff !important;\n}\n"),
+                                QStringLiteral("css"));
+  verifyTokenRole(service, css, QStringLiteral(".btn"), QStringLiteral("keyword"));
+  verifyTokenRole(service, css, QStringLiteral("#4f8cff"), QStringLiteral("number"));
+  verifyTokenRole(service, css, QStringLiteral("!important"), QStringLiteral("keyword"));
+  verifyTokenColored(service, css, QStringLiteral("body"), themeColor(service, theme, QStringLiteral("foreground")));
+
+  // INI is nominally covered by the library, but upstream has no token data for
+  // it; the FFChan lexer must still colour the section and key.
+  const QString ini = highlight(QStringLiteral("[server]\nhost = localhost\n"), QStringLiteral("ini"));
+  verifyTokenRole(service, ini, QStringLiteral("[server]"), QStringLiteral("keyword"));
+  verifyTokenRole(service, ini, QStringLiteral("host"), QStringLiteral("type"));
+}
+
+void TestCodeShot::fallbackLanguagesKeepHighlighting() {
+  CodeShotService service;
+  const QString foreground = themeColor(service, QStringLiteral("one-dark"), QStringLiteral("foreground"));
+  auto verify = [&](const QString &code, const QString &language, const QStringList &tokens) {
+    const QString html = service.highlightHtml(code, language, QStringLiteral("one-dark"), true, 4);
+    QVERIFY2(!html.isEmpty(), qPrintable(language));
+    for (const QString &token : tokens)
+      verifyTokenColored(service, html, token, foreground);
+  };
+
+  verify(QStringLiteral("# Heading\n\n**bold** and `inline` and [link](https://example.com)\n"),
+         QStringLiteral("markdown"),
+         {QStringLiteral("# Heading"), QStringLiteral("**bold**"), QStringLiteral("`inline`"),
+          QStringLiteral("[link](https://example.com)")});
+  verify(QStringLiteral("title = \"demo\"\n[server]\nport = 8080\n"), QStringLiteral("toml"),
+         {QStringLiteral("title"), QStringLiteral("[server]"), QStringLiteral("8080")});
+  verify(QStringLiteral("FROM ubuntu:22.04\nRUN echo \"hi\"\n"), QStringLiteral("dockerfile"),
+         {QStringLiteral("FROM"), QStringLiteral("RUN"), QStringLiteral("\"hi\"")});
+  verify(QStringLiteral("if ($x) { # note\n  Write-Host \"hi\"\n}\n"), QStringLiteral("powershell"),
+         {QStringLiteral("if"), QStringLiteral("$x"), QStringLiteral("# note")});
+  verify(QStringLiteral("fun main() { val x = 1 }\n"), QStringLiteral("kotlin"),
+         {QStringLiteral("fun"), QStringLiteral("val"), QStringLiteral("1")});
+  verify(QStringLiteral("func f() { let x = 1 }\n"), QStringLiteral("swift"),
+         {QStringLiteral("func"), QStringLiteral("let"), QStringLiteral("1")});
+  verify(QStringLiteral("def run\n  puts \"hi\" # note\nend\n"), QStringLiteral("ruby"),
+         {QStringLiteral("def"), QStringLiteral("\"hi\""), QStringLiteral("# note")});
+
+  // Plain text stays uncoloured (all spans use the foreground colour).
+  const QString plain = service.highlightHtml(QStringLiteral("int x = 42;\n"), QStringLiteral("plain"),
+                                              QStringLiteral("one-dark"), true, 4);
+  QVERIFY(!plain.isEmpty());
+  QCOMPARE(colorForToken(plain, QStringLiteral("int")).toLower(), foreground.toLower());
+}
+
+void TestCodeShot::wrapSoftWrapsLongLines() {
+  CodeShotService service;
+  QVariantMap options = baseOptions();
+  options.insert(QStringLiteral("code"), QStringLiteral("int a = 1;\nint veryLong = ") +
+                                             QString(600, QLatin1Char('a')) + QStringLiteral(";\nint b = 2;\n"));
+  options.insert(QStringLiteral("fontSize"), 12);
+  options.insert(QStringLiteral("maxLineWidthPx"), 400);
+  options.insert(QStringLiteral("wrapMode"), QStringLiteral("wrap"));
+
+  const QVariantMap wrap = service.layoutMetrics(options);
+  QCOMPARE(wrap.value(QStringLiteral("logicalLines")).toInt(), 3);
+  QVERIFY2(wrap.value(QStringLiteral("wrapped")).toBool(), "wrap mode did not soft-wrap the long line");
+  QVERIFY2(wrap.value(QStringLiteral("rows")).toInt() > wrap.value(QStringLiteral("logicalLines")).toInt(),
+           "wrap mode produced no extra visual rows");
+  // Only the first visual row of each source line carries a gutter number, so
+  // the numbers stay aligned with the original file after soft wrapping.
+  QCOMPARE(wrap.value(QStringLiteral("numberedRows")).toInt(), wrap.value(QStringLiteral("logicalLines")).toInt());
+  QCOMPARE(wrap.value(QStringLiteral("truncatedLines")).toInt(), 0);
+
+  options.insert(QStringLiteral("wrapMode"), QStringLiteral("nowrap"));
+  const QVariantMap nowrap = service.layoutMetrics(options);
+  QCOMPARE(nowrap.value(QStringLiteral("logicalLines")).toInt(), 3);
+  QCOMPARE(nowrap.value(QStringLiteral("rows")).toInt(), 3);
+  QCOMPARE(nowrap.value(QStringLiteral("numberedRows")).toInt(), 3);
+  QVERIFY2(!nowrap.value(QStringLiteral("wrapped")).toBool(), "nowrap mode wrapped rows");
+  QCOMPARE(nowrap.value(QStringLiteral("truncatedLines")).toInt(), 1);
+  QVERIFY2(nowrap.value(QStringLiteral("naturalHeight")).toInt() < wrap.value(QStringLiteral("naturalHeight")).toInt(),
+           "truncating a long line did not reduce the card height");
+  // The truncated card never grows past the requested line width (plus the
+  // gutter/padding/frame chrome).
+  QVERIFY2(nowrap.value(QStringLiteral("naturalWidth")).toInt() <= 400 + 200,
+           qPrintable(QStringLiteral("truncated width %1").arg(nowrap.value(QStringLiteral("naturalWidth")).toInt())));
+  QVERIFY(!service.renderImage(options).isNull());
+}
+
+void TestCodeShot::nowrapTruncatesWithEllipsis() {
+  CodeShotService service;
+  QVariantMap options = baseOptions();
+  const QString longWord = QString(200, QLatin1Char('m'));
+  options.insert(QStringLiteral("code"), longWord + QStringLiteral("\n"));
+  options.insert(QStringLiteral("fontSize"), 14);
+  options.insert(QStringLiteral("maxLineWidthPx"), 200);
+  options.insert(QStringLiteral("wrapMode"), QStringLiteral("nowrap"));
+
+  const QVariantMap metrics = service.layoutMetrics(options);
+  QCOMPARE(metrics.value(QStringLiteral("truncatedLines")).toInt(), 1);
+  QCOMPARE(metrics.value(QStringLiteral("rows")).toInt(), 1);
+  // Rendering the truncated line must stay bounded by the line-width limit.
+  const QImage image = service.renderImage(options);
+  QVERIFY(!image.isNull());
+  QVERIFY2(image.width() < 200 + 2 * 28 + 2 * 14 + 60,
+           qPrintable(QStringLiteral("nowrap image width %1").arg(image.width())));
+}
+
+QVariantMap paginationOptions(const QString &code) {
+  QVariantMap options = baseOptions();
+  options.insert(QStringLiteral("code"), code);
+  options.insert(QStringLiteral("width"), 0);
+  options.insert(QStringLiteral("height"), 0);
+  options.insert(QStringLiteral("fontSize"), 14);
+  return options;
+}
+
+QString numberedCode(int lines) {
+  QString code;
+  for (int i = 0; i < lines; ++i)
+    code += QStringLiteral("int value_%1 = %1;\n").arg(i);
+  return code;
+}
+
+void TestCodeShot::paginationByHeightExportsPages() {
+  CodeShotService service;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  QVariantMap options = paginationOptions(numberedCode(160));
+  options.insert(QStringLiteral("pageMode"), QStringLiteral("height"));
+  options.insert(QStringLiteral("pageHeight"), 400);
+
+  service.updatePreview(options);
+  QVERIFY2(service.pageCount() > 1, "height pagination produced a single page");
+  const QImage full = service.renderImage(options);
+  QVERIFY(!full.isNull());
+  QCOMPARE(service.previewWidth(), full.width());
+  QCOMPARE(service.previewHeight(), qMin(400, full.height()));
+  const int expectedPages = (full.height() + 399) / 400;
+  QCOMPARE(service.pageCount(), expectedPages);
+
+  const QString path = dir.filePath(QStringLiteral("shot.png"));
+  const QVariantList written = service.exportImages(options, path);
+  QCOMPARE(written.size(), expectedPages);
+  QVERIFY2(!QFileInfo::exists(path), "multi-page export must not write the unnumbered base file");
+  int totalHeight = 0;
+  for (int page = 0; page < written.size(); ++page) {
+    const QString pagePath = written.at(page).toString();
+    QVERIFY2(pagePath.endsWith(QStringLiteral("shot_%1.png").arg(page + 1)), qPrintable(pagePath));
+    QVERIFY(QFileInfo::exists(pagePath));
+    const QImage image(pagePath);
+    QVERIFY2(!image.isNull(), qPrintable(pagePath));
+    QCOMPARE(image.width(), full.width());
+    totalHeight += image.height();
+  }
+  QCOMPARE(totalHeight, full.height());
+}
+
+void TestCodeShot::paginationByLinesUsesIndexedNames() {
+  CodeShotService service;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  QVariantMap options = paginationOptions(numberedCode(25));
+  options.insert(QStringLiteral("pageMode"), QStringLiteral("lines"));
+  options.insert(QStringLiteral("pageLines"), 10);
+
+  service.updatePreview(options);
+  QCOMPARE(service.pageCount(), 3);
+  const QImage full = service.renderImage(options);
+  QVERIFY(!full.isNull());
+
+  const QString path = dir.filePath(QStringLiteral("lines.png"));
+  const QVariantList written = service.exportImages(options, path);
+  QCOMPARE(written.size(), 3);
+  int totalHeight = 0;
+  for (int page = 0; page < 3; ++page) {
+    const QString pagePath = dir.filePath(QStringLiteral("lines_%1.png").arg(page + 1));
+    QCOMPARE(written.at(page).toString(), pagePath);
+    QVERIFY(QFileInfo::exists(pagePath));
+    const QImage image(pagePath);
+    QVERIFY(!image.isNull());
+    QCOMPARE(image.width(), full.width());
+    QVERIFY(image.height() > 0);
+    totalHeight += image.height();
+  }
+  // Line-aligned pages still cover exactly the full canvas.
+  QCOMPARE(totalHeight, full.height());
+  // 10 source lines per page: the first two pages hold 20 of the 25 rows.
+  QVERIFY(QFileInfo(dir.filePath(QStringLiteral("lines_1.png"))).size() > 0);
+}
+
+void TestCodeShot::customIndexNamingRule() {
+  CodeShotService service;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  // The shared sysfetch.formatIndexedStem() reads the output/index-* settings;
+  // verify code-shot pagination consumes the same rule as document export.
+  setSetting(QStringLiteral("output/index-regex"), QStringLiteral("(.+)"));
+  setSetting(QStringLiteral("output/index-replace"), QStringLiteral("\\1_p{n:02d}"));
+
+  QVariantMap options = paginationOptions(numberedCode(25));
+  options.insert(QStringLiteral("pageMode"), QStringLiteral("lines"));
+  options.insert(QStringLiteral("pageLines"), 10);
+  const QVariantList written = service.exportImages(options, dir.filePath(QStringLiteral("demo.png")));
+  QCOMPARE(written.size(), 3);
+  QCOMPARE(written.at(0).toString(), dir.filePath(QStringLiteral("demo_p01.png")));
+  QCOMPARE(written.at(1).toString(), dir.filePath(QStringLiteral("demo_p02.png")));
+  QCOMPARE(written.at(2).toString(), dir.filePath(QStringLiteral("demo_p03.png")));
+  for (const QVariant &path : written)
+    QVERIFY(QFileInfo::exists(path.toString()));
+
+  // Restore the defaults for the remaining tests.
+  setSetting(QStringLiteral("output/index-regex"), QString());
+  setSetting(QStringLiteral("output/index-replace"), QString());
+}
+
+void TestCodeShot::previewReportsFirstPage() {
+  CodeShotService service;
+  QVariantMap options = paginationOptions(numberedCode(60));
+  options.insert(QStringLiteral("pageMode"), QStringLiteral("lines"));
+  options.insert(QStringLiteral("pageLines"), 20);
+
+  service.updatePreview(options);
+  QCOMPARE(service.pageCount(), 3);
+  const QVariantMap metrics = service.layoutMetrics(options);
+  QCOMPARE(metrics.value(QStringLiteral("pageCount")).toInt(), 3);
+  QCOMPARE(service.previewWidth(), metrics.value(QStringLiteral("canvasWidth")).toInt());
+  QCOMPARE(service.previewHeight(), metrics.value(QStringLiteral("pageHeight")).toInt());
+  QVERIFY(service.previewHeight() < metrics.value(QStringLiteral("canvasHeight")).toInt());
+  const QImage preview = service.previewImage();
+  QVERIFY(!preview.isNull());
+  QVERIFY(preview.width() <= 1600);
+  QVERIFY(preview.height() <= 1600);
+
+  options.insert(QStringLiteral("pageMode"), QStringLiteral("off"));
+  service.updatePreview(options);
+  QCOMPARE(service.pageCount(), 1);
+  QCOMPARE(service.previewHeight(), metrics.value(QStringLiteral("canvasHeight")).toInt());
 }
 
 QTEST_MAIN(TestCodeShot)

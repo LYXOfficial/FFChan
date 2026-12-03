@@ -18,6 +18,7 @@
 #include <QFile>
 #include <QHash>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStyleHints>
 #include <QFileDialog>
 #include <QClipboard>
@@ -25,6 +26,25 @@
 #include <QUrl>
 
 namespace FFChan {
+
+namespace {
+
+// Strict filter for ffmpeg candidates: must be a regular executable file whose
+// basename is exactly ffmpeg / ffmpeg.exe (case-insensitive on Windows). This
+// keeps directories such as <app>/ffmpeg out of the wizard's path list.
+bool isFfmpegExecutable(const QString &path) {
+  const QFileInfo info(path);
+  if (!info.exists() || !info.isFile() || !info.isExecutable())
+    return false;
+#if defined(Q_OS_WIN)
+  return info.fileName().compare(QLatin1String("ffmpeg"), Qt::CaseInsensitive) == 0 ||
+         info.fileName().compare(QLatin1String("ffmpeg.exe"), Qt::CaseInsensitive) == 0;
+#else
+  return info.fileName() == QLatin1String("ffmpeg");
+#endif
+}
+
+} // namespace
 
 #if !defined(Q_OS_WIN) && !defined(Q_OS_MAC)
 namespace {
@@ -257,7 +277,9 @@ QStringList Sysfetch::getFFmpegPath() const {
   }
   for (const QString &dir : bundledDirs) {
     const QString candidate = QDir(dir).filePath(ffName);
-    if (QFileInfo(candidate).isFile())
+    // A *directory* named "ffmpeg" (e.g. <app>/ffmpeg) must never be listed as
+    // an executable, and only the exact ffmpeg/ffmpeg.exe basename qualifies.
+    if (isFfmpegExecutable(candidate))
       results << candidate;
   }
 
@@ -269,7 +291,7 @@ QStringList Sysfetch::getFFmpegPath() const {
     QByteArray out = p.readAllStandardOutput();
     for (const QByteArray &line : out.split('\n')) {
       QString path = QString::fromLocal8Bit(line).trimmed();
-      if (!path.isEmpty() && QFileInfo(path).isExecutable())
+      if (!path.isEmpty() && isFfmpegExecutable(path))
         results << path;
     }
   }
@@ -280,7 +302,7 @@ QStringList Sysfetch::getFFmpegPath() const {
     QByteArray out = p.readAllStandardOutput();
     for (const QByteArray &line : out.split('\n')) {
       QString path = QString::fromUtf8(line).trimmed();
-      if (!path.isEmpty() && QFileInfo(path).isExecutable())
+      if (!path.isEmpty() && isFfmpegExecutable(path))
         results << path;
     }
   }
@@ -299,7 +321,7 @@ QStringList Sysfetch::getFFmpegPath() const {
     if (!fi.isDir())
       continue;
     QString ff = QDir(dir).filePath(ffName);
-    if (QFileInfo(ff).isExecutable())
+    if (isFfmpegExecutable(ff))
       results << ff;
   }
 
@@ -308,21 +330,31 @@ QStringList Sysfetch::getFFmpegPath() const {
   QStringList commonWin = {QDir::fromNativeSeparators("C:/Program Files/ffmpeg/bin/ffmpeg.exe"),
                            QDir::fromNativeSeparators("C:/Program Files (x86)/ffmpeg/bin/ffmpeg.exe")};
   for (const QString &pth : commonWin)
-    if (QFileInfo(pth).isExecutable())
+    if (isFfmpegExecutable(pth))
       results << pth;
 #else
   QStringList common = {"/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/snap/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg"};
   for (const QString &pth : common)
-    if (QFileInfo(pth).isExecutable())
+    if (isFfmpegExecutable(pth))
       results << pth;
 #endif
 
-  // deduplicate
+  // Deduplicate by canonical path (falls back to the absolute path) while
+  // preserving the bundled-first ordering.
   QStringList unique;
+  QSet<QString> seen;
   for (const QString &r : results) {
-    QString abs = QFileInfo(r).absoluteFilePath();
-    if (!unique.contains(abs))
-      unique << abs;
+    const QFileInfo info(r);
+    QString key = info.canonicalFilePath();
+    if (key.isEmpty())
+      key = QDir::cleanPath(info.absoluteFilePath());
+#if defined(Q_OS_WIN)
+    key = key.toLower();
+#endif
+    if (key.isEmpty() || seen.contains(key))
+      continue;
+    seen.insert(key);
+    unique << QDir::fromNativeSeparators(info.absoluteFilePath());
   }
 
   return unique;
@@ -529,6 +561,57 @@ bool Sysfetch::isValidRegex(const QString &pattern) const {
   return QRegularExpression(pattern).isValid();
 }
 
+namespace {
+
+// Replace the {n} / {n:03d} tokens with the (optionally zero-padded) index.
+QString expandIndexToken(const QString &replacement, int index) {
+  static const QRegularExpression tokenRe(QStringLiteral("\\{n(?::0([0-9]+)d)?\\}"));
+  QString out;
+  int last = 0;
+  QRegularExpressionMatchIterator it = tokenRe.globalMatch(replacement);
+  while (it.hasNext()) {
+    const QRegularExpressionMatch m = it.next();
+    out += replacement.mid(last, m.capturedStart() - last);
+    if (m.captured(1).isEmpty()) {
+      out += QString::number(index);
+    } else {
+      const int width = qBound(1, m.captured(1).toInt(), 12);
+      out += QString::number(index).rightJustified(width, QLatin1Char('0'));
+    }
+    last = m.capturedEnd();
+  }
+  out += replacement.mid(last);
+  return out;
+}
+
+} // namespace
+
+QString Sysfetch::formatIndexedStem(const QString &stem, int index) const {
+  const QString safeStem = stem.isEmpty() ? QStringLiteral("output") : stem;
+  const int safeIndex = index > 0 ? index : 1;
+  const QString suffix = QStringLiteral("_%1").arg(safeIndex);
+
+  const QString savedPattern = getSetting(QStringLiteral("output/index-regex"));
+  const QString savedReplace = getSetting(QStringLiteral("output/index-replace"));
+  const QString pattern = savedPattern.isEmpty() ? QStringLiteral("(.+)") : savedPattern;
+  const QString replacement = savedReplace.isEmpty() ? QStringLiteral("\\1_{n}") : savedReplace;
+
+  QString out = safeStem;
+  const QRegularExpression re(pattern);
+  if (re.isValid()) {
+    out.replace(re, expandIndexToken(replacement, safeIndex));
+  } else {
+    out = safeStem + suffix;
+  }
+  // Never let a replacement escape the target directory.
+  out.remove(QLatin1Char('/'));
+  out.remove(QLatin1Char('\\'));
+  out = out.trimmed();
+  return out.isEmpty() ? (safeStem + suffix) : out;
+}
+
+QString Sysfetch::previewIndexedStem(const QString &stem, int index) const { return formatIndexedStem(stem, index); }
+
 QString Sysfetch::formatOutputStem(const QString &baseName, const QString &pattern, const QString &replacement) const {
   if (baseName.isEmpty())
     return QStringLiteral("output");
@@ -593,22 +676,31 @@ bool Sysfetch::deleteFile(const QString &path) const {
     const QString pattern = QStringLiteral("%1_p*.%2").arg(base, ext);
     const QStringList matches = info.dir().entryList(QStringList() << pattern, QDir::Files);
     static const QRegularExpression pageSuffixRe(QStringLiteral("_p\\d+$"));
-    bool anyMatched = false;
-    bool allOk = true;
+    QStringList targets;
     for (const QString &name : matches) {
       const QFileInfo mi(info.dir().filePath(name));
       const QString stem = mi.completeBaseName();
       if (!stem.startsWith(base) || !pageSuffixRe.match(stem.mid(base.size())).hasMatch()) {
         continue;
       }
-      anyMatched = true;
-      const QString fp = mi.absoluteFilePath();
+      targets << mi.absoluteFilePath();
+    }
+    // New shared sequence naming (<indexed stem>.<ext>, e.g. name_1.png, name_2.png).
+    for (int n = 1; n <= 999; ++n) {
+      const QString indexed = info.dir().filePath(QStringLiteral("%1.%2").arg(formatIndexedStem(base, n), ext));
+      if (!QFileInfo::exists(indexed) || targets.contains(indexed))
+        continue;
+      targets << indexed;
+    }
+    if (targets.isEmpty())
+      return true;
+    bool allOk = true;
+    for (const QString &fp : targets) {
       if (!QFile::moveToTrash(fp) && !QFile::remove(fp)) {
         allOk = false;
       }
     }
-    if (anyMatched)
-      return allOk;
+    return allOk;
   }
   return true;
 }
@@ -623,9 +715,14 @@ QString Sysfetch::resolveOutputPath(const QString &path) const {
   const QFileInfo info(path);
   const QString ext = info.suffix();
   if (!ext.isEmpty()) {
-    const QString page01 = info.dir().filePath(QStringLiteral("%1_p01.%2").arg(info.completeBaseName(), ext));
+    const QString base = info.completeBaseName();
+    QString page01 = info.dir().filePath(QStringLiteral("%1_p01.%2").arg(base, ext));
     if (QFileInfo::exists(page01))
       return page01;
+    // Shared sequence naming for multi-page exports.
+    QString indexed01 = info.dir().filePath(QStringLiteral("%1.%2").arg(formatIndexedStem(base, 1), ext));
+    if (QFileInfo::exists(indexed01))
+      return indexed01;
   }
   return QString();
 }

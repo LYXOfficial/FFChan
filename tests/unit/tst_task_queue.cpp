@@ -163,6 +163,11 @@ private slots:
   void taskLogTail_isBounded();
   void history_corruptFileBackedUp();
   void history_persistsCpuPriority();
+  void resolveAllConflicts_replaceAll();
+  void resolveAllConflicts_renameAllUnique();
+  void resolveAllConflicts_skipAll();
+  void resolveAllConflicts_invalidActionIsNoop();
+  void taskErrorMessage_isUntruncated();
 
 private:
   std::unique_ptr<QTemporaryDir> m_settingsDir;
@@ -579,6 +584,185 @@ void TestTaskQueue::history_persistsCpuPriority() {
   const QJsonArray tasks = doc.object().value(QStringLiteral("tasks")).toArray();
   QCOMPARE(tasks.size(), 1);
   QCOMPARE(tasks.at(0).toObject().value(QStringLiteral("cpuPriority")).toString(), QStringLiteral("low"));
+}
+
+void TestTaskQueue::resolveAllConflicts_replaceAll() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(2);
+  m_queue->setOverwriteWarnEnabled(true);
+
+  QVector<QString> outputs;
+  for (int i = 0; i < 3; ++i) {
+    const QString output = outDir.filePath(QStringLiteral("batch-replace-%1.mp4").arg(i));
+    QFile f(output);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("sentinel");
+    f.close();
+    outputs << output;
+    const int id = m_queue->enqueueFFmpegTask(QStringLiteral("replace %1").arg(i),
+                                              FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output,
+                                              fastVideoArgs(output), 1.0);
+    QVERIFY(id > 0);
+  }
+
+  QCOMPARE(m_queue->conflictCount(), 3);
+  QSignalSpy resolvedSpy(m_queue.get(), &TaskQueueManager::conflictsResolved);
+  m_queue->resolveAllConflicts(QStringLiteral("replace"));
+  QCOMPARE(resolvedSpy.count(), 1);
+  QCOMPARE(resolvedSpy.first().at(0).toInt(), 3);
+  QCOMPARE(m_queue->conflictCount(), 0);
+
+  QTRY_VERIFY_WITH_TIMEOUT(countStatus(m_queue->tasks(), QStringLiteral("completed")) == 3, 60000);
+  for (const QString &output : outputs) {
+    QVERIFY2(QFileInfo(output).size() > 1000, qPrintable(output + " was not replaced"));
+  }
+  m_queue->setOverwriteWarnEnabled(false);
+  m_queue->clearFinished();
+}
+
+void TestTaskQueue::resolveAllConflicts_renameAllUnique() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(2);
+  m_queue->setOverwriteWarnEnabled(true);
+
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  QStringList originalPaths;
+  for (int i = 0; i < 3; ++i) {
+    const QString output = outDir.filePath(QStringLiteral("batch-rename-%1.mp4").arg(i));
+    QFile f(output);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("sentinel");
+    f.close();
+    originalPaths << output;
+    QVERIFY(m_queue->enqueueFFmpegTask(QStringLiteral("rename %1").arg(i), fixture, output, fastVideoArgs(output),
+                                       1.0) > 0);
+  }
+  QCOMPARE(m_queue->conflictCount(), 3);
+  m_queue->resolveAllConflicts(QStringLiteral("rename"));
+  QCOMPARE(m_queue->conflictCount(), 0);
+
+  // Every conflicted task must own a distinct, non-conflicting output path.
+  QSet<QString> chosen;
+  for (const QVariant &entry : m_queue->tasks()) {
+    const QVariantMap task = entry.toMap();
+    const QString path = task.value(QStringLiteral("outputPath")).toString();
+    if (task.value(QStringLiteral("status")).toString() == QStringLiteral("queued") ||
+        task.value(QStringLiteral("status")).toString() == QStringLiteral("running") ||
+        task.value(QStringLiteral("status")).toString() == QStringLiteral("completed")) {
+      QVERIFY2(!originalPaths.contains(path), qPrintable("rename kept a conflicting path: " + path));
+      QVERIFY2(!chosen.contains(path), qPrintable("duplicate renamed path: " + path));
+      chosen.insert(path);
+    }
+  }
+  QTRY_VERIFY_WITH_TIMEOUT(countStatus(m_queue->tasks(), QStringLiteral("completed")) == 3, 60000);
+  m_queue->setOverwriteWarnEnabled(false);
+  m_queue->clearFinished();
+
+  // Queue-duplicate conflicts (target does not exist yet) also resolve uniquely.
+  m_queue->setMaxConcurrency(1);
+  const QString shared = outDir.filePath(QStringLiteral("shared-name.mp4"));
+  const int first =
+      m_queue->enqueueFFmpegTask(QStringLiteral("first"), fixture, shared, slowVideoArgs(shared, 6.0), 6.0);
+  const int second = m_queue->enqueueFFmpegTask(QStringLiteral("second"), fixture, shared, fastVideoArgs(shared), 1.0);
+  QVERIFY(first > 0 && second > 0);
+  QCOMPARE(m_queue->conflictCount(), 1);
+  m_queue->resolveAllConflicts(QStringLiteral("rename"));
+  QCOMPARE(m_queue->conflictCount(), 0);
+  const QString renamed = taskById(m_queue->tasks(), second).value(QStringLiteral("outputPath")).toString();
+  QVERIFY2(renamed != shared, "queue-duplicate conflict was not renamed");
+  m_queue->cancelTask(first);
+  m_queue->cancelTask(second);
+  QTRY_VERIFY_WITH_TIMEOUT(m_queue->runningCount() == 0, 30000);
+  m_queue->clearFinished();
+}
+
+void TestTaskQueue::resolveAllConflicts_skipAll() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(2);
+  m_queue->setOverwriteWarnEnabled(true);
+
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  QVector<int> ids;
+  for (int i = 0; i < 2; ++i) {
+    const QString output = outDir.filePath(QStringLiteral("batch-skip-%1.mp4").arg(i));
+    QFile f(output);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("sentinel");
+    f.close();
+    ids << m_queue->enqueueFFmpegTask(QStringLiteral("skip %1").arg(i), fixture, output, fastVideoArgs(output), 1.0);
+  }
+  QCOMPARE(m_queue->conflictCount(), 2);
+  m_queue->resolveAllConflicts(QStringLiteral("skip"));
+  QCOMPARE(m_queue->conflictCount(), 0);
+  for (int id : ids) {
+    const QVariantMap task = taskById(m_queue->tasks(), id);
+    QCOMPARE(task.value(QStringLiteral("status")).toString(), QStringLiteral("cancelled"));
+    QCOMPARE(task.value(QStringLiteral("message")).toString(), QStringLiteral("已跳过"));
+  }
+  QCOMPARE(m_queue->runningCount(), 0);
+  m_queue->setOverwriteWarnEnabled(false);
+  m_queue->clearFinished();
+}
+
+void TestTaskQueue::resolveAllConflicts_invalidActionIsNoop() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setOverwriteWarnEnabled(true);
+
+  const QString output = outDir.filePath(QStringLiteral("noop-conflict.mp4"));
+  QFile f(output);
+  QVERIFY(f.open(QIODevice::WriteOnly));
+  f.write("sentinel");
+  f.close();
+  const int id =
+      m_queue->enqueueFFmpegTask(QStringLiteral("noop"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+                                 output, fastVideoArgs(output), 1.0);
+  QVERIFY(id > 0);
+  QCOMPARE(m_queue->conflictCount(), 1);
+  m_queue->resolveAllConflicts(QStringLiteral("bogus"));
+  QCOMPARE(m_queue->conflictCount(), 1);
+  QCOMPARE(taskById(m_queue->tasks(), id).value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
+  m_queue->resolveConflict(id, QStringLiteral("skip"));
+  m_queue->setOverwriteWarnEnabled(false);
+  m_queue->clearFinished();
+}
+
+void TestTaskQueue::taskErrorMessage_isUntruncated() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(2);
+  m_queue->setOverwriteWarnEnabled(false);
+
+  const QString output = outDir.filePath(QStringLiteral("full-error.mp4"));
+  const int id = m_queue->enqueueFFmpegTask(QStringLiteral("full error"),
+                                            FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output,
+                                            failingVideoArgs(output), 1.0);
+  QVERIFY(id > 0);
+  QVERIFY(waitForStatus(*m_queue, id, QStringLiteral("failed")));
+
+  const QString message = m_queue->taskErrorMessage(id);
+  QCOMPARE(message, taskById(m_queue->tasks(), id).value(QStringLiteral("message")).toString());
+  QVERIFY2(message.contains(QStringLiteral("退出码")), qPrintable(message));
+  QVERIFY2(message.contains(QStringLiteral("definitely_not_a_real_filter")), qPrintable(message));
+  QVERIFY2(message.length() > 120, "failure reason was truncated in C++");
+
+  // Document service failure text must also be preserved verbatim.
+  const int docId = m_queue->enqueueDocumentTask(QStringLiteral("missing document"),
+                                                 outDir.filePath(QStringLiteral("does-not-exist.docx")),
+                                                 outDir.filePath(QStringLiteral("doc-out.pdf")));
+  QVERIFY(docId > 0);
+  QVERIFY(waitForStatus(*m_queue, docId, QStringLiteral("failed")));
+  QVERIFY2(m_queue->taskErrorMessage(docId).contains(QStringLiteral("输入文档不存在")),
+           qPrintable(m_queue->taskErrorMessage(docId)));
+  m_queue->clearFinished();
 }
 
 QTEST_MAIN(TestTaskQueue)

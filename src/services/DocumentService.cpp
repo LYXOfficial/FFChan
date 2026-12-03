@@ -144,6 +144,46 @@ bool isExecutableFile(const QString &path) {
 #endif
 }
 
+// Expands {n} / {n:0Nd} tokens in a page-index replacement template (same syntax as
+// Sysfetch::formatIndexedStem) with the given 1-based page index.
+QString expandPageIndexToken(const QString &replacement, int index) {
+  static const QRegularExpression tokenRe(QStringLiteral("\\{n(?::0([0-9]+)d)?\\}"));
+  QString out;
+  int last = 0;
+  QRegularExpressionMatchIterator it = tokenRe.globalMatch(replacement);
+  while (it.hasNext()) {
+    const QRegularExpressionMatch m = it.next();
+    out += replacement.mid(last, m.capturedStart() - last);
+    if (m.captured(1).isEmpty()) {
+      out += QString::number(index);
+    } else {
+      const int width = qBound(1, m.captured(1).toInt(), 12);
+      out += QString::number(index).rightJustified(width, QLatin1Char('0'));
+    }
+    last = m.capturedEnd();
+  }
+  out += replacement.mid(last);
+  return out;
+}
+
+// Builds the per-page stem from the user's indexed-naming rule. Returns an empty string when the
+// rule is empty/invalid (or collapses to nothing), so the caller keeps the legacy "<base>_pNN"
+// naming. Path separators are stripped so a replacement can never escape the target directory.
+QString indexedPageStem(const QString &baseStem, int index, const QString &pattern, const QString &replacement) {
+  if (pattern.isEmpty() || replacement.isEmpty())
+    return QString();
+  const QRegularExpression re(pattern);
+  if (!re.isValid())
+    return QString();
+  const int safeIndex = index > 0 ? index : 1;
+  QString out = baseStem;
+  out.replace(re, expandPageIndexToken(replacement, safeIndex));
+  out.remove(QLatin1Char('/'));
+  out.remove(QLatin1Char('\\'));
+  out = out.trimmed();
+  return out;
+}
+
 QString stagingPathForOutput(const QString &finalPath) {
   static std::atomic<quint64> sequence{0};
   const QFileInfo fi(finalPath);
@@ -3605,7 +3645,8 @@ QString DocumentService::suggestOutputPath(const QString &inputPath, const QStri
 
 bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString &outPath, const QString &imgFormat,
                                            int dpi, bool stitchLongImage, QString &errorOut, int stitchCols,
-                                           int stitchRows) const {
+                                           int stitchRows, const QString &pageIndexRegex,
+                                           const QString &pageIndexReplace) const {
   const int safeDpi = qBound(72, dpi, 1200);
   QString pdftoppmPath;
   {
@@ -3679,6 +3720,22 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
     return false;
   }
 
+  const QFileInfo outInfo(outPath);
+  const QDir dir = outInfo.dir();
+  const QString base = outInfo.completeBaseName();
+  const QString ext = imgFormat.toLower();
+  // 1-based indexed page/sheet naming shared by both multi-file branches. Defaults to the legacy
+  // zero-padded "<base>_pNN" when no (or an invalid) user rule was supplied.
+  auto pageStem = [&](int pageIndex) -> QString {
+    QString custom = indexedPageStem(base, pageIndex, pageIndexRegex, pageIndexReplace);
+    if (!custom.isEmpty())
+      return custom;
+    return QStringLiteral("%1_p%2").arg(base).arg(pageIndex, 2, 10, QLatin1Char('0'));
+  };
+  auto pageOutputPath = [&](int pageIndex) -> QString {
+    return dir.filePath(pageStem(pageIndex) + QLatin1Char('.') + ext);
+  };
+
   if (stitchLongImage || pages.size() == 1) {
     const int cols = qBound(1, stitchCols, 10);
     const int rows = qBound(0, stitchRows, 50);
@@ -3696,10 +3753,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
       return true;
     }
     // Fixed C x R grid across multiple sheets -> <base>_p01.<ext>, <base>_p02.<ext> ...
-    QFileInfo outInfo(outPath);
-    const QDir dir = outInfo.dir();
-    const QString base = outInfo.completeBaseName();
-    const QString ext = imgFormat.toLower();
+    // (or the user's indexed rule, applied to the 1-based sheet index).
     bool firstSaved = false;
     int sheetIdx = 0;
     for (int start = 0; start < pages.size(); start += perSheet) {
@@ -3709,8 +3763,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
         errorOut = QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限");
         return false;
       }
-      const QString sheetPath =
-          dir.filePath(QStringLiteral("%1_p%2.%3").arg(base).arg(++sheetIdx, 2, 10, QLatin1Char('0')).arg(ext));
+      const QString sheetPath = pageOutputPath(++sheetIdx);
       if (saveImageWithFormat(sheetImg, sheetPath, ext)) {
         firstSaved = true;
       }
@@ -3722,15 +3775,11 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
     return true;
   }
 
-  // Multi-page export: save each page as <base>_page01.<ext>, <base>_page02.<ext> ...
-  QFileInfo outInfo(outPath);
-  const QDir dir = outInfo.dir();
-  const QString base = outInfo.completeBaseName();
-  const QString ext = imgFormat.toLower();
+  // Multi-page export: save each page as <base>_p01.<ext>, <base>_p02.<ext> ... (default), or
+  // with the user's indexed rule (pageIndexRegex/pageIndexReplace).
   bool firstSaved = false;
   for (int i = 0; i < pages.size(); ++i) {
-    const QString pagePath =
-        dir.filePath(QStringLiteral("%1_p%2.%3").arg(base).arg(i + 1, 2, 10, QLatin1Char('0')).arg(ext));
+    const QString pagePath = pageOutputPath(i + 1);
     if (saveImageWithFormat(pages[i], pagePath, ext)) {
       firstSaved = true;
     }
@@ -4969,9 +5018,14 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     const bool stitch = opts.value("stitchLongImage", true).toBool();
     const int stitchCols = opts.value("stitchCols", 1).toInt();
     const int stitchRows = opts.value("stitchRows", 0).toInt();
+    // Optional indexed page naming shared with batch/code-shot: "output/index-regex" +
+    // "output/index-replace" semantics. Empty options keep the legacy "<base>_pNN" names.
+    const QString pageIndexRegex = opts.value(QStringLiteral("pageIndexRegex")).toString();
+    const QString pageIndexReplace = opts.value(QStringLiteral("pageIndexReplace")).toString();
 
     if (inExt == "pdf") {
-      if (tryRenderPdfToImages(inputPath, outputPath, outExt, dpi, stitch, err, stitchCols, stitchRows)) {
+      if (tryRenderPdfToImages(inputPath, outputPath, outExt, dpi, stitch, err, stitchCols, stitchRows, pageIndexRegex,
+                               pageIndexReplace)) {
         res["ok"] = true;
         res["engine"] = QStringLiteral("PDF Render");
         res["message"] =
@@ -4993,7 +5047,8 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
       if (!pdfLog.isEmpty())
         res["log"] = pdfLog;
       if (pdfRes.value("ok").toBool()) {
-        if (tryRenderPdfToImages(pdfPath, outputPath, outExt, dpi, stitch, err, stitchCols, stitchRows)) {
+        if (tryRenderPdfToImages(pdfPath, outputPath, outExt, dpi, stitch, err, stitchCols, stitchRows, pageIndexRegex,
+                                 pageIndexReplace)) {
           const QString eng = pdfRes.value("engine").toString() + QStringLiteral(" + Render");
           res["ok"] = true;
           res["engine"] = eng;

@@ -129,6 +129,9 @@ private slots:
   void convertPage_singleSpaceShortcut();
   void convertPage_trimValidationClampsRanges();
   void convertPage_batchRemovePreservesParams();
+  void convertPage_subtitleTrackEditor();
+  void convertPage_subtitleBatchPayload();
+  void convertPage_codecConstraintsAndCombination();
   void wizard_fiveStepFlow();
   void cleanupTestCase();
 
@@ -1514,6 +1517,17 @@ void TestQmlSmoke::routeDroppedCodeFile_opensCodeShotPage() {
   QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_codeShotPage, "openedFileName").toString(), QStringLiteral("notes.md"),
                             5000);
 
+  // On the documents page the same dual-purpose file must stay a document.
+  const QString mdDocPath = writeFile(QStringLiteral("notes-doc.md"), "# Doc\n\nbody\n");
+  QVERIFY(!mdDocPath.isEmpty());
+  m_codeShotPage->setProperty("openedFileName", QString());
+  m_documentsPage->setProperty("inputPath", QString());
+  QVERIFY(m_window->setProperty("currentTab", 4));
+  QVERIFY2(invokeQmlFunction(m_window, "routeDroppedFile", mdDocPath),
+           "routeDroppedFile failed for .md on the documents page");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_window, "currentTab").toInt(), 4, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_documentsPage, "inputPath").toString(), mdDocPath, 5000);
+
   // A document-only file still routes to the documents page.
   const QString csvPath = writeFile(QStringLiteral("table.csv"), "a,b\n1,2\n");
   QVERIFY(!csvPath.isEmpty());
@@ -1549,6 +1563,43 @@ void TestQmlSmoke::themeAndLanguage_switchWithoutQmlErrors() {
     m_settingsBridge.set(QStringLiteral("language"), locale);
     QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_translator, "locale").toString(), locale, 3000);
     QTest::qWait(350);
+    // Option labels captured at creation time must follow the language switch.
+    QObject *subtitleMode =
+        m_convertPage ? m_convertPage->findChild<QObject *>(QStringLiteral("subtitleModeBox")) : nullptr;
+    QVERIFY2(subtitleMode, "subtitleModeBox objectName not found");
+    QStringList modeLabels;
+    for (const QVariant &entry : subtitleMode->property("model").toList())
+      modeLabels << entry.toMap().value(QStringLiteral("label")).toString();
+    // Codec option labels are C++ data rebuilt on locale changes; the "stream
+    // copy" entry is the one with translated words.
+    QString copyLabel;
+    for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
+      if (!QString::fromLatin1(candidate->metaObject()->className())
+               .contains(QStringLiteral("AppComboBox"), Qt::CaseInsensitive))
+        continue;
+      for (const QVariant &entry : candidate->property("model").toList()) {
+        const QVariantMap option = entry.toMap();
+        if (option.value(QStringLiteral("id")).toString() == QStringLiteral("copy")) {
+          copyLabel = option.value(QStringLiteral("label")).toString();
+          break;
+        }
+      }
+      if (!copyLabel.isEmpty())
+        break;
+    }
+    QVERIFY2(copyLabel.startsWith(m_translator.tr(QStringLiteral("convert.codec.copy"))),
+             qPrintable(QStringLiteral("codec copy label did not follow locale %1: %2").arg(locale, copyLabel)));
+
+    const QString expectedBurn = locale == QStringLiteral("en") ? QStringLiteral("Burn-in") : QStringLiteral("烧录");
+    bool burnLabelFound = false;
+    for (const QString &label : modeLabels) {
+      if (label.contains(expectedBurn)) {
+        burnLabelFound = true;
+        break;
+      }
+    }
+    QVERIFY2(burnLabelFound, qPrintable(QStringLiteral("subtitle mode labels did not refresh for %1: %2")
+                                            .arg(locale, modeLabels.join(QStringLiteral(", ")))));
     QVERIFY2(checkpoint(QStringLiteral("locale %1").arg(locale)),
              qPrintable(QStringLiteral("QML defects after switching language to %1").arg(locale)));
   }
@@ -2017,9 +2068,15 @@ void TestQmlSmoke::convertPage_trimValidationClampsRanges() {
   // start >= end must be rejected before enqueueing.
   m_convertPage->setProperty("startSec", 2.0);
   m_convertPage->setProperty("endSec", 1.0);
+  QVariant trimError;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "trimValidationError", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, trimError)));
+  QCOMPARE(trimError.toString(), m_translator.tr(QStringLiteral("convert.errTrimOrder")));
   QVERIFY2(invokeQmlFunction(m_convertPage, "enqueueCurrentTask"), "ConvertPage.enqueueCurrentTask is not invokable");
-  QCOMPARE(readProperty(m_convertPage, "validationError").toString(),
-           m_translator.tr(QStringLiteral("convert.errTrimOrder")));
+  // Other pre-enqueue validators (e.g. encoder/container combination checks) may
+  // take priority, but the task must never be queued with an invalid range.
+  QVERIFY2(!readProperty(m_convertPage, "validationError").toString().isEmpty(),
+           "invalid trim range must surface a visible validation error");
   QCOMPARE(readProperty(&m_taskQueue, "activeCount").toInt(), 0);
 
   m_convertPage->setProperty("startSec", 0.0);
@@ -2068,6 +2125,290 @@ void TestQmlSmoke::convertPage_batchRemovePreservesParams() {
   QCOMPARE(readProperty(m_convertPage, "inputPath").toString(), QString());
 }
 
+// Round-5 subtitle UI: external track editor, burn-in style wiring, cue cache
+// and the live AppSpinBox/FontPicker components.
+void TestQmlSmoke::convertPage_subtitleTrackEditor() {
+  QVERIFY(m_convertPage);
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(400);
+  QVERIFY(m_convertPage->setProperty("studioMode", 0));
+  QVERIFY(m_convertPage->setProperty("inspectorTab", 0));
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 0);
+  QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 0);
+
+  const QString srtPath = m_workDir.filePath(QStringLiteral("subtitle_ui.srt"));
+  QFile srt(srtPath);
+  QVERIFY(srt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  srt.write("1\n00:00:00,000 --> 00:00:01,500\nHello subtitle\n\n"
+            "2\n00:00:01,500 --> 00:00:03,000\nSecond line\n\n");
+  srt.close();
+
+  QVariantMap track;
+  track[QStringLiteral("source")] = QStringLiteral("external");
+  track[QStringLiteral("path")] = srtPath;
+  track[QStringLiteral("language")] = QStringLiteral("chi");
+  track[QStringLiteral("title")] = QStringLiteral("Main");
+  track[QStringLiteral("mode")] = QStringLiteral("soft");
+  QVERIFY2(invokeQmlFunction(m_convertPage, "addSubtitleTrack", track),
+           "ConvertPage.addSubtitleTrack is not invokable");
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 1);
+  QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 1);
+  QTest::qWait(250);
+
+  QVERIFY2(invokeQmlFunction(m_convertPage, "setSubtitlePanelMode", 2),
+           "ConvertPage.setSubtitlePanelMode is not invokable");
+  QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 2);
+  QCOMPARE(readProperty(m_convertPage, "subtitleBurnMode").toBool(), true);
+  QCOMPARE(readProperty(m_convertPage, "subtitleMainTrackIndex").toInt(), 0);
+
+  const auto payload = [this]() {
+    QVariant payloadVariant;
+    const bool ok = QMetaObject::invokeMethod(m_convertPage, "subtitleTracksPayload", Qt::DirectConnection,
+                                              Q_RETURN_ARG(QVariant, payloadVariant), Q_ARG(QVariant, QVariant(false)));
+    return ok ? payloadVariant.toList() : QVariantList();
+  };
+  QVariantList tracks = payload();
+  QCOMPARE(tracks.size(), 1);
+  const QVariantMap entry = tracks.value(0).toMap();
+  QCOMPARE(entry.value(QStringLiteral("source")).toString(), QStringLiteral("external"));
+  QCOMPARE(entry.value(QStringLiteral("path")).toString(), srtPath);
+  QCOMPARE(entry.value(QStringLiteral("mode")).toString(), QStringLiteral("burnMain"));
+  const QVariantMap style = entry.value(QStringLiteral("style")).toMap();
+  QVERIFY(style.contains(QStringLiteral("font")));
+  QVERIFY(style.contains(QStringLiteral("outlineColor")));
+  QCOMPARE(style.value(QStringLiteral("fontSize")).toInt(), 24);
+
+  // setSubtitleTrackStyle(index, key, value) is invoked with three QVariant args.
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleTrackStyle", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QStringLiteral("fontSize"))),
+                                    Q_ARG(QVariant, QVariant(36))));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleTrackStyle", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QStringLiteral("color"))),
+                                    Q_ARG(QVariant, QVariant(QStringLiteral("#FF0000")))));
+  QVERIFY(QMetaObject::invokeMethod(
+      m_convertPage, "setSubtitleTrackStyle", Qt::DirectConnection, Q_ARG(QVariant, QVariant(0)),
+      Q_ARG(QVariant, QVariant(QStringLiteral("outlineWidth"))), Q_ARG(QVariant, QVariant(4))));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleTrackStyle", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QStringLiteral("marginV"))),
+                                    Q_ARG(QVariant, QVariant(48))));
+  QVERIFY(QMetaObject::invokeMethod(
+      m_convertPage, "setSubtitleTrackStyle", Qt::DirectConnection, Q_ARG(QVariant, QVariant(0)),
+      Q_ARG(QVariant, QVariant(QStringLiteral("alignment"))), Q_ARG(QVariant, QVariant(8))));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleTrackField", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QStringLiteral("language"))),
+                                    Q_ARG(QVariant, QVariant(QStringLiteral("eng")))));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleTrackField", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QStringLiteral("default"))),
+                                    Q_ARG(QVariant, QVariant(true))));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleTrackField", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QStringLiteral("forced"))),
+                                    Q_ARG(QVariant, QVariant(true))));
+
+  tracks = payload();
+  QCOMPARE(tracks.size(), 1);
+  const QVariantMap edited = tracks.value(0).toMap();
+  QCOMPARE(edited.value(QStringLiteral("language")).toString(), QStringLiteral("eng"));
+  QCOMPARE(edited.value(QStringLiteral("default")).toBool(), true);
+  QCOMPARE(edited.value(QStringLiteral("forced")).toBool(), true);
+  const QVariantMap editedStyle = edited.value(QStringLiteral("style")).toMap();
+  QCOMPARE(editedStyle.value(QStringLiteral("fontSize")).toInt(), 36);
+  QCOMPARE(editedStyle.value(QStringLiteral("color")).toString(), QStringLiteral("#FF0000"));
+  QCOMPARE(editedStyle.value(QStringLiteral("outlineWidth")).toInt(), 4);
+  QCOMPARE(editedStyle.value(QStringLiteral("marginV")).toInt(), 48);
+  QCOMPARE(editedStyle.value(QStringLiteral("alignment")).toInt(), 8);
+  QCOMPARE(readProperty(m_convertPage, "subtitlePreviewStyle").toMap().value(QStringLiteral("fontSize")).toInt(), 36);
+
+  // Cue cache: the SRT is parsed once per track, then reused by the preview.
+  QVERIFY2(invokeQmlFunction(m_convertPage, "refreshSubtitlePreviewState"),
+           "ConvertPage.refreshSubtitlePreviewState is not invokable");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "subtitleCues").toList().size(), 2, 5000);
+  QCOMPARE(readProperty(m_convertPage, "subtitleCueCache").toMap().size(), 1);
+  QVariant cue;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "subtitleCueAt", Qt::DirectConnection, Q_RETURN_ARG(QVariant, cue),
+                                    Q_ARG(QVariant, QVariant(700))));
+  QVERIFY2(cue.toString().contains(QStringLiteral("Hello subtitle")),
+           qPrintable(QStringLiteral("unexpected cue text: %1").arg(cue.toString())));
+
+  QObject *subtitleMode = m_convertPage->findChild<QObject *>(QStringLiteral("subtitleModeBox"));
+  QVERIFY2(subtitleMode, "subtitleModeBox objectName not found");
+
+  // AppSpinBox: user-style setValue() clamps to the configured range.
+  QObject *threadSpin = m_convertPage->findChild<QObject *>(QStringLiteral("threadLimitSpin"));
+  QVERIFY2(threadSpin, "threadLimitSpin objectName not found");
+  const int spinMax = threadSpin->property("to").toInt();
+  QVERIFY(spinMax >= 1);
+  QVERIFY(QMetaObject::invokeMethod(threadSpin, "setValue", Qt::DirectConnection, Q_ARG(QVariant, QVariant(9999))));
+  QCOMPARE(threadSpin->property("value").toInt(), spinMax);
+
+  // FontPicker component exists and exposes the font list / recent list.
+  QObject *fontPicker = nullptr;
+  for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
+    if (QString::fromLatin1(candidate->metaObject()->className())
+            .contains(QStringLiteral("FontPicker"), Qt::CaseInsensitive)) {
+      fontPicker = candidate;
+      break;
+    }
+  }
+  QVERIFY2(fontPicker, "FontPicker component not instantiated in ConvertPage");
+  QVERIFY(fontPicker->property("recentFonts").isValid());
+
+  // Expand the burn-in style editor of the first track for the screenshot.
+  // Repeater delegates are not QObject children of the page root, so address the
+  // row through the Repeater itself.
+  QObject *trackRepeater = m_convertPage->findChild<QObject *>(QStringLiteral("subtitleTrackRepeater"));
+  QVERIFY2(trackRepeater, "subtitle track repeater not found");
+  QQuickItem *trackDelegate = nullptr;
+  QVERIFY(QMetaObject::invokeMethod(trackRepeater, "itemAt", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QQuickItem *, trackDelegate), Q_ARG(int, 0)));
+  QVERIFY2(trackDelegate, "subtitle track delegate not found");
+  QVERIFY(trackDelegate->setProperty("styleExpanded", true));
+  QTest::qWait(200);
+  QVERIFY(m_convertPage->setProperty("subtitlePreviewText", QStringLiteral("Preview cue · 预览字幕")));
+  QTest::qWait(150);
+  QVERIFY2(!grabScreenshot(QStringLiteral("smoke-10-subtitle-track-editor")).isEmpty(),
+           "subtitle editor screenshot could not be captured");
+  QVERIFY(m_convertPage->setProperty("subtitlePreviewText", QString()));
+
+  // FontPicker: choosing a family remembers it through the settings bridge.
+  QVERIFY(QMetaObject::invokeMethod(fontPicker, "openWithFont", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(QStringLiteral("DejaVu Sans")))));
+  QTest::qWait(150);
+  QVERIFY2(!grabScreenshot(QStringLiteral("smoke-10b-subtitle-font-picker")).isEmpty(),
+           "font picker screenshot could not be captured");
+  QVERIFY(QMetaObject::invokeMethod(fontPicker, "choose", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(QStringLiteral("DejaVu Sans")))));
+  QStringList recents;
+  for (const QVariant &value : fontPicker->property("recentFonts").toList())
+    recents << value.toString();
+  QVERIFY2(
+      recents.contains(QStringLiteral("DejaVu Sans")),
+      qPrintable(
+          QStringLiteral("font/recent did not record the chosen family: %1").arg(recents.join(QStringLiteral(", ")))));
+  QVERIFY(m_settingsBridge.get(QStringLiteral("font/recent")).contains(QStringLiteral("DejaVu Sans")));
+
+  QVERIFY2(invokeQmlFunction(m_convertPage, "removeSubtitleTrack", 0), "removeSubtitleTrack not invokable");
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 0);
+  QVERIFY2(checkpoint(QStringLiteral("ConvertPage subtitle track editor")),
+           "QML warnings/errors after subtitle editor checks");
+}
+
+// Batch mode must carry external subtitle tracks (shared file) and drop embedded
+// tracks (per-entry streams) from the queued per-file command.
+void TestQmlSmoke::convertPage_subtitleBatchPayload() {
+  QVERIFY(m_convertPage);
+  const QString first = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const QString second = FFChanTest::fixturePath(QStringLiteral("sample_hevc.mkv"));
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(300);
+  QVERIFY(m_convertPage->setProperty("studioMode", 0));
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "loadInputFiles", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(QVariantList{first, second})),
+                                    Q_ARG(QVariant, QVariant(false))));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "batchEntries").toList().size() == 2, 15000);
+  QVERIFY(readProperty(m_convertPage, "batchMode").toBool());
+
+  const QString srtPath = m_workDir.filePath(QStringLiteral("subtitle_batch.srt"));
+  QFile srt(srtPath);
+  QVERIFY(srt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  srt.write("1\n00:00:00,000 --> 00:00:02,000\nBatch cue\n\n");
+  srt.close();
+
+  // Batch media outputs follow the shared <stem>_{n} numbering rule.
+  QVariant batchPath;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "computeBatchOutputPath", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, batchPath), Q_ARG(QVariant, QVariant(first)),
+                                    Q_ARG(QVariant, QVariant(1))));
+  QVERIFY2(batchPath.toString().endsWith(QStringLiteral("_1.mp4")),
+           qPrintable(QStringLiteral("batch output does not use the indexed stem: %1").arg(batchPath.toString())));
+
+  QVariantMap external;
+  external[QStringLiteral("source")] = QStringLiteral("external");
+  external[QStringLiteral("path")] = srtPath;
+  external[QStringLiteral("language")] = QStringLiteral("eng");
+  QVERIFY(invokeQmlFunction(m_convertPage, "addSubtitleTrack", external));
+  QVariantMap embedded;
+  embedded[QStringLiteral("source")] = QStringLiteral("embedded");
+  embedded[QStringLiteral("path")] = first;
+  embedded[QStringLiteral("streamIndex")] = 0;
+  embedded[QStringLiteral("language")] = QStringLiteral("chi");
+  QVERIFY(invokeQmlFunction(m_convertPage, "addSubtitleTrack", embedded));
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 2);
+
+  QVariant batchVariant;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "subtitleTracksPayloadForBatch", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, batchVariant)));
+  const QVariantList batchTracks = batchVariant.toList();
+  QCOMPARE(batchTracks.size(), 1);
+  QCOMPARE(batchTracks.value(0).toMap().value(QStringLiteral("source")).toString(), QStringLiteral("external"));
+  QCOMPARE(batchTracks.value(0).toMap().value(QStringLiteral("path")).toString(), srtPath);
+
+  QVariant allVariant;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "subtitleTracksPayload", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, allVariant), Q_ARG(QVariant, QVariant(false))));
+  QCOMPARE(allVariant.toList().size(), 2);
+
+  QVERIFY2(checkpoint(QStringLiteral("ConvertPage subtitle batch payload")),
+           "QML warnings/errors after subtitle batch checks");
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "clearLoadedFile", Qt::DirectConnection));
+}
+
+// Fixed-format codecs expose constraints that lock the resolution/fps controls,
+// and impossible combinations disable enqueue with a visible reason.
+void TestQmlSmoke::convertPage_codecConstraintsAndCombination() {
+  QVERIFY(m_convertPage);
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(300);
+  QVERIFY(m_convertPage->setProperty("studioMode", 0));
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectContainer", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(QStringLiteral("3gp"))), Q_ARG(QVariant, QVariant(true))));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "selectVideoCodecById", QStringLiteral("h263")),
+           "H.263 codec not available for 3gp");
+  const QVariantMap constraints = readProperty(m_convertPage, "codecConstraints").toMap();
+  QVERIFY2(!constraints.isEmpty(), "codecSpecConstraints returned an empty map for H.263");
+  QVERIFY(readProperty(m_convertPage, "codecConstraintHint").toString().length() > 0);
+  QVERIFY2(readProperty(m_convertPage, "codecResolutionLocked").toBool(), "H.263 must lock the resolution controls");
+  QVERIFY2(readProperty(m_convertPage, "codecFpsLocked").toBool(), "H.263 must lock the frame rate controls");
+
+  // AVI has no portable soft-subtitle codec → validateCombination must block it.
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectContainer", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(QStringLiteral("avi"))), Q_ARG(QVariant, QVariant(true))));
+  QString srtPath = m_workDir.filePath(QStringLiteral("subtitle_invalid.srt"));
+  QFile srt(srtPath);
+  QVERIFY(srt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  srt.write("1\n00:00:00,000 --> 00:00:02,000\nInvalid combo\n\n");
+  srt.close();
+  QVariantMap softTrack;
+  softTrack[QStringLiteral("source")] = QStringLiteral("external");
+  softTrack[QStringLiteral("path")] = srtPath;
+  softTrack[QStringLiteral("mode")] = QStringLiteral("soft");
+  QVERIFY(invokeQmlFunction(m_convertPage, "addSubtitleTrack", softTrack));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "combinationError").toString().length() > 0, 5000);
+  const QString reason = readProperty(m_convertPage, "combinationError").toString();
+  QVERIFY(!reason.isEmpty());
+
+  m_convertPage->setProperty("validationError", QString());
+  const int activeBefore = readProperty(&m_taskQueue, "activeCount").toInt();
+  QVERIFY(invokeQmlFunction(m_convertPage, "enqueueCurrentTask"));
+  QCOMPARE(readProperty(m_convertPage, "validationError").toString(), reason);
+  QCOMPARE(readProperty(&m_taskQueue, "activeCount").toInt(), activeBefore);
+
+  QVERIFY2(checkpoint(QStringLiteral("ConvertPage codec constraints")),
+           "QML warnings/errors after codec constraint checks");
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "clearLoadedFile", Qt::DirectConnection));
+}
+
 void TestQmlSmoke::wizard_fiveStepFlow() {
   QQmlApplicationEngine wizardEngine;
   registerContextProperties(wizardEngine);
@@ -2079,11 +2420,12 @@ void TestQmlSmoke::wizard_fiveStepFlow() {
   QVERIFY(QTest::qWaitForWindowExposed(wizardWindow));
   QTest::qWait(500);
 
-  QCOMPARE(wizard->property("lastStep").toInt(), 4);
+  const int wizardLastStep = wizard->property("lastStep").toInt();
+  QCOMPARE(wizardLastStep, 5); // welcome / theme / ffmpeg / document engines / hardware / finish
   QCOMPARE(wizard->property("step").toInt(), 0);
   QVERIFY2(checkpoint(QStringLiteral("Wizard initial load")), "QML warnings/errors while loading Wizard.qml");
 
-  for (int step = 0; step <= 4; ++step) {
+  for (int step = 0; step <= wizardLastStep; ++step) {
     QVERIFY2(wizard->setProperty("step", step), "cannot advance the wizard");
     QTest::qWait(320);
     QCOMPARE(wizard->property("step").toInt(), step);
@@ -2091,6 +2433,16 @@ void TestQmlSmoke::wizard_fiveStepFlow() {
     QVERIFY2(checkpoint(QStringLiteral("Wizard step %1").arg(step)),
              qPrintable(QStringLiteral("QML warnings/errors at wizard step %1").arg(step)));
   }
+
+  // Portable FFmpeg download dialog (opened from the FFmpeg step / Settings card).
+  QVERIFY2(invokeQmlFunction(wizard, "openDownloadDialog"), "Wizard.openDownloadDialog() is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(wizard, "downloadDialogVisible").toBool(), 3000);
+  QTest::qWait(300);
+  saveWindowScreenshot(wizardWindow, QStringLiteral("smoke-10-wizard-download-dialog"));
+  QVERIFY2(checkpoint(QStringLiteral("FFmpeg download dialog")),
+           "QML warnings/errors while opening the FFmpeg download dialog");
+  QVERIFY2(invokeQmlFunction(wizard, "closeDownloadDialog"), "Wizard.closeDownloadDialog() is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(!readProperty(wizard, "downloadDialogVisible").toBool(), 3000);
 
   // Finishing must create MainWindow and keep a strong reference (AGENTS.md:
   // the wizard must not let the created window be garbage collected).

@@ -86,6 +86,8 @@ RowLayout {
     }
 
     readonly property string missingEngineHint: {
+        const uiLocale = i18n.locale
+        void uiLocale
         // Bind to engine availability properties so QML re-evaluates after rescan/install
         void docService.hasLibreOffice
         void docService.hasPandoc
@@ -124,6 +126,9 @@ RowLayout {
     }
 
     readonly property var batchMeta: {
+        // Explicit locale dependency: option/tag labels must refresh on language switch.
+        const uiLocale = i18n.locale
+        void uiLocale
         const ext = currentTargetExt()
         let items = []
         let skipped = 0
@@ -398,8 +403,15 @@ RowLayout {
         return candidate
     }
 
-    function computeBatchOutputPath(srcPath) {
-        return sysfetch.suggestOutputPath(srcPath, currentTargetExt(), batchOutputDir)
+    function computeBatchOutputPath(srcPath, index) {
+        if (!srcPath || srcPath.length === 0) return ""
+        const dir = batchOutputDir.length > 0 ? batchOutputDir : sysfetch.dirPath(srcPath)
+        // Keep the single-file naming rule, then apply the shared sequence rule so
+        // batch outputs are numbered consistently with document/code-shot pages.
+        const base = sysfetch.formatOutputStem(sysfetch.baseName(srcPath))
+        const stem = sysfetch.formatIndexedStem(base, index > 0 ? index : 1)
+        const ext = currentTargetExt()
+        return sysfetch.joinPath(dir, ext.length > 0 ? (stem + "." + ext) : stem)
     }
 
     function stripPathExt(fullPath) {
@@ -1634,7 +1646,10 @@ RowLayout {
                             dpi: docsPage.renderDpi,
                             stitchLongImage: docsPage.stitchLongImage,
                             stitchCols: docsPage.stitchCols,
-                            stitchRows: docsPage.stitchRows
+                            stitchRows: docsPage.stitchRows,
+                            // Shared page/sequence naming rule for per-page image export.
+                            pageIndexRegex: settings.get("output/index-regex", "(.+)"),
+                            pageIndexReplace: settings.get("output/index-replace", "\\1_{n}")
                         }
                         if (docsPage.batchMode) {
                             const items = docsPage.batchMeta.items
@@ -1642,10 +1657,12 @@ RowLayout {
                             for (let k = 0; k < items.length; k++) {
                                 reserved[items[k].path.toLowerCase()] = true
                             }
+                            let sequence = 0
                             for (let i = 0; i < items.length; i++) {
                                 if (items[i].skipped) continue
                                 const src = items[i].path
-                                const dst = docsPage.reserveUniqueOutputPath(docsPage.computeBatchOutputPath(src), reserved)
+                                const dst = docsPage.reserveUniqueOutputPath(
+                                    docsPage.computeBatchOutputPath(src, ++sequence), reserved)
                                 taskQueue.enqueueDocumentTask(
                                     sysfetch.fileName(src) + " → " + ext,
                                     src,

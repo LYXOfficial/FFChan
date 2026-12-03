@@ -213,6 +213,7 @@ private slots:
   void outputEqualsInputRejected();
   void missingEngineFor_pdfFidelityHint();
   void pdfPreviewUsesSessionTempDir();
+  void pdfPageIndexNamingOptions();
 
 private:
   std::unique_ptr<QTemporaryDir> m_configDir;
@@ -1737,6 +1738,107 @@ void TestDocumentService::pdfPreviewUsesSessionTempDir() {
   const QStringList staleAfter =
       QDir(QDir::tempPath()).entryList(QStringList{QStringLiteral("ffchan_pdf_preview_*.png")}, QDir::Files);
   QCOMPARE(staleAfter.size(), staleBefore.size());
+}
+
+void TestDocumentService::pdfPageIndexNamingOptions() {
+  DocumentService svc;
+  if (!svc.hasPdfRender())
+    QSKIP("环境既无 Qt6::Pdf 也无 pdftoppm，多页图片命名不可测");
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  // Deterministic multi-page PDF produced by the native engine.
+  const QString txt = dir.filePath(QStringLiteral("names.txt"));
+  QByteArray lines;
+  for (int i = 0; i < 320; ++i)
+    lines += QStringLiteral("Line %1 page naming probe text\n").arg(i).toUtf8();
+  QVERIFY(writeFileBytes(txt, lines));
+  const QString pdf = dir.filePath(QStringLiteral("names.pdf"));
+  QVERIFY(svc.convertDocument(txt, pdf).value("ok").toBool());
+
+  int pageCount = 1;
+#ifdef FFCHAN_HAS_QT_PDF
+  QPdfDocument pdfDoc;
+  QVERIFY(pdfDoc.load(pdf) == QPdfDocument::Error::None);
+  pageCount = pdfDoc.pageCount();
+#endif
+  QVERIFY2(pageCount >= 2, "命名测试需要至少两页的 PDF");
+
+  auto render = [&](const QString &outName, const QVariantMap &naming) -> QVariantMap {
+    QVariantMap opts{{QStringLiteral("dpi"), 72}, {QStringLiteral("stitchLongImage"), false}};
+    for (auto it = naming.cbegin(); it != naming.cend(); ++it)
+      opts.insert(it.key(), it.value());
+    return svc.convertDocument(pdf, dir.filePath(outName), opts);
+  };
+  auto exists = [&](const QString &name) -> bool { return QFileInfo::exists(dir.filePath(name)); };
+
+  // (1) Default naming stays <base>_pNN (1-based, zero padded to 2 digits).
+  const QVariantMap defaultRes = render(QStringLiteral("default.png"), {});
+  QVERIFY2(defaultRes.value("ok").toBool(), qPrintable(defaultRes.value("message").toString()));
+  QVERIFY(exists(QStringLiteral("default_p01.png")));
+  QVERIFY(exists(QStringLiteral("default_p02.png")));
+  QVERIFY(!exists(QStringLiteral("default_1.png")));
+
+  // (2) Regex pair applied: (.+) -> \1_{n}.
+  const QVariantMap regexRes =
+      render(QStringLiteral("regex.png"), {{QStringLiteral("pageIndexRegex"), QStringLiteral("(.+)")},
+                                           {QStringLiteral("pageIndexReplace"), QStringLiteral("\\1_{n}")}});
+  QVERIFY2(regexRes.value("ok").toBool(), qPrintable(regexRes.value("message").toString()));
+  QVERIFY(exists(QStringLiteral("regex_1.png")));
+  QVERIFY(exists(QStringLiteral("regex_2.png")));
+  QVERIFY(!exists(QStringLiteral("regex_p01.png")));
+
+  // (3) Padded {n:02d} token.
+  const QVariantMap paddedRes =
+      render(QStringLiteral("pad.png"), {{QStringLiteral("pageIndexRegex"), QStringLiteral("(.+)")},
+                                         {QStringLiteral("pageIndexReplace"), QStringLiteral("\\1_{n:02d}")}});
+  QVERIFY2(paddedRes.value("ok").toBool(), qPrintable(paddedRes.value("message").toString()));
+  QVERIFY(exists(QStringLiteral("pad_01.png")));
+  QVERIFY(exists(QStringLiteral("pad_02.png")));
+  QVERIFY(!exists(QStringLiteral("pad_1.png")));
+
+  // (4) Invalid regex falls back to the legacy default naming.
+  const QVariantMap invalidRes =
+      render(QStringLiteral("bad.png"), {{QStringLiteral("pageIndexRegex"), QStringLiteral("([")},
+                                         {QStringLiteral("pageIndexReplace"), QStringLiteral("\\1_{n}")}});
+  QVERIFY2(invalidRes.value("ok").toBool(), qPrintable(invalidRes.value("message").toString()));
+  QVERIFY(exists(QStringLiteral("bad_p01.png")));
+  QVERIFY(exists(QStringLiteral("bad_p02.png")));
+  QVERIFY(!exists(QStringLiteral("bad_1.png")));
+
+  // (5) Path separators never leak out of the target directory.
+  const QVariantMap escapeRes =
+      render(QStringLiteral("safe.png"), {{QStringLiteral("pageIndexRegex"), QStringLiteral("(.+)")},
+                                          {QStringLiteral("pageIndexReplace"), QStringLiteral("../escape_{n}")}});
+  QVERIFY2(escapeRes.value("ok").toBool(), qPrintable(escapeRes.value("message").toString()));
+  QVERIFY2(exists(QStringLiteral("..escape_1.png")), "替换中的路径分隔符应被剥离");
+  QVERIFY2(!QFileInfo::exists(dir.filePath(QStringLiteral("../escape_1.png"))), "替换不能把文件写出目标目录");
+
+  // (6) Multi-sheet stitched export uses the same rule with the 1-based sheet index.
+  const QVariantMap sheetsRes =
+      svc.convertDocument(pdf, dir.filePath(QStringLiteral("sheets.png")),
+                          QVariantMap{{QStringLiteral("dpi"), 72},
+                                      {QStringLiteral("stitchLongImage"), true},
+                                      {QStringLiteral("stitchCols"), 1},
+                                      {QStringLiteral("stitchRows"), 1},
+                                      {QStringLiteral("pageIndexRegex"), QStringLiteral("(.+)")},
+                                      {QStringLiteral("pageIndexReplace"), QStringLiteral("\\1_{n}")}});
+  QVERIFY2(sheetsRes.value("ok").toBool(), qPrintable(sheetsRes.value("message").toString()));
+  QVERIFY(exists(QStringLiteral("sheets_1.png")));
+  QVERIFY(exists(QStringLiteral("sheets_2.png")));
+
+  // (7) Options are forwarded for non-PDF documents too (doc -> temp PDF -> per-page render).
+  // Use the multi-page txt so the per-page branch (not the single-output shortcut) runs.
+  const QVariantMap docRes =
+      svc.convertDocument(txt, dir.filePath(QStringLiteral("docpage.png")),
+                          QVariantMap{{QStringLiteral("dpi"), 72},
+                                      {QStringLiteral("stitchLongImage"), false},
+                                      {QStringLiteral("pageIndexRegex"), QStringLiteral("(.+)")},
+                                      {QStringLiteral("pageIndexReplace"), QStringLiteral("\\1_{n}")}});
+  QVERIFY2(docRes.value("ok").toBool(), qPrintable(docRes.value("message").toString()));
+  QVERIFY(exists(QStringLiteral("docpage_1.png")));
+  QVERIFY(exists(QStringLiteral("docpage_2.png")));
 }
 
 QTEST_MAIN(TestDocumentService)

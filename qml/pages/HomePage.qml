@@ -97,11 +97,6 @@ Item {
                             text: (i18n.locale, i18n.tr("home.configureNow"))
                             onClicked: homePage.openSettings()
                         }
-                        PillButton {
-                            iconName: "magic"
-                            text: (i18n.locale, i18n.tr("docs.installEngines"))
-                            onClicked: homeDocWizard.openWizard()
-                        }
                     }
                 }
             }
@@ -212,9 +207,5 @@ Item {
 
             Item { Layout.preferredHeight: 16 }
         }
-    }
-
-    DocEngineWizardDialog {
-        id: homeDocWizard
     }
 }

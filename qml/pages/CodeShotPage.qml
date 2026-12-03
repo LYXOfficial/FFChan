@@ -15,6 +15,12 @@ RowLayout {
     property int padding: 26
     property bool lineNumbers: true
     property bool highlight: true
+    // Pagination / horizontal-overflow options (mirrors CodeShotService).
+    property string pageMode: "off"
+    property int pageHeight: 5120
+    property int pageLines: 100
+    property string wrapMode: "wrap"
+    property int maxLineWidth: 1600
     property string highlightedHtml: ""
     property string widthText: ""
     property string heightText: ""
@@ -51,11 +57,15 @@ RowLayout {
 
     readonly property var languageModel: codeShot.languages()
     readonly property var themeModel: codeShot.themes()
-    readonly property var fontModel: codeShot.fontFamilies()
     readonly property var frameModel: [
         { id: "plain", name: (i18n.locale, i18n.tr("codeShot.frame.plain")) },
         { id: "rounded", name: (i18n.locale, i18n.tr("codeShot.frame.rounded")) },
         { id: "window", name: (i18n.locale, i18n.tr("codeShot.frame.window")) }
+    ]
+    readonly property var pageModeModel: [
+        { id: "off", name: (i18n.locale, i18n.tr("codeShot.pageMode.off")) },
+        { id: "height", name: (i18n.locale, i18n.tr("codeShot.pageMode.height")) },
+        { id: "lines", name: (i18n.locale, i18n.tr("codeShot.pageMode.lines")) }
     ]
     readonly property var activeTheme: themeModel.length > 0
         ? themeModel[Math.max(0, Math.min(themeBox.currentIndex, themeModel.length - 1))]
@@ -117,7 +127,12 @@ RowLayout {
             width: intOrZero(codeShotPage.widthText),
             height: intOrZero(codeShotPage.heightText),
             title: codeShotPage.windowTitle,
-            tabSize: codeShotPage.currentTabSize()
+            tabSize: codeShotPage.currentTabSize(),
+            pageMode: codeShotPage.pageMode,
+            pageHeight: codeShotPage.pageHeight,
+            pageLines: codeShotPage.pageLines,
+            wrapMode: codeShotPage.wrapMode,
+            maxLineWidthPx: codeShotPage.maxLineWidth
         }
     }
 
@@ -307,10 +322,16 @@ RowLayout {
                                      suggested)
         if (!path || path.length === 0) return
         if (sysfetch.fileExtension(path).length === 0) path += ".png"
-        if (codeShot.exportImage(buildOptions(), path)) {
-            codeShotPage.lastExportedPath = path
-            showStatus(true, (i18n.locale, i18n.tr("codeShot.saved")) + " · "
-                             + codeShot.previewWidth + "×" + codeShot.previewHeight)
+        const paths = codeShot.exportImages(buildOptions(), path)
+        if (paths.length > 0) {
+            codeShotPage.lastExportedPath = paths[0]
+            if (paths.length > 1) {
+                showStatus(true, (i18n.locale, i18n.tr("codeShot.savedPages"))
+                                 .arg(paths.length).arg(codeShot.previewWidth).arg(codeShot.previewHeight))
+            } else {
+                showStatus(true, (i18n.locale, i18n.tr("codeShot.saved")) + " · "
+                                 + codeShot.previewWidth + "×" + codeShot.previewHeight)
+            }
         } else {
             showStatus(false, (i18n.locale, i18n.tr("codeShot.exportFailed"))
                              + (codeShot.lastMessage.length > 0 ? ": " + codeShot.lastMessage : ""))
@@ -330,9 +351,8 @@ RowLayout {
         languageBox.currentIndex = indexOfId(languageModel, "cpp")
         themeBox.currentIndex = indexOfId(themeModel, "one-dark")
         frameBox.currentIndex = indexOfId(frameModel, "window")
-        const fontIndex = fontModel.indexOf(codeShot.defaultFontFamily())
-        fontBox.currentIndex = fontIndex >= 0 ? fontIndex : 0
-        codeShotPage.fontFamily = fontBox.currentText
+        pageModeBox.currentIndex = indexOfId(pageModeModel, "off")
+        codeShotPage.fontFamily = codeShot.defaultFontFamily()
         codeShotPage.refreshHighlight()
         Qt.callLater(codeShotPage.renderPreviewNow)
     }
@@ -516,6 +536,7 @@ RowLayout {
 
                         TextArea {
                             id: editor
+                            objectName: "codeEditor"
                             width: Math.max(editorScroll.availableWidth, implicitWidth)
                             text: codeShotPage.sampleCode
                             wrapMode: TextEdit.NoWrap
@@ -621,6 +642,26 @@ RowLayout {
                     color: theme.accentTextColor
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
+                }
+
+                // Multi-page shots preview only the first page; this badge
+                // reports how many files the export will write.
+                Rectangle {
+                    objectName: "pageBadge"
+                    visible: codeShot.pageCount > 1
+                    implicitWidth: pageBadgeLabel.implicitWidth + 12
+                    implicitHeight: 20
+                    radius: 10
+                    color: theme.accentSoftColor
+
+                    Label {
+                        id: pageBadgeLabel
+                        anchors.centerIn: parent
+                        text: (i18n.locale, i18n.tr("codeShot.pageBadge")).arg(codeShot.pageCount)
+                        color: theme.accentTextColor
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                    }
                 }
             }
 
@@ -888,18 +929,156 @@ RowLayout {
                             spacing: 6
 
                             Label {
-                                text: (i18n.locale, i18n.tr("codeShot.font"))
+                                text: (i18n.locale, i18n.tr("codeShot.pageMode"))
                                 color: theme.mutedTextColor
                                 font.pixelSize: 12
                             }
 
                             AppComboBox {
-                                id: fontBox
+                                id: pageModeBox
+                                objectName: "pageModeBox"
                                 Layout.fillWidth: true
-                                model: codeShotPage.fontModel
+                                model: codeShotPage.pageModeModel
+                                textRole: "name"
                                 onActivated: {
-                                    codeShotPage.fontFamily = currentText
+                                    codeShotPage.pageMode = codeShotPage.idAt(codeShotPage.pageModeModel, currentIndex)
                                     codeShotPage.requestPreview()
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                visible: codeShotPage.pageMode === "height"
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("codeShot.pageHeight"))
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
+                                }
+
+                                AppSpinBox {
+                                    id: pageHeightSpin
+                                    objectName: "pageHeightSpin"
+                                    Layout.preferredWidth: 140
+                                    from: 200
+                                    to: 5120
+                                    stepSize: 64
+                                    suffix: "px"
+                                    value: codeShotPage.pageHeight
+                                    onValueModified: (v) => {
+                                        codeShotPage.pageHeight = v
+                                        codeShotPage.requestPreview()
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                visible: codeShotPage.pageMode === "lines"
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("codeShot.pageLines"))
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
+                                }
+
+                                AppSpinBox {
+                                    id: pageLinesSpin
+                                    objectName: "pageLinesSpin"
+                                    Layout.preferredWidth: 140
+                                    from: 10
+                                    to: 1000
+                                    stepSize: 5
+                                    value: codeShotPage.pageLines
+                                    onValueModified: (v) => {
+                                        codeShotPage.pageLines = v
+                                        codeShotPage.requestPreview()
+                                    }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: (i18n.locale, i18n.tr("codeShot.wrap"))
+                                color: theme.textColor
+                                font.pixelSize: 13
+                            }
+
+                            AppSwitch {
+                                id: wrapSwitch
+                                objectName: "wrapSwitch"
+                                checked: codeShotPage.wrapMode === "wrap"
+                                onToggled: {
+                                    codeShotPage.wrapMode = checked ? "wrap" : "nowrap"
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: (i18n.locale, i18n.tr("codeShot.maxLineWidth"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
+                            }
+
+                            AppSpinBox {
+                                id: maxLineWidthSpin
+                                objectName: "maxLineWidthSpin"
+                                Layout.preferredWidth: 140
+                                from: 200
+                                to: 5120
+                                stepSize: 100
+                                suffix: "px"
+                                value: codeShotPage.maxLineWidth
+                                onValueModified: (v) => {
+                                    codeShotPage.maxLineWidth = v
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.font"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: codeShotPage.fontFamily
+                                    color: theme.textColor
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+
+                                PillButton {
+                                    iconName: "font"
+                                    text: (i18n.locale, i18n.tr("codeShot.chooseFont"))
+                                    horizontalPadding: 10
+                                    verticalPadding: 4
+                                    onClicked: codeFontPicker.openWithFont(codeShotPage.fontFamily)
                                 }
                             }
                         }
@@ -1197,6 +1376,17 @@ RowLayout {
                     }
                 }
             }
+        }
+    }
+
+    // Shared FontPicker component (searchable, previews the family, keeps
+    // recent fonts in settings) replaces the old plain font combo.
+    FontPicker {
+        id: codeFontPicker
+        objectName: "codeFontPicker"
+        onFontSelected: (family) => {
+            codeShotPage.fontFamily = family
+            codeShotPage.requestPreview()
         }
     }
 

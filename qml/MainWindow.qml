@@ -36,12 +36,24 @@ ApplicationWindow {
             else confirmThenLoad("media", function() { openInConvert(localPath, "", keepParams, true) })
             return
         }
+        // The current page wins when it supports the dropped file. This matters for
+        // dual-purpose formats (Markdown/HTML/XML/JSON/YAML): dropping one while the
+        // document page is open must NOT jump to the code-shot page.
+        if (currentTab === 3 && isCode) {
+            confirmThenLoad("codeshot", function() { openInCodeShot(localPath) })
+            return
+        }
+        if (currentTab === 4 && isDoc) {
+            if (append && docsPage.inputPath.length > 0) docsPage.loadInputFiles([localPath], true)
+            else confirmThenLoad("document", function() { openInDocuments(localPath, keepParams) })
+            return
+        }
         if (isImage) {
             if (currentTab === 2 && append && picturesPage.inputPath.length > 0) picturesPage.loadInputFiles([localPath], true)
             else confirmThenLoad("image", function() { openInPictures(localPath, "", keepParams, true) })
         } else if (isCode) {
-            // Markdown/HTML/XML/JSON/YAML are both office documents and code; when a
-            // file is supported by both, the code screenshot page wins.
+            // Markdown/HTML/XML/JSON/YAML are both office documents and code; away from
+            // their own pages the code screenshot page wins by default.
             confirmThenLoad("codeshot", function() { openInCodeShot(localPath) })
         } else if (isDoc) {
             if (currentTab === 4 && append && docsPage.inputPath.length > 0) docsPage.loadInputFiles([localPath], true)
@@ -90,6 +102,9 @@ ApplicationWindow {
         let imageFiles = []
         let codeFiles = []
         let docFiles = []
+        // On the documents page dual-purpose formats stay documents; elsewhere the
+        // code-shot page is preferred (user setting: code shot > documents).
+        const preferCode = currentTab !== 4
         for (let i = 0; i < paths.length; i++) {
             const p = paths[i]
             if (!p || p.length === 0) continue
@@ -97,10 +112,12 @@ ApplicationWindow {
                 mediaFiles.push(p)
             } else if (ffmpeg.isImageFile(p)) {
                 imageFiles.push(p)
-            } else if (codeShot.isCodeFile(p)) {
+            } else if (preferCode && codeShot.isCodeFile(p)) {
                 codeFiles.push(p)
             } else if (ffmpeg.isDocumentFile(p)) {
                 docFiles.push(p)
+            } else if (!preferCode && codeShot.isCodeFile(p)) {
+                codeFiles.push(p)
             } else if (ffmpeg.isMediaFile(p)) {
                 mediaFiles.push(p)
             }

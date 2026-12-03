@@ -11,7 +11,9 @@ ApplicationWindow {
     property string selectedFFmpeg: ""
     property bool ffmpegOk: false
     property var mainWin: null
-    readonly property int lastStep: 4
+    readonly property int lastStep: 5
+    readonly property int stepCount: lastStep + 1
+    readonly property bool isWindows: Qt.platform.os === "windows"
     readonly property var accentColors: [
         "#f5b1c3", "#66ccff", "#39c5bb", "#5c6bc0", "#26a69a",
         "#ff9800", "#ef5350", "#ab47bc"
@@ -19,15 +21,15 @@ ApplicationWindow {
 
     flags: Qt.Window
     visible: true
-    width: 520
-    height: 520
-    minimumWidth: 480
-    minimumHeight: 480
+    width: 620
+    height: 600
+    minimumWidth: 560
+    minimumHeight: 540
     title: "FFChan"
     color: theme.canvasColor
 
     Component.onCompleted: {
-        scannedPaths = sysfetch.getFFmpegPath()
+        refreshCandidates()
         selectedFFmpeg = settings.get("ffmpeg-path", "")
         if (selectedFFmpeg.length === 0 && scannedPaths.length > 0) {
             selectedFFmpeg = scannedPaths[0]
@@ -39,16 +41,75 @@ ApplicationWindow {
         ffmpegOk = selectedFFmpeg.length > 0 && sysfetch.verifyFFmpeg(selectedFFmpeg)
     }
 
+    function normalizeCandidatePath(path) {
+        return String(path || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
+    }
+
+    // Only show real, runnable ffmpeg binaries. Directory hits named `ffmpeg`
+    // (and duplicated PATH entries) were previously offered as candidates.
+    // verifyFFmpeg() rejects directories and non-executables via QFileInfo::isFile().
+    function isUsableCandidate(path) {
+        if (!path || String(path).length === 0 || !sysfetch.pathExists(path)) return false
+        const base = sysfetch.fileName(path).toLowerCase()
+        if (base !== "ffmpeg" && base !== "ffmpeg.exe") return false
+        return sysfetch.verifyFFmpeg(path)
+    }
+
+    function refreshCandidates() {
+        const raw = sysfetch.getFFmpegPath()
+        let list = []
+        let seen = ({})
+        for (let i = 0; i < raw.length; i++) {
+            const candidate = String(raw[i] || "").replace(/\\/g, "/")
+            if (!isUsableCandidate(candidate)) continue
+            const key = normalizeCandidatePath(candidate)
+            if (seen[key]) continue
+            seen[key] = true
+            list.push(candidate)
+        }
+        scannedPaths = list
+    }
+
+    function stepTitle(index) {
+        if (index === 0) return (i18n.locale, i18n.tr("wizard.welcome"))
+        if (index === 1) return (i18n.locale, i18n.tr("wizard.theme"))
+        if (index === 2) return (i18n.locale, i18n.tr("wizard.ffmpegPath"))
+        if (index === 3) return (i18n.locale, i18n.tr("docs.engines"))
+        if (index === 4) return (i18n.locale, i18n.tr("settings.hwAccelTitle"))
+        return (i18n.locale, i18n.tr("wizard.finish"))
+    }
+
     LinuxFFmpegWizardDialog {
         id: linuxFFmpegWizard
         onApplied: (newPath) => {
-            wizardWindow.scannedPaths = sysfetch.getFFmpegPath()
+            wizardWindow.refreshCandidates()
             if (newPath && newPath.length > 0) {
                 wizardWindow.selectedFFmpeg = newPath
             }
             wizardWindow.verifyCurrent()
         }
     }
+
+    FFmpegDownloadDialog {
+        id: ffmpegDownloadDialog
+        onInstalled: (path) => {
+            wizardWindow.refreshCandidates()
+            if (path && path.length > 0) wizardWindow.selectedFFmpeg = path
+            wizardWindow.verifyCurrent()
+            ffmpeg.refreshVersion()
+        }
+    }
+
+    // Reusable entry points for the download dialog (also used by the GUI smoke test).
+    function openDownloadDialog() {
+        ffmpegDownloadDialog.openDialog()
+    }
+
+    function closeDownloadDialog() {
+        ffmpegDownloadDialog.close()
+    }
+
+    readonly property alias downloadDialogVisible: ffmpegDownloadDialog.visible
 
     function finishWizard() {
         settings.set("ffmpeg-path", selectedFFmpeg)
@@ -90,16 +151,80 @@ ApplicationWindow {
                 Label { text: (i18n.locale, i18n.tr("app.tagline")); color: theme.mutedTextColor; font.pixelSize: 12 }
             }
 
+        }
+
+        // Compact segmented step indicator: numbered circles + progress line,
+        // completed steps become check marks. Current step label stays visible.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 5
+
             RowLayout {
-                spacing: 6
+                Layout.fillWidth: true
+                spacing: 0
+
                 Repeater {
-                    model: wizardWindow.lastStep + 1
-                    delegate: Rectangle {
-                        width: wizardWindow.step === index ? 20 : 8
-                        height: 8; radius: 4
-                        color: wizardWindow.step === index ? theme.accentTextColor : theme.borderColor
-                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutExpo } }
+                    model: wizardWindow.stepCount
+                    delegate: RowLayout {
+                        Layout.fillWidth: index < wizardWindow.lastStep
+                        spacing: 0
+
+                        Rectangle {
+                            implicitWidth: 22
+                            implicitHeight: 22
+                            radius: 11
+                            color: index < wizardWindow.step
+                                   ? theme.color
+                                   : index === wizardWindow.step ? theme.accentSoftColor : theme.subtleColor
+                            border.width: 1
+                            border.color: index <= wizardWindow.step ? theme.accentTextColor : theme.borderColor
+
+                            Label {
+                                anchors.centerIn: parent
+                                visible: index >= wizardWindow.step
+                                text: String(index + 1)
+                                color: index === wizardWindow.step ? theme.accentTextColor : theme.mutedTextColor
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                            }
+                            FaIcon {
+                                anchors.centerIn: parent
+                                visible: index < wizardWindow.step
+                                name: "check"
+                                size: 10
+                                color: theme.onAccentColor
+                            }
+                        }
+
+                        Rectangle {
+                            visible: index < wizardWindow.lastStep
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 3
+                            Layout.rightMargin: 3
+                            implicitHeight: 2
+                            radius: 1
+                            color: index < wizardWindow.step ? theme.color : theme.borderColor
+                            Behavior on color { ColorAnimation { duration: 160 } }
+                        }
                     }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    text: wizardWindow.stepTitle(wizardWindow.step)
+                    color: theme.textColor
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Label {
+                    text: (wizardWindow.step + 1) + " / " + wizardWindow.stepCount
+                    color: theme.mutedTextColor
+                    font.pixelSize: 11
                 }
             }
         }
@@ -231,6 +356,7 @@ ApplicationWindow {
                     Layout.fillWidth: true; spacing: 8
                     AppTextField {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 120
                         text: wizardWindow.selectedFFmpeg
                         placeholderText: Qt.platform.os === "windows" ? "C:/ffmpeg/bin/ffmpeg.exe" : "/usr/bin/ffmpeg"
                         onTextEdited: { wizardWindow.selectedFFmpeg = text; wizardWindow.verifyCurrent() }
@@ -245,57 +371,72 @@ ApplicationWindow {
                     }
                 }
 
-                // Auto-scanned candidate pills
+                // Auto-scanned candidates: one eliding row per valid binary so a
+                // long Windows path can never widen the wizard past the window.
                 ColumnLayout {
                     visible: wizardWindow.scannedPaths.length > 0
-                    Layout.fillWidth: true; spacing: 6
-                    Label { text: (i18n.locale, i18n.tr("wizard.ffmpegPath.hint")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                    Flow {
-                        Layout.fillWidth: true; spacing: 6
+                    Layout.fillWidth: true; spacing: 5
+                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("wizard.ffmpegPath.hint")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 4
                         Repeater {
                             model: wizardWindow.scannedPaths
-                            delegate: PillButton {
-                                text: modelData
-                                active: wizardWindow.selectedFFmpeg === modelData
-                                verticalPadding: 4; horizontalPadding: 10
-                                onClicked: { wizardWindow.selectedFFmpeg = modelData; wizardWindow.verifyCurrent() }
+                            delegate: Rectangle {
+                                id: candidateRow
+                                required property string modelData
+                                readonly property bool isSelected: wizardWindow.selectedFFmpeg === modelData
+                                Layout.fillWidth: true
+                                implicitHeight: 32
+                                radius: 8
+                                color: isSelected ? theme.accentSoftColor
+                                                  : candidateHover.hovered ? theme.surfaceHoverColor : theme.subtleColor
+                                border.width: 1
+                                border.color: isSelected ? theme.accentTextColor : theme.borderColor
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 6
+                                    FaIcon {
+                                        visible: candidateRow.isSelected
+                                        name: "check"
+                                        size: 10
+                                        color: theme.accentTextColor
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        text: candidateRow.modelData
+                                        color: candidateRow.isSelected ? theme.accentTextColor : theme.textColor
+                                        font.pixelSize: 11
+                                        elide: Text.ElideMiddle
+                                    }
+                                }
+
+                                HoverHandler { id: candidateHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: {
+                                        wizardWindow.selectedFFmpeg = modelData
+                                        wizardWindow.verifyCurrent()
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Optional Document Engines quick entry
-                Rectangle {
+                // One-click portable FFmpeg download (Windows uses the new dialog;
+                // Linux keeps the existing LinuxFFmpegWizardDialog flow).
+                PillButton {
                     Layout.fillWidth: true
-                    implicitHeight: wizDocRow.implicitHeight + 16
-                    radius: 10
-                    color: theme.subtleColor
-                    border.width: 1
-                    border.color: theme.borderColor
-
-                    RowLayout {
-                        id: wizDocRow
-                        anchors.left: parent.left; anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 12; anchors.rightMargin: 10
-                        spacing: 8
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            Label { text: (i18n.locale, i18n.tr("docs.engines")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
-                            Label {
-                                text: (docService.hasLibreOffice ? "● LibreOffice  " : "○ LibreOffice  ")
-                                      + (docService.hasPandoc ? "● Pandoc" : "○ Pandoc")
-                                color: theme.mutedTextColor
-                                font.pixelSize: 11
-                            }
-                        }
-                        PillButton {
-                            iconName: "magic"
-                            text: (i18n.locale, i18n.tr("docs.installEngines"))
-                            verticalPadding: 4; horizontalPadding: 10
-                            onClicked: wizardDocDialog.openWizard()
-                        }
+                    visible: wizardWindow.isWindows || linuxFFmpegSetup.supported
+                    iconName: "download"
+                    text: (i18n.locale, i18n.tr("ffmpegDownload.openButton"))
+                    verticalPadding: 5
+                    onClicked: {
+                        if (wizardWindow.isWindows) ffmpegDownloadDialog.openDialog()
+                        else linuxFFmpegWizard.openWizard(wizardWindow.selectedFFmpeg)
                     }
                 }
 
@@ -320,9 +461,66 @@ ApplicationWindow {
                 Item { Layout.fillHeight: true }
             }
 
-            // STEP 3: Hardware acceleration
+            // STEP 3: Document conversion engines (optional, separate from FFmpeg)
             ColumnLayout {
                 visible: wizardWindow.step === 3
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Label { text: (i18n.locale, i18n.tr("docs.engines")); color: theme.textColor; font.pixelSize: 16; font.weight: Font.Bold }
+                    Item { Layout.fillWidth: true }
+                    Label {
+                        text: (docService.hasLibreOffice ? "● LibreOffice  " : "○ LibreOffice  ")
+                              + (docService.hasPandoc ? "● Pandoc" : "○ Pandoc")
+                        color: theme.mutedTextColor
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: (i18n.locale, i18n.tr("wizard.docEnginesIntro"))
+                    color: theme.mutedTextColor; font.pixelSize: 12
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: wizDocStepRow.implicitHeight + 18
+                    radius: 10
+                    color: theme.subtleColor
+                    border.width: 1
+                    border.color: theme.borderColor
+
+                    ColumnLayout {
+                        id: wizDocStepRow
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 12; anchors.rightMargin: 12
+                        spacing: 6
+                        Label { text: (i18n.locale, i18n.tr("docs.engines")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                        Label {
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            text: (i18n.locale, i18n.tr("wizard.docEnginesHint"))
+                            color: theme.mutedTextColor; font.pixelSize: 11
+                        }
+                        PillButton {
+                            iconName: "magic"
+                            text: (i18n.locale, i18n.tr("docs.installEngines"))
+                            verticalPadding: 4; horizontalPadding: 10
+                            onClicked: wizardDocDialog.openWizard()
+                        }
+                    }
+                }
+
+                Item { Layout.fillHeight: true }
+            }
+
+            // STEP 4: Hardware acceleration
+            ColumnLayout {
+                visible: wizardWindow.step === 4
                 Layout.fillWidth: true; Layout.fillHeight: true
                 spacing: 12
 
@@ -393,9 +591,9 @@ ApplicationWindow {
                 Item { Layout.fillHeight: true }
             }
 
-            // STEP 4: Ready to Launch
+            // STEP 5: Ready to Launch
             ColumnLayout {
-                visible: wizardWindow.step === 4
+                visible: wizardWindow.step === 5
                 Layout.fillWidth: true; Layout.fillHeight: true
                 Layout.preferredWidth: parent.width
                 spacing: 12
@@ -434,7 +632,7 @@ ApplicationWindow {
                 iconName: "sync"
                 text: (i18n.locale, i18n.tr("wizard.rescan"))
                 onClicked: {
-                    wizardWindow.scannedPaths = sysfetch.getFFmpegPath()
+                    wizardWindow.refreshCandidates()
                     if (wizardWindow.scannedPaths.length > 0 && !wizardWindow.ffmpegOk) {
                         wizardWindow.selectedFFmpeg = wizardWindow.scannedPaths[0]
                     }

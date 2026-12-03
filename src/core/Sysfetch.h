@@ -43,6 +43,14 @@ public:
   Q_INVOKABLE bool isValidRegex(const QString &pattern) const;
   Q_INVOKABLE QString formatOutputStem(const QString &baseName, const QString &pattern = QString(),
                                        const QString &replacement = QString()) const;
+  // Multi-page / sequence naming rule (`output/index-regex` + `output/index-replace`):
+  // the {n} token (optionally zero-padded as {n:03d}) is replaced with the 1-based
+  // |index| before the regex substitution. An invalid regex falls back to
+  // "<stem>_<n>". Used by document per-page export, code-shot pagination and batch
+  // numbering so every multi-file writer shares one rule.
+  Q_INVOKABLE QString formatIndexedStem(const QString &stem, int index) const;
+  // Same as formatIndexedStem(); explicit helper for settings-page previews.
+  Q_INVOKABLE QString previewIndexedStem(const QString &stem, int index = 1) const;
   Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &extension,
                                         const QString &outputDir = QString()) const;
   Q_INVOKABLE bool pathExists(const QString &path) const;

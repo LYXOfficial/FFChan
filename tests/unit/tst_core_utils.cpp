@@ -28,6 +28,7 @@ private slots:
   void settings_saveYaml_isAtomicAndTagged();
   void settings_recognizesOwnLegacyFiles();
   void settings_loadYaml_missingFileFails();
+  void settings_fontKeysRoundTrip();
   void settings_globalYamlIsAuthoritative();
   void translator_loadsBothLocales();
   void translator_unknownKeyFallsBackToKey();
@@ -193,6 +194,35 @@ void TestCoreUtils::settings_recognizesOwnLegacyFiles() {
   QVERIFY(!isLegacyFFChanHistory(foreignHistory));
 }
 
+void TestCoreUtils::settings_fontKeysRoundTrip() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  QSettings src(dir.filePath(QStringLiteral("src.ini")), QSettings::IniFormat);
+  src.setValue("font/recent", QStringLiteral("[\"Noto Sans\",\"JetBrains Mono\"]"));
+  src.setValue("font/favorites", QStringLiteral("[\"Fira Code\"]"));
+
+  SettingsManager mgr;
+  const QString yamlPath = dir.filePath(QStringLiteral("ffchan_config.yaml"));
+  QVERIFY(mgr.saveYaml(yamlPath, src));
+
+  // A restart reads the same values back from YAML (font picker persistence).
+  QSettings dst(dir.filePath(QStringLiteral("dst.ini")), QSettings::IniFormat);
+  QVERIFY(mgr.loadYaml(yamlPath, dst));
+  QCOMPARE(dst.value("font/recent").toString(), QStringLiteral("[\"Noto Sans\",\"JetBrains Mono\"]"));
+  QCOMPARE(dst.value("font/favorites").toString(), QStringLiteral("[\"Fira Code\"]"));
+
+  // Defaults stay empty when the keys are absent.
+  const QString minimal = dir.filePath(QStringLiteral("minimal.yaml"));
+  QFile f(minimal);
+  QVERIFY(f.open(QIODevice::WriteOnly));
+  f.write("language: en\n");
+  f.close();
+  QSettings loaded(dir.filePath(QStringLiteral("loaded.ini")), QSettings::IniFormat);
+  QVERIFY(mgr.loadYaml(minimal, loaded));
+  QVERIFY(loaded.value("font/recent").toString().isEmpty());
+  QVERIFY(loaded.value("font/favorites").toString().isEmpty());
+}
+
 void TestCoreUtils::settings_globalYamlIsAuthoritative() {
   // Must stay the only test that initializes the global settings singleton.
   QTemporaryDir dir;
@@ -231,6 +261,14 @@ void TestCoreUtils::settings_globalYamlIsAuthoritative() {
   QCOMPARE(getSetting("queue/concurrency"), QStringLiteral("8"));
   QCOMPARE(getSettingInt("queue/concurrency", 2, 1, 8), 8);
   QCOMPARE(getSettingInt("queue/concurrency", 2, 1, 4), 4);
+
+  // Persisted font-picker state must survive a "restart" (YAML reload).
+  setSetting("font/recent", "[\"Noto Sans\"]");
+  QCOMPARE(getSetting("font/recent"), QStringLiteral("[\"Noto Sans\"]"));
+  QSettings reloaded(dir.filePath(QStringLiteral("reloaded.ini")), QSettings::IniFormat);
+  SettingsManager mgr;
+  QVERIFY(mgr.loadYaml(configPath, reloaded));
+  QCOMPARE(reloaded.value("font/recent").toString(), QStringLiteral("[\"Noto Sans\"]"));
 }
 
 void TestCoreUtils::settings_saveYaml_roundTrip() {

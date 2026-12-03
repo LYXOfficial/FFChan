@@ -1,0 +1,217 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// Compact discrete numeric control: [- value +] with an editable centre and a
+// unit suffix. Small ranges only (thread counts, HLS segment seconds, subtitle
+// font size, outline width, margins, tab size, page lines, ...).
+//
+// Usage:
+//   AppSpinBox {
+//       value: convertPage.subtitleFontSize
+//       from: 8; to: 96
+//       suffix: "pt"
+//       onValueModified: (v) => convertPage.subtitleFontSize = v
+//   }
+//
+// `value` is normalised (clamped to [from, to] and snapped to stepSize) before
+// `valueModified` is emitted. For programmatic resets prefer writing `.value`;
+// handlers bound from the outside stay in sync because the control rewrites its
+// own display text whenever `value` changes while unfocused.
+Rectangle {
+    id: control
+
+    property int value: 0
+    property int from: 0
+    property int to: 100
+    property int stepSize: 1
+    property string suffix: ""
+    property bool editable: true
+
+    signal valueModified(int newValue)
+
+    readonly property bool atMin: value <= from
+    readonly property bool atMax: value >= to
+    readonly property int effectiveStep: Math.max(1, Math.round(stepSize))
+
+    implicitHeight: 36
+    implicitWidth: Math.max(96, contentRow.implicitWidth + 10)
+    radius: 9
+    opacity: enabled ? 1.0 : 0.45
+
+    color: !control.enabled
+           ? theme.subtleColor
+           : input.activeFocus
+             ? theme.surfaceColor
+             : minusArea.hovered || plusArea.hovered
+               ? theme.surfaceHoverColor
+               : theme.inputColor
+    border.width: input.activeFocus ? 1.5 : 1
+    border.color: input.activeFocus
+                  ? theme.accentTextColor
+                  : (minusArea.hovered || plusArea.hovered)
+                    ? theme.accentBorderColor
+                    : theme.borderColor
+
+    Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+    function normalize(raw) {
+        const step = effectiveStep
+        const clamped = Math.max(from, Math.min(to, Math.round(raw)))
+        // Snap to the grid anchored at `from` so 1..60 stays 1,4,7 when step=3.
+        const snapped = from + Math.round((clamped - from) / step) * step
+        return Math.max(from, Math.min(to, snapped))
+    }
+
+    function setValue(raw) {
+        const next = normalize(raw)
+        if (next === value) return
+        value = next
+        if (!input.activeFocus) input.text = String(next)
+        valueModified(next)
+    }
+
+    function stepBy(delta) {
+        if (!enabled) return
+        control.forceActiveFocus()
+        setValue(value + delta)
+    }
+
+    onValueChanged: {
+        if (!input.activeFocus)
+            input.text = String(value)
+    }
+
+    Component.onCompleted: input.text = String(value)
+
+    RowLayout {
+        id: contentRow
+        anchors.fill: parent
+        anchors.leftMargin: 4
+        anchors.rightMargin: 4
+        spacing: 2
+
+        Rectangle {
+            id: minusButton
+            Layout.preferredWidth: 26
+            Layout.fillHeight: true
+            Layout.topMargin: 3
+            Layout.bottomMargin: 3
+            radius: 7
+            color: (!control.enabled || control.atMin)
+                   ? "transparent"
+                   : minusClick.pressed
+                     ? theme.accentSoftColor
+                     : minusArea.hovered
+                       ? theme.surfaceHoverColor
+                       : "transparent"
+
+            HoverHandler {
+                id: minusArea
+                enabled: control.enabled && !control.atMin
+                cursorShape: Qt.PointingHandCursor
+            }
+            MouseArea {
+                id: minusClick
+                anchors.fill: parent
+                enabled: control.enabled && !control.atMin
+                onClicked: control.stepBy(-control.effectiveStep)
+            }
+            FaIcon {
+                anchors.centerIn: parent
+                name: "minus"
+                size: 10
+                color: (control.enabled && !control.atMin) ? theme.textColor : theme.mutedTextColor
+            }
+        }
+
+        TextInput {
+            id: input
+            Layout.fillWidth: true
+            Layout.preferredWidth: 34
+            Layout.alignment: Qt.AlignVCenter
+            verticalAlignment: TextInput.AlignVCenter
+            horizontalAlignment: TextInput.AlignHCenter
+            readOnly: !control.editable
+            enabled: control.enabled
+            selectByMouse: true
+            font.pixelSize: 13
+            color: control.enabled ? theme.textColor : theme.mutedTextColor
+            selectionColor: theme.color
+            selectedTextColor: theme.onAccentColor
+            inputMethodHints: Qt.ImhDigitsOnly
+
+            function commit() {
+                const parsed = parseInt(text, 10)
+                if (isNaN(parsed)) {
+                    text = String(control.value)
+                    return
+                }
+                const before = control.value
+                control.setValue(parsed)
+                // setValue() never rewrites the text while focused; keep the
+                // field showing the committed (clamped) value.
+                if (control.value !== parsed)
+                    text = String(control.value)
+                else if (before !== control.value)
+                    text = String(control.value)
+            }
+
+            onActiveFocusChanged: {
+                if (activeFocus) {
+                    selectAll()
+                } else {
+                    commit()
+                }
+            }
+            Keys.onUpPressed: (event) => { control.setValue(control.value + control.effectiveStep); event.accepted = true }
+            Keys.onDownPressed: (event) => { control.setValue(control.value - control.effectiveStep); event.accepted = true }
+            Keys.onReturnPressed: (event) => { commit(); event.accepted = true }
+            Keys.onEnterPressed: (event) => { commit(); event.accepted = true }
+            Keys.onEscapePressed: (event) => { text = String(control.value); event.accepted = true }
+        }
+
+        Label {
+            id: suffixLabel
+            visible: control.suffix.length > 0
+            text: control.suffix
+            color: theme.mutedTextColor
+            font.pixelSize: 11
+        }
+
+        Rectangle {
+            id: plusButton
+            Layout.preferredWidth: 26
+            Layout.fillHeight: true
+            Layout.topMargin: 3
+            Layout.bottomMargin: 3
+            radius: 7
+            color: (!control.enabled || control.atMax)
+                   ? "transparent"
+                   : plusClick.pressed
+                     ? theme.accentSoftColor
+                     : plusArea.hovered
+                       ? theme.surfaceHoverColor
+                       : "transparent"
+
+            HoverHandler {
+                id: plusArea
+                enabled: control.enabled && !control.atMax
+                cursorShape: Qt.PointingHandCursor
+            }
+            MouseArea {
+                id: plusClick
+                anchors.fill: parent
+                enabled: control.enabled && !control.atMax
+                onClicked: control.stepBy(control.effectiveStep)
+            }
+            FaIcon {
+                anchors.centerIn: parent
+                name: "plus"
+                size: 10
+                color: (control.enabled && !control.atMax) ? theme.textColor : theme.mutedTextColor
+            }
+        }
+    }
+}

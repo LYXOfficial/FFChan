@@ -32,7 +32,8 @@ FFChan/
 │   ├── linux/build-appimage.sh   # 自包含 AppImage（Qt 运行时 + FFmpeg）构建脚本
 │   └── windows/package.ps1       # Windows 便携包：windeployqt + 本地 VC 运行时 + 双 ZIP
 ├── third_party/
-│   └── miniz/                    # vendored MIT ZIP/deflate（ZipMini 后端，内存 API，静态编入 ffchan_core）
+│   ├── miniz/                    # vendored MIT ZIP/deflate（ZipMini 后端，内存 API，静态编入 ffchan_core）
+│   └── qsourcehighlite/          # vendored MIT 语法高亮（CodeShot 主要语言 token 源，词法器兜底）
 ├── qml/
 │   ├── MainWindow.qml            # 主壳、侧边栏导航、全局拖拽浮层、右上角悬浮队列按钮
 │   ├── components/
@@ -128,11 +129,12 @@ make check         # lint + test
   - `tests/fixtures/generate_fixtures.sh`：用 lavfi 本地生成 sample_h264/hevc/mpeg2/wmv/vp9、10-bit、yuv444、旋转元数据、音频、GIF/WebP、文档等素材。
   - `tests/support/ffchan_test.h`：`fixturePath` / `runProcess` / `probeJson` / `generateTestClip` 等公共辅助。
 - **构建产物**：`build-tests/`（Debug、ccache、离线复用 `build/_deps/qtawesome-src`）。并发构建请用 `tools/test/build_tests.sh`（内部 `flock`），单测运行可用 `tools/test/run_test.sh <正则>`。
+- **翻译编辑**：多 agent/并行开发时，新增或删除翻译键一律用 `python3 tools/i18n_add.py`（stdin JSON：`{"add":{"key":{"en":"...","zh_CN":"..."}},"remove":[...]}`）；它带文件锁并校验两份目录键集合一致，不要手改 JSON。
 - **Windows 无 MSVC**：`CMakePresets.json` 提供 `windows-mingw`（GCC x64）、`windows-clang-mingw`（LLVM-MinGW x64）、`windows-clang-cl`（MSVC ABI x64/ARM64）；`QT_DIR` 指向对应 Qt kit。GNU Make 也支持 `make CC=gcc CXX=g++ ...`，MinGW 打包加 `DEPLOY_RUNTIME=1`。GCC/LLVM-MinGW 不能链接 MSVC Qt。
 - **版本号**：本地默认 `v.dev`；部署/打包用 `-DFFCHAN_VERSION=vYY.MM.DD.N` 或 `make VERSION=...`；`tools/version.sh` 按 HEAD 日期和当天第 n 次提交生成，nightly 自动传入。
 - **Nightly 发布**：每次有代码更新时，以 `vYY.MM.DD.N` 为 tag 创建**正式 release**（非 prerelease、latest），release 资产文件名带版本号；Windows 提供无后缀（不带 FFmpeg）与 `_with_ffmpeg` 两种 ZIP，release 推荐后者；正文包含 commit hash 与 commit message；没有新提交则跳过；手动 Run 可勾选 `force`。
 - **CMake 开关**：`-DFFCHAN_BUILD_TESTS=ON`（测试树）、`-DFFCHAN_STRICT_WARNINGS=ON`（`-Wall -Wextra -Wpedantic`）、`-DFFCHAN_BUNDLE_YAMLCPP=ON/OFF`（默认 ON：静态构建 yaml-cpp，保证 Linux 便携包不依赖发行版 libyaml-cpp soname；OFF 用系统包）。应用代码已拆成 `ffchan_core` 静态库（除 `main.cpp` 外的全部组件），可执行文件与所有测试链接同一份代码；测试目标由 `tests/CMakeLists.txt` 的 glob 自动发现。
-- **当前基线（Round-4，2026-12-03）**：`.agents/review` 的 1 个 P0 + 20 个 P1、`round3/HANDOFF` 的全部 P0/P1 已修复（逐条结果见 [`.agents/FIX_ROUND4.md`](.agents/FIX_ROUND4.md)）；`make test` 20/20（含新增 `tst_zipmini`）、`make lint` 7/7。历史报告 `.agents/ISSUES.md`、`.agents/ISSUES_ROUND2.md` 条目保持已修复。新增 feature/回归用例请放 `tests/unit/tst_*.cpp`。
+- **当前基线（Round-5，2026-12-04）**：Round-4 的 P0/P1 修复保持（[`.agents/FIX_ROUND4.md`](.agents/FIX_ROUND4.md)）；本轮新增字幕多轨/双语烧录、CodeShot 高亮库+分页、序号命名/批量冲突、Windows FFmpeg 下载向导与 6 步向导（见 [`.agents/FEATURES_ROUND5.md`](.agents/FEATURES_ROUND5.md)）。`make test` 22/22、`make lint` 7/7。新增 feature/回归用例请放 `tests/unit/tst_*.cpp` / `tests/gui/tst_*.cpp`。
 - **lint 组成**（`tools/lint/run_lint.py`，详见 `.clang-tidy`）：
   - `qmllint` + `qmlformat` 解析全部 QML；`i18n` 校验 en/zh_CN 键集合、动态前缀与 QML 引用；`qml.qrc` 资源覆盖；shell `bash -n`。
   - C++：基于 `compile_commands.json` 的 `g++ -Wall -Wextra -Wpedantic -fsyntax-only` 告警 + `clang-tidy`（bugprone/clang-analyzer/performance）。`clang-format` 漂移仅报告，`--strict-format` 才阻断。
@@ -175,7 +177,7 @@ make check         # lint + test
 - 当前额外覆盖的格式族：MP2、RMVB、H.263、Speex、DTS、MPEG-1 Part 2（`mpeg1video` + `m1v` + MP2）、M3U/M3U8（HLS）。
 - UI 约定：默认速率控制为**目标码率**（CRF 需显式切换）；硬件编码器紧跟软件 H.264/H.265，不沉底；容器/编码器按常用度排序。非主流/复古编码器用 `makeUncommonOption()` 标记，容器用 `isUncommonContainer()` 标记，`AppComboBox`/容器选择器显示“不推荐 / Not recommended”；MP4 的 Opus/MP3/FLAC/PCM 等少见搭配也会标记。
 - HLS：`m3u8`/`m3u` 支持 `hlsTime`（1–60s）、`hlsListSize`（0–1000）、`hlsSegmentType`（MPEG-TS/fMP4）；自动 `-force_key_frames`，fMP4 init 文件名必须相对播放列表目录。
-- 字幕：已实现字幕文件输入、软字幕（MP4/MOV/MKV/WebM/HLS）、烧录（所有视频容器，字体/字号/语言可配）与 sidecar 外挂；不支持软字幕的容器自动回退烧录。容器矩阵与限制见 `.agents/HLS_SUBTITLE_PLAN.md` 与 `CODEC.md` 第 11.2 节。
+- 字幕：多轨（外挂文件 + 源内嵌轨，每条可设语言 ISO 639-2/标题/default/forced/模式）、软字幕（MP4/MOV/MKV/WebM/HLS，多语言元数据）、主/副双语烧录（每轨独立字体/字号/颜色/描边/阴影/背景框/边距/对齐，`si=N` 支持内嵌轨，trim 用 `setpts` 偏移）、播放画面 QML 实时近似预览（`ffmpeg.subtitleCues()` 缓存，不逐帧起进程）。**sidecar「仅外挂」模式已移除**；烧录+copy 自动改用容器兼容编码器；缺 libass 时按 烧录→软字幕→无 降级并在 UI 显示原因。选项经 `subtitleTracks` 传递，旧 `subtitlePath/subtitleMode` 键兼容历史/重试。容器矩阵见 `CODEC.md` 11.2 与 `.agents/HLS_SUBTITLE_PLAN.md`。
 - `libjxl_anim` 不作为转码目标：FFmpeg 没有可承载动画 JPEG XL 的 muxer（MKV/MP4/MOV/NUT 拒绝、AVI 退化成 rawvideo）；静态 JPEG XL 属于图片工坊。
 - 回归用例：`tests/unit/tst_extra_formats.cpp`（RMVB/H.263/Speex/DTS/M1V/HLS）、`tst_mp2_support.cpp`、`tst_retro_extreme.cpp`、`tst_capability_filter.cpp`；UI 用例在 `tests/gui/tst_qml_smoke.cpp`。
 - 本机 `/tmp` 为 tmpfs 且会被全量 codec matrix 写满时，构建/测试请设置
@@ -198,17 +200,22 @@ make check         # lint + test
 - 抠图「标记保留」必须恢复原像素透明度 `origAlpha[idx]`（绝不能把原本透明的区域涂黑）；动图自动禁用抠图；「标记保留 / 标记删除」画笔按钮只在区域抠图选项卡下显示。
 
 ### 代码截图（`CodeShotPage.qml` + `CodeShotService.cpp`）
-- 纯 Qt/QPainter 实现，不引入语法高亮库或 WebEngine：词法分析器按行扫描注释、字符串、数字、关键字、函数/类型、预处理指令，并为 HTML/XML、Markdown 提供专用模式；跨行块注释、Python 三引号与 Markdown 代码围栏状态在同一份源码内传递。
+- 纯 Qt/QPainter 渲染，不引入 WebEngine；语法高亮以 vendored QSourceHighlite 为主、自研零依赖词法器兜底（两者都只产出 token，不参与绘制）。
 - 内置 22 种语言、10 套配色和 3 种边框（纯色 / 圆角卡片 / 窗口标题栏）；行号、字体、字号、内边距、Tab 宽度、窗口标题都可调。
 - 画布输入框留空或填 0 表示自动；填写后作为最终画布尺寸，代码内容按比例缩放（可放大/缩小）并保持画布宽高比；锁定比例时宽高联动，解锁后可指定任意画布。单边与面积均有上限（5120 px），并提供常用宽度快捷按钮。
 - 编辑器实时高亮采用「透明 TextArea + 富文本 Text 叠加层」：TextArea 负责输入、选区与光标，`CodeShotService::highlightHtml()` 生成逐 token 的 `<span>`；普通文件同步刷新，超大文本回落为纯文本。图片的「语法高亮」开关同时作用于编辑器和导出/预览。
 - 「打开代码文件」读取本地 UTF-8 文本（≤512 KB，拒绝二进制），按扩展名自动切换语言并同步窗口标题；`CodeShotService::readCodeFile()` 返回 `ok/errorKey/text/language/fileName`。
 - 预览通过 `image://codeshot` 图像提供器返回最长边 ≤1600 px 的位图，点击预览可打开全窗口灯箱（Esc / 点击背景 / 关闭按钮退出），导出/复制时才按目标尺寸完整渲染；`codeShot.previewWidth/previewHeight` 始终报告逻辑导出尺寸。
-- **拖入文件路由**：代码文件（`CodeShotService::isCodeFile()`，即词法器能识别的扩展名）拖入窗口时进入代码截图页；Markdown/HTML/XML/JSON/YAML 等同时可被文档转换的格式按「优先代码截图」处理；`codeShotPage.openCodePath(path)` 是对话框与拖入共用的加载入口。
-- 新增语言/配色只需扩展 `CodeShotService.cpp` 内的静态表；新增界面文案必须同时更新 `translations/en.json` 与 `zh_CN.json`。回归用例：`tests/unit/tst_codeshot.cpp` 与 `tests/gui/tst_qml_smoke.cpp` 的 `codeShotPage_rendersPreview` / `codeShotPage_narrowLayout`。
+- **拖入文件路由**：**当前页面优先**——在代码截图页拖代码文件留在代码截图页，在文档页拖 Markdown/HTML/XML/JSON/YAML 留在文档页；其余页面按「图片 > 代码截图 > 文档 > 媒体」的全局顺序。`CodeShotService::isCodeFile()` 判定代码文件，`codeShotPage.openCodePath(path)` 是对话框与拖入共用的加载入口。
+- **高亮引擎**：`third_party/qsourcehighlite`（MIT，QSyntaxHighlighter）为 C/C++/C#/CSS/CMake/Go/HTML/XML/INI/Java/JS/TS/JSON/Lua/Make/PHP/Python/QML/Rust/SQL/Shell/YAML 提供 token（离屏 `QTextDocument` + `QTextLayout` format range → role，颜色仍由 FFChan 的 10 套主题决定）；自研词法器作为缺口填充，并独立负责 Markdown/TOML/Dockerfile/PowerShell/Kotlin/Swift/Ruby/Plain Text。
+- **长图/分页**：`pageMode` = off/height/lines（`pageHeight` 200–5120、`pageLines` 默认 100），导出多张时用 `sysfetch.formatIndexedStem()` 生成文件名（默认 `name_1.png`，遵循「序号命名规则」），`exportImages()` 返回全部路径；预览只显示第一页 + 页数徽标。
+- **横向溢出**：`wrapMode` = wrap（默认软换行）/ nowrap（按 `maxLineWidthPx` 200–5120 截断并加省略号）；缩放下限与预览/导出一致。
+- 新增语言/配色只需扩展静态表；新增界面文案必须经 `tools/i18n_add.py` 写入两份翻译。回归用例：`tests/unit/tst_codeshot.cpp`、`tests/gui/tst_codeshot_ui.cpp` 与 `tst_qml_smoke.cpp` 的 CodeShot 用例。
 
 ### 首次启动向导（`Wizard.qml`）
-- 仅在可写目录下不存在 `ffchan_config.yaml` 时由 `Loader.cpp` 加载，共 5 步：欢迎与语言 → 主题（明暗模式 + 主题色）→ FFmpeg 路径 → 硬件加速 → 完成。
+- 仅在可写目录下不存在 `ffchan_config.yaml` 时由 `Loader.cpp` 加载，共 6 步：欢迎与语言 → 主题（明暗模式 + 主题色）→ FFmpeg 路径 → 文档转换引擎 → 硬件加速 → 完成；顶部为编号圆形步骤条（连接进度线、已完成打勾、当前步骤显示标题、`n / 6`），窄窗口自动省略标题。
+- **FFmpeg 下载向导**：Windows 的欢迎向导与设置页都提供下载入口（`FFmpegDownloadDialog.qml`），可切换国内镜像（`gh-proxy.com` 前缀），后端 `LinuxFFmpegSetup::startBinaryInstall(useChinaMirror)` 下载 BtbN `ffmpeg-master-latest-win64|winarm64-gpl.zip`，优先 curl.exe + tar.exe，回退 PowerShell，安装到 `<app-dir>/ffmpeg`（可写）或配置目录并写 `ffmpeg-path`，装完跑 `ffmpeg.exe -version` 校验并清理临时文件。Linux 保留原有包管理器/便携包向导。
+- 文档转换引擎（LibreOffice/Pandoc）向导已从 FFmpeg 步骤拆成独立步骤；主页不再提供「安装向导」按钮，入口只在首次向导、设置页与文档页。
 - 向导结束后用 `Qt.createComponent(...).createObject(null)` 创建主窗口，**必须**把对象保存在 `mainWin` 属性里，否则会被 QML 垃圾回收导致闪退或主窗口不弹出；不要把主窗口设为向导的子对象（向导关闭时会被一并隐藏）。
 - 没有检测到硬件编码器时，隐藏「硬件加速接口」下拉框，只显示「未检测到可用硬件编码器」；Linux 的 VA-API 设备输入框保留。
 
@@ -230,6 +237,9 @@ make check         # lint + test
 - **输出安全**：入队时记录目标「运行前状态」并拒绝 `output == input`（规范化路径、Windows 大小写不敏感）；单文件媒体输出先写同目录 `.<name>.ffchan-tmp-<id>.<ext>`，成功后再原子 rename；HLS（`.m3u8`/`.m3u`）与批量抽帧目录/模板输出仍原地写。失败/取消只清理本次产生的临时文件，**绝不删除运行前已存在的用户文件**。目录输出用 `outputIsDirectory(id)` 标记，`sysfetch.deleteFile(目录)` 拒绝整目录进回收站。
 - **日志与配置**：`tasks()` 不再包含每任务日志（避免逐 tick 全量拷贝）；日志用 `taskLog(id)` / `taskLogTail(id, maxChars)`。配置以 YAML 为唯一真源（加载前清空 QSettings），`QSaveFile` 原子写、损坏备份为 `.bad-<ts>`；历史 ≤200 行且日志有上限。
 - **单实例**：锁按 `AppPaths::dataDirectory()` 哈希隔离（不同 `FFCHAN_CONFIG_DIR` 可并行）；第二个实例经 `QLocalServer` 让已有窗口激活后退出。
+- **序号命名**：单文件仍用 `output/name-regex` + `output/name-replace`；批量/多页/多图用 `output/index-regex` + `output/index-replace`（默认 `(.+)` / `\1_{n}`，支持 `{n:02d}`），统一由 `Sysfetch::formatIndexedStem(stem, index)` 生成（含 CodeShot 分页、文档多页 `pageIndexRegex/pageIndexReplace`、批量媒体）。设置页有「序号命名规则」卡片与实时预览。
+- **批量冲突**：`QueueFlyout` 在冲突 ≥2 时显示「全部替换 / 全部重命名 / 全部跳过」（`resolveAllConflicts`），单行冲突按钮保留；失败原因不再截断，行内「详情」可展开完整 stderr/引擎名/退出码（`taskErrorMessage(id)`）。
+- **语言切换**：选项标签必须显式依赖 `i18n.locale`（禁止在创建时捕获一次字符串），切换语言后 codec/容器/硬件/批量状态标签即时刷新。
 
 ### Qt 6 / QML 已知坑点
 - **QML 语法**：不要在对象绑定块后紧跟分号再写属性（如 `validator: IntValidator { ... }; onTextEdited: ...` 会直接报语法错误，应去掉 `;`）。

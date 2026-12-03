@@ -31,6 +31,7 @@ class FFmpegService : public QObject {
   Q_PROPERTY(bool compatProxyBusy READ compatProxyBusy NOTIFY compatProxyBusyChanged)
   Q_PROPERTY(double compatProxyProgress READ compatProxyProgress NOTIFY compatProxyProgressChanged)
   Q_PROPERTY(bool subtitleBurnAvailable READ subtitleBurnAvailable NOTIFY hwEncodersChanged)
+  Q_PROPERTY(bool apvOutputAvailable READ apvOutputAvailable NOTIFY hwEncodersChanged)
   Q_PROPERTY(QString logs READ logs NOTIFY logsChanged)
   Q_PROPERTY(bool bundledFfmpegAvailable READ bundledFfmpegAvailable CONSTANT)
   Q_PROPERTY(QString bundledFfmpegPath READ bundledFfmpegPath CONSTANT)
@@ -52,6 +53,9 @@ public:
   double compatProxyProgress() const { return m_compatProxyProgress; }
   // True when the local FFmpeg build ships the libass-backed `subtitles` filter.
   bool subtitleBurnAvailable() const { return m_subtitlesFilterAvailable; }
+  // True when the local FFmpeg exposes a working apv_vulkan encoder; controls
+  // whether the raw .apv container / APV codec options are offered at all.
+  bool apvOutputAvailable() const { return m_apvOutputAvailable; }
   QString logs() const { return m_logs; }
 
   // Bundled FFmpeg shipped next to the executable (e.g. <app>/ffmpeg/ffmpeg.exe).
@@ -89,8 +93,22 @@ public:
   Q_INVOKABLE bool isAudioOnlyContainer(const QString &container) const;
   Q_INVOKABLE bool softSubtitleSupported(const QString &container) const;
   Q_INVOKABLE bool isUncommonContainer(const QString &container) const;
-  Q_INVOKABLE bool writeSubtitleSidecar(const QString &outputPath, const QString &subtitlePath,
-                                        const QString &language = QString()) const;
+  // Subtitle overhaul (multi-track): embedded-track discovery, cue preview and
+  // the resolved plan (with fallback reasons) used by both the UI and
+  // buildTranscodeArgs().  `streamIndex` is always the 0-based index *within*
+  // the subtitle streams (i.e. the `N` of `-map 0:s:N`).
+  Q_INVOKABLE QVariantList probeSubtitleStreams(const QString &path) const;
+  Q_INVOKABLE QVariantList subtitleCues(const QString &path, int streamIndex = -1, int maxCues = 2000) const;
+  // Returns { tracks: [resolved track maps], reasons: [fallback reason tokens] }
+  // so the UI can show exactly which tracks will be encoded and why a requested
+  // mode was changed/dropped.
+  Q_INVOKABLE QVariantMap resolveSubtitlePlan(const QVariantMap &opts) const;
+  // Fixed-format encoder metadata; an empty map means "unconstrained".
+  Q_INVOKABLE QVariantMap codecSpecConstraints(const QString &container, const QString &videoCodec) const;
+  // Returns an empty string for supported combinations, otherwise a readable
+  // technical reason (English) for a combination that is guaranteed to fail
+  // or silently degrade.
+  Q_INVOKABLE QString validateCombination(const QVariantMap &opts) const;
   Q_INVOKABLE QVariantList compatibleVideoCodecs(const QString &container) const;
   Q_INVOKABLE QVariantList compatibleAudioCodecs(const QString &container) const;
   Q_INVOKABLE QVariantList encoderPresets(const QString &videoCodec) const;
@@ -165,6 +183,11 @@ private:
   // reliably, so they are copied to a neutral temp path that is reused for the
   // lifetime of the service.
   QString stageBurnSubtitle(const QString &subtitlePath) const;
+  // Normalises the `subtitleTracks` option (or the legacy single-subtitle
+  // keys) into a list of resolved tracks with an effective `mode` and a
+  // fallback `reason` token.  Shared by resolveSubtitlePlan() and
+  // buildTranscodeArgs(), so the UI always sees exactly what will be encoded.
+  QVariantList planSubtitleTracks(const QVariantMap &opts, const QString &container, bool keepVideo) const;
   void clearCapabilityCache();
 
   QProcess *m_process = nullptr;

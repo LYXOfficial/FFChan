@@ -510,6 +510,67 @@ void TaskQueueManager::resolveConflict(int id, const QString &action, const QStr
   processNext();
 }
 
+void TaskQueueManager::resolveAllConflicts(const QString &action) {
+  QString mode;
+  if (action == QStringLiteral("replace") || action == QStringLiteral("overwrite") ||
+      action == QStringLiteral("continue")) {
+    mode = QStringLiteral("replace");
+  } else if (action == QStringLiteral("rename")) {
+    mode = QStringLiteral("rename");
+  } else if (action == QStringLiteral("skip")) {
+    mode = QStringLiteral("skip");
+  } else {
+    return;
+  }
+
+  int resolved = 0;
+  for (QueueTask &t : m_tasks) {
+    if (t.status != QStringLiteral("conflict"))
+      continue;
+    ++resolved;
+    if (mode == QStringLiteral("skip")) {
+      t.status = QStringLiteral("cancelled");
+      t.message = QStringLiteral("已跳过");
+      t.conflictReason.clear();
+      releaseOutputPath(t);
+    } else if (mode == QStringLiteral("rename")) {
+      const QString unique = makeUniqueOutputPath(t.outputPath);
+      releaseOutputPath(t);
+      updateTaskOutputPath(t, unique);
+      reserveOutputPath(t);
+      t.status = QStringLiteral("queued");
+      t.conflictReason.clear();
+      t.message.clear();
+    } else {
+      t.status = QStringLiteral("queued");
+      t.conflictReason.clear();
+      t.message.clear();
+      resetOutputState(t);
+    }
+  }
+  if (resolved <= 0)
+    return;
+  // One emit + one scheduler pass: resolving N conflicts must never deadlock or
+  // rebuild the QML delegates N times.
+  emit tasksChanged();
+  emit conflictsResolved(resolved);
+  processNext();
+}
+
+int TaskQueueManager::conflictCount() const {
+  int count = 0;
+  for (const QueueTask &t : m_tasks) {
+    if (t.status == QStringLiteral("conflict"))
+      ++count;
+  }
+  return count;
+}
+
+QString TaskQueueManager::taskErrorMessage(int id) const {
+  const int idx = findTaskIndex(id);
+  return idx >= 0 ? m_tasks[idx].message : QString();
+}
+
 void TaskQueueManager::rerunTask(int id) {
   const int idx = findTaskIndex(id);
   if (idx < 0)
@@ -1137,7 +1198,16 @@ void TaskQueueManager::finishJob(Job *job, bool ok, const QString &message, bool
       cleanupRunArtifacts(task);
     } else {
       task.status = QStringLiteral("failed");
-      task.message = msg.isEmpty() ? QStringLiteral("处理失败") : msg;
+      QString reason = msg.isEmpty() ? QStringLiteral("处理失败") : msg;
+      // Document/image services report the engine/failure in their own message;
+      // if that is missing, fall back to the tail of their log so the user gets
+      // the real reason (never truncated here).
+      if (task.category != QStringLiteral("media") && !task.log.isEmpty()) {
+        const QString tail = lastLogLines(task.log, 3);
+        if (!tail.isEmpty() && !reason.contains(tail.left(40)))
+          reason += QLatin1Char('\n') + tail;
+      }
+      task.message = std::move(reason);
       cleanupRunArtifacts(task);
     }
     msg = task.message;
@@ -1409,6 +1479,20 @@ void TaskQueueManager::handleJobStderr(int taskId) {
   }
 }
 
+QString TaskQueueManager::lastLogLines(const QString &log, int maxLines) {
+  if (log.isEmpty() || maxLines <= 0)
+    return QString();
+  const QStringList lines = log.split(QLatin1Char('\n'));
+  QStringList tail;
+  for (int i = lines.size() - 1; i >= 0 && tail.size() < maxLines; --i) {
+    const QString line = lines.at(i).trimmed();
+    if (line.isEmpty() || line.startsWith(QStringLiteral("> ")))
+      continue;
+    tail.prepend(line);
+  }
+  return tail.join(QLatin1Char('\n'));
+}
+
 void TaskQueueManager::handleJobFinished(int taskId, int exitCode, QProcess::ExitStatus exitStatus) {
   Job *job = jobFor(taskId);
   if (!job)
@@ -1432,22 +1516,14 @@ void TaskQueueManager::handleJobFinished(int taskId, int exitCode, QProcess::Exi
     return;
   }
 
-  QString errDetail;
-  const QStringList logLines = task->log.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-  for (int li = logLines.size() - 1; li >= 0; --li) {
-    const QString line = logLines.at(li).trimmed();
-    const QString low = line.toLower();
-    if (low.contains(QStringLiteral("error")) || low.contains(QStringLiteral("invalid")) ||
-        low.contains(QStringLiteral("does not support")) || low.contains(QStringLiteral("not supported")) ||
-        low.contains(QStringLiteral("not divisible")) || low.contains(QStringLiteral("could not")) ||
-        low.contains(QStringLiteral("failed"))) {
-      errDetail = line.left(120);
-      break;
-    }
-  }
-  finishJob(job, false,
-            errDetail.isEmpty() ? QStringLiteral("FFmpeg 执行失败")
-                                : QStringLiteral("FFmpeg 执行失败: %1").arg(errDetail));
+  // Keep the whole stderr tail (no .left(120) elision): the queue flyout shows
+  // the full reason in a scrollable detail area, and the exit code must be
+  // visible to tell a user error from a crash.
+  const QString errDetail = lastLogLines(task->log, 6);
+  QString message = QStringLiteral("FFmpeg 执行失败（退出码 %1）").arg(exitCode);
+  if (!errDetail.isEmpty())
+    message += QLatin1Char('\n') + errDetail;
+  finishJob(job, false, message);
 }
 
 void TaskQueueManager::handleJobError(int taskId, QProcess::ProcessError error) {

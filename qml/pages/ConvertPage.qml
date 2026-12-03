@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
+import QtQml.Models
 import "../components"
 
 ColumnLayout {
@@ -382,6 +383,94 @@ ColumnLayout {
         { id: "warm", label: (i18n.locale, i18n.tr("convert.filter.warm")) }
     ]
 
+    // ---- Subtitle overhaul: multi-track editor + realtime burn preview ----
+    // Track rows live in a ListModel (not a JS array) so editing one field does
+    // not reset the Repeater and collapse the expanded style editor.
+    property int subtitleRevision: 0
+    property var embeddedSubtitleStreams: []
+    // Parsed cue lists keyed by "<path>|streamIndex".  Embedded extraction is an
+    // ffmpeg call, so cues are parsed once per source track and reused for every
+    // playhead tick; the realtime preview never spawns ffmpeg while scrubbing.
+    property var subtitleCueCache: ({})
+    property var subtitleCues: []
+    property string subtitleCueKey: ""
+    property string subtitlePreviewText: ""
+    property int subtitleMainTrackIndex: -1
+    property var subtitlePreviewStyle: ({})
+    property var subtitlePlanReasonTokens: []
+    property var subtitleColorTarget: ({})
+    readonly property bool subtitleApiReady: typeof ffmpeg !== "undefined" &&
+                                              typeof ffmpeg.probeSubtitleStreams === "function"
+    readonly property bool subtitleBurnMode: subtitleModeBox.currentIndex === 2
+    readonly property bool subtitleSoftMode: subtitleModeBox.currentIndex === 1
+    readonly property bool subtitlePanelActive: subtitleModeBox.currentIndex !== 0
+    readonly property int subtitlePanelMode: subtitleModeBox.currentIndex
+    readonly property int subtitleTrackCount: subtitleTrackModel.count
+    readonly property var subtitleLanguageCodes: [
+        "chi", "eng", "jpn", "kor", "fra", "deu", "spa", "rus", "por", "ita",
+        "ara", "hin", "tha", "vie", "und"
+    ]
+
+    // ---- Encoder spec constraints (fixed-format codecs) ----
+    readonly property var codecConstraints: {
+        if (typeof ffmpeg === "undefined" || typeof ffmpeg.codecSpecConstraints !== "function")
+            return ({})
+        const cont = convertPage.currentContainer()
+        const options = convertPage.videoCodecOptions
+        const idx = videoCodecBox.currentIndex
+        const codec = (idx >= 0 && idx < options.length) ? String(options[idx].id || "") : ""
+        const constraints = ffmpeg.codecSpecConstraints(cont, codec)
+        return (constraints && typeof constraints === "object") ? constraints : ({})
+    }
+    readonly property string codecConstraintHint: {
+        const localized = retroSpecHint()
+        if (localized.length > 0)
+            return localized
+        const constraints = codecConstraints
+        const hint = (constraints && constraints.hint !== undefined) ? String(constraints.hint) : ""
+        return hint
+    }
+    readonly property bool codecResolutionLocked: {
+        const c = codecConstraints
+        return !!c && (Number(c.maxWidth || 0) > 0 || Number(c.maxHeight || 0) > 0)
+    }
+    readonly property bool codecFpsLocked: {
+        const c = codecConstraints
+        return !!c && Number(c.maxFps || 0) > 0
+    }
+    readonly property bool codecAudioLocked: {
+        const c = codecConstraints
+        return !!c && (Number(c.audioRate || 0) > 0 || Number(c.audioChannels || 0) > 0)
+    }
+
+    // Non-empty when FFmpeg proven-failing combination is selected; enqueue is
+    // disabled while this is set and the reason is shown in the UI.
+    readonly property string combinationError: {
+        // ListModel mutations are not binding-observable; subtitleRevision is.
+        if (subtitleRevision < 0)
+            return ""
+        if (studioMode !== 0 || inputPath.length === 0)
+            return ""
+        if (typeof ffmpeg === "undefined" || typeof ffmpeg.validateCombination !== "function")
+            return ""
+        try {
+            const reason = ffmpeg.validateCombination(convertPage.combinationValidationOpts())
+            return reason ? String(reason) : ""
+        } catch (error) {
+            return ""
+        }
+    }
+
+    Connections {
+        target: i18n
+        function onLocaleChanged() { convertPage.refreshLocalizedOptions() }
+    }
+
+    Connections {
+        target: mediaPlayer
+        function onPositionChanged() { convertPage.updateSubtitlePreviewText() }
+    }
+
     Connections {
         target: taskQueue
         function onTaskCompleted(id, success, outPath, msg) {
@@ -460,9 +549,598 @@ ColumnLayout {
 
     onSourceDispWChanged: if (videoAutoFit) videoZoom = computeVideoFitScale(videoViewport.width, videoViewport.height)
     onSourceDispHChanged: if (videoAutoFit) videoZoom = computeVideoFitScale(videoViewport.width, videoViewport.height)
+    onInputPathChanged: scheduleSubtitlePreviewRefresh()
+    onSelectedContainerChanged: refreshSubtitlePlanState()
 
     Component.onCompleted: {
         syncCodecsForContainer(false)
+    }
+
+    // ---- Subtitle helpers -------------------------------------------------
+    function defaultSubtitleStyle() {
+        return {
+            font: "", fontSize: 24, color: "#FFFFFF", outlineColor: "#000000",
+            outlineWidth: 1.5, shadow: 0, backColor: "",
+            marginH: 10, marginV: 20, alignment: 2, bold: false, italic: false
+        }
+    }
+
+    function normalizeSubtitleStyle(style) {
+        const base = defaultSubtitleStyle()
+        const src = style || ({})
+        for (const key in base) {
+            if (src[key] !== undefined && src[key] !== null)
+                base[key] = src[key]
+        }
+        return base
+    }
+
+    // ListModel only stores flat scalar roles reliably, so the nested style map
+    // is serialised as JSON and parsed back by the delegates/payload builder.
+    function parseSubtitleStyleJson(raw) {
+        try {
+            const text = String(raw || "")
+            if (text.length > 0) {
+                const parsed = JSON.parse(text)
+                if (parsed && typeof parsed === "object")
+                    return normalizeSubtitleStyle(parsed)
+            }
+        } catch (error) {
+            // Fall through to defaults on a malformed row.
+        }
+        return defaultSubtitleStyle()
+    }
+
+    function subtitleTrackStyle(index) {
+        if (index < 0 || index >= subtitleTrackModel.count)
+            return defaultSubtitleStyle()
+        return parseSubtitleStyleJson(subtitleTrackModel.get(index).styleJson)
+    }
+
+    function uiSubtitleLanguage() {
+        return i18n.locale === "zh_CN" ? "chi" : "eng"
+    }
+
+    function findSubtitleMainTrackIndex() {
+        if (subtitlePanelMode !== 2)
+            return -1
+        for (let i = 0; i < subtitleTrackModel.count; i++) {
+            if (subtitleTrackModel.get(i).mode === "burnMain")
+                return i
+        }
+        return -1
+    }
+
+    function subtitleMainTrackMarginV() {
+        for (let i = 0; i < subtitleTrackModel.count; i++) {
+            const track = subtitleTrackModel.get(i)
+            if (track.mode === "burnMain") {
+                const style = parseSubtitleStyleJson(track.styleJson)
+                return { marginV: Number(style.marginV), fontSize: Number(style.fontSize) }
+            }
+        }
+        return { marginV: 20, fontSize: 24 }
+    }
+
+    function subtitleAutoSubMarginV() {
+        const main = subtitleMainTrackMarginV()
+        return Math.max(0, main.marginV) + Math.max(4, main.fontSize) + 8
+    }
+
+    function subtitleLanguageOptions(current) {
+        const cur = String(current || "")
+        let out = []
+        if (cur.length > 0 && subtitleLanguageCodes.indexOf(cur) < 0)
+            out.push({ id: cur, label: cur })
+        for (let i = 0; i < subtitleLanguageCodes.length; i++) {
+            out.push({ id: subtitleLanguageCodes[i], label: subtitleLanguageCodes[i] })
+        }
+        out.push({ id: "custom", label: (i18n.locale, i18n.tr("convert.subtitleLanguageCustom")) })
+        return out
+    }
+
+    function subtitleLanguageIndex(current, options) {
+        const cur = String(current || "")
+        for (let i = 0; i < options.length; i++) {
+            if (options[i].id === cur)
+                return i
+        }
+        return options.length - 1
+    }
+
+    function subtitleLanguageIsCustom(current) {
+        const cur = String(current || "")
+        return cur.length > 0 && subtitleLanguageCodes.indexOf(cur) < 0
+    }
+
+    function subtitleModeOptions() {
+        let out = []
+        if (subtitlePanelMode === 2) {
+            out.push({ id: "burnMain", label: (i18n.locale, i18n.tr("convert.subtitleTrackMode.burnMain")) })
+            out.push({ id: "burnSub", label: (i18n.locale, i18n.tr("convert.subtitleTrackMode.burnSub")) })
+        } else if (subtitlePanelMode === 1) {
+            out.push({ id: "soft", label: (i18n.locale, i18n.tr("convert.subtitleTrackMode.soft")) })
+        }
+        out.push({ id: "none", label: (i18n.locale, i18n.tr("convert.subtitleTrackMode.none")) })
+        return out
+    }
+
+    function subtitleModeIndex(mode) {
+        const options = subtitleModeOptions()
+        for (let i = 0; i < options.length; i++) {
+            if (options[i].id === mode)
+                return i
+        }
+        return options.length - 1
+    }
+
+    function subtitleTrackLabel(track) {
+        if (!track)
+            return ""
+        const title = String(track.title || "").trim()
+        if (title.length > 0)
+            return title
+        if (track.source === "embedded")
+            return (i18n.locale, i18n.tr("convert.subtitleEmbedded")) + " #" + Number(track.streamIndex)
+        return sysfetch.fileName(String(track.path || ""))
+    }
+
+    function subtitleStyleSummary(index) {
+        if (index < 0 || index >= subtitleTrackModel.count)
+            return ""
+        const style = subtitleTrackStyle(index)
+        const font = String(style.font || "").trim()
+        const fontLabel = font.length > 0 ? font : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
+        return fontLabel + " · " + Number(style.fontSize) + "pt · " + String(style.color)
+    }
+
+    function addSubtitleTrack(track) {
+        const src = track || ({})
+        const entry = {
+            source: src.source === "embedded" ? "embedded" : "external",
+            path: String(src.path || ""),
+            streamIndex: Number(src.streamIndex === undefined || src.streamIndex === null ? -1 : src.streamIndex),
+            language: String(src.language || uiSubtitleLanguage()),
+            title: String(src.title || ""),
+            isDefault: src.default === true,
+            forced: src.forced === true,
+            mode: String(src.mode || ""),
+            styleJson: JSON.stringify(normalizeSubtitleStyle(src.style))
+        }
+        if (entry.mode !== "soft" && entry.mode !== "burnMain" && entry.mode !== "burnSub" && entry.mode !== "none") {
+            entry.mode = subtitlePanelMode === 2
+                         ? (findSubtitleMainTrackIndex() < 0 ? "burnMain" : "burnSub")
+                         : "soft"
+        }
+        if (entry.mode === "burnSub") {
+            const entryStyle = parseSubtitleStyleJson(entry.styleJson)
+            entryStyle.marginV = subtitleAutoSubMarginV()
+            entry.styleJson = JSON.stringify(entryStyle)
+        }
+        subtitleTrackModel.append(entry)
+        if (subtitlePanelMode === 0 && subtitleModeBox)
+            subtitleModeBox.currentIndex = 1
+        subtitleRevision++
+        refreshSubtitlePreviewState()
+        refreshSubtitlePlanState()
+        markParamsDirty()
+    }
+
+    function addEmbeddedSubtitleTrack(stream) {
+        if (!stream)
+            return
+        const language = String(stream.language || "").trim()
+        addSubtitleTrack({
+            source: "embedded",
+            path: inputPath,
+            streamIndex: Number(stream.index === undefined ? -1 : stream.index),
+            language: language.length > 0 ? language : "und",
+            title: String(stream.title || ""),
+            default: stream.default === true,
+            forced: stream.forced === true
+        })
+    }
+
+    function removeSubtitleTrack(index) {
+        if (index < 0 || index >= subtitleTrackModel.count)
+            return
+        const wasMain = subtitleTrackModel.get(index).mode === "burnMain"
+        subtitleTrackModel.remove(index)
+        if (wasMain) {
+            for (let i = 0; i < subtitleTrackModel.count; i++) {
+                if (subtitleTrackModel.get(i).mode === "burnSub") {
+                    subtitleTrackModel.setProperty(i, "mode", "burnMain")
+                    break
+                }
+            }
+        }
+        subtitleRevision++
+        refreshSubtitlePreviewState()
+        refreshSubtitlePlanState()
+        markParamsDirty()
+    }
+
+    function setSubtitleTrackField(index, key, value) {
+        if (index < 0 || index >= subtitleTrackModel.count)
+            return
+        subtitleTrackModel.setProperty(index, key === "default" ? "isDefault" : key, value)
+        subtitleRevision++
+        refreshSubtitlePreviewState()
+        refreshSubtitlePlanState()
+        markParamsDirty()
+    }
+
+    function setSubtitleTrackMode(index, mode) {
+        if (index < 0 || index >= subtitleTrackModel.count)
+            return
+        if (mode === "burnMain") {
+            // Only one primary burn track: demote the previous one.
+            for (let i = 0; i < subtitleTrackModel.count; i++) {
+                if (i !== index && subtitleTrackModel.get(i).mode === "burnMain")
+                    subtitleTrackModel.setProperty(i, "mode", "burnSub")
+            }
+        }
+        subtitleTrackModel.setProperty(index, "mode", mode)
+        if (mode === "burnSub") {
+            const style = subtitleTrackStyle(index)
+            style.marginV = Math.max(Number(style.marginV || 0), subtitleAutoSubMarginV())
+            subtitleTrackModel.setProperty(index, "styleJson", JSON.stringify(style))
+        }
+        subtitleRevision++
+        refreshSubtitlePreviewState()
+        refreshSubtitlePlanState()
+        markParamsDirty()
+    }
+
+    function setSubtitleTrackStyle(index, key, value) {
+        if (index < 0 || index >= subtitleTrackModel.count)
+            return
+        const style = subtitleTrackStyle(index)
+        style[key] = value
+        subtitleTrackModel.setProperty(index, "styleJson", JSON.stringify(style))
+        subtitleRevision++
+        refreshSubtitlePreviewState()
+        refreshSubtitlePlanState()
+        markParamsDirty()
+    }
+
+    function setSubtitlePanelMode(index) {
+        if (!subtitleModeBox || subtitleModeBox.currentIndex === index)
+            return
+        if (index === 1) {
+            for (let i = 0; i < subtitleTrackModel.count; i++) {
+                if (subtitleTrackModel.get(i).mode !== "none")
+                    subtitleTrackModel.setProperty(i, "mode", "soft")
+            }
+        } else if (index === 2) {
+            let mainAssigned = false
+            for (let j = 0; j < subtitleTrackModel.count; j++) {
+                if (subtitleTrackModel.get(j).mode !== "none") {
+                    subtitleTrackModel.setProperty(j, "mode", mainAssigned ? "burnSub" : "burnMain")
+                    mainAssigned = true
+                }
+            }
+            if (mainAssigned) {
+                for (let k = 0; k < subtitleTrackModel.count; k++) {
+                    if (subtitleTrackModel.get(k).mode === "burnSub") {
+                        const style = subtitleTrackStyle(k)
+                        style.marginV = Math.max(Number(style.marginV || 0), subtitleAutoSubMarginV())
+                        subtitleTrackModel.setProperty(k, "styleJson", JSON.stringify(style))
+                    }
+                }
+            }
+        }
+        subtitleModeBox.currentIndex = index
+        subtitleRevision++
+        refreshSubtitlePreviewState()
+        refreshSubtitlePlanState()
+        markParamsDirty()
+    }
+
+    function resetSubtitleTracks() {
+        subtitleTrackModel.clear()
+        embeddedSubtitleStreams = []
+        subtitleCues = []
+        subtitleCueKey = ""
+        subtitlePreviewText = ""
+        subtitleMainTrackIndex = -1
+        subtitlePreviewStyle = defaultSubtitleStyle()
+        subtitlePlanReasonTokens = []
+        subtitleRevision++
+        if (subtitleModeBox)
+            subtitleModeBox.currentIndex = 0
+    }
+
+    function refreshEmbeddedSubtitleStreams() {
+        embeddedSubtitleStreams = []
+        if (batchMode || inputPath.length === 0)
+            return
+        if (typeof ffmpeg === "undefined" || typeof ffmpeg.probeSubtitleStreams !== "function")
+            return
+        try {
+            const streams = ffmpeg.probeSubtitleStreams(inputPath)
+            if (streams && streams.length !== undefined) {
+                let list = []
+                for (let i = 0; i < streams.length; i++)
+                    list.push(streams[i])
+                embeddedSubtitleStreams = list
+            }
+        } catch (error) {
+            embeddedSubtitleStreams = []
+        }
+    }
+
+    // Serialised `subtitleTracks` option (backend schema).  `externalOnly` is
+    // used by batch mode: embedded streams are per-entry and cannot be shared.
+    function subtitleTracksPayload(externalOnly) {
+        if (subtitleModeBox.currentIndex === 0)
+            return []
+        const panel = subtitleModeBox.currentIndex
+        let out = []
+        for (let i = 0; i < subtitleTrackModel.count; i++) {
+            const track = subtitleTrackModel.get(i)
+            if (!track)
+                continue
+            if (externalOnly === true && track.source !== "external")
+                continue
+            let effective = "none"
+            if (panel === 1) {
+                effective = track.mode === "none" ? "none" : "soft"
+            } else if (panel === 2) {
+                effective = (track.mode === "burnMain" || track.mode === "burnSub") ? track.mode : "none"
+            }
+            if (effective === "none")
+                continue
+            const path = track.source === "embedded" ? inputPath : String(track.path || "")
+            if (path.length === 0)
+                continue
+            out.push({
+                source: track.source === "embedded" ? "embedded" : "external",
+                path: path,
+                streamIndex: track.source === "embedded" ? Number(track.streamIndex) : -1,
+                language: String(track.language || "und"),
+                title: String(track.title || ""),
+                default: track.isDefault === true,
+                forced: track.forced === true,
+                mode: effective,
+                style: parseSubtitleStyleJson(track.styleJson)
+            })
+        }
+        return out
+    }
+
+    function subtitleTracksPayloadForBatch() {
+        return subtitleTracksPayload(true)
+    }
+
+    // Legacy single-subtitle keys mirrored from the primary track so older
+    // history entries and reruns stay meaningful.  New tasks always carry the
+    // authoritative `subtitleTracks` list (non-empty wins in FFmpegService).
+    function subtitlePayloadOptions(externalOnly) {
+        const tracks = subtitleTracksPayload(externalOnly === true)
+        let main = null
+        for (let i = 0; i < tracks.length; i++) {
+            if (tracks[i].mode === "burnMain") {
+                main = tracks[i]
+                break
+            }
+        }
+        if (!main) {
+            for (let j = 0; j < tracks.length; j++) {
+                if (tracks[j].source === "external") {
+                    main = tracks[j]
+                    break
+                }
+            }
+        }
+        if (!main && tracks.length > 0)
+            main = tracks[0]
+        const burnMain = main && (main.mode === "burnMain" || main.mode === "burnSub")
+        return {
+            tracks: tracks,
+            path: (main && main.source === "external") ? String(main.path || "") : "",
+            mode: tracks.length === 0 ? "none" : (burnMain ? "burn" : "soft"),
+            font: main ? String(main.style.font || "") : "",
+            fontSize: main ? Number(main.style.fontSize || 24) : 24,
+            language: main ? String(main.language || "und") : uiSubtitleLanguage()
+        }
+    }
+
+    // Small map shared by validateCombination()/resolveSubtitlePlan(); it must
+    // read the reactive QML properties so their bindings re-evaluate.
+    function combinationValidationOpts() {
+        const tracks = subtitleTracksPayload(false)
+        const size = resolvedTargetSize()
+        const mode = subtitleModeBox.currentIndex
+        return {
+            inputPath: inputPath,
+            outputPath: outputPath,
+            container: currentContainer(),
+            hasVideo: mediaInfo.hasVideo === true,
+            videoCodec: selectedVideoCodecId(),
+            audioCodec: selectedAudioCodecId(),
+            width: size.w,
+            height: size.h,
+            fps: resolvedFps(),
+            rateMode: rateModeBox.currentIndex === 0 ? "bitrate" : "crf",
+            crf: Math.round(crfSlider.value),
+            videoBitrateKbps: parseInt(vBitrateField.text) || 4000,
+            sampleRate: resolvedSampleRate(),
+            channels: channelOptions[channelsBox.currentIndex] ? channelOptions[channelsBox.currentIndex].val : 0,
+            pixFmt: (pixFmtBox.currentIndex >= 0 && pixFmtBox.currentIndex < pixFmtOptions.length)
+                    ? String(pixFmtOptions[pixFmtBox.currentIndex].id || "auto") : "auto",
+            startTime: startSec,
+            endTime: endSec,
+            subtitleMode: mode === 0 ? "none" : (mode === 1 ? "soft" : "burn"),
+            subtitleTracks: tracks,
+            hlsTime: hlsTimeField.value,
+            hlsListSize: hlsListSizeField.value,
+            hlsSegmentType: hlsSegmentTypeBox.currentIndex === 1 ? "fmp4" : "mpegts"
+        }
+    }
+
+    function refreshSubtitlePlanState() {
+        if (!subtitlePanelActive || inputPath.length === 0) {
+            subtitlePlanReasonTokens = []
+            return
+        }
+        if (typeof ffmpeg === "undefined" || typeof ffmpeg.resolveSubtitlePlan !== "function") {
+            subtitlePlanReasonTokens = []
+            return
+        }
+        let reasons = []
+        try {
+            const plan = ffmpeg.resolveSubtitlePlan(combinationValidationOpts())
+            const pushReason = function(raw) {
+                const token = String(raw || "").trim()
+                if (token.length > 0 && reasons.indexOf(token) < 0)
+                    reasons.push(token)
+            }
+            if (plan && plan.reasons !== undefined && plan.reasons !== null) {
+                if (plan.reasons.length !== undefined) {
+                    for (let i = 0; i < plan.reasons.length; i++)
+                        pushReason(plan.reasons[i])
+                } else {
+                    pushReason(plan.reasons)
+                }
+            }
+            if (plan && plan.tracks && plan.tracks.length !== undefined) {
+                for (let t = 0; t < plan.tracks.length; t++) {
+                    const entry = plan.tracks[t]
+                    if (entry && entry.reason !== undefined)
+                        pushReason(entry.reason)
+                }
+            }
+        } catch (error) {
+            reasons = []
+        }
+        subtitlePlanReasonTokens = reasons
+    }
+
+    function subtitlePlanReasonText(token) {
+        const t = String(token || "")
+        if (t === "subtitle-file-missing")
+            return (i18n.locale, i18n.tr("convert.subtitlePlan.fileMissing"))
+        if (t === "no-soft-subtitle-codec")
+            return (i18n.locale, i18n.tr("convert.subtitlePlan.noSoftCodec"))
+        if (t === "libass-unavailable")
+            return (i18n.locale, i18n.tr("convert.subtitlePlan.libassUnavailable"))
+        if (t === "unknown-mode")
+            return (i18n.locale, i18n.tr("convert.subtitlePlan.unknownMode"))
+        if (t === "burn-track-limit")
+            return (i18n.locale, i18n.tr("convert.subtitlePlan.burnTrackLimit"))
+        if (t === "hls-multiple-subtitle-tracks-unsupported")
+            return (i18n.locale, i18n.tr("convert.subtitlePlan.hlsMultiple"))
+        return t
+    }
+
+    function refreshSubtitlePreviewState() {
+        subtitleMainTrackIndex = findSubtitleMainTrackIndex()
+        subtitlePreviewStyle = subtitleMainTrackIndex >= 0
+                               ? subtitleTrackStyle(subtitleMainTrackIndex)
+                               : defaultSubtitleStyle()
+        reloadSubtitleCues()
+        updateSubtitlePreviewText()
+    }
+
+    function reloadSubtitleCues() {
+        subtitleCueKey = ""
+        subtitleCues = []
+        if (!subtitleBurnMode || inputPath.length === 0 || mediaInfo.hasVideo !== true)
+            return
+        if (subtitleMainTrackIndex < 0 || subtitleMainTrackIndex >= subtitleTrackModel.count)
+            return
+        if (typeof ffmpeg === "undefined" || typeof ffmpeg.subtitleCues !== "function")
+            return
+        const track = subtitleTrackModel.get(subtitleMainTrackIndex)
+        const path = track.source === "embedded" ? inputPath : String(track.path || "")
+        if (path.length === 0)
+            return
+        const key = path + "|" + (track.source === "embedded" ? String(track.streamIndex) : "-1")
+        subtitleCueKey = key
+        const cached = subtitleCueCache[key]
+        if (cached !== undefined) {
+            subtitleCues = cached
+            return
+        }
+        try {
+            const raw = ffmpeg.subtitleCues(path, track.source === "embedded" ? Number(track.streamIndex) : -1, 2000)
+            let list = []
+            if (raw && raw.length !== undefined) {
+                for (let i = 0; i < raw.length; i++) {
+                    const cue = raw[i]
+                    const start = Number(cue.start === undefined ? 0 : cue.start)
+                    const end = Number(cue.end === undefined ? 0 : cue.end)
+                    const text = String(cue.text === undefined ? "" : cue.text)
+                    if (end > start && text.length > 0)
+                        list.push({ start: start, end: end, text: text })
+                }
+            }
+            let cache = Object.assign({}, subtitleCueCache)
+            if (Object.keys(cache).length >= 48)
+                cache = ({})
+            cache[key] = list
+            subtitleCueCache = cache
+            subtitleCues = list
+        } catch (error) {
+            subtitleCues = []
+        }
+        updateSubtitlePreviewText()
+    }
+
+    function subtitleCueAt(positionMs) {
+        const positionSec = Math.max(0, Number(positionMs || 0)) / 1000.0
+        if (subtitleCues.length === 0)
+            return ""
+        let lo = 0
+        let hi = subtitleCues.length - 1
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1
+            const cue = subtitleCues[mid]
+            if (positionSec < Number(cue.start))
+                hi = mid - 1
+            else if (positionSec >= Number(cue.end))
+                lo = mid + 1
+            else
+                return String(cue.text || "")
+        }
+        return ""
+    }
+
+    function updateSubtitlePreviewText() {
+        const text = subtitleCueAt(mediaPlayer.position)
+        if (text !== subtitlePreviewText)
+            subtitlePreviewText = text
+    }
+
+    function scheduleSubtitlePreviewRefresh() {
+        subtitlePreviewTimer.restart()
+    }
+
+    // ---- Codec/combination UX --------------------------------------------
+    function openSubtitleColor(index, field) {
+        if (index < 0 || index >= subtitleTrackModel.count)
+            return
+        subtitleColorTarget = { index: index, field: field }
+        const style = subtitleTrackStyle(index)
+        let initial = style[field]
+        if (!initial || String(initial).length === 0)
+            initial = field === "backColor" ? "#CC000000" : (field === "outlineColor" ? "#000000" : "#FFFFFF")
+        subtitleColorPicker.openWithColor(initial)
+    }
+
+    function openSubtitleFont(index) {
+        if (index < 0 || index >= subtitleTrackModel.count)
+            return
+        subtitleColorTarget = { index: index, field: "font" }
+        fontPicker.openWithFont(String(subtitleTrackStyle(index).font || ""))
+    }
+
+    function refreshLocalizedOptions() {
+        // Codec/container/rate-control lists were captured at creation time;
+        // rebuild them so label text follows i18n.locale immediately.
+        syncCodecsForContainer(true)
+        refreshSubtitlePlanState()
     }
 
     function setEqBand(idx, val) {
@@ -747,6 +1425,7 @@ ColumnLayout {
         const vc = selectedVideoCodecId()
         if (vc === "dvvideo") return i18n.tr("convert.retroSpec.dv")
         if (vc === "h261") return i18n.tr("convert.retroSpec.h261")
+        if (vc === "h263") return i18n.tr("convert.retroSpec.h263")
         if (vc === "amv") return i18n.tr("convert.retroSpec.amv")
         if (vc === "h263p") return i18n.tr("convert.retroSpec.h263p")
         if (vc === "svq1") return i18n.tr("convert.retroSpec.svq1")
@@ -860,6 +1539,32 @@ ColumnLayout {
         return false
     }
 
+    // Fixed-format encoders cannot honour an explicit target above their caps,
+    // and their resolution/fps/audio controls are disabled.  Reset such an
+    // explicit choice back to "keep original" (the encoder applies its own
+    // pinned spec) so validateCombination() does not report an un-fixable block.
+    function applyCodecConstraints() {
+        const constraints = codecConstraints
+        if (!constraints)
+            return
+        const maxWidth = Number(constraints.maxWidth || 0)
+        const maxHeight = Number(constraints.maxHeight || 0)
+        const maxFps = Number(constraints.maxFps || 0)
+        const size = resolvedTargetSize()
+        if (resPresetBox.currentIndex > 0 &&
+                ((maxWidth > 0 && size.w > maxWidth) || (maxHeight > 0 && size.h > maxHeight))) {
+            resPresetBox.currentIndex = 0
+            customWidthField.text = String(Number(mediaInfo.displayWidth || mediaInfo.width || 1920))
+            customHeightField.text = String(Number(mediaInfo.displayHeight || mediaInfo.height || 1080))
+        }
+        if (maxFps > 0 && resolvedFps() > maxFps + 0.05)
+            fpsBox.currentIndex = 0
+        if (Number(constraints.audioRate || 0) > 0)
+            sampleRateBox.currentIndex = 0
+        if (Number(constraints.audioChannels || 0) > 0)
+            channelsBox.currentIndex = 0
+    }
+
     function syncPresetsForCodec() {
         const vc = selectedVideoCodecId()
         const cap = ffmpeg.videoCodecCapabilities(vc)
@@ -911,6 +1616,7 @@ ColumnLayout {
             if (idx >= 0) { defIdx = idx; break }
         }
         speedPresetBox.currentIndex = defIdx
+        applyCodecConstraints()
     }
 
     function syncAudioCodecCapabilities() {
@@ -920,6 +1626,18 @@ ColumnLayout {
         if (!cap.supportsVbrQuality) audioRateModeIdx = 0
         if (cap.supportsVbrQuality) audioVbrVal = Number(cap.vbrDefault || 2)
         if (cap.supportsCompressionLevel) audioCompLevel = Number(cap.compressionDefault || 5)
+    }
+
+    // Technical codec labels come from C++; only the "stream copy" / "no
+    // stream" entries carry user-facing words, so localize those by id and
+    // keep the rest as neutral technical tokens.
+    function localizedCodecLabel(item) {
+        const id = String(item.id || "")
+        if (id === "copy")
+            return (i18n.locale, i18n.tr("convert.codec.copy"))
+        if (id === "none")
+            return (i18n.locale, i18n.tr("convert.codec.none"))
+        return String(item.label || id)
     }
 
     function syncCodecsForContainer(preserveIfValid) {
@@ -938,19 +1656,21 @@ ColumnLayout {
             // An audio-only source has no picture to stream-copy, and synthetic
             // black frames always have to be encoded.
             if (item.id === "copy" && mediaInfo.valid && !mediaInfo.hasVideo) continue
+            const vLabel = localizedCodecLabel(item)
             if (item.id === "copy" && srcVCodec.length > 0) {
-                vList.push({ id: item.id, label: item.label + " (" + srcVCodec + ")" })
+                vList.push({ id: item.id, label: vLabel + " (" + srcVCodec + ")", uncommon: item.uncommon === true })
             } else {
-                vList.push(item)
+                vList.push({ id: item.id, label: vLabel, uncommon: item.uncommon === true })
             }
         }
         let aList = []
         for (let ai = 0; ai < rawAList.length; ai++) {
             const item = rawAList[ai]
+            const aLabel = localizedCodecLabel(item)
             if (item.id === "copy" && srcACodec.length > 0) {
-                aList.push({ id: item.id, label: item.label + " (" + srcACodec + ")" })
+                aList.push({ id: item.id, label: aLabel + " (" + srcACodec + ")", uncommon: item.uncommon === true })
             } else {
-                aList.push(item)
+                aList.push({ id: item.id, label: aLabel, uncommon: item.uncommon === true })
             }
         }
         videoCodecOptions = vList
@@ -1031,6 +1751,7 @@ ColumnLayout {
         inputPath = path
         userEditedOutputStem = false
         mediaInfo = ffmpeg.probeMedia(path)
+        refreshEmbeddedSubtitleStreams()
         batchEntries = [{ path: path, info: mediaInfo }]
         batchActiveIndex = 0
         if (!preserveParams) {
@@ -1063,18 +1784,15 @@ ColumnLayout {
             customABitrateField.text = "256"
             customSampleRateField.text = "48000"
             audioRateModeIdx = 0
-            hlsTimeField.text = "2"
-            hlsListSizeField.text = "0"
+            hlsTimeField.value = 2
+            hlsListSizeField.value = 0
             hlsSegmentTypeBox.currentIndex = 0
-            subtitlePathField.text = ""
-            subtitleModeBox.currentIndex = 0
-            subtitleFontField.text = ""
-            subtitleFontSizeField.text = "24"
-            subtitleLanguageBox.currentIndex = 0
+            resetSubtitleTracks()
             faststartSwitch.checked = true
             stripMetaSwitch.checked = false
             extraArgsField.text = ""
             threadLimitVal = 0
+            threadLimitSpin.value = 0
             cpuPriorityMode = "normal"
 
             const dw = Number(mediaInfo.displayWidth || mediaInfo.width || 0)
@@ -1145,6 +1863,7 @@ ColumnLayout {
         batchEntries = []; batchActiveIndex = 0
         hasUnsavedChanges = false
         mediaInfo = ({ valid: false, hasVideo: false, hasAudio: false, duration: 0 })
+        resetSubtitleTracks()
     }
 
     function resolveBatchItemSize(info, targetW, targetH) {
@@ -1192,6 +1911,7 @@ ColumnLayout {
         batchActiveIndex = idx
         inputPath = entry.path
         mediaInfo = entry.info
+        refreshEmbeddedSubtitleStreams()
         startSec = 0; endSec = 0; frameTimestampSec = 0
         updateOutputSuggestion()
 
@@ -1269,9 +1989,13 @@ ColumnLayout {
         previewBatchItem(batchActiveIndex)
     }
 
-    function computeBatchOutputPath(srcPath) {
+    function computeBatchOutputPath(srcPath, index) {
         const ext = (studioMode === 2) ? "gif" : currentContainer()
-        return sysfetch.suggestOutputPath(srcPath, ext, batchMediaOutputDir)
+        const dir = batchMediaOutputDir.length > 0 ? batchMediaOutputDir : sysfetch.dirPath(srcPath)
+        // Shared multi-file numbering rule: stem transform first (single-file
+        // naming), then the configured <stem>_{n} sequence.
+        const stem = sysfetch.formatIndexedStem(sysfetch.formatOutputStem(sysfetch.baseName(srcPath)), index)
+        return sysfetch.joinPath(dir, ext.length > 0 ? (stem + "." + ext) : stem)
     }
 
     function pickFallbackCodec(codecList) {
@@ -1307,6 +2031,7 @@ ColumnLayout {
         const rawSz = resolvedTargetSize()
         const sz = resolveBatchItemSize(info, rawSz.w, rawSz.h)
         const fpsVal = resolveBatchItemFps(info, resolvedFps())
+        const sub = subtitlePayloadOptions(true)
         return ffmpeg.buildTranscodeArgs({
             inputPath: srcPath,
             outputPath: dstPath,
@@ -1385,15 +2110,15 @@ ColumnLayout {
             faststart: faststartSwitch.checked,
             stripMetadata: stripMetaSwitch.checked,
             // M-09: batch entries used to silently ignore the subtitle/HLS panels.
-            subtitlePath: subtitlePathField.text,
-            subtitleMode: subtitleModeBox.currentIndex === 1 ? "soft"
-                         : subtitleModeBox.currentIndex === 2 ? "burn"
-                         : subtitleModeBox.currentIndex === 3 ? "sidecar" : "none",
-            subtitleFont: subtitleFontField.text,
-            subtitleFontSize: parseInt(subtitleFontSizeField.text) || 24,
-            subtitleLanguage: ["chi", "eng", "jpn", "kor", "und"][subtitleLanguageBox.currentIndex] || "chi",
-            hlsTime: parseInt(hlsTimeField.text) || 2,
-            hlsListSize: parseInt(hlsListSizeField.text) || 0,
+            // Embedded tracks are per-entry, so batch passes external files only.
+            subtitleTracks: sub.tracks,
+            subtitlePath: sub.path,
+            subtitleMode: sub.mode,
+            subtitleFont: sub.font,
+            subtitleFontSize: sub.fontSize,
+            subtitleLanguage: sub.language,
+            hlsTime: hlsTimeField.value,
+            hlsListSize: hlsListSizeField.value,
             hlsSegmentType: hlsSegmentTypeBox.currentIndex === 1 ? "fmp4" : "mpegts",
             extraArgs: extraArgsField.text
         })
@@ -1431,7 +2156,7 @@ ColumnLayout {
         for (let i = 0; i < batchEntries.length; i++) {
             if (items[i] && items[i].skipped) continue
             const entry = batchEntries[i]
-            const dst = reserveUniqueOutputPath(computeBatchOutputPath(entry.path), reserved)
+            const dst = reserveUniqueOutputPath(computeBatchOutputPath(entry.path, i + 1), reserved)
             const args = buildBatchArgsForEntry(entry, dst)
             if (args.length === 0) continue
             const dur = Number((entry.info && entry.info.duration) || 0)
@@ -1517,6 +2242,7 @@ ColumnLayout {
         if (studioMode === 0) {
             if (outputPath.length === 0) return []
             const sz = resolvedTargetSize()
+            const sub = subtitlePayloadOptions(false)
             return ffmpeg.buildTranscodeArgs({
                 inputPath: inputPath,
                 outputPath: outputPath,
@@ -1594,15 +2320,14 @@ ColumnLayout {
                 loopCount: isGifInput ? gifLoopCount : 1,
                 faststart: faststartSwitch.checked,
                 stripMetadata: stripMetaSwitch.checked,
-                subtitlePath: subtitlePathField.text,
-                subtitleMode: subtitleModeBox.currentIndex === 1 ? "soft"
-                             : subtitleModeBox.currentIndex === 2 ? "burn"
-                             : subtitleModeBox.currentIndex === 3 ? "sidecar" : "none",
-                subtitleFont: subtitleFontField.text,
-                subtitleFontSize: parseInt(subtitleFontSizeField.text) || 24,
-                subtitleLanguage: ["chi", "eng", "jpn", "kor", "und"][subtitleLanguageBox.currentIndex] || "chi",
-                hlsTime: parseInt(hlsTimeField.text) || 2,
-                hlsListSize: parseInt(hlsListSizeField.text) || 0,
+                subtitleTracks: sub.tracks,
+                subtitlePath: sub.path,
+                subtitleMode: sub.mode,
+                subtitleFont: sub.font,
+                subtitleFontSize: sub.fontSize,
+                subtitleLanguage: sub.language,
+                hlsTime: hlsTimeField.value,
+                hlsListSize: hlsListSizeField.value,
                 hlsSegmentType: hlsSegmentTypeBox.currentIndex === 1 ? "fmp4" : "mpegts",
                 extraArgs: extraArgsField.text
             })
@@ -1755,6 +2480,10 @@ ColumnLayout {
     }
 
     function enqueueCurrentTask() {
+        if (combinationError.length > 0) {
+            validationError = combinationError
+            return
+        }
         if (batchMode) {
             enqueueBatchTasks()
             return
@@ -1774,11 +2503,6 @@ ColumnLayout {
                         ? (sysfetch.fileName(inputPath) + " · " + (i18n.locale, i18n.tr("convert.taskFrames")))
                         : (sysfetch.fileName(inputPath) + " → GIF")
         const dur = (studioMode === 1 && !batchFrameMode) ? 0 : effectiveDuration()
-        if (studioMode === 0 && subtitleModeBox.currentIndex === 3 &&
-            subtitlePathField.text.length > 0 && outputPath.length > 0) {
-            const lang = ["chi", "eng", "jpn", "kor", "und"][subtitleLanguageBox.currentIndex] || "chi"
-            ffmpeg.writeSubtitleSidecar(outputPath, subtitlePathField.text, lang)
-        }
         taskQueue.enqueueFFmpegTask(label, inputPath, target, args, dur, cpuPriorityMode)
     }
 
@@ -1856,6 +2580,22 @@ ColumnLayout {
         interval: 5000
         repeat: false
         onTriggered: convertPage.liveMixError = ""
+    }
+
+    // Subtitle cue reload debounce: track/style edits restart this instead of
+    // hit-testing ffmpeg on every keystroke.
+    Timer {
+        id: subtitlePreviewTimer
+        interval: 200
+        repeat: false
+        onTriggered: convertPage.refreshSubtitlePreviewState()
+    }
+
+    // Backing store for the subtitle track editor.  A ListModel keeps the
+    // Repeater delegates (and their expanded style editors) alive across edits.
+    ListModel {
+        id: subtitleTrackModel
+        objectName: "subtitleTrackModel"
     }
 
     function scheduleMixUpdate() {
@@ -1956,6 +2696,31 @@ ColumnLayout {
     ColorPickerPopup {
         id: padColorPicker
         onColorAccepted: (c) => { convertPage.padColor = c; convertPage.hasUnsavedChanges = true }
+    }
+
+    // Shared editors for the subtitle burn-in style tracks.
+    ColorPickerPopup {
+        id: subtitleColorPicker
+        onColorAccepted: (chosenColor) => {
+            if (!subtitleColorTarget || subtitleColorTarget.index === undefined || subtitleColorTarget.field === undefined)
+                return
+            if (subtitleColorTarget.field === "backColor") {
+                convertPage.setSubtitleTrackStyle(subtitleColorTarget.index, "backColor",
+                                                  Qt.rgba(chosenColor.r, chosenColor.g, chosenColor.b, 0.85).toString())
+            } else {
+                convertPage.setSubtitleTrackStyle(subtitleColorTarget.index, subtitleColorTarget.field,
+                                                  chosenColor.toString())
+            }
+        }
+    }
+
+    FontPicker {
+        id: fontPicker
+        onFontSelected: (family) => {
+            if (!subtitleColorTarget || subtitleColorTarget.index === undefined || subtitleColorTarget.field !== "font")
+                return
+            convertPage.setSubtitleTrackStyle(subtitleColorTarget.index, "font", family)
+        }
     }
 
     // Top Mode Bar (Frames & GIF strictly disabled for audio-only files; rightMargin clears floating Queue FAB!)
@@ -2408,6 +3173,121 @@ ColumnLayout {
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                        // Burn-in subtitle preview: a QML approximation of libass.
+                        // Cue text comes from the per-track cue cache (no ffmpeg on
+                        // playhead ticks); Alignment/Margin/Outline/Shadow/BackColour
+                        // mirror the force_style values sent to the encoder.
+                        Item {
+                            id: subtitlePreviewOverlay
+                            anchors.fill: parent
+                            z: 3
+                            visible: convertPage.subtitleBurnMode &&
+                                     convertPage.subtitlePreviewText.length > 0 &&
+                                     convertPage.inputPath.length > 0
+
+                            readonly property var style: convertPage.subtitlePreviewStyle
+                            readonly property real cueScale: Math.max(0.35, Math.min(4.0, height / 288.0))
+                            readonly property int alignmentValue: Number(style.alignment || 2)
+                            readonly property int alignColumn: (alignmentValue - 1) % 3
+                            readonly property int alignRow: Math.floor((alignmentValue - 1) / 3)
+                            readonly property string horizontalKind: alignColumn === 0 ? "left"
+                                                                       : (alignColumn === 2 ? "right" : "center")
+                            readonly property string verticalKind: alignRow === 0 ? "bottom"
+                                                                     : (alignRow === 2 ? "top" : "middle")
+                            readonly property real horizontalMargin: Math.max(0, Number(style.marginH || 0)) * cueScale
+                            readonly property real verticalMargin: Math.max(0, Number(style.marginV || 0)) * cueScale
+                            readonly property real cueFontSize: Math.max(8, Number(style.fontSize || 24) * cueScale)
+                            readonly property real outlineWidth: Math.max(0, Number(style.outlineWidth || 0) * cueScale)
+                            readonly property real shadowOffset: Math.max(0, Number(style.shadow || 0) * cueScale)
+                            readonly property color cueColor: String(style.color || "").length > 0 ? Qt.color(style.color) : "#FFFFFF"
+                            readonly property color cueOutlineColor: String(style.outlineColor || "").length > 0 ? Qt.color(style.outlineColor) : "#000000"
+                            readonly property color cueBackColor: String(style.backColor || "").length > 0 ? Qt.color(style.backColor) : "transparent"
+                            readonly property bool hasBackBox: String(style.backColor || "").length > 0
+                            readonly property string cueFontFamily: String(style.font || "").length > 0
+                                                                    ? String(style.font)
+                                                                    : Qt.application.font.family
+                            readonly property var outlineOffsets: [
+                                [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]
+                            ]
+                            readonly property real cueBoxWidth: Math.max(24, width - 2 * horizontalMargin)
+                            readonly property real cueBoxHeight: cueMain.implicitHeight
+                            readonly property real cueBoxX: horizontalKind === "left" ? horizontalMargin
+                                                          : (horizontalKind === "right"
+                                                             ? Math.max(0, width - cueBoxWidth - horizontalMargin)
+                                                             : Math.max(0, (width - cueBoxWidth) / 2))
+                            readonly property real cueBoxY: verticalKind === "top" ? verticalMargin
+                                                          : (verticalKind === "bottom"
+                                                             ? Math.max(0, height - cueBoxHeight - verticalMargin)
+                                                             : Math.max(0, (height - cueBoxHeight) / 2))
+
+                            Item {
+                                id: cueBox
+                                x: subtitlePreviewOverlay.cueBoxX
+                                y: subtitlePreviewOverlay.cueBoxY
+                                width: subtitlePreviewOverlay.cueBoxWidth
+                                height: subtitlePreviewOverlay.cueBoxHeight
+
+                                Rectangle {
+                                    visible: subtitlePreviewOverlay.hasBackBox
+                                    anchors.fill: parent
+                                    anchors.margins: -(subtitlePreviewOverlay.outlineWidth * 2 + 2)
+                                    radius: 4
+                                    color: subtitlePreviewOverlay.cueBackColor
+                                }
+
+                                Repeater {
+                                    model: subtitlePreviewOverlay.outlineWidth > 0.1 ? subtitlePreviewOverlay.outlineOffsets : []
+                                    delegate: Text {
+                                        required property var modelData
+                                        x: modelData[0] * subtitlePreviewOverlay.outlineWidth
+                                        y: modelData[1] * subtitlePreviewOverlay.outlineWidth
+                                        width: cueBox.width
+                                        text: convertPage.subtitlePreviewText
+                                        color: subtitlePreviewOverlay.cueOutlineColor
+                                        font.family: subtitlePreviewOverlay.cueFontFamily
+                                        font.pixelSize: subtitlePreviewOverlay.cueFontSize
+                                        font.bold: subtitlePreviewOverlay.style.bold === true
+                                        font.italic: subtitlePreviewOverlay.style.italic === true
+                                        wrapMode: Text.WordWrap
+                                        horizontalAlignment: subtitlePreviewOverlay.horizontalKind === "left" ? Text.AlignLeft
+                                                             : (subtitlePreviewOverlay.horizontalKind === "right" ? Text.AlignRight
+                                                                                                                  : Text.AlignHCenter)
+                                    }
+                                }
+
+                                Text {
+                                    visible: subtitlePreviewOverlay.shadowOffset > 0.1
+                                    x: subtitlePreviewOverlay.shadowOffset
+                                    y: subtitlePreviewOverlay.shadowOffset
+                                    width: cueBox.width
+                                    text: convertPage.subtitlePreviewText
+                                    color: "#99000000"
+                                    font.family: subtitlePreviewOverlay.cueFontFamily
+                                    font.pixelSize: subtitlePreviewOverlay.cueFontSize
+                                    font.bold: subtitlePreviewOverlay.style.bold === true
+                                    font.italic: subtitlePreviewOverlay.style.italic === true
+                                    wrapMode: Text.WordWrap
+                                    horizontalAlignment: subtitlePreviewOverlay.horizontalKind === "left" ? Text.AlignLeft
+                                                         : (subtitlePreviewOverlay.horizontalKind === "right" ? Text.AlignRight
+                                                                                                              : Text.AlignHCenter)
+                                }
+
+                                Text {
+                                    id: cueMain
+                                    width: cueBox.width
+                                    text: convertPage.subtitlePreviewText
+                                    color: subtitlePreviewOverlay.cueColor
+                                    font.family: subtitlePreviewOverlay.cueFontFamily
+                                    font.pixelSize: subtitlePreviewOverlay.cueFontSize
+                                    font.bold: subtitlePreviewOverlay.style.bold === true
+                                    font.italic: subtitlePreviewOverlay.style.italic === true
+                                    wrapMode: Text.WordWrap
+                                    horizontalAlignment: subtitlePreviewOverlay.horizontalKind === "left" ? Text.AlignLeft
+                                                         : (subtitlePreviewOverlay.horizontalKind === "right" ? Text.AlignRight
+                                                                                                              : Text.AlignHCenter)
                                 }
                             }
                         }
@@ -3095,6 +3975,7 @@ ColumnLayout {
                                         onCurrentIndexChanged: {
                                             if (convertPage.syncingCodecs) return
                                             convertPage.syncPresetsForCodec()
+                                            convertPage.refreshSubtitlePlanState()
                                             convertPage.markParamsDirty()
                                         }
                                     }
@@ -3102,9 +3983,9 @@ ColumnLayout {
 
                                 Label {
                                     Layout.fillWidth: true
-                                    visible: convertPage.retroSpecHint().length > 0
+                                    visible: convertPage.codecConstraintHint.length > 0
                                     wrapMode: Text.WordWrap
-                                    text: convertPage.retroSpecHint()
+                                    text: convertPage.codecConstraintHint
                                     color: theme.accentTextColor; font.pixelSize: 11
                                 }
 
@@ -3135,12 +4016,15 @@ ColumnLayout {
                                                 color: theme.mutedTextColor
                                                 font.pixelSize: 11
                                             }
-                                            AppTextField {
+                                            AppSpinBox {
                                                 id: hlsTimeField
                                                 Layout.fillWidth: true
-                                                text: "2"
-                                                validator: IntValidator { bottom: 1; top: 60 }
-                                                onTextEdited: convertPage.markParamsDirty()
+                                                value: 2
+                                                from: 1
+                                                to: 60
+                                                stepSize: 1
+                                                suffix: "s"
+                                                onValueModified: convertPage.markParamsDirty()
                                             }
                                         }
                                         ColumnLayout {
@@ -3151,12 +4035,14 @@ ColumnLayout {
                                                 color: theme.mutedTextColor
                                                 font.pixelSize: 11
                                             }
-                                            AppTextField {
+                                            AppSpinBox {
                                                 id: hlsListSizeField
                                                 Layout.fillWidth: true
-                                                text: "0"
-                                                validator: IntValidator { bottom: 0; top: 1000 }
-                                                onTextEdited: convertPage.markParamsDirty()
+                                                value: 0
+                                                from: 0
+                                                to: 1000
+                                                stepSize: 1
+                                                onValueModified: convertPage.markParamsDirty()
                                             }
                                         }
                                     }
@@ -3188,66 +4074,86 @@ ColumnLayout {
                                     }
                                 }
 
-                                // Subtitle source / mode / burn-in styling
+                                // Subtitle track editor / burn-in styling
                                 ColumnLayout {
+                                    id: subtitlePanel
                                     Layout.fillWidth: true
                                     spacing: 6
                                     visible: !ffmpeg.isAudioOnlyContainer(convertPage.currentContainer()) &&
                                              convertPage.allowVideoTools
-                                    Label {
-                                        text: (i18n.locale, i18n.tr("convert.subtitle"))
-                                        color: theme.mutedTextColor
-                                        font.pixelSize: 12
-                                        font.weight: Font.DemiBold
-                                    }
+
                                     RowLayout {
                                         Layout.fillWidth: true
                                         spacing: 6
-                                        AppTextField {
-                                            id: subtitlePathField
+                                        Label {
+                                            text: (i18n.locale, i18n.tr("convert.subtitle"))
+                                            color: theme.mutedTextColor
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Label {
+                                            visible: convertPage.subtitlePanelActive && convertPage.subtitleTrackCount > 0
+                                            text: convertPage.subtitleTrackCount + " " + (i18n.locale, i18n.tr("convert.subtitleTrackUnit"))
+                                            color: theme.mutedTextColor
+                                            font.pixelSize: 10
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        AppComboBox {
+                                            id: subtitleModeBox
+                                            objectName: "subtitleModeBox"
                                             Layout.fillWidth: true
-                                            readOnly: true
-                                            placeholderText: (i18n.locale, i18n.tr("convert.subtitleFile"))
+                                            textRole: "label"
+                                            model: [
+                                                { id: "none", label: (i18n.locale, i18n.tr("convert.subtitleMode.none")) },
+                                                { id: "soft", label: (i18n.locale, i18n.tr("convert.subtitleMode.soft")) },
+                                                { id: "burn", label: (i18n.locale, i18n.tr("convert.subtitleMode.burn")) }
+                                            ]
+                                            onActivated: convertPage.setSubtitlePanelMode(currentIndex)
                                         }
                                         PillButton {
-                                            text: (i18n.locale, i18n.tr("convert.subtitleBrowse"))
+                                            iconName: "plus"
+                                            text: (i18n.locale, i18n.tr("convert.subtitleAddFile"))
                                             verticalPadding: 5
+                                            enabled: convertPage.inputPath.length > 0
                                             onClicked: {
                                                 const chosen = sysfetch.openFile(
                                                     "Subtitle Files (*.srt *.ass *.ssa *.vtt *.sub);;All Files (*)",
-                                                    i18n.tr("convert.subtitleFile"))
+                                                    i18n.tr("convert.subtitleAddFile"))
                                                 if (chosen && chosen.length > 0) {
-                                                    subtitlePathField.text = chosen
-                                                    convertPage.markParamsDirty()
+                                                    convertPage.addSubtitleTrack({
+                                                        source: "external",
+                                                        path: chosen,
+                                                        language: convertPage.uiSubtitleLanguage()
+                                                    })
                                                 }
                                             }
                                         }
                                         PillButton {
-                                            visible: subtitlePathField.text.length > 0
-                                            iconName: "times"
-                                            text: (i18n.locale, i18n.tr("convert.subtitleClear"))
+                                            visible: !convertPage.batchMode &&
+                                                     convertPage.embeddedSubtitleStreams.length > 0
+                                            iconName: "layer-group"
+                                            text: (i18n.locale, i18n.tr("convert.subtitleAddEmbedded"))
                                             verticalPadding: 5
-                                            onClicked: {
-                                                subtitlePathField.text = ""
-                                                convertPage.markParamsDirty()
-                                            }
+                                            onClicked: embeddedSubtitlePopup.open()
                                         }
                                     }
-                                    AppComboBox {
-                                        id: subtitleModeBox
+
+                                    Label {
                                         Layout.fillWidth: true
-                                        textRole: "label"
-                                        onActivated: convertPage.markParamsDirty()
-                                        model: [
-                                            { id: "none", label: i18n.tr("convert.subtitleMode.none") },
-                                            { id: "soft", label: i18n.tr("convert.subtitleMode.soft") },
-                                            { id: "burn", label: i18n.tr("convert.subtitleMode.burn") },
-                                            { id: "sidecar", label: i18n.tr("convert.subtitleMode.sidecar") }
-                                        ]
+                                        visible: convertPage.subtitleBurnMode && !ffmpeg.subtitleBurnAvailable
+                                        wrapMode: Text.WordWrap
+                                        text: (i18n.locale, i18n.tr("convert.subtitleBurnUnavailable"))
+                                        color: "#E59400"
+                                        font.pixelSize: 10
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        visible: subtitleModeBox.currentIndex === 1 &&
+                                        visible: convertPage.subtitleSoftMode &&
                                                  !ffmpeg.softSubtitleSupported(convertPage.currentContainer())
                                         wrapMode: Text.WordWrap
                                         text: (i18n.locale, i18n.tr("convert.subtitleSoftUnsupported"))
@@ -3256,17 +4162,8 @@ ColumnLayout {
                                     }
                                     Label {
                                         Layout.fillWidth: true
-                                        visible: subtitleModeBox.currentIndex === 2 &&
-                                                 !ffmpeg.subtitleBurnAvailable
-                                        wrapMode: Text.WordWrap
-                                        text: (i18n.locale, i18n.tr("convert.subtitleBurnUnavailable"))
-                                        color: "#E59400"
-                                        font.pixelSize: 10
-                                    }
-                                    Label {
-                                        Layout.fillWidth: true
-                                        visible: subtitleModeBox.currentIndex === 2 &&
-                                                 subtitlePathField.text.length > 0 &&
+                                        visible: convertPage.subtitleBurnMode &&
+                                                 convertPage.subtitleTrackCount > 0 &&
                                                  convertPage.selectedVideoCodecId() === "copy" &&
                                                  ffmpeg.subtitleBurnAvailable
                                         wrapMode: Text.WordWrap
@@ -3274,71 +4171,524 @@ ColumnLayout {
                                         color: theme.accentTextColor
                                         font.pixelSize: 10
                                     }
-                                    RowLayout {
+                                    Label {
                                         Layout.fillWidth: true
-                                        spacing: 8
-                                        visible: subtitleModeBox.currentIndex === 2
-                                        ColumnLayout {
+                                        visible: convertPage.batchMode && convertPage.subtitlePanelActive
+                                        wrapMode: Text.WordWrap
+                                        text: (i18n.locale, i18n.tr("convert.subtitleBatchHint"))
+                                        color: theme.mutedTextColor
+                                        font.pixelSize: 10
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        visible: convertPage.combinationError.length > 0
+                                        wrapMode: Text.WordWrap
+                                        text: convertPage.combinationError
+                                        color: "#E54D42"
+                                        font.pixelSize: 10
+                                    }
+
+                                    Repeater {
+                                        model: convertPage.subtitlePlanReasonTokens
+                                        delegate: Label {
+                                            required property var modelData
                                             Layout.fillWidth: true
-                                            spacing: 4
-                                            Label {
-                                                text: (i18n.locale, i18n.tr("convert.subtitleFont"))
-                                                color: theme.mutedTextColor
-                                                font.pixelSize: 11
-                                            }
-                                            AppTextField {
-                                                id: subtitleFontField
-                                                Layout.fillWidth: true
-                                                placeholderText: (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
-                                                onTextEdited: convertPage.markParamsDirty()
-                                            }
+                                            wrapMode: Text.WordWrap
+                                            text: convertPage.subtitlePlanReasonText(modelData)
+                                            color: "#E59400"
+                                            font.pixelSize: 10
                                         }
-                                        ColumnLayout {
-                                            Layout.preferredWidth: 92
-                                            spacing: 4
-                                            Label {
-                                                text: (i18n.locale, i18n.tr("convert.subtitleFontSize"))
-                                                color: theme.mutedTextColor
-                                                font.pixelSize: 11
+                                    }
+
+                                    Repeater {
+                                        id: subtitleTrackRepeater
+                                        objectName: "subtitleTrackRepeater"
+                                        model: subtitleTrackModel
+                                        delegate: Rectangle {
+                                            id: trackCard
+                                            objectName: "subtitleTrackRow"
+                                            Layout.fillWidth: true
+                                            implicitHeight: trackColumn.implicitHeight + 16
+                                            radius: 9
+                                            color: theme.inputColor
+                                            border.width: 1
+                                            border.color: theme.borderColor
+
+                                            // The model roles are provided as delegate context
+                                            // properties; capture the row index for callbacks.
+                                            readonly property int trackIndex: index
+                                            property bool styleExpanded: false
+                                            property bool customLanguage: convertPage.subtitleLanguageIsCustom(language)
+                                            readonly property var languageOptions: convertPage.subtitleLanguageOptions(language)
+                                            readonly property var trackStyle: convertPage.parseSubtitleStyleJson(styleJson)
+                                            readonly property bool burnTrack: mode === "burnMain" || mode === "burnSub"
+
+                                            Component.onCompleted: {
+                                                modeBox.currentIndex = convertPage.subtitleModeIndex(mode)
+                                                languageBox.currentIndex = convertPage.subtitleLanguageIndex(language, languageOptions)
                                             }
-                                            AppTextField {
-                                                id: subtitleFontSizeField
-                                                Layout.fillWidth: true
-                                                text: "24"
-                                                validator: IntValidator { bottom: 8; top: 96 }
-                                                onTextEdited: convertPage.markParamsDirty()
+
+                                            Connections {
+                                                target: convertPage
+                                                function onSubtitleRevisionChanged() {
+                                                    trackCard.customLanguage = convertPage.subtitleLanguageIsCustom(language)
+                                                    modeBox.currentIndex = convertPage.subtitleModeIndex(mode)
+                                                    languageBox.currentIndex = convertPage.subtitleLanguageIndex(language, trackCard.languageOptions)
+                                                    // Spin boxes lose their value bindings after a user edit;
+                                                    // push external style changes back explicitly.
+                                                    fontSizeSpin.value = Math.round(Number(trackCard.trackStyle.fontSize || 24))
+                                                    outlineWidthSpin.value = Math.round(Number(trackCard.trackStyle.outlineWidth || 0))
+                                                    shadowSpin.value = Math.round(Number(trackCard.trackStyle.shadow || 0))
+                                                    marginHSpin.value = Math.round(Number(trackCard.trackStyle.marginH || 0))
+                                                    marginVSpin.value = Math.round(Number(trackCard.trackStyle.marginV || 0))
+                                                    if (!titleField.activeFocus)
+                                                        titleField.text = title
+                                                    if (!customLanguageField.activeFocus && trackCard.customLanguage)
+                                                        customLanguageField.text = language
+                                                }
+                                            }
+
+                                            ColumnLayout {
+                                                id: trackColumn
+                                                anchors.fill: parent
+                                                anchors.margins: 8
+                                                spacing: 6
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+                                                    FaIcon {
+                                                        name: source === "embedded" ? "layer-group" : "file-alt"
+                                                        size: 11
+                                                        color: theme.accentTextColor
+                                                    }
+                                                    Label {
+                                                        Layout.fillWidth: true
+                                                        text: convertPage.subtitleTrackLabel({
+                                                            source: source, title: title, path: path, streamIndex: streamIndex
+                                                        })
+                                                        color: theme.textColor
+                                                        font.pixelSize: 12
+                                                        font.weight: Font.Medium
+                                                        elide: Text.ElideRight
+                                                    }
+                                                    PillButton {
+                                                        iconName: "times"
+                                                        verticalPadding: 3
+                                                        horizontalPadding: 6
+                                                        onClicked: convertPage.removeSubtitleTrack(trackCard.trackIndex)
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+                                                    AppComboBox {
+                                                        id: languageBox
+                                                        Layout.preferredWidth: 92
+                                                        textRole: "label"
+                                                        model: trackCard.languageOptions
+                                                        onActivated: {
+                                                            const picked = trackCard.languageOptions[currentIndex]
+                                                            if (!picked) return
+                                                            if (picked.id === "custom") {
+                                                                trackCard.customLanguage = true
+                                                            } else {
+                                                                trackCard.customLanguage = false
+                                                                convertPage.setSubtitleTrackField(trackCard.trackIndex, "language", picked.id)
+                                                            }
+                                                        }
+                                                    }
+                                                    AppTextField {
+                                                        id: customLanguageField
+                                                        Layout.preferredWidth: 70
+                                                        visible: trackCard.customLanguage
+                                                        text: language
+                                                        placeholderText: "ISO 639-2"
+                                                        onEditingFinished: {
+                                                            const code = text.trim().toLowerCase()
+                                                            if (code.length > 0)
+                                                                convertPage.setSubtitleTrackField(trackCard.trackIndex, "language", code)
+                                                        }
+                                                    }
+                                                    AppTextField {
+                                                        id: titleField
+                                                        Layout.fillWidth: true
+                                                        text: title
+                                                        placeholderText: (i18n.locale, i18n.tr("convert.subtitleTitle"))
+                                                        onEditingFinished: convertPage.setSubtitleTrackField(trackCard.trackIndex, "title", text)
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+                                                    AppComboBox {
+                                                        id: modeBox
+                                                        Layout.fillWidth: true
+                                                        textRole: "label"
+                                                        model: convertPage.subtitleModeOptions()
+                                                        onActivated: {
+                                                            const options = convertPage.subtitleModeOptions()
+                                                            const picked = options[currentIndex]
+                                                            if (picked)
+                                                                convertPage.setSubtitleTrackMode(trackCard.trackIndex, picked.id)
+                                                        }
+                                                    }
+                                                    PillButton {
+                                                        text: (i18n.locale, i18n.tr("convert.subtitleDefault"))
+                                                        active: isDefault === true
+                                                        verticalPadding: 4
+                                                        horizontalPadding: 8
+                                                        onClicked: convertPage.setSubtitleTrackField(trackCard.trackIndex, "default", isDefault !== true)
+                                                    }
+                                                    PillButton {
+                                                        text: (i18n.locale, i18n.tr("convert.subtitleForced"))
+                                                        active: forced === true
+                                                        verticalPadding: 4
+                                                        horizontalPadding: 8
+                                                        onClicked: convertPage.setSubtitleTrackField(trackCard.trackIndex, "forced", forced !== true)
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+                                                    visible: convertPage.subtitlePanelMode === 2 && trackCard.burnTrack
+                                                    PillButton {
+                                                        active: trackCard.styleExpanded
+                                                        iconName: "magic"
+                                                        text: (i18n.locale, i18n.tr("convert.subtitleStyle"))
+                                                        verticalPadding: 4
+                                                        onClicked: trackCard.styleExpanded = !trackCard.styleExpanded
+                                                    }
+                                                    Label {
+                                                        Layout.fillWidth: true
+                                                        text: convertPage.subtitleStyleSummary(trackCard.trackIndex)
+                                                        color: theme.mutedTextColor
+                                                        font.pixelSize: 10
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+                                                    visible: trackCard.styleExpanded &&
+                                                             convertPage.subtitlePanelMode === 2 &&
+                                                             trackCard.burnTrack
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 6
+                                                        PillButton {
+                                                            Layout.fillWidth: true
+                                                            text: String(trackCard.trackStyle.font || "").length > 0
+                                                                  ? String(trackCard.trackStyle.font)
+                                                                  : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
+                                                            verticalPadding: 5
+                                                            onClicked: convertPage.openSubtitleFont(trackCard.trackIndex)
+                                                        }
+                                                        AppSpinBox {
+                                                            id: fontSizeSpin
+                                                            Layout.preferredWidth: 104
+                                                            value: Number(trackCard.trackStyle.fontSize || 24)
+                                                            from: 4
+                                                            to: 200
+                                                            stepSize: 1
+                                                            suffix: "pt"
+                                                            onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "fontSize", v)
+                                                        }
+                                                    }
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 8
+                                                        ColumnLayout {
+                                                            spacing: 3
+                                                            Label {
+                                                                text: (i18n.locale, i18n.tr("convert.subtitleColor"))
+                                                                color: theme.mutedTextColor
+                                                                font.pixelSize: 10
+                                                            }
+                                                            Rectangle {
+                                                                implicitWidth: 34
+                                                                implicitHeight: 26
+                                                                radius: 6
+                                                                color: String(trackCard.trackStyle.color || "").length > 0
+                                                                       ? trackCard.trackStyle.color : "#FFFFFF"
+                                                                border.width: 1
+                                                                border.color: theme.borderColor
+                                                                MouseArea {
+                                                                    anchors.fill: parent
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "color")
+                                                                }
+                                                            }
+                                                        }
+                                                        ColumnLayout {
+                                                            spacing: 3
+                                                            Label {
+                                                                text: (i18n.locale, i18n.tr("convert.subtitleOutlineColor"))
+                                                                color: theme.mutedTextColor
+                                                                font.pixelSize: 10
+                                                            }
+                                                            Rectangle {
+                                                                implicitWidth: 34
+                                                                implicitHeight: 26
+                                                                radius: 6
+                                                                color: String(trackCard.trackStyle.outlineColor || "").length > 0
+                                                                       ? trackCard.trackStyle.outlineColor : "#000000"
+                                                                border.width: 1
+                                                                border.color: theme.borderColor
+                                                                MouseArea {
+                                                                    anchors.fill: parent
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "outlineColor")
+                                                                }
+                                                            }
+                                                        }
+                                                        ColumnLayout {
+                                                            spacing: 3
+                                                            Label {
+                                                                text: (i18n.locale, i18n.tr("convert.subtitleOutlineWidth"))
+                                                                color: theme.mutedTextColor
+                                                                font.pixelSize: 10
+                                                            }
+                                                            AppSpinBox {
+                                                                id: outlineWidthSpin
+                                                                Layout.preferredWidth: 92
+                                                                value: Math.round(Number(trackCard.trackStyle.outlineWidth || 0))
+                                                                from: 0
+                                                                to: 10
+                                                                stepSize: 1
+                                                                onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "outlineWidth", v)
+                                                            }
+                                                        }
+                                                        ColumnLayout {
+                                                            spacing: 3
+                                                            Label {
+                                                                text: (i18n.locale, i18n.tr("convert.subtitleShadow"))
+                                                                color: theme.mutedTextColor
+                                                                font.pixelSize: 10
+                                                            }
+                                                            AppSpinBox {
+                                                                id: shadowSpin
+                                                                Layout.preferredWidth: 92
+                                                                value: Math.round(Number(trackCard.trackStyle.shadow || 0))
+                                                                from: 0
+                                                                to: 10
+                                                                stepSize: 1
+                                                                onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "shadow", v)
+                                                            }
+                                                        }
+                                                    }
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 8
+                                                        ColumnLayout {
+                                                            spacing: 3
+                                                            Label {
+                                                                text: (i18n.locale, i18n.tr("convert.subtitleBackground"))
+                                                                color: theme.mutedTextColor
+                                                                font.pixelSize: 10
+                                                            }
+                                                            RowLayout {
+                                                                spacing: 4
+                                                                PillButton {
+                                                                    active: String(trackCard.trackStyle.backColor || "").length > 0
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleBackgroundBox"))
+                                                                    verticalPadding: 4
+                                                                    horizontalPadding: 8
+                                                                    onClicked: {
+                                                                        const enabled = String(trackCard.trackStyle.backColor || "").length > 0
+                                                                        convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "backColor", enabled ? "" : "#CC000000")
+                                                                    }
+                                                                }
+                                                                Rectangle {
+                                                                    visible: String(trackCard.trackStyle.backColor || "").length > 0
+                                                                    implicitWidth: 26
+                                                                    implicitHeight: 22
+                                                                    radius: 5
+                                                                    color: trackCard.trackStyle.backColor
+                                                                    border.width: 1
+                                                                    border.color: theme.borderColor
+                                                                    MouseArea {
+                                                                        anchors.fill: parent
+                                                                        cursorShape: Qt.PointingHandCursor
+                                                                        onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "backColor")
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        ColumnLayout {
+                                                            spacing: 3
+                                                            Label {
+                                                                text: (i18n.locale, i18n.tr("convert.subtitleMarginH"))
+                                                                color: theme.mutedTextColor
+                                                                font.pixelSize: 10
+                                                            }
+                                                            AppSpinBox {
+                                                                id: marginHSpin
+                                                                Layout.preferredWidth: 96
+                                                                value: Number(trackCard.trackStyle.marginH || 0)
+                                                                from: 0
+                                                                to: 640
+                                                                stepSize: 2
+                                                                onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "marginH", v)
+                                                            }
+                                                        }
+                                                        ColumnLayout {
+                                                            spacing: 3
+                                                            Label {
+                                                                text: (i18n.locale, i18n.tr("convert.subtitleMarginV"))
+                                                                color: theme.mutedTextColor
+                                                                font.pixelSize: 10
+                                                            }
+                                                            AppSpinBox {
+                                                                id: marginVSpin
+                                                                Layout.preferredWidth: 96
+                                                                value: Number(trackCard.trackStyle.marginV || 0)
+                                                                from: 0
+                                                                to: 640
+                                                                stepSize: 2
+                                                                onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "marginV", v)
+                                                            }
+                                                        }
+                                                    }
+
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 8
+                                                        Label {
+                                                            text: (i18n.locale, i18n.tr("convert.subtitleAlignment"))
+                                                            color: theme.mutedTextColor
+                                                            font.pixelSize: 10
+                                                        }
+                                                        Grid {
+                                                            columns: 3
+                                                            spacing: 3
+                                                            Repeater {
+                                                                model: 9
+                                                                delegate: Rectangle {
+                                                                    required property int index
+                                                                    width: 18
+                                                                    height: 15
+                                                                    radius: 3
+                                                                    color: Number(trackCard.trackStyle.alignment || 2) === (index + 1)
+                                                                           ? theme.accentSoftColor : theme.subtleColor
+                                                                    border.width: 1
+                                                                    border.color: Number(trackCard.trackStyle.alignment || 2) === (index + 1)
+                                                                                  ? theme.accentTextColor : theme.borderColor
+                                                                    MouseArea {
+                                                                        anchors.fill: parent
+                                                                        cursorShape: Qt.PointingHandCursor
+                                                                        onClicked: convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "alignment", index + 1)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        Item { Layout.fillWidth: true }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 4
-                                        visible: subtitleModeBox.currentIndex >= 1
-                                        Label {
-                                            text: (i18n.locale, i18n.tr("convert.subtitleLanguage"))
-                                            color: theme.mutedTextColor
-                                            font.pixelSize: 11
-                                        }
-                                        AppComboBox {
-                                            id: subtitleLanguageBox
-                                            Layout.fillWidth: true
-                                            textRole: "label"
-                                            onActivated: convertPage.markParamsDirty()
-                                            model: [
-                                                { id: "chi", label: "中文" },
-                                                { id: "eng", label: "English" },
-                                                { id: "jpn", label: "日本語" },
-                                                { id: "kor", label: "한국어" },
-                                                { id: "und", label: (i18n.locale, i18n.tr("convert.subtitleLanguageAuto")) }
-                                            ]
-                                        }
-                                    }
+
                                     Label {
                                         Layout.fillWidth: true
                                         wrapMode: Text.WordWrap
                                         text: (i18n.locale, i18n.tr("convert.subtitleHint"))
                                         color: theme.mutedTextColor
                                         font.pixelSize: 10
+                                    }
+                                }
+
+                                Popup {
+                                    id: embeddedSubtitlePopup
+                                    modal: true
+                                    focus: true
+                                    anchors.centerIn: Overlay.overlay
+                                    width: 340
+                                    padding: 14
+
+                                    enter: Transition {
+                                        ParallelAnimation {
+                                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
+                                            NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 170; easing.type: Easing.OutBack }
+                                        }
+                                    }
+                                    exit: Transition {
+                                        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 110; easing.type: Easing.InQuad }
+                                    }
+
+                                    background: Rectangle {
+                                        radius: 14
+                                        color: theme.surfaceColor
+                                        border.width: 1
+                                        border.color: theme.borderColor
+                                    }
+
+                                    Overlay.modal: Rectangle {
+                                        color: Qt.rgba(0, 0, 0, theme.dark ? 0.55 : 0.28)
+                                    }
+
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        spacing: 8
+                                        Label {
+                                            text: (i18n.locale, i18n.tr("convert.subtitlePickEmbedded"))
+                                            color: theme.textColor
+                                            font.pixelSize: 14
+                                            font.weight: Font.Bold
+                                        }
+                                        Repeater {
+                                            model: convertPage.embeddedSubtitleStreams
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                Layout.fillWidth: true
+                                                implicitHeight: 38
+                                                radius: 8
+                                                color: streamHover.hovered ? theme.surfaceHoverColor : theme.inputColor
+                                                border.width: 1
+                                                border.color: theme.borderColor
+
+                                                HoverHandler { id: streamHover; cursorShape: Qt.PointingHandCursor }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    onClicked: {
+                                                        convertPage.addEmbeddedSubtitleTrack(modelData)
+                                                        embeddedSubtitlePopup.close()
+                                                    }
+                                                }
+                                                Label {
+                                                    anchors.left: parent.left
+                                                    anchors.leftMargin: 10
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: {
+                                                        const lang = String(modelData.language || "")
+                                                        const title = String(modelData.title || "")
+                                                        let label = "#" + Number(modelData.index) + " · " + String(modelData.codec || "")
+                                                        if (lang.length > 0) label += " · " + lang
+                                                        if (title.length > 0) label += " · " + title
+                                                        return label
+                                                    }
+                                                    color: theme.textColor
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+                                        }
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Item { Layout.fillWidth: true }
+                                            PillButton {
+                                                text: (i18n.locale, i18n.tr("common.cancel"))
+                                                verticalPadding: 5
+                                                onClicked: embeddedSubtitlePopup.close()
+                                            }
+                                        }
                                     }
                                 }
 
@@ -3491,6 +4841,7 @@ ColumnLayout {
                                     Label { text: (i18n.locale, i18n.tr("convert.resolution")); color: theme.mutedTextColor; font.pixelSize: 12 }
                                     AppComboBox {
                                         id: resPresetBox
+                                        enabled: !convertPage.codecResolutionLocked
                                         Layout.fillWidth: true
                                         model: convertPage.resPresets
                                         textRole: "label"
@@ -3505,13 +4856,13 @@ ColumnLayout {
                                     visible: parent.encodingVideo && resPresetBox.currentIndex === convertPage.resPresets.length - 1
                                     Layout.fillWidth: true; spacing: 8
                                     AppTextField {
-                                        id: customWidthField; Layout.fillWidth: true; text: "1920"; placeholderText: (i18n.locale, i18n.tr("convert.placeholderWidth"))
+                                        id: customWidthField; Layout.fillWidth: true; text: "1920"; enabled: !convertPage.codecResolutionLocked; placeholderText: (i18n.locale, i18n.tr("convert.placeholderWidth"))
                                         validator: IntValidator { bottom: 0; top: 15360 }
                                         onTextEdited: { convertPage.hasUnsavedChanges = true; convertPage.resetVideoView() }
                                     }
                                     Label { text: "×"; color: theme.mutedTextColor }
                                     AppTextField {
-                                        id: customHeightField; Layout.fillWidth: true; text: "1080"; placeholderText: (i18n.locale, i18n.tr("convert.placeholderHeight"))
+                                        id: customHeightField; Layout.fillWidth: true; text: "1080"; enabled: !convertPage.codecResolutionLocked; placeholderText: (i18n.locale, i18n.tr("convert.placeholderHeight"))
                                         validator: IntValidator { bottom: 0; top: 8640 }
                                         onTextEdited: { convertPage.hasUnsavedChanges = true; convertPage.resetVideoView() }
                                     }
@@ -3556,7 +4907,7 @@ ColumnLayout {
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 5
                                         Label { text: (i18n.locale, i18n.tr("convert.fps")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                                        AppComboBox { id: fpsBox; Layout.fillWidth: true; model: convertPage.fpsOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
+                                        AppComboBox { id: fpsBox; Layout.fillWidth: true; enabled: !convertPage.codecFpsLocked; model: convertPage.fpsOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
                                     }
                                     ColumnLayout {
                                         visible: convertPage.presetOptions.length > 0
@@ -3571,7 +4922,7 @@ ColumnLayout {
                                     Layout.fillWidth: true; spacing: 5
                                     Label { text: (i18n.locale, i18n.tr("convert.customFps")); color: theme.mutedTextColor; font.pixelSize: 12 }
                                     AppTextField {
-                                        id: customFpsField; Layout.fillWidth: true; text: "29.97"; placeholderText: "23.976 / 29.97 / 60"
+                                        id: customFpsField; Layout.fillWidth: true; text: "29.97"; enabled: !convertPage.codecFpsLocked; placeholderText: "23.976 / 29.97 / 60"
                                         validator: DoubleValidator { bottom: 0.1; top: 240.0; decimals: 3 }
                                         onTextEdited: convertPage.markParamsDirty()
                                     }
@@ -3611,13 +4962,20 @@ ColumnLayout {
                                         ColumnLayout {
                                             Layout.fillWidth: true; spacing: 4
                                             Label { text: (i18n.locale, i18n.tr("convert.threadLimit")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                                            AppComboBox {
+                                            AppSpinBox {
+                                                id: threadLimitSpin
+                                                objectName: "threadLimitSpin"
                                                 Layout.fillWidth: true
-                                                model: convertPage.threadLimitOptions
-                                                textRole: "label"
-                                                onActivated: (idx) => {
-                                                    if (idx >= 0 && idx < model.length) convertPage.threadLimitVal = model[idx].val
-                                                }
+                                                value: convertPage.threadLimitVal
+                                                from: 0
+                                                to: Math.max(1, ffmpeg.cpuCoreCount())
+                                                stepSize: 1
+                                                onValueModified: (v) => convertPage.threadLimitVal = v
+                                            }
+                                            Label {
+                                                text: (i18n.locale, i18n.tr("convert.threadAutoHint"))
+                                                color: theme.mutedTextColor
+                                                font.pixelSize: 9
                                             }
                                         }
                                         ColumnLayout {
@@ -3894,12 +5252,12 @@ ColumnLayout {
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 5
                                         Label { text: (i18n.locale, i18n.tr("convert.sampleRate")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                                        AppComboBox { id: sampleRateBox; Layout.fillWidth: true; model: convertPage.sampleRateOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
+                                        AppComboBox { id: sampleRateBox; Layout.fillWidth: true; enabled: !convertPage.codecAudioLocked; model: convertPage.sampleRateOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
                                     }
                                     ColumnLayout {
                                         Layout.fillWidth: true; spacing: 5
                                         Label { text: (i18n.locale, i18n.tr("convert.channels")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                                        AppComboBox { id: channelsBox; Layout.fillWidth: true; model: convertPage.channelOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
+                                        AppComboBox { id: channelsBox; Layout.fillWidth: true; enabled: !convertPage.codecAudioLocked; model: convertPage.channelOptions; textRole: "label"; onActivated: convertPage.markParamsDirty() }
                                     }
                                 }
 
@@ -3907,7 +5265,7 @@ ColumnLayout {
                                     visible: parent.encodingAudio && sampleRateBox.currentIndex === convertPage.sampleRateOptions.length - 1
                                     Layout.fillWidth: true; spacing: 5
                                     Label { text: (i18n.locale, i18n.tr("convert.customSampleRate")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                                    AppTextField { id: customSampleRateField; Layout.fillWidth: true; text: "48000"; placeholderText: "8000 ~ 384000 Hz"; validator: IntValidator { bottom: 8000; top: 384000 }
+                                    AppTextField { id: customSampleRateField; Layout.fillWidth: true; text: "48000"; enabled: !convertPage.codecAudioLocked; placeholderText: "8000 ~ 384000 Hz"; validator: IntValidator { bottom: 8000; top: 384000 }
                                         onTextEdited: convertPage.markParamsDirty() }
                                 }
                             }
@@ -4599,6 +5957,15 @@ ColumnLayout {
                 paused: taskQueue.paused
             }
 
+            Label {
+                Layout.fillWidth: true
+                visible: convertPage.combinationError.length > 0
+                text: convertPage.combinationError
+                color: "#E59400"
+                font.pixelSize: 11
+                elide: Text.ElideRight
+            }
+
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
 
@@ -4641,7 +6008,9 @@ ColumnLayout {
                 PillButton { visible: convertPage.lastExportedPath.length > 0 && sysfetch.pathExists(convertPage.lastExportedPath); iconName: "folder-open"; text: (i18n.locale, i18n.tr("common.revealFile")); verticalPadding: 6; onClicked: sysfetch.revealInFileManager(convertPage.lastExportedPath) }
                 PillButton {
                     primary: true
-                    enabled: convertPage.batchMode ? convertPage.batchMeta.eligible > 0 : convertPage.currentArgs().length > 0
+                    enabled: convertPage.combinationError.length === 0 &&
+                             (convertPage.batchMode ? convertPage.batchMeta.eligible > 0
+                                                    : convertPage.currentArgs().length > 0)
                     iconName: "plus"
                     text: convertPage.batchMode
                           ? ((i18n.locale, i18n.tr("batch.enqueueAll")) + " (" + convertPage.batchMeta.eligible + ")")

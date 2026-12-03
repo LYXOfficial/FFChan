@@ -1,9 +1,12 @@
 // Portable data-directory resolution: config/history live next to the app.
 #include "core/AppPaths.h"
+#include "core/Sysfetch.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileDevice>
+#include <QFileInfo>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -51,6 +54,7 @@ private slots:
   void dataDirectoryHonoursEnvOverride();
   void dataDirectoryNormalizesRelativeEnvOverride();
   void appImageDirectoryReadsEnv();
+  void ffmpegScan_isStrictAndDeduplicated();
 };
 
 void TestAppPaths::cleanup() {
@@ -249,6 +253,52 @@ void TestAppPaths::dataDirectoryNormalizesRelativeEnvOverride() {
   QVERIFY(QFileInfo(dataDir).isDir());
 
   QVERIFY(QDir::setCurrent(previousCwd));
+}
+
+void TestAppPaths::ffmpegScan_isStrictAndDeduplicated() {
+#if defined(Q_OS_WIN)
+  const QString ffName = QStringLiteral("ffmpeg.exe");
+#else
+  const QString ffName = QStringLiteral("ffmpeg");
+#endif
+  QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const QString binDir = root.filePath(QStringLiteral("bin"));
+  QVERIFY(QDir().mkpath(binDir));
+  // A *directory* named ffmpeg must never be listed as an executable.
+  const QString decoyDir = root.filePath(QStringLiteral("decoy"));
+  QVERIFY(QDir().mkpath(QDir(decoyDir).filePath(ffName)));
+  QVERIFY(QDir().mkpath(QDir(decoyDir).filePath(QStringLiteral("nested"))));
+  // A real executable candidate.
+  const QString exe = QDir(binDir).filePath(ffName);
+  QVERIFY(writeFile(exe, "#!/bin/sh\nexit 0\n"));
+  QVERIFY(QFile::setPermissions(exe, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner |
+                                         QFileDevice::ReadGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther |
+                                         QFileDevice::ExeOther));
+
+  const QByteArray oldPath = qgetenv("PATH");
+  const QChar sep = QDir::listSeparator();
+  qputenv("PATH", (binDir + sep + decoyDir + sep + binDir + sep + QString::fromLocal8Bit(oldPath)).toLocal8Bit());
+  Sysfetch sys;
+  const QStringList found = sys.getFFmpegPath();
+  qputenv("PATH", oldPath);
+
+  QVERIFY2(!found.isEmpty(), "the temporary ffmpeg candidate was not found");
+  QSet<QString> canonicalPaths;
+  for (const QString &path : found) {
+    const QFileInfo info(path);
+    QVERIFY2(info.exists() && info.isFile(), qPrintable("not a regular file: " + path));
+    QVERIFY2(info.fileName().compare(QStringLiteral("ffmpeg"), Qt::CaseInsensitive) == 0 ||
+                 info.fileName().compare(QStringLiteral("ffmpeg.exe"), Qt::CaseInsensitive) == 0,
+             qPrintable("unexpected basename: " + path));
+    QVERIFY2(!info.isDir(), qPrintable("directory listed as ffmpeg: " + path));
+    const QString key =
+        info.canonicalFilePath().isEmpty() ? QDir::cleanPath(info.absoluteFilePath()) : info.canonicalFilePath();
+    QVERIFY2(!canonicalPaths.contains(key), qPrintable("duplicate entry: " + path));
+    canonicalPaths.insert(key);
+  }
+  // Bundled-first ordering: with no bundled copy, PATH candidates come first.
+  QCOMPARE(QFileInfo(found.first()).canonicalFilePath(), QFileInfo(exe).canonicalFilePath());
 }
 
 void TestAppPaths::appImageDirectoryReadsEnv() {

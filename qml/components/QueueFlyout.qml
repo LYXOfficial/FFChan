@@ -8,6 +8,8 @@ Popup {
 
     // Persist expanded log task IDs OUTSIDE Repeater so live progress ticks never collapse open logs!
     property var expandedLogIds: ({})
+    // Full failure-reason details expanded per task (same rationale as logs).
+    property var expandedErrorIds: ({})
     property var confirmDialog: null
 
     function isLogExpanded(taskId) {
@@ -18,6 +20,16 @@ Popup {
         let copy = Object.assign({}, expandedLogIds)
         copy[taskId] = !copy[taskId]
         expandedLogIds = copy
+    }
+
+    function isErrorExpanded(taskId) {
+        return expandedErrorIds[taskId] === true
+    }
+
+    function toggleError(taskId) {
+        let copy = Object.assign({}, expandedErrorIds)
+        copy[taskId] = !copy[taskId]
+        expandedErrorIds = copy
     }
 
     // Titles look like "<file name> → FORMAT" or "<file name> · 提取帧". Split
@@ -127,6 +139,70 @@ Popup {
         }
 
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+        // Batch conflict bar: appears when at least two tasks are waiting on an
+        // output-path conflict, so the user can resolve them in one action while
+        // per-row buttons remain available for individual handling.
+        Rectangle {
+            id: batchConflictBar
+            readonly property int pending: taskQueue.tasks.length >= 0 ? taskQueue.conflictCount() : 0
+            visible: pending >= 2
+            Layout.fillWidth: true
+            radius: 10
+            color: theme.subtleColor
+            border.width: 1
+            border.color: "#E59400"
+            implicitHeight: batchConflictCol.implicitHeight + 16
+
+            ColumnLayout {
+                id: batchConflictCol
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 7
+
+                Label {
+                    Layout.fillWidth: true
+                    text: (i18n.locale, i18n.tr("queue.batchConflictBody")).arg(batchConflictBar.pending)
+                    color: "#E59400"
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    PillButton {
+                        Layout.fillWidth: true
+                        primary: true
+                        text: (i18n.locale, i18n.tr("queue.batchReplace"))
+                        verticalPadding: 4; horizontalPadding: 6
+                        onClicked: {
+                            const run = function() { taskQueue.resolveAllConflicts("replace") }
+                            if (flyout.confirmDialog) {
+                                flyout.confirmDialog.ask(
+                                    (i18n.locale, i18n.tr("queue.batchReplaceConfirmTitle")),
+                                    (i18n.locale, i18n.tr("queue.batchReplaceConfirmBody")).arg(batchConflictBar.pending),
+                                    (i18n.locale, i18n.tr("queue.batchReplace")),
+                                    run)
+                            } else {
+                                run()
+                            }
+                        }
+                    }
+                    PillButton {
+                        Layout.fillWidth: true
+                        text: (i18n.locale, i18n.tr("queue.batchRename"))
+                        verticalPadding: 4; horizontalPadding: 6
+                        onClicked: taskQueue.resolveAllConflicts("rename")
+                    }
+                    PillButton {
+                        Layout.fillWidth: true
+                        text: (i18n.locale, i18n.tr("queue.batchSkip"))
+                        verticalPadding: 4; horizontalPadding: 6
+                        onClicked: taskQueue.resolveAllConflicts("skip")
+                    }
+                }
+            }
+        }
 
         // Empty state (clean centered text only, no redundant icon)
         Item {
@@ -262,7 +338,6 @@ Popup {
                                               + ((modelData.status === "running" || modelData.status === "paused") ? (" · " + progStr) : "")
                                               + (liveEta.length > 0 ? (" · " + (i18n.locale, i18n.tr("queue.eta")) + " " + liveEta) : "")
                                               + (liveStats.length > 0 ? (" · " + liveStats) : "")
-                                              + (modelData.message && modelData.message.length > 0 ? (" · " + modelData.message) : "")
                                         color: modelData.status === "completed" ? "#2EB872"
                                                : modelData.status === "failed" ? "#E54D42"
                                                : (modelData.status === "paused" || modelData.status === "conflict") ? "#E59400"
@@ -305,6 +380,17 @@ Popup {
                                     active: flyout.isLogExpanded(modelData.id)
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: flyout.toggleLog(modelData.id)
+                                }
+
+                                // Full failure reason (expandable, scrollable; never elided)
+                                PillButton {
+                                    visible: (modelData.status === "failed" || modelData.status === "cancelled") &&
+                                             taskQueue.taskErrorMessage(modelData.id).length > 0
+                                    iconName: "info-circle"
+                                    text: (i18n.locale, i18n.tr("queue.details"))
+                                    active: flyout.isErrorExpanded(modelData.id)
+                                    verticalPadding: 4; horizontalPadding: 8
+                                    onClicked: flyout.toggleError(modelData.id)
                                 }
 
                                 // Open (single-file only) & Reveal on completion
@@ -399,6 +485,31 @@ Popup {
                                     text: (i18n.locale, i18n.tr("queue.conflict.continue"))
                                     verticalPadding: 4; horizontalPadding: 6
                                     onClicked: taskQueue.resolveConflict(modelData.id, "continue")
+                                }
+                            }
+
+                            // Scrollable full failure reason (FFmpeg stderr tail, exit
+                            // code, document engine error) — no elide/line limit.
+                            ScrollView {
+                                visible: (modelData.status === "failed" || modelData.status === "cancelled") &&
+                                         flyout.isErrorExpanded(modelData.id)
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 120
+                                clip: true
+
+                                TextArea {
+                                    objectName: "queueErrorView"
+                                    readOnly: true
+                                    text: taskQueue.taskErrorMessage(modelData.id)
+                                    color: modelData.status === "failed" ? "#E54D42" : theme.mutedTextColor
+                                    font.family: "monospace"
+                                    font.pixelSize: 10
+                                    wrapMode: TextEdit.Wrap
+                                    background: Rectangle {
+                                        radius: 7
+                                        color: theme.inputColor
+                                        border.width: 1; border.color: theme.borderColor
+                                    }
                                 }
                             }
 

@@ -135,6 +135,14 @@ public:
   Q_INVOKABLE void setOverwriteWarnEnabled(bool enabled);
   Q_INVOKABLE bool overwriteWarnEnabled() const { return m_overwriteWarnEnabled; }
   Q_INVOKABLE void resolveConflict(int id, const QString &action, const QString &newPath = QString());
+  // Resolve every task currently waiting in "conflict" at once.
+  // |action|: "replace" (keep the target path), "rename" (pick a unique name per
+  // task) or "skip" (cancel the task). Emits conflictsResolved(count) once.
+  Q_INVOKABLE void resolveAllConflicts(const QString &action);
+  Q_INVOKABLE int conflictCount() const;
+  // Full, untruncated failure/status message for a task (no C++ elision). QML
+  // shows it in a scrollable detail area instead of a one-line elided label.
+  Q_INVOKABLE QString taskErrorMessage(int id) const;
 
 signals:
   void tasksChanged();
@@ -143,6 +151,7 @@ signals:
   void maxConcurrencyChanged();
   void taskEnqueued(int id);
   void taskCompleted(int id, bool success, const QString &outputPath, const QString &message);
+  void conflictsResolved(int count);
 
 private:
   // One slot of the concurrency window: a task that is actively executing.
@@ -202,6 +211,7 @@ private:
   void handleJobStderr(int taskId);
   void handleJobFinished(int taskId, int exitCode, QProcess::ExitStatus exitStatus);
   void handleJobError(int taskId, QProcess::ProcessError error);
+  static QString lastLogLines(const QString &log, int maxLines);
   bool setProcessSuspended(qint64 pid, bool suspend);
   void applyProcessPriority(qint64 pid, const QString &priority);
 

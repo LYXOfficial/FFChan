@@ -17,6 +17,15 @@ ScrollView {
         "#ff9800", "#ef5350", "#ab47bc"
     ]
 
+    // The C++ hardware-API option labels are built on demand; rebuild the model
+    // whenever the UI language changes instead of keeping the strings that were
+    // captured when the page was first instantiated.
+    readonly property var hwAccelOptions: {
+        const localeTick = i18n.locale
+        void localeTick
+        return ffmpeg.hwAccelModes()
+    }
+
     Component.onCompleted: {
         scannedPaths = sysfetch.getFFmpegPath()
         // Reflect the effective path (bundled copy wins by default) instead of
@@ -63,6 +72,17 @@ ScrollView {
             for (let i = 0; i < modes.length; i++) {
                 if (modes[i].id === saved) { settingsHwBox.currentIndex = i; break }
             }
+        }
+    }
+
+    FFmpegDownloadDialog {
+        id: ffmpegDownloadDialog
+        onInstalled: (path) => {
+            if (path && path.length > 0) {
+                settingsPage.applyFfmpegPath(path)
+            }
+            settingsPage.scannedPaths = sysfetch.getFFmpegPath()
+            ffmpeg.refreshVersion()
         }
     }
 
@@ -294,6 +314,15 @@ ScrollView {
                     verticalPadding: 4
                     horizontalPadding: 10
                     onClicked: linuxFFmpegWizard.openWizard(settingsPage.currentFFmpegPath)
+                }
+
+                PillButton {
+                    visible: Qt.platform.os === "windows"
+                    iconName: "download"
+                    text: (i18n.locale, i18n.tr("ffmpegDownload.openButton"))
+                    verticalPadding: 4
+                    horizontalPadding: 10
+                    onClicked: ffmpegDownloadDialog.openDialog()
                 }
             }
 
@@ -550,7 +579,7 @@ ScrollView {
                 AppComboBox {
                     id: settingsHwBox
                     Layout.preferredWidth: 230
-                    model: ffmpeg.hwAccelModes()
+                    model: settingsPage.hwAccelOptions
                     textRole: "label"
                     Component.onCompleted: {
                         const saved = settings.get("ffmpeg/hwaccel", "auto")
@@ -806,6 +835,90 @@ ScrollView {
                 color: namingCard.patternValid ? theme.accentTextColor : "#E54D42"
                 font.pixelSize: 11
                 elide: Text.ElideRight
+            }
+        }
+
+        // Multi-page / sequence numbering rule (shared by document page export,
+        // code-shot pagination and batch numbering)
+        Card {
+            id: indexedNamingCard
+            Layout.fillWidth: true
+            contentPadding: 18
+            contentSpacing: 10
+
+            property string indexPattern: settings.get("output/index-regex", "(.+)")
+            property string indexReplace: settings.get("output/index-replace", "\\1_{n}")
+            readonly property bool patternValid: sysfetch.isValidRegex(indexPattern)
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: (i18n.locale, i18n.tr("settings.indexNamingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.indexNamingDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                }
+                PillButton {
+                    iconName: "undo"
+                    text: (i18n.locale, i18n.tr("common.reset"))
+                    verticalPadding: 4; horizontalPadding: 9
+                    onClicked: {
+                        indexedNamingCard.indexPattern = "(.+)"
+                        indexedNamingCard.indexReplace = "\\1_{n}"
+                        indexPatternField.text = "(.+)"
+                        indexReplaceField.text = "\\1_{n}"
+                        settings.set("output/index-regex", "(.+)")
+                        settings.set("output/index-replace", "\\1_{n}")
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Label { text: (i18n.locale, i18n.tr("settings.indexPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    AppTextField {
+                        id: indexPatternField
+                        Layout.fillWidth: true
+                        text: indexedNamingCard.indexPattern
+                        placeholderText: "(.+)"
+                        onTextEdited: {
+                            indexedNamingCard.indexPattern = text
+                            if (sysfetch.isValidRegex(text)) settings.set("output/index-regex", text)
+                        }
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Label { text: (i18n.locale, i18n.tr("settings.indexReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    AppTextField {
+                        id: indexReplaceField
+                        Layout.fillWidth: true
+                        text: indexedNamingCard.indexReplace
+                        placeholderText: "\\1_{n}"
+                        onTextEdited: {
+                            indexedNamingCard.indexReplace = text
+                            settings.set("output/index-replace", text)
+                        }
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: indexedNamingCard.patternValid
+                      ? ((i18n.locale, i18n.tr("settings.indexPreview")) + ": sample → "
+                         + sysfetch.previewIndexedStem("sample", 1) + ".png / "
+                         + sysfetch.previewIndexedStem("sample", 2) + ".png")
+                      : (i18n.locale, i18n.tr("settings.indexInvalid"))
+                color: indexedNamingCard.patternValid ? theme.accentTextColor : "#E54D42"
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
             }
         }
 

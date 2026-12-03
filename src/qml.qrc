@@ -8,6 +8,8 @@
     <file alias="qml/components/AppContextMenu.qml">../qml/components/AppContextMenu.qml</file>
     <file alias="qml/components/AppProgressBar.qml">../qml/components/AppProgressBar.qml</file>
     <file alias="qml/components/AppSlider.qml">../qml/components/AppSlider.qml</file>
+    <file alias="qml/components/AppSpinBox.qml">../qml/components/AppSpinBox.qml</file>
+    <file alias="qml/components/FontPicker.qml">../qml/components/FontPicker.qml</file>
     <file alias="qml/components/AppSwitch.qml">../qml/components/AppSwitch.qml</file>
     <file alias="qml/components/AppTextField.qml">../qml/components/AppTextField.qml</file>
     <file alias="qml/components/BatchFileStrip.qml">../qml/components/BatchFileStrip.qml</file>
@@ -16,6 +18,7 @@
     <file alias="qml/components/ConfirmDialog.qml">../qml/components/ConfirmDialog.qml</file>
     <file alias="qml/components/DocEngineWizardDialog.qml">../qml/components/DocEngineWizardDialog.qml</file>
     <file alias="qml/components/FaIcon.qml">../qml/components/FaIcon.qml</file>
+    <file alias="qml/components/FFmpegDownloadDialog.qml">../qml/components/FFmpegDownloadDialog.qml</file>
     <file alias="qml/components/LinuxFFmpegWizardDialog.qml">../qml/components/LinuxFFmpegWizardDialog.qml</file>
     <file alias="qml/components/PillButton.qml">../qml/components/PillButton.qml</file>
     <file alias="qml/components/QueueFlyout.qml">../qml/components/QueueFlyout.qml</file>

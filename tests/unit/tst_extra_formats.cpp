@@ -771,20 +771,12 @@ void TestExtraFormats::subtitleSupport() {
   }
   QFile::remove(result.output);
 
-  // Sidecar: copy the subtitle next to the output, no muxing/burning.
+  // Sidecar mode was removed: it must behave like "none" (no subtitle stream,
+  // no burn-in filter), so history entries from older builds cannot resurrect it.
   {
-    const QString sidecarOutput = m_outDir->filePath(QStringLiteral("sidecar.mp4"));
-    QVERIFY(m_service->writeSubtitleSidecar(sidecarOutput, subtitle, QStringLiteral("chi")));
-    const QString sidecarFile = m_outDir->filePath(QStringLiteral("sidecar.chi.srt"));
-    QVERIFY2(QFileInfo::exists(sidecarFile), "sidecar subtitle was not created");
-    QFile sidecar(sidecarFile);
-    QVERIFY(sidecar.open(QIODevice::ReadOnly));
-    QVERIFY(QString::fromUtf8(sidecar.readAll()).contains(QStringLiteral("FFChan subtitle")));
-    sidecar.close();
-    QFile::remove(sidecarFile);
     opts["subtitlePath"] = subtitle;
     opts["subtitleMode"] = QStringLiteral("sidecar");
-    opts["outputPath"] = sidecarOutput;
+    opts["outputPath"] = m_outDir->filePath(QStringLiteral("sidecar.mp4"));
     const QStringList sidecarArgs = m_service->buildTranscodeArgs(opts);
     QVERIFY(!sidecarArgs.contains(QStringLiteral("-c:s")));
     QVERIFY(!sidecarArgs.join(QLatin1Char(' ')).contains(QStringLiteral("subtitles=")));

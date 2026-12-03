@@ -139,7 +139,9 @@ private:
   bool tryNativeConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                         QString &errorOut) const;
   bool tryRenderPdfToImages(const QString &pdfPath, const QString &outPath, const QString &imgFormat, int dpi,
-                            bool stitchLongImage, QString &errorOut, int stitchCols = 1, int stitchRows = 0) const;
+                            bool stitchLongImage, QString &errorOut, int stitchCols = 1, int stitchRows = 0,
+                            const QString &pageIndexRegex = QString(),
+                            const QString &pageIndexReplace = QString()) const;
   bool tryPandocConvert(const QString &inPath, const QString &outPath, QString &errorOut) const;
   bool tryLibreOfficeConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                              QString &errorOut) const;

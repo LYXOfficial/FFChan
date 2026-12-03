@@ -50,14 +50,29 @@ else()
     COMPILE_DEFINITIONS "MINIZ_NO_STDIO")
 endif()
 
+# Vendored QSourceHighlite (MIT) — syntax highlighting data/engine used by the
+# code-shot renderer. Compiled with warnings off like other third-party code.
+set(FFCHAN_QSOURCEHIGHLITE_DIR "${CMAKE_SOURCE_DIR}/third_party/qsourcehighlite")
+set(FFCHAN_QSOURCEHIGHLITE_SOURCES
+  "${FFCHAN_QSOURCEHIGHLITE_DIR}/qsourcehighliter.cpp"
+  "${FFCHAN_QSOURCEHIGHLITE_DIR}/languagedata.cpp"
+  "${FFCHAN_QSOURCEHIGHLITE_DIR}/qsourcehighliterthemes.cpp"
+)
+if(FFCHAN_MSVC_LIKE)
+  set_source_files_properties(${FFCHAN_QSOURCEHIGHLITE_SOURCES} PROPERTIES COMPILE_OPTIONS "/w")
+else()
+  set_source_files_properties(${FFCHAN_QSOURCEHIGHLITE_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
+endif()
+
 # Reusable static library with every application component except main().
 # The executable and every test binary link against this so tested code is
 # byte-for-byte the code that ships.
-add_library(ffchan_core STATIC ${FFCHAN_CORE_SOURCES} ${FFCHAN_MINIZ_SOURCES})
+add_library(ffchan_core STATIC ${FFCHAN_CORE_SOURCES} ${FFCHAN_MINIZ_SOURCES} ${FFCHAN_QSOURCEHIGHLITE_SOURCES})
 
 target_include_directories(ffchan_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
-  ${FFCHAN_MINIZ_DIR})
+  ${FFCHAN_MINIZ_DIR}
+  ${FFCHAN_QSOURCEHIGHLITE_DIR})
 
 target_link_libraries(ffchan_core PUBLIC
   Qt6::Quick

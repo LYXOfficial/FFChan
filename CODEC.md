@@ -418,19 +418,24 @@ python3 tools/lint/run_lint.py --all
 | WebM | `webvtt` | 支持 | 仅 WebVTT |
 | TS | `dvbsub` / teletext | 支持 | 广播字幕，不是 WebVTT |
 | HLS (m3u8) | WebVTT rendition | 支持 | 需 master playlist + `var_stream_map` |
-| AVI / FLV / WMV / ASF / RM / RMVB / AMV / M1V | 无标准软字幕 | 支持 | 只能烧录或 sidecar |
+| AVI / FLV / WMV / ASF / RM / RMVB / AMV / M1V | 无标准软字幕 | 支持 | 只能烧录（sidecar 已移除） |
 
-**现状（已实现）**：
+**现状（已实现，Round-5）**：
 
-- ConvertPage 的 Video 页提供“字幕文件 / 字幕模式（无 / 软字幕 / 烧录）/ 字体 / 字号 / 语言”。
-- 软字幕：MP4/M4V/MOV → `mov_text`，MKV/NUT → `srt`，WebM → `webvtt`，
-  HLS → master playlist + WebVTT rendition；可写入语言元数据。
-- 烧录：`subtitles=filename=...:force_style='FontName=...,FontSize=...'`，适用于所有视频容器；
-  字体留空时按语言选 `Noto Sans CJK SC/JP/KR` 或 `DejaVu Sans`。
-- 不支持软字幕的容器（AVI/FLV/WMV/ASF/RM/RMVB/AMV/M1V/TS）在选“软字幕”时自动回退烧录并给出提示。
-- 烧录时若视频编码为 `copy`，服务会改用 `libx264`（画面已改变，无法复制）。
-- sidecar（仅外挂）：不封装、不烧录，把字幕复制到输出旁，命名为
-  `<输出名>.<语言>.<原扩展名>`（语言为 `und` 时省略语言段）；HLS 下同样放在 master 播放列表旁。
+- ConvertPage 的 Video 页提供“字幕模式（无 / 软字幕 / 烧录）+ 多轨编辑器”：
+  外挂文件与源内嵌字幕轨都可加入，每条可设语言（ISO 639-2）、标题、default、forced、模式
+  （soft / burnMain / burnSub / none）；**sidecar「仅外挂」模式已移除**。
+- 软字幕多轨：MP4/M4V/MOV → `mov_text`，MKV/NUT → `srt`，WebM → `webvtt`，
+  HLS → master playlist + 单条 WebVTT rendition；逐轨写入 `-metadata language/title` 与
+  default/forced disposition。
+- 双语烧录：`burnMain` + `burnSub` 用两层 `subtitles=` 滤镜叠加，每轨独立
+  `force_style`（字体/字号/主色/描边色+宽度/阴影/背景框/边距/对齐/粗斜体）；副轨未指定
+  MarginV 时自动叠在主轨上方。内嵌轨用 `si=N`；trim 用 `setpts` 窗口偏移。
+- 烧录时若视频编码为 `copy`，按容器自动改用兼容软件编码器（webm→libvpx-vp9、
+  ogv→libtheora、m1v→mpeg1video 等，见 M-05），不再硬编码 libx264。
+- 缺 libass 时按 烧录→软字幕→无 降级，并通过 `resolveSubtitlePlan()` 的 reason token
+  在 UI 显示原因；无软字幕轨输出会带 `-sn`，避免静默复制内嵌字幕。
+- 软字幕不支持的容器（AVI/FLV/WMV/ASF/RM/RMVB/AMV/M1V/TS）会自动回退烧录并提示。
 - 详细探测见 [`.agents/HLS_SUBTITLE_PLAN.md`](.agents/HLS_SUBTITLE_PLAN.md)。
 
 ---
