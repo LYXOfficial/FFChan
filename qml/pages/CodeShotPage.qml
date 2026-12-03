@@ -25,6 +25,29 @@ RowLayout {
     property string statusText: ""
     property bool statusOk: true
     property string lastExportedPath: ""
+    // C++ emits stable warning tokens; the visible copy is localised here instead
+    // of showing the Chinese diagnostic string from CodeShotService.
+    readonly property string previewWarningText: {
+        const _locale = i18n.locale
+        const codes = codeShot.previewWarningCodes
+        if (!codes || codes.length === 0) return codeShot.previewWarning
+        let parts = []
+        for (let i = 0; i < codes.length; ++i) {
+            const copy = codeShotPage.warningCopy(codes[i])
+            if (copy.length > 0) parts.push(copy)
+        }
+        return parts.join("\n")
+    }
+
+    // Literal i18n keys (the lint pass verifies every key exists); C++ only sends
+    // stable tokens such as "autoCanvasExpanded".
+    function warningCopy(code) {
+        if (code === "autoCanvasExpanded") return i18n.tr("codeShot.warning.autoCanvasExpanded")
+        if (code === "longEdgeClamped") return i18n.tr("codeShot.warning.longEdgeClamped")
+        if (code === "singleSideClamped") return i18n.tr("codeShot.warning.singleSideClamped")
+        if (code === "pixelBudgetClamped") return i18n.tr("codeShot.warning.pixelBudgetClamped")
+        return ""
+    }
 
     readonly property var languageModel: codeShot.languages()
     readonly property var themeModel: codeShot.themes()
@@ -681,8 +704,8 @@ RowLayout {
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
                 Layout.topMargin: 6
-                visible: codeShot.previewWarning.length > 0
-                text: codeShot.previewWarning
+                visible: codeShotPage.previewWarningText.length > 0
+                text: codeShotPage.previewWarningText
                 color: "#E59400"
                 font.pixelSize: 11
                 wrapMode: Text.WordWrap

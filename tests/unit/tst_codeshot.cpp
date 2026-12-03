@@ -556,6 +556,7 @@ void TestCodeShot::longFileAutoCanvasKeepsReadableScale() {
   QVERIFY2(service.previewHeight() > 5120,
            qPrintable(QStringLiteral("长文件自动画布仍被压到 %1 px 高").arg(service.previewHeight())));
   QVERIFY2(!service.previewWarning().isEmpty(), "长文件自动画布没有给出警告");
+  QVERIFY2(!service.previewWarningCodes().isEmpty(), "长文件自动画布没有给出可本地化的警告码");
 
   const QImage full = service.renderImage(options);
   QVERIFY(!full.isNull());
@@ -577,11 +578,13 @@ void TestCodeShot::explicitCanvasClampReportsWarning() {
   QCOMPARE(service.previewWidth(), 5120);
   QCOMPARE(service.previewHeight(), 5120);
   QVERIFY2(!service.previewWarning().isEmpty(), "6000 px 画布没有报告钳制警告");
+  QVERIFY2(service.previewWarningCodes().contains(QStringLiteral("singleSideClamped")), "6000 px 画布的警告码不正确");
 
   options.insert(QStringLiteral("width"), 0);
   options.insert(QStringLiteral("height"), 0);
   service.updatePreview(options);
   QVERIFY2(service.previewWarning().isEmpty(), "无约束画布不应残留警告");
+  QVERIFY2(service.previewWarningCodes().isEmpty(), "无约束画布不应残留警告码");
 }
 
 QTEST_MAIN(TestCodeShot)

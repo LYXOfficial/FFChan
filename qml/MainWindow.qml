@@ -64,10 +64,17 @@ ApplicationWindow {
             loadCallback()
             return
         }
+        // The replacement copy is page-specific: clearing media parameters makes no
+        // sense on the code-shot page, which only swaps the editor content and keeps
+        // its style/canvas settings.
+        const copyPrefix = kind === "image" ? "confirm.dropReplaceImage"
+                         : kind === "document" ? "confirm.dropReplaceDocument"
+                         : kind === "codeshot" ? "confirm.dropReplaceCode"
+                         : "confirm.dropReplace"
         globalConfirm.ask(
-            (i18n.locale, i18n.tr("confirm.dropReplaceTitle")),
-            (i18n.locale, i18n.tr("confirm.dropReplaceBody")),
-            (i18n.locale, i18n.tr("confirm.dropReplaceAction")),
+            (i18n.locale, i18n.tr(copyPrefix + "Title")),
+            (i18n.locale, i18n.tr(copyPrefix + "Body")),
+            (i18n.locale, i18n.tr(copyPrefix + "Action")),
             loadCallback
         )
     }

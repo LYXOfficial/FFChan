@@ -28,6 +28,9 @@ class CodeShotService : public QObject {
   // that could not keep the requested 5120 px cap without shrinking the code to
   // an unreadable size. Empty when the preview is unconstrained.
   Q_PROPERTY(QString previewWarning READ previewWarning NOTIFY previewChanged)
+  // Stable tokens for the same notice, so the QML layer can localise the copy
+  // instead of showing the Chinese diagnostic string from C++.
+  Q_PROPERTY(QStringList previewWarningCodes READ previewWarningCodes NOTIFY previewChanged)
 
 public:
   explicit CodeShotService(QObject *parent = nullptr);
@@ -39,6 +42,7 @@ public:
   int naturalHeight() const { return m_naturalHeight; }
   QString lastMessage() const { return m_lastMessage; }
   QString previewWarning() const { return m_previewWarning; }
+  QStringList previewWarningCodes() const { return m_previewWarningCodes; }
 
   // Metadata consumed by the QML pickers.
   Q_INVOKABLE QVariantList languages() const;
@@ -84,6 +88,7 @@ private:
   int m_naturalWidth = 0;
   int m_naturalHeight = 0;
   QString m_previewWarning;
+  QStringList m_previewWarningCodes;
   QString m_lastMessage;
 };
 

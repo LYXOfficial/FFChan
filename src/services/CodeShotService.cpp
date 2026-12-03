@@ -1613,15 +1613,19 @@ LayoutPlan buildPlan(const QVariantMap &rawOptions) {
   return plan;
 }
 
-QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *warning) {
+QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *warning, QStringList *warningCodes) {
   const double baseWidth = qMax(1.0, static_cast<double>(plan.baseSize.width()));
   const double baseHeight = qMax(1.0, static_cast<double>(plan.baseSize.height()));
-  auto addWarning = [warning](const QString &message) {
-    if (!warning || message.isEmpty())
+  auto addWarning = [warning, warningCodes](const QString &code, const QString &message) {
+    if (message.isEmpty())
       return;
-    if (!warning->isEmpty())
-      *warning += QLatin1Char(' ');
-    *warning += message;
+    if (warning) {
+      if (!warning->isEmpty())
+        *warning += QLatin1Char(' ');
+      *warning += message;
+    }
+    if (warningCodes && !warningCodes->contains(code))
+      warningCodes->append(code);
   };
 
   const bool explicitWidth = plan.options.width > 0;
@@ -1641,7 +1645,8 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
         qMin(1.0, static_cast<double>(kMinReadableFontPx) / qMax(1.0, static_cast<double>(plan.options.fontSize)));
     scale = qMin(1.0, qMax(maxScale, minReadableScale));
     if (scale > maxScale + 0.0001) {
-      addWarning(QStringLiteral("代码较长：自动画布已保持可读字号，画布超过 5120 px。"));
+      addWarning(QStringLiteral("autoCanvasExpanded"),
+                 QStringLiteral("代码较长：自动画布已保持可读字号，画布超过 5120 px。"));
     }
     canvasWidth = qMax(1, qRound(baseWidth * scale));
     canvasHeight = qMax(1, qRound(baseHeight * scale));
@@ -1652,7 +1657,8 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
       scale *= factor;
       canvasWidth = qMax(1, static_cast<int>(canvasWidth * factor));
       canvasHeight = qMax(1, static_cast<int>(canvasHeight * factor));
-      addWarning(QStringLiteral("内容过长：画布长边已限制为 %1 px，文字可能偏小。").arg(kMaxAutoCanvasLongEdge));
+      addWarning(QStringLiteral("longEdgeClamped"),
+                 QStringLiteral("内容过长：画布长边已限制为 %1 px，文字可能偏小。").arg(kMaxAutoCanvasLongEdge));
     }
   } else {
     // Explicit canvas dimensions stay authoritative (including the documented
@@ -1670,7 +1676,8 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
     canvasWidth = qBound(1, canvasWidth, kMaxCanvasDimension);
     canvasHeight = qBound(1, canvasHeight, kMaxCanvasDimension);
     if (plan.options.widthClamped || plan.options.heightClamped) {
-      addWarning(QStringLiteral("画布单边上限为 %1 px，已自动收紧。").arg(kMaxCanvasDimension));
+      addWarning(QStringLiteral("singleSideClamped"),
+                 QStringLiteral("画布单边上限为 %1 px，已自动收紧。").arg(kMaxCanvasDimension));
     }
   }
 
@@ -1680,7 +1687,8 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
     canvasWidth = qMax(1, static_cast<int>(canvasWidth * factor));
     canvasHeight = qMax(1, static_cast<int>(canvasHeight * factor));
     scale *= factor;
-    addWarning(QStringLiteral("内容过长：画布已缩小到 %1 万像素上限，文字可能偏小。").arg(kMaxCanvasPixels / 10000));
+    addWarning(QStringLiteral("pixelBudgetClamped"),
+               QStringLiteral("内容过长：画布已缩小到 %1 万像素上限，文字可能偏小。").arg(kMaxCanvasPixels / 10000));
   }
 
   if (contentScale)
@@ -1861,17 +1869,20 @@ QImage paintPlan(const LayoutPlan &plan, const QSize &canvasSize, double content
 }
 
 QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension, QSize *logicalOut, QSize *naturalOut,
-                              QString *warningOut = nullptr) {
+                              QString *warningOut = nullptr, QStringList *warningCodesOut = nullptr) {
   const LayoutPlan plan = buildPlan(options);
   if (naturalOut)
     *naturalOut = plan.baseSize;
   double contentScale = 1.0;
   QString warning;
-  QSize canvas = logicalCanvasSize(plan, &contentScale, &warning);
+  QStringList warningCodes;
+  QSize canvas = logicalCanvasSize(plan, &contentScale, &warning, &warningCodes);
   if (logicalOut)
     *logicalOut = canvas;
   if (warningOut)
     *warningOut = std::move(warning);
+  if (warningCodesOut)
+    *warningCodesOut = std::move(warningCodes);
 
   if (maxDimension > 0) {
     const int longest = qMax(canvas.width(), canvas.height());
@@ -1951,7 +1962,9 @@ void CodeShotService::updatePreview(const QVariantMap &options) {
   QSize logical;
   QSize natural;
   QString warning;
-  const QImage preview = renderWithPreviewLimit(options, kMaxPreviewDimension, &logical, &natural, &warning);
+  QStringList warningCodes;
+  const QImage preview =
+      renderWithPreviewLimit(options, kMaxPreviewDimension, &logical, &natural, &warning, &warningCodes);
   if (preview.isNull())
     return;
 
@@ -1961,6 +1974,7 @@ void CodeShotService::updatePreview(const QVariantMap &options) {
   m_naturalHeight = natural.height();
   m_preview = preview;
   m_previewWarning = std::move(warning);
+  m_previewWarningCodes = std::move(warningCodes);
   ++m_previewRevision;
   emit previewChanged();
 }
