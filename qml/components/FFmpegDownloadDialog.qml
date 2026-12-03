@@ -368,8 +368,8 @@ Popup {
                     spacing: 8
 
                     Rectangle {
-                        width: 14
-                        height: 14
+                        implicitWidth: 14
+                        implicitHeight: 14
                         radius: 7
                         color: "transparent"
                         border.width: 1.5
@@ -446,8 +446,8 @@ Popup {
                     spacing: 8
 
                     Rectangle {
-                        width: 14
-                        height: 14
+                        implicitWidth: 14
+                        implicitHeight: 14
                         radius: 7
                         color: "transparent"
                         border.width: 1.5

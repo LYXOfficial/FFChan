@@ -141,6 +141,10 @@ def lint_qml(args) -> SectionResult:
     def ignored_qmllint_warning(line: str) -> bool:
         if "[unqualified]" in line:
             return True
+        if "[Quick.layout-positioning]" in line:
+            # Qt 6.8 reports this for Popups (not Items and never laid out by
+            # the enclosing layout); the real width/height cases were fixed.
+            return True
         if "[missing-property]" in line:
             if "qml/components/AppContextMenu.qml" in line:
                 return True  # target is a dynamically typed text editor

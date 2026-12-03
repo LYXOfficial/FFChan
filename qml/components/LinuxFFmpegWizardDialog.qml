@@ -128,7 +128,7 @@ Popup {
             spacing: 10
 
             Rectangle {
-                width: 34; height: 34; radius: 10
+                implicitWidth: 34; implicitHeight: 34; radius: 10
                 color: theme.accentSoftColor
                 border.width: 1; border.color: theme.accentBorderColor
                 FaIcon { anchors.centerIn: parent; name: "terminal"; size: 15; color: theme.accentTextColor }
