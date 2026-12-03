@@ -88,9 +88,7 @@ public:
     QMutexLocker locker(&m_engineMutex);
     return m_linuxWpsPath;
   }
-  bool hasAnyOfficeEngine() const {
-    return hasLibreOffice() || hasOfficeCom() || hasWineOffice() || hasLinuxWps();
-  }
+  bool hasAnyOfficeEngine() const { return hasLibreOffice() || hasOfficeCom() || hasWineOffice() || hasLinuxWps(); }
   bool previewLoading() const { return m_previewLoading; }
   bool installing() const { return m_installProc != nullptr; }
   QString installLog() const {
@@ -118,13 +116,10 @@ public:
   Q_INVOKABLE QString missingEngineFor(const QString &inputPathOrExt, const QString &targetExt) const;
   Q_INVOKABLE bool isImageTarget(const QString &targetExt) const;
   Q_INVOKABLE QString readTextPreview(const QString &filePath, int maxChars = 6000) const;
-  Q_INVOKABLE QVariantMap previewDocument(const QString &filePath,
-                                          int pageIndex = 0,
-                                          int maxChars = 16000) const;
+  Q_INVOKABLE QVariantMap previewDocument(const QString &filePath, int pageIndex = 0, int maxChars = 16000) const;
   Q_INVOKABLE void requestRichPreview(const QString &filePath, int pageIndex = 0);
   Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &targetExt) const;
-  Q_INVOKABLE QVariantMap convertDocument(const QString &inputPath,
-                                          const QString &outputPath,
+  Q_INVOKABLE QVariantMap convertDocument(const QString &inputPath, const QString &outputPath,
                                           const QVariantMap &opts = {}) const;
 
 signals:
@@ -141,41 +136,18 @@ private:
   QString pandocPathSnapshot() const;
   QString libreOfficePathSnapshot() const;
 
-  bool tryNativeConvert(const QString &inPath,
-                        const QString &inExt,
-                        const QString &outPath,
-                        const QString &outExt,
+  bool tryNativeConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                         QString &errorOut) const;
-  bool tryRenderPdfToImages(const QString &pdfPath,
-                            const QString &outPath,
-                            const QString &imgFormat,
-                            int dpi,
-                            bool stitchLongImage,
-                            QString &errorOut,
-                            int stitchCols = 1,
-                            int stitchRows = 0) const;
-  bool tryPandocConvert(const QString &inPath,
-                        const QString &outPath,
-                        QString &errorOut) const;
-  bool tryLibreOfficeConvert(const QString &inPath,
-                             const QString &inExt,
-                             const QString &outPath,
-                             const QString &outExt,
+  bool tryRenderPdfToImages(const QString &pdfPath, const QString &outPath, const QString &imgFormat, int dpi,
+                            bool stitchLongImage, QString &errorOut, int stitchCols = 1, int stitchRows = 0) const;
+  bool tryPandocConvert(const QString &inPath, const QString &outPath, QString &errorOut) const;
+  bool tryLibreOfficeConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                              QString &errorOut) const;
-  bool tryWindowsOfficeComConvert(const QString &inPath,
-                                  const QString &inExt,
-                                  const QString &outPath,
-                                  const QString &outExt,
-                                  QString &errorOut) const;
-  bool tryWineOfficeConvert(const QString &inPath,
-                            const QString &inExt,
-                            const QString &outPath,
-                            const QString &outExt,
+  bool tryWindowsOfficeComConvert(const QString &inPath, const QString &inExt, const QString &outPath,
+                                  const QString &outExt, QString &errorOut) const;
+  bool tryWineOfficeConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                             QString &errorOut) const;
-  bool tryLinuxWpsConvert(const QString &inPath,
-                          const QString &inExt,
-                          const QString &outPath,
-                          const QString &outExt,
+  bool tryLinuxWpsConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                           QString &errorOut) const;
 
   QString m_libreOfficePath;

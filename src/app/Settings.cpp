@@ -29,16 +29,13 @@ QString g_configPath;
 // Plain constexpr C strings: a namespace-scope QStringList would be a
 // dynamically-initialized global that may throw during static init.
 constexpr const char *kBoolSettingKeys[]{
-    "history/enabled",
-    "overwrite/warn",
-    "open/clear-params",
-    "open/confirm-clear",
-    "ffmpeg/use-bundled",
+    "history/enabled", "overwrite/warn", "open/clear-params", "open/confirm-clear", "ffmpeg/use-bundled",
 };
 
 bool isBoolSettingKey(const QString &key) {
   for (const char *candidate : kBoolSettingKeys) {
-    if (key == QLatin1String(candidate)) return true;
+    if (key == QLatin1String(candidate))
+      return true;
   }
   return false;
 }
@@ -48,20 +45,20 @@ QString boolToString(bool value) { return value ? QStringLiteral("true") : QStri
 // Accept "true/1/yes/on" case-insensitively (the old `== "true"` checks did not).
 bool parseBoolSetting(const QString &raw, bool defaultValue) {
   const QString v = raw.trimmed().toLower();
-  if (v.isEmpty()) return defaultValue;
-  if (v == QLatin1String("true") || v == QLatin1String("1") ||
-      v == QLatin1String("yes") || v == QLatin1String("on")) {
+  if (v.isEmpty())
+    return defaultValue;
+  if (v == QLatin1String("true") || v == QLatin1String("1") || v == QLatin1String("yes") || v == QLatin1String("on")) {
     return true;
   }
-  if (v == QLatin1String("false") || v == QLatin1String("0") ||
-      v == QLatin1String("no") || v == QLatin1String("off")) {
+  if (v == QLatin1String("false") || v == QLatin1String("0") || v == QLatin1String("no") || v == QLatin1String("off")) {
     return false;
   }
   return defaultValue;
 }
 
 QString sanitizedYamlScalar(const YAML::Node &node) {
-  if (!node || !node.IsScalar()) return QString();
+  if (!node || !node.IsScalar())
+    return QString();
   try {
     return QString::fromStdString(node.as<std::string>()).trimmed();
   } catch (const YAML::Exception &) {
@@ -69,8 +66,7 @@ QString sanitizedYamlScalar(const YAML::Node &node) {
   }
 }
 
-void writeBoolSetting(QSettings &settings, const QString &key, const QString &raw,
-                      bool defaultValue) {
+void writeBoolSetting(QSettings &settings, const QString &key, const QString &raw, bool defaultValue) {
   settings.setValue(key, boolToString(parseBoolSetting(raw, defaultValue)));
 }
 
@@ -86,17 +82,18 @@ void normalizeSettings(QSettings &settings) {
 
   bool ok = false;
   int concurrency = settings.value(QStringLiteral("queue/concurrency")).toString().toInt(&ok);
-  if (!ok) concurrency = 2;
+  if (!ok)
+    concurrency = 2;
   concurrency = qBound(1, concurrency, 8);
   settings.setValue(QStringLiteral("queue/concurrency"), QString::number(concurrency));
 
   QString language = settings.value(QStringLiteral("language")).toString().trimmed();
-  if (language.isEmpty()) language = QStringLiteral("zh_CN");
+  if (language.isEmpty())
+    language = QStringLiteral("zh_CN");
   settings.setValue(QStringLiteral("language"), language);
 
   QString mode = settings.value(QStringLiteral("theme/mode")).toString().trimmed();
-  if (mode != QLatin1String("auto") && mode != QLatin1String("light") &&
-      mode != QLatin1String("dark")) {
+  if (mode != QLatin1String("auto") && mode != QLatin1String("light") && mode != QLatin1String("dark")) {
     mode = QStringLiteral("auto");
   }
   settings.setValue(QStringLiteral("theme/mode"), mode);
@@ -110,14 +107,16 @@ void normalizeSettings(QSettings &settings) {
   }
   if (ffmpegPath.isEmpty()) {
     const QStringList found = Sysfetch().getFFmpegPath();
-    if (!found.isEmpty()) ffmpegPath = found.first();
+    if (!found.isEmpty())
+      ffmpegPath = found.first();
   }
   settings.setValue(QStringLiteral("ffmpeg-path"), ffmpegPath);
 }
 
 void cleanupGlobalSettings() {
   QMutexLocker locker(&g_mutex);
-  if (!g_settings) return;
+  if (!g_settings)
+    return;
   g_settings->sync();
   delete g_settings;
   g_settings = nullptr;
@@ -127,10 +126,12 @@ void cleanupGlobalSettings() {
 
 bool isLegacyFFChanConfig(const QString &path) {
   QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) return false;
+  if (!file.open(QIODevice::ReadOnly))
+    return false;
   const QByteArray raw = file.readAll();
   file.close();
-  if (raw.trimmed().isEmpty()) return false;
+  if (raw.trimmed().isEmpty())
+    return false;
 
   YAML::Node root;
   try {
@@ -138,7 +139,8 @@ bool isLegacyFFChanConfig(const QString &path) {
   } catch (const YAML::Exception &) {
     return false;
   }
-  if (!root || !root.IsMap()) return false;
+  if (!root || !root.IsMap())
+    return false;
 
   // Explicit marker written by saveYaml for future-proof detection.
   const QString marker = sanitizedYamlScalar(root["app"]);
@@ -149,19 +151,24 @@ bool isLegacyFFChanConfig(const QString &path) {
   // Or at least one FFChan-specific structured key. A random config.yaml that
   // merely contains `theme: dark` (scalar) or `language: en` is not enough.
   const YAML::Node theme = root["theme"];
-  if (theme && theme.IsMap() && (theme["color"] || theme["mode"])) return true;
-  if (root["ffmpeg-path"] && root["ffmpeg-path"].IsScalar()) return true;
+  if (theme && theme.IsMap() && (theme["color"] || theme["mode"]))
+    return true;
+  if (root["ffmpeg-path"] && root["ffmpeg-path"].IsScalar())
+    return true;
   const YAML::Node queue = root["queue"];
-  if (queue && queue.IsMap() && queue["concurrency"]) return true;
+  if (queue && queue.IsMap() && queue["concurrency"])
+    return true;
   const YAML::Node overwrite = root["overwrite"];
-  if (overwrite && overwrite.IsMap() && overwrite["warn"]) return true;
+  if (overwrite && overwrite.IsMap() && overwrite["warn"])
+    return true;
   const YAML::Node open = root["open"];
-  if (open && open.IsMap() && open["behavior"]) return true;
+  if (open && open.IsMap() && open["behavior"])
+    return true;
   const YAML::Node history = root["history"];
-  if (history && history.IsMap() && history["enabled"]) return true;
+  if (history && history.IsMap() && history["enabled"])
+    return true;
   const YAML::Node doc = root["doc"];
-  if (doc && doc.IsMap() &&
-      (doc["engine-priority"] || doc["libreoffice-path"] || doc["pandoc-path"])) {
+  if (doc && doc.IsMap() && (doc["engine-priority"] || doc["libreoffice-path"] || doc["pandoc-path"])) {
     return true;
   }
   return false;
@@ -169,16 +176,21 @@ bool isLegacyFFChanConfig(const QString &path) {
 
 bool isLegacyFFChanHistory(const QString &path) {
   QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) return false;
+  if (!file.open(QIODevice::ReadOnly))
+    return false;
   const QByteArray raw = file.readAll();
   file.close();
-  if (raw.trimmed().isEmpty()) return false;
+  if (raw.trimmed().isEmpty())
+    return false;
 
   QJsonParseError error{};
   const QJsonDocument doc = QJsonDocument::fromJson(raw, &error);
-  if (error.error != QJsonParseError::NoError) return false;
-  if (doc.isArray()) return true; // older flat task array
-  if (!doc.isObject()) return false;
+  if (error.error != QJsonParseError::NoError)
+    return false;
+  if (doc.isArray())
+    return true; // older flat task array
+  if (!doc.isObject())
+    return false;
   const QJsonObject root = doc.object();
   if (root.contains(QStringLiteral("version")) && root.value(QStringLiteral("version")).isDouble()) {
     return true;
@@ -190,7 +202,8 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   // Never use YAML::LoadFile here: yaml-cpp opens a narrow-char std::ifstream,
   // which fails for non-ASCII Windows paths (C:\Users\张三\...).
   QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) return false;
+  if (!file.open(QIODevice::ReadOnly))
+    return false;
   const QByteArray raw = file.readAll();
   file.close();
 
@@ -210,9 +223,12 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   if (!qsettings.contains("theme/color")) {
     qsettings.setValue("theme/color", Sysfetch().getSystemThemeColor().name());
   }
-  if (!qsettings.contains("theme/mode")) qsettings.setValue("theme/mode", "auto");
-  if (!qsettings.contains("ffmpeg-path")) qsettings.setValue("ffmpeg-path", QString());
-  if (!qsettings.contains("language")) qsettings.setValue("language", QStringLiteral("zh_CN"));
+  if (!qsettings.contains("theme/mode"))
+    qsettings.setValue("theme/mode", "auto");
+  if (!qsettings.contains("ffmpeg-path"))
+    qsettings.setValue("ffmpeg-path", QString());
+  if (!qsettings.contains("language"))
+    qsettings.setValue("language", QStringLiteral("zh_CN"));
 
   const QString ffmpegPath = sanitizedYamlScalar(config["ffmpeg-path"]);
   if (!ffmpegPath.isEmpty() || (config["ffmpeg-path"] && config["ffmpeg-path"].IsScalar())) {
@@ -222,16 +238,19 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   const YAML::Node theme = config["theme"];
   if (theme && theme.IsMap()) {
     const QString color = sanitizedYamlScalar(theme["color"]);
-    if (!color.isEmpty()) qsettings.setValue("theme/color", color);
+    if (!color.isEmpty())
+      qsettings.setValue("theme/color", color);
     QString mode = sanitizedYamlScalar(theme["mode"]);
     if (!mode.isEmpty()) {
-      if (mode != "auto" && mode != "light" && mode != "dark") mode = "auto";
+      if (mode != "auto" && mode != "light" && mode != "dark")
+        mode = "auto";
       qsettings.setValue("theme/mode", mode);
     }
   }
 
   const QString language = sanitizedYamlScalar(config["language"]);
-  if (!language.isEmpty()) qsettings.setValue("language", language);
+  if (!language.isEmpty())
+    qsettings.setValue("language", language);
 
   const YAML::Node history = config["history"];
   if (history && history.IsMap() && history["enabled"]) {
@@ -245,37 +264,37 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   if (queue && queue.IsMap() && queue["concurrency"]) {
     bool ok = false;
     int value = sanitizedYamlScalar(queue["concurrency"]).toInt(&ok);
-    if (!ok) value = 2;
+    if (!ok)
+      value = 2;
     qsettings.setValue("queue/concurrency", QString::number(qBound(1, value, 8)));
   }
   const YAML::Node openNode = config["open"];
   if (openNode && openNode.IsMap()) {
     QString behavior = sanitizedYamlScalar(openNode["behavior"]);
     if (!behavior.isEmpty()) {
-      if (behavior != "replace" && behavior != "append") behavior = "replace";
+      if (behavior != "replace" && behavior != "append")
+        behavior = "replace";
       qsettings.setValue("open/behavior", behavior);
     }
     if (openNode["clear-params"]) {
-      writeBoolSetting(qsettings, "open/clear-params",
-                       sanitizedYamlScalar(openNode["clear-params"]), true);
+      writeBoolSetting(qsettings, "open/clear-params", sanitizedYamlScalar(openNode["clear-params"]), true);
     }
     if (openNode["confirm-clear"]) {
-      writeBoolSetting(qsettings, "open/confirm-clear",
-                       sanitizedYamlScalar(openNode["confirm-clear"]), true);
+      writeBoolSetting(qsettings, "open/confirm-clear", sanitizedYamlScalar(openNode["confirm-clear"]), true);
     }
   }
   const YAML::Node ff = config["ffmpeg"];
   if (ff && ff.IsMap()) {
     if (ff["hwaccel"]) {
       const QString value = sanitizedYamlScalar(ff["hwaccel"]);
-      if (!value.isEmpty()) qsettings.setValue("ffmpeg/hwaccel", value);
+      if (!value.isEmpty())
+        qsettings.setValue("ffmpeg/hwaccel", value);
     }
     if (ff["vaapi-device"]) {
       qsettings.setValue("ffmpeg/vaapi-device", sanitizedYamlScalar(ff["vaapi-device"]));
     }
     if (ff["use-bundled"]) {
-      writeBoolSetting(qsettings, "ffmpeg/use-bundled", sanitizedYamlScalar(ff["use-bundled"]),
-                       true);
+      writeBoolSetting(qsettings, "ffmpeg/use-bundled", sanitizedYamlScalar(ff["use-bundled"]), true);
     }
   }
   const YAML::Node outNode = config["output"];
@@ -292,11 +311,9 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
     if (docNode["engine-priority"]) {
       qsettings.setValue("doc/engine-priority", sanitizedYamlScalar(docNode["engine-priority"]));
     }
-    for (const char *key : {"libreoffice-path", "pandoc-path", "wine-prefix", "wine-bin",
-                            "linux-wps-path"}) {
+    for (const char *key : {"libreoffice-path", "pandoc-path", "wine-prefix", "wine-bin", "linux-wps-path"}) {
       if (docNode[key]) {
-        qsettings.setValue(QStringLiteral("doc/") + QLatin1String(key),
-                           sanitizedYamlScalar(docNode[key]));
+        qsettings.setValue(QStringLiteral("doc/") + QLatin1String(key), sanitizedYamlScalar(docNode[key]));
       }
     }
   }
@@ -304,8 +321,7 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   return true;
 }
 
-bool SettingsManager::saveYaml(const QString &path,
-                               const QSettings &qsettings) {
+bool SettingsManager::saveYaml(const QString &path, const QSettings &qsettings) {
   try {
     YAML::Emitter out;
     out << YAML::BeginMap;
@@ -315,8 +331,7 @@ bool SettingsManager::saveYaml(const QString &path,
 
     if (qsettings.contains("ffmpeg-path")) {
       out << YAML::Key << "ffmpeg-path";
-      out << YAML::Value
-          << qsettings.value("ffmpeg-path").toString().toStdString();
+      out << YAML::Value << qsettings.value("ffmpeg-path").toString().toStdString();
     }
 
     // Write nested theme object
@@ -324,20 +339,17 @@ bool SettingsManager::saveYaml(const QString &path,
     out << YAML::BeginMap;
     if (qsettings.contains("theme/color")) {
       out << YAML::Key << "color";
-      out << YAML::Value
-          << qsettings.value("theme/color").toString().toStdString();
+      out << YAML::Value << qsettings.value("theme/color").toString().toStdString();
     }
     if (qsettings.contains("theme/mode")) {
       out << YAML::Key << "mode";
-      out << YAML::Value
-          << qsettings.value("theme/mode").toString().toStdString();
+      out << YAML::Value << qsettings.value("theme/mode").toString().toStdString();
     }
     out << YAML::EndMap;
 
     if (qsettings.contains("language")) {
       out << YAML::Key << "language";
-      out << YAML::Value
-          << qsettings.value("language").toString().toStdString();
+      out << YAML::Value << qsettings.value("language").toString().toStdString();
     }
 
     out << YAML::Key << "history";
@@ -348,8 +360,7 @@ bool SettingsManager::saveYaml(const QString &path,
 
     out << YAML::Key << "overwrite";
     out << YAML::BeginMap;
-    out << YAML::Key << "warn" << YAML::Value
-        << qsettings.value("overwrite/warn", "true").toString().toStdString();
+    out << YAML::Key << "warn" << YAML::Value << qsettings.value("overwrite/warn", "true").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "queue";
@@ -370,8 +381,7 @@ bool SettingsManager::saveYaml(const QString &path,
 
     out << YAML::Key << "ffmpeg";
     out << YAML::BeginMap;
-    out << YAML::Key << "hwaccel" << YAML::Value
-        << qsettings.value("ffmpeg/hwaccel", "none").toString().toStdString();
+    out << YAML::Key << "hwaccel" << YAML::Value << qsettings.value("ffmpeg/hwaccel", "none").toString().toStdString();
     out << YAML::Key << "vaapi-device" << YAML::Value
         << qsettings.value("ffmpeg/vaapi-device", "/dev/dri/renderD128").toString().toStdString();
     out << YAML::Key << "use-bundled" << YAML::Value
@@ -395,16 +405,13 @@ bool SettingsManager::saveYaml(const QString &path,
           << qsettings.value("doc/libreoffice-path").toString().toStdString();
     }
     if (qsettings.contains("doc/pandoc-path")) {
-      out << YAML::Key << "pandoc-path" << YAML::Value
-          << qsettings.value("doc/pandoc-path").toString().toStdString();
+      out << YAML::Key << "pandoc-path" << YAML::Value << qsettings.value("doc/pandoc-path").toString().toStdString();
     }
     if (qsettings.contains("doc/wine-prefix")) {
-      out << YAML::Key << "wine-prefix" << YAML::Value
-          << qsettings.value("doc/wine-prefix").toString().toStdString();
+      out << YAML::Key << "wine-prefix" << YAML::Value << qsettings.value("doc/wine-prefix").toString().toStdString();
     }
     if (qsettings.contains("doc/wine-bin")) {
-      out << YAML::Key << "wine-bin" << YAML::Value
-          << qsettings.value("doc/wine-bin").toString().toStdString();
+      out << YAML::Key << "wine-bin" << YAML::Value << qsettings.value("doc/wine-bin").toString().toStdString();
     }
     if (qsettings.contains("doc/linux-wps-path")) {
       out << YAML::Key << "linux-wps-path" << YAML::Value
@@ -434,7 +441,8 @@ bool SettingsManager::saveYaml(const QString &path,
 
 void initializeSettings(const QString &configPath) {
   QMutexLocker locker(&g_mutex);
-  if (g_settings) return;
+  if (g_settings)
+    return;
 
   g_settings = new QSettings();
   g_configPath = configPath;
@@ -462,10 +470,9 @@ void initializeSettings(const QString &configPath) {
     if (!loaded) {
       // Preserve the corrupt file and rebuild a fresh one instead of silently
       // running on defaults forever.
-      const QString backup = QStringLiteral("%1.bad-%2")
-                                 .arg(configPath,
-                                      QDateTime::currentDateTime().toString(
-                                          QStringLiteral("yyyyMMdd-HHmmss")));
+      const QString backup =
+          QStringLiteral("%1.bad-%2")
+              .arg(configPath, QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
       if (QFile::rename(configPath, backup)) {
         qWarning() << "Settings: corrupt config backed up to" << backup;
       } else {
@@ -476,12 +483,14 @@ void initializeSettings(const QString &configPath) {
 
   normalizeSettings(*g_settings);
 
-  if (!loaded) mgr.saveYaml(configPath, *g_settings);
+  if (!loaded)
+    mgr.saveYaml(configPath, *g_settings);
 }
 
 QSettings &globalSettings() {
   QMutexLocker locker(&g_mutex);
-  if (!g_settings) initializeSettings(AppPaths::configFilePath());
+  if (!g_settings)
+    initializeSettings(AppPaths::configFilePath());
   return *g_settings;
 }
 
@@ -495,7 +504,8 @@ bool getSettingBool(const QString &key, bool defaultValue) {
   QMutexLocker locker(&g_mutex);
   QSettings &s = globalSettings();
   const QVariant value = s.value(key);
-  if (!value.isValid()) return defaultValue;
+  if (!value.isValid())
+    return defaultValue;
   return parseBoolSetting(value.toString(), defaultValue);
 }
 
@@ -504,7 +514,8 @@ int getSettingInt(const QString &key, int defaultValue, int min, int max) {
   QSettings &s = globalSettings();
   bool ok = false;
   const int value = s.value(key).toString().toInt(&ok);
-  if (!ok) return qBound(min, defaultValue, max);
+  if (!ok)
+    return qBound(min, defaultValue, max);
   return qBound(min, value, max);
 }
 
@@ -520,7 +531,8 @@ void setSetting(const QString &key, const QVariant &value) {
   } else if (key == QLatin1String("queue/concurrency")) {
     bool ok = false;
     int concurrency = text.toInt(&ok);
-    if (!ok) concurrency = 2;
+    if (!ok)
+      concurrency = 2;
     normalized = QString::number(qBound(1, concurrency, 8));
   } else if (key == QLatin1String("language")) {
     normalized = text.trimmed();

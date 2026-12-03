@@ -19,16 +19,16 @@ constexpr int kStallTimeoutMs = 5000;
 QString ffmpegSampleFormat(QAudioFormat::SampleFormat format) {
   const bool bigEndian = QSysInfo::ByteOrder == QSysInfo::BigEndian;
   switch (format) {
-    case QAudioFormat::UInt8:
-      return QStringLiteral("u8");
-    case QAudioFormat::Int16:
-      return bigEndian ? QStringLiteral("s16be") : QStringLiteral("s16le");
-    case QAudioFormat::Int32:
-      return bigEndian ? QStringLiteral("s32be") : QStringLiteral("s32le");
-    case QAudioFormat::Float:
-      return bigEndian ? QStringLiteral("f32be") : QStringLiteral("f32le");
-    default:
-      return {};
+  case QAudioFormat::UInt8:
+    return QStringLiteral("u8");
+  case QAudioFormat::Int16:
+    return bigEndian ? QStringLiteral("s16be") : QStringLiteral("s16le");
+  case QAudioFormat::Int32:
+    return bigEndian ? QStringLiteral("s32be") : QStringLiteral("s32le");
+  case QAudioFormat::Float:
+    return bigEndian ? QStringLiteral("f32be") : QStringLiteral("f32le");
+  default:
+    return {};
   }
 }
 
@@ -39,14 +39,14 @@ int bytesPerSecondFor(const QAudioFormat &format) {
 
 QString sinkErrorName(QAudio::Error error) {
   switch (error) {
-    case QAudio::OpenError:
-      return QStringLiteral("open");
-    case QAudio::IOError:
-      return QStringLiteral("io");
-    case QAudio::FatalError:
-      return QStringLiteral("fatal");
-    default:
-      break;
+  case QAudio::OpenError:
+    return QStringLiteral("open");
+  case QAudio::IOError:
+    return QStringLiteral("io");
+  case QAudio::FatalError:
+    return QStringLiteral("fatal");
+  default:
+    break;
   }
   return QStringLiteral("unknown");
 }
@@ -59,12 +59,11 @@ AudioPreviewEngine::AudioPreviewEngine(QObject *parent) : QObject(parent) {
   connect(&m_pumpTimer, &QTimer::timeout, this, &AudioPreviewEngine::pumpAudio);
 }
 
-AudioPreviewEngine::~AudioPreviewEngine() {
-  stop();
-}
+AudioPreviewEngine::~AudioPreviewEngine() { stop(); }
 
 void AudioPreviewEngine::setActive(bool active) {
-  if (m_active == active) return;
+  if (m_active == active)
+    return;
   m_active = active;
   emit activeChanged();
 }
@@ -115,9 +114,9 @@ void AudioPreviewEngine::setVolume(double volume) {
   }
 }
 
-bool AudioPreviewEngine::configureFormat(const QAudioDevice &device,
-                                         QAudioFormat *format) const {
-  if (!format || device.isNull()) return false;
+bool AudioPreviewEngine::configureFormat(const QAudioDevice &device, QAudioFormat *format) const {
+  if (!format || device.isNull())
+    return false;
 
   // 1) Preferred pipeline format: 48 kHz / stereo / Int16, which is what the
   //    FFmpeg mixer graph is tuned for.
@@ -125,8 +124,7 @@ bool AudioPreviewEngine::configureFormat(const QAudioDevice &device,
   mixFormat.setSampleRate(kSampleRate);
   mixFormat.setChannelCount(kChannels);
   mixFormat.setSampleFormat(QAudioFormat::Int16);
-  if (device.isFormatSupported(mixFormat) &&
-      !ffmpegSampleFormat(mixFormat.sampleFormat()).isEmpty()) {
+  if (device.isFormatSupported(mixFormat) && !ffmpegSampleFormat(mixFormat.sampleFormat()).isEmpty()) {
     *format = mixFormat;
     return true;
   }
@@ -135,8 +133,7 @@ bool AudioPreviewEngine::configureFormat(const QAudioDevice &device,
   //    and then forced Int16 on it without re-validating, which produced an
   //    unsupported format and a silent QAudioSink::start() failure.
   const QAudioFormat preferred = device.preferredFormat();
-  const bool preferredUsable = preferred.isValid() &&
-                               preferred.sampleFormat() != QAudioFormat::Unknown &&
+  const bool preferredUsable = preferred.isValid() && preferred.sampleFormat() != QAudioFormat::Unknown &&
                                preferred.sampleRate() > 0 && preferred.channelCount() > 0;
   if (preferredUsable && device.isFormatSupported(preferred) &&
       !ffmpegSampleFormat(preferred.sampleFormat()).isEmpty()) {
@@ -148,13 +145,13 @@ bool AudioPreviewEngine::configureFormat(const QAudioDevice &device,
   //    FFmpeg can emit.
   if (preferredUsable) {
     for (const QAudioFormat::SampleFormat sampleFormat :
-         {preferred.sampleFormat(), QAudioFormat::Int16, QAudioFormat::Int32,
-          QAudioFormat::Float, QAudioFormat::UInt8}) {
-      if (sampleFormat == QAudioFormat::Unknown) continue;
+         {preferred.sampleFormat(), QAudioFormat::Int16, QAudioFormat::Int32, QAudioFormat::Float,
+          QAudioFormat::UInt8}) {
+      if (sampleFormat == QAudioFormat::Unknown)
+        continue;
       QAudioFormat fallback = preferred;
       fallback.setSampleFormat(sampleFormat);
-      if (device.isFormatSupported(fallback) &&
-          !ffmpegSampleFormat(fallback.sampleFormat()).isEmpty()) {
+      if (device.isFormatSupported(fallback) && !ffmpegSampleFormat(fallback.sampleFormat()).isEmpty()) {
         *format = fallback;
         return true;
       }
@@ -166,8 +163,7 @@ bool AudioPreviewEngine::configureFormat(const QAudioDevice &device,
        {QAudioFormat::Int32, QAudioFormat::Float, QAudioFormat::UInt8}) {
     QAudioFormat fallback = mixFormat;
     fallback.setSampleFormat(sampleFormat);
-    if (device.isFormatSupported(fallback) &&
-        !ffmpegSampleFormat(fallback.sampleFormat()).isEmpty()) {
+    if (device.isFormatSupported(fallback) && !ffmpegSampleFormat(fallback.sampleFormat()).isEmpty()) {
       *format = fallback;
       return true;
     }
@@ -175,11 +171,8 @@ bool AudioPreviewEngine::configureFormat(const QAudioDevice &device,
   return false;
 }
 
-void AudioPreviewEngine::start(const QString &ffmpegBin,
-                               const QString &inputPath,
-                               const QStringList &audioFilters,
-                               double startSec,
-                               double volume) {
+void AudioPreviewEngine::start(const QString &ffmpegBin, const QString &inputPath, const QStringList &audioFilters,
+                               double startSec, double volume) {
   cleanupResources();
   m_volume = qBound(0.0, volume, 1.0);
   setActive(false);
@@ -207,10 +200,9 @@ void AudioPreviewEngine::start(const QString &ffmpegBin,
   }
 
   m_sink = new QAudioSink(dev, m_format, this);
-  m_sink->setBufferSize(qMax(4096, bytesPerSecondFor(m_format) / 5));  // ~200 ms ring
+  m_sink->setBufferSize(qMax(4096, bytesPerSecondFor(m_format) / 5)); // ~200 ms ring
   m_sink->setVolume(static_cast<qreal>(m_volume));
-  connect(m_sink, &QAudioSink::stateChanged, this,
-          &AudioPreviewEngine::handleSinkStateChanged);
+  connect(m_sink, &QAudioSink::stateChanged, this, &AudioPreviewEngine::handleSinkStateChanged);
   m_sinkIo = m_sink->start();
   if (!m_sinkIo) {
     // start() returning null is the only signal for an unusable device; the
@@ -224,26 +216,22 @@ void AudioPreviewEngine::start(const QString &ffmpegBin,
   }
 
   QStringList args;
-  args << QStringLiteral("-hide_banner")
-       << QStringLiteral("-loglevel") << QStringLiteral("error")
+  args << QStringLiteral("-hide_banner") << QStringLiteral("-loglevel") << QStringLiteral("error")
        << QStringLiteral("-re");
   if (startSec > 0.01) {
     args << QStringLiteral("-ss") << QString::number(startSec, 'f', 3);
   }
-  args << QStringLiteral("-i") << inputPath
-       << QStringLiteral("-vn");
+  args << QStringLiteral("-i") << inputPath << QStringLiteral("-vn");
   if (!audioFilters.isEmpty()) {
     args << QStringLiteral("-af") << audioFilters.join(',');
   }
-  args << QStringLiteral("-f") << sampleFormat
-       << QStringLiteral("-ar") << QString::number(m_format.sampleRate())
-       << QStringLiteral("-ac") << QString::number(m_format.channelCount())
-       << QStringLiteral("pipe:1");
+  args << QStringLiteral("-f") << sampleFormat << QStringLiteral("-ar") << QString::number(m_format.sampleRate())
+       << QStringLiteral("-ac") << QString::number(m_format.channelCount()) << QStringLiteral("pipe:1");
 
   m_proc = new QProcess(this);
   connect(m_proc, &QProcess::readyReadStandardOutput, this, &AudioPreviewEngine::pumpAudio);
-  connect(m_proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-          this, [this](int exitCode, QProcess::ExitStatus status) {
+  connect(m_proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+          [this](int exitCode, QProcess::ExitStatus status) {
             m_eofReached = true;
             if (status != QProcess::NormalExit || exitCode != 0) {
               const QString err = m_proc ? QString::fromUtf8(m_proc->readAllStandardError()).trimmed() : QString();
@@ -259,8 +247,7 @@ void AudioPreviewEngine::start(const QString &ffmpegBin,
       // No finished() will follow: tear down and tell the UI instead of
       // spinning the 15 ms pump timer against a dead pipeline.
       const QString reason = m_proc ? m_proc->errorString() : QString();
-      fail(reason.trimmed().isEmpty() ? QStringLiteral("FFmpeg could not start for live mix")
-                                      : reason.trimmed());
+      fail(reason.trimmed().isEmpty() ? QStringLiteral("FFmpeg could not start for live mix") : reason.trimmed());
       return;
     }
     pumpAudio();
@@ -276,20 +263,22 @@ void AudioPreviewEngine::start(const QString &ffmpegBin,
 }
 
 void AudioPreviewEngine::handleSinkStateChanged(QAudio::State state) {
-  if (state != QAudio::StoppedState || !m_active || m_stopping) return;
+  if (state != QAudio::StoppedState || !m_active || m_stopping)
+    return;
   // A Stopped sink means the device was removed/suspended or the backend hit
   // an error.  Keeping m_active true left the mixer indicator stuck and the
   // 15 ms pump timer spinning forever on a sink that never accepts bytes.
   const QAudio::Error error = m_sink ? m_sink->error() : QAudio::NoError;
   if (error == QAudio::NoError && m_eofReached) {
-    stop();  // normal end of the stream
+    stop(); // normal end of the stream
     return;
   }
   fail(QStringLiteral("audio output stopped (%1)").arg(sinkErrorName(error)));
 }
 
 void AudioPreviewEngine::pumpAudio() {
-  if (!m_sink || !m_sinkIo) return;
+  if (!m_sink || !m_sinkIo)
+    return;
 
   const int maxPending = qMax(4096, bytesPerSecondFor(m_format) / 2);
 
@@ -319,8 +308,7 @@ void AudioPreviewEngine::pumpAudio() {
     }
   }
 
-  if (m_eofReached && m_pendingPcm.isEmpty() &&
-      (!m_proc || m_proc->bytesAvailable() == 0)) {
+  if (m_eofReached && m_pendingPcm.isEmpty() && (!m_proc || m_proc->bytesAvailable() == 0)) {
     if (m_sink->state() == QAudio::IdleState) {
       stop();
     }

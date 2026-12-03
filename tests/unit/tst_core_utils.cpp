@@ -156,8 +156,7 @@ void TestCoreUtils::settings_saveYaml_isAtomicAndTagged() {
   // Ownership marker lets AppPaths tell FFChan configs from foreign ones.
   QVERIFY(data.contains("app: FFChan"));
   // QSaveFile must not leave a temporary sibling behind.
-  const QStringList leftovers = QDir(dir.path()).entryList(QStringList() << "*.yaml.*",
-                                                           QDir::Files | QDir::Hidden);
+  const QStringList leftovers = QDir(dir.path()).entryList(QStringList() << "*.yaml.*", QDir::Files | QDir::Hidden);
   QVERIFY2(leftovers.isEmpty(), qPrintable(leftovers.join(',')));
 }
 
@@ -309,7 +308,8 @@ void TestCoreUtils::zipMini_roundTrip() {
   entries["[Content_Types].xml"] = QByteArray("<?xml version=\"1.0\"?><Types/>");
   entries["word/document.xml"] = QByteArray("<w:document>hello 中文</w:document>");
   QByteArray binary;
-  for (int i = 0; i < 4096; ++i) binary.append(static_cast<char>(i % 251));
+  for (int i = 0; i < 4096; ++i)
+    binary.append(static_cast<char>(i % 251));
   entries["media/blob.bin"] = binary;
 
   QVERIFY(ZipMini::writeAllEntries(zipPath, entries));
@@ -349,8 +349,7 @@ void TestCoreUtils::sysfetch_pathHelpers() {
   QCOMPARE(sys.baseName(path), QStringLiteral("clip.final"));
   QCOMPARE(sys.dirPath(path), norm(QFileInfo(path).absolutePath()));
   QCOMPARE(sys.fileExtension(path), QStringLiteral("mp4"));
-  QCOMPARE(sys.joinPath(dir.path(), QStringLiteral("a.mp4")),
-           norm(QDir(dir.path()).filePath(QStringLiteral("a.mp4"))));
+  QCOMPARE(sys.joinPath(dir.path(), QStringLiteral("a.mp4")), norm(QDir(dir.path()).filePath(QStringLiteral("a.mp4"))));
   QVERIFY(sys.pathExists(dir.path()));
   QVERIFY(!sys.pathExists(QDir(dir.path()).filePath(QStringLiteral("missing.txt"))));
 

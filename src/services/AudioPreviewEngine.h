@@ -32,10 +32,7 @@ public:
 
   bool active() const { return m_active; }
 
-  void start(const QString &ffmpegBin,
-             const QString &inputPath,
-             const QStringList &audioFilters,
-             double startSec,
+  void start(const QString &ffmpegBin, const QString &inputPath, const QStringList &audioFilters, double startSec,
              double volume);
   void stop();
   void setVolume(double volume);

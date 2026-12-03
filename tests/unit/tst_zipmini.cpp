@@ -40,8 +40,7 @@ void setU32(QByteArray &b, qsizetype off, quint32 v) {
 }
 
 quint32 crcOf(const QByteArray &data) {
-  return static_cast<quint32>(mz_crc32(MZ_CRC32_INIT,
-                                       reinterpret_cast<const unsigned char *>(data.constData()),
+  return static_cast<quint32>(mz_crc32(MZ_CRC32_INIT, reinterpret_cast<const unsigned char *>(data.constData()),
                                        static_cast<size_t>(data.size())));
 }
 
@@ -66,7 +65,7 @@ BuiltZip buildZip(const QList<EntrySpec> &entries) {
     appendU32(b, 0x04034b50u);
     appendU16(b, 20);
     appendU16(b, 0x0800u);
-    appendU16(b, 0);  // stored: the malformed-archive tests only need valid framing
+    appendU16(b, 0); // stored: the malformed-archive tests only need valid framing
     appendU16(b, 0);
     appendU16(b, 0);
     appendU32(b, crcOf(e.data));
@@ -114,13 +113,15 @@ BuiltZip buildZip(const QList<EntrySpec> &entries) {
 
 bool writeBytes(const QString &path, const QByteArray &bytes) {
   QFile f(path);
-  if (!f.open(QIODevice::WriteOnly)) return false;
+  if (!f.open(QIODevice::WriteOnly))
+    return false;
   return f.write(bytes) == bytes.size();
 }
 
 QByteArray readBytes(const QString &path) {
   QFile f(path);
-  if (!f.open(QIODevice::ReadOnly)) return {};
+  if (!f.open(QIODevice::ReadOnly))
+    return {};
   return f.readAll();
 }
 
@@ -176,16 +177,16 @@ void TestZipMini::writeSetsUtf8NameFlag() {
   const QByteArray raw = readBytes(zipPath);
   QVERIFY(raw.size() > 40);
   // Local file header: general purpose bit flag lives at offset 6.
-  const quint16 localFlags = static_cast<quint8>(raw.at(6)) |
-                             (static_cast<quint16>(static_cast<quint8>(raw.at(7))) << 8);
+  const quint16 localFlags =
+      static_cast<quint8>(raw.at(6)) | (static_cast<quint16>(static_cast<quint8>(raw.at(7))) << 8);
   QVERIFY2((localFlags & 0x0800u) != 0, "local header lacks UTF-8 name flag (bit 11)");
 
   // Central directory header: signature 0x02014b50, flags at +8.
   const QByteArray sig = QByteArrayLiteral("PK\x01\x02");
   const int cd = raw.indexOf(sig);
   QVERIFY(cd > 0);
-  const quint16 cdFlags = static_cast<quint8>(raw.at(cd + 8)) |
-                          (static_cast<quint16>(static_cast<quint8>(raw.at(cd + 9))) << 8);
+  const quint16 cdFlags =
+      static_cast<quint8>(raw.at(cd + 8)) | (static_cast<quint16>(static_cast<quint8>(raw.at(cd + 9))) << 8);
   QVERIFY2((cdFlags & 0x0800u) != 0, "central header lacks UTF-8 name flag (bit 11)");
 }
 
@@ -241,16 +242,14 @@ void TestZipMini::malformedDeclaredSize() {
   const QString path = dir.filePath(QStringLiteral("badsize.zip"));
   QVERIFY(writeBytes(path, zip.bytes));
   QMap<QString, QByteArray> entries;
-  QVERIFY2(!ZipMini::readAllEntries(path, entries),
-           "declared uncompressed size out of budget must be rejected");
+  QVERIFY2(!ZipMini::readAllEntries(path, entries), "declared uncompressed size out of budget must be rejected");
   QVERIFY(entries.isEmpty());
 }
 
 void TestZipMini::badCrcRejected() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
-  BuiltZip zip = buildZip({{QByteArrayLiteral("word/document.xml"),
-                            QByteArrayLiteral("crc will be corrupted")}});
+  BuiltZip zip = buildZip({{QByteArrayLiteral("word/document.xml"), QByteArrayLiteral("crc will be corrupted")}});
   // Corrupt the CRC in the central directory (offset +16) and local header (+14).
   setU32(zip.bytes, zip.centralOffsets.first() + 16, 0xDEADBEEFu);
   setU32(zip.bytes, zip.localOffsets.first() + 14, 0xDEADBEEFu);
@@ -330,8 +329,7 @@ void TestZipMini::zipBombRatioRejected() {
   const QString path = dir.filePath(QStringLiteral("bomb.zip"));
   QVERIFY(writeBytes(path, b));
   QMap<QString, QByteArray> entries;
-  QVERIFY2(!ZipMini::readAllEntries(path, entries),
-           "suspicious compression ratio (zip bomb) must be rejected");
+  QVERIFY2(!ZipMini::readAllEntries(path, entries), "suspicious compression ratio (zip bomb) must be rejected");
 }
 
 void TestZipMini::writeFailureKeepsExistingTarget() {
@@ -346,14 +344,13 @@ void TestZipMini::writeFailureKeepsExistingTarget() {
   const QString target = dir.filePath(QStringLiteral("keep.zip"));
   QVERIFY(writeBytes(target, QByteArrayLiteral("SENTINEL-OLD-CONTENT")));
   QMap<QString, QByteArray> oversized;
-  oversized.insert(QStringLiteral("boom.bin"),
-                   QByteArray(static_cast<int>(ZipMini::kMaxEntryUncompressed + 1), 'x'));
+  oversized.insert(QStringLiteral("boom.bin"), QByteArray(static_cast<int>(ZipMini::kMaxEntryUncompressed + 1), 'x'));
   QVERIFY(!ZipMini::writeAllEntries(target, oversized));
   QCOMPARE(readBytes(target), QByteArrayLiteral("SENTINEL-OLD-CONTENT"));
 
   // No stray QSaveFile temp files must be left behind.
-  const QStringList leftovers = QDir(dir.path()).entryList(QStringList{QStringLiteral(".*")},
-                                                           QDir::Files | QDir::Hidden);
+  const QStringList leftovers =
+      QDir(dir.path()).entryList(QStringList{QStringLiteral(".*")}, QDir::Files | QDir::Hidden);
   QVERIFY2(leftovers.isEmpty(), qPrintable(leftovers.join(QStringLiteral(", "))));
 }
 

@@ -48,8 +48,7 @@ using namespace FFChan;
 
 namespace {
 
-QVariantMap transcodeOpts(const QString &input, const QString &output,
-                          const QString &container) {
+QVariantMap transcodeOpts(const QString &input, const QString &output, const QString &container) {
   QVariantMap opts;
   opts["inputPath"] = input;
   opts["outputPath"] = output;
@@ -61,7 +60,8 @@ QVariantMap transcodeOpts(const QString &input, const QString &output,
 
 QStringList optionIds(const QVariantList &options) {
   QStringList ids;
-  for (const QVariant &option : options) ids << option.toMap().value("id").toString();
+  for (const QVariant &option : options)
+    ids << option.toMap().value("id").toString();
   return ids;
 }
 
@@ -73,8 +73,7 @@ QString argValue(const QStringList &args, const QString &key) {
 QString shellJoin(const QStringList &args) {
   QStringList out;
   for (const QString &arg : args) {
-    if (arg.contains(QLatin1Char(' ')) || arg.contains(QLatin1Char('"')) ||
-        arg.contains(QLatin1Char('\''))) {
+    if (arg.contains(QLatin1Char(' ')) || arg.contains(QLatin1Char('"')) || arg.contains(QLatin1Char('\''))) {
       QString quoted = arg;
       quoted.replace(QLatin1Char('"'), QStringLiteral("\\\""));
       out << QLatin1Char('"') + quoted + QLatin1Char('"');
@@ -91,7 +90,8 @@ QString oneLine(const QString &text, int maxLength = 500) {
   s.replace(QLatin1Char('\n'), QLatin1Char(' '));
   s.replace(QLatin1Char('\r'), QLatin1Char(' '));
   s = s.simplified();
-  if (s.size() > maxLength) s = s.left(maxLength) + QStringLiteral(" ...");
+  if (s.size() > maxLength)
+    s = s.left(maxLength) + QStringLiteral(" ...");
   return s;
 }
 
@@ -103,14 +103,12 @@ QString stderrSummary(const FFChanTest::ProcessResult &result, int maxLines = 2)
     if (line.contains(QStringLiteral("rror")) || line.contains(QStringLiteral("Could not")) ||
         line.contains(QStringLiteral("Invalid")) || line.contains(QStringLiteral("not supported")) ||
         line.contains(QStringLiteral("unsupported")) || line.contains(QStringLiteral("ailed")) ||
-        line.contains(QStringLiteral("not divisible")) ||
-        line.contains(QStringLiteral("does not support")) ||
-        line.contains(QStringLiteral("only supported")) ||
-        line.contains(QStringLiteral("incompatible")) ||
-        line.contains(QStringLiteral("Only 8000Hz")) ||
-        line.contains(QStringLiteral("muxer supports only"))) {
+        line.contains(QStringLiteral("not divisible")) || line.contains(QStringLiteral("does not support")) ||
+        line.contains(QStringLiteral("only supported")) || line.contains(QStringLiteral("incompatible")) ||
+        line.contains(QStringLiteral("Only 8000Hz")) || line.contains(QStringLiteral("muxer supports only"))) {
       picked << line;
-      if (picked.size() >= maxLines) break;
+      if (picked.size() >= maxLines)
+        break;
     }
   }
   if (picked.isEmpty()) {
@@ -129,41 +127,42 @@ struct MediaInfo {
 MediaInfo parseProbe(const QString &file) {
   MediaInfo info;
   const QByteArray json = FFChanTest::probeJson(file);
-  if (json.isEmpty()) return info;
+  if (json.isEmpty())
+    return info;
   const QJsonObject root = QJsonDocument::fromJson(json).object();
-  if (root.isEmpty()) return info;
+  if (root.isEmpty())
+    return info;
   info.parsed = true;
   info.format = root.value("format").toObject();
   for (const QJsonValue &value : root.value("streams").toArray()) {
     const QJsonObject stream = value.toObject();
     const QString type = stream.value("codec_type").toString();
-    if (type == QStringLiteral("video") && info.video.isEmpty()) info.video = stream;
-    else if (type == QStringLiteral("audio") && info.audio.isEmpty()) info.audio = stream;
+    if (type == QStringLiteral("video") && info.video.isEmpty())
+      info.video = stream;
+    else if (type == QStringLiteral("audio") && info.audio.isEmpty())
+      info.audio = stream;
   }
   return info;
 }
 
-double formatDuration(const MediaInfo &info) {
-  return info.format.value("duration").toString().toDouble();
-}
+double formatDuration(const MediaInfo &info) { return info.format.value("duration").toString().toDouble(); }
 
 bool decodesCleanly(const QString &file) {
-  const auto result = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(),
-      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"),
-       QStringLiteral("-i"), file, QStringLiteral("-f"), QStringLiteral("null"),
-       QStringLiteral("-")});
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(),
+                                             {QStringLiteral("-hide_banner"), QStringLiteral("-v"),
+                                              QStringLiteral("error"), QStringLiteral("-i"), file, QStringLiteral("-f"),
+                                              QStringLiteral("null"), QStringLiteral("-")});
   return result.ok();
 }
 
 bool executableExists(const QString &program) {
-  if (program.contains(QLatin1Char('/'))) return QFileInfo(program).isExecutable();
+  if (program.contains(QLatin1Char('/')))
+    return QFileInfo(program).isExecutable();
   return !QStandardPaths::findExecutable(program).isEmpty();
 }
 
 // Extreme option set shared by the stacking tests.
-QVariantMap extremeOpts(const QString &input, const QString &output,
-                        const QString &container = QStringLiteral("mp4")) {
+QVariantMap extremeOpts(const QString &input, const QString &output, const QString &container = QStringLiteral("mp4")) {
   QVariantMap opts = transcodeOpts(input, output, container);
   opts["videoCodec"] = QStringLiteral("libx264");
   opts["audioCodec"] = QStringLiteral("aac");
@@ -222,7 +221,8 @@ QVariantMap extremeOpts(const QString &input, const QString &output,
 int countArg(const QStringList &args, const QString &key) {
   int count = 0;
   for (const QString &arg : args) {
-    if (arg == key) ++count;
+    if (arg == key)
+      ++count;
   }
   return count;
 }
@@ -243,7 +243,7 @@ struct MatrixResult {
   QString stderrLine;
 };
 
-}  // namespace
+} // namespace
 
 class TestCodecMatrix : public QObject {
   Q_OBJECT
@@ -309,7 +309,8 @@ void TestCodecMatrix::cleanupTestCase() {
 
 QString TestCodecMatrix::matrixTsvPath() const {
   const QString env = qEnvironmentVariable("FFCHAN_MATRIX_TSV");
-  if (!env.isEmpty()) return env;
+  if (!env.isEmpty())
+    return env;
   return QDir(QDir::tempPath()).filePath(QStringLiteral("ffchan-codec-matrix.tsv"));
 }
 
@@ -338,8 +339,7 @@ void TestCodecMatrix::matrix_traverseOfferedCombinations() {
         c.container = container;
         c.video = video;
         c.audio = audio;
-        c.output = outDir.filePath(
-            QStringLiteral("case_%1.%2").arg(index).arg(container));
+        c.output = outDir.filePath(QStringLiteral("case_%1.%2").arg(index).arg(container));
         QVariantMap opts;
         opts["inputPath"] = input;
         opts["outputPath"] = c.output;
@@ -358,8 +358,7 @@ void TestCodecMatrix::matrix_traverseOfferedCombinations() {
       }
     }
   }
-  QVERIFY2(cases.size() >= 300,
-           qPrintable(QStringLiteral("matrix unexpectedly small: %1 cases").arg(cases.size())));
+  QVERIFY2(cases.size() >= 300, qPrintable(QStringLiteral("matrix unexpectedly small: %1 cases").arg(cases.size())));
   qInfo().noquote() << QStringLiteral("codec-matrix: %1 cases across %2 containers")
                            .arg(cases.size())
                            .arg(m_service->availableContainers().size());
@@ -373,7 +372,8 @@ void TestCodecMatrix::matrix_traverseOfferedCombinations() {
     workers.emplace_back([&cases, &results, &next]() {
       while (true) {
         const int i = next.fetch_add(1);
-        if (i >= static_cast<int>(cases.size())) break;
+        if (i >= static_cast<int>(cases.size()))
+          break;
         const MatrixCase &c = cases.at(i);
         MatrixResult &r = results[static_cast<size_t>(i)];
         if (c.args.isEmpty()) {
@@ -393,13 +393,15 @@ void TestCodecMatrix::matrix_traverseOfferedCombinations() {
         } else {
           r.category = QStringLiteral("ok");
         }
-        if (!r.ok) r.stderrLine = stderrSummary(proc);
+        if (!r.ok)
+          r.stderrLine = stderrSummary(proc);
         // Keep /tmp small: ProRes and friends can be tens of MB per case.
         QFile::remove(c.output);
       }
     });
   }
-  for (std::thread &worker : workers) worker.join();
+  for (std::thread &worker : workers)
+    worker.join();
 
   // Write the full audit trail so the report can quote each command + stderr.
   QHash<QString, int> categoryCounts;
@@ -425,9 +427,8 @@ void TestCodecMatrix::matrix_traverseOfferedCombinations() {
     } else if (r.category == QStringLiteral("both-none")) {
       ++bothNone;
     }
-    stream << c.container << '\t' << c.video << '\t' << c.audio << '\t'
-           << (r.ok ? 1 : 0) << '\t' << r.exitCode << '\t' << r.category << '\t'
-           << oneLine(r.stderrLine) << '\t' << oneLine(c.command, 2000) << '\n';
+    stream << c.container << '\t' << c.video << '\t' << c.audio << '\t' << (r.ok ? 1 : 0) << '\t' << r.exitCode << '\t'
+           << r.category << '\t' << oneLine(r.stderrLine) << '\t' << oneLine(c.command, 2000) << '\n';
   }
   stream.flush();
   tsv.close();
@@ -438,9 +439,8 @@ void TestCodecMatrix::matrix_traverseOfferedCombinations() {
     failedContainers << QStringLiteral("%1=%2").arg(it.key()).arg(it.value());
   }
   std::sort(failedContainers.begin(), failedContainers.end());
-  qInfo().noquote() << QStringLiteral(
-                           "codec-matrix summary: ok=%1 failed=%2 copy-dependent=%3 "
-                           "both-none=%4 invalid-empty=%5 | failed by container: %6")
+  qInfo().noquote() << QStringLiteral("codec-matrix summary: ok=%1 failed=%2 copy-dependent=%3 "
+                                      "both-none=%4 invalid-empty=%5 | failed by container: %6")
                            .arg(categoryCounts.value(QStringLiteral("ok")))
                            .arg(failed)
                            .arg(copyDependent)
@@ -479,11 +479,9 @@ void TestCodecMatrix::matrix_priorityCombinations() {
       {QStringLiteral("mkv"), QStringLiteral("libx264"), QStringLiteral("flac")},
   };
   if (m_service->hwEncoders().contains(QStringLiteral("h264_vaapi")))
-    priorities << Priority{QStringLiteral("mkv"), QStringLiteral("h264_vaapi"),
-                           QStringLiteral("aac")};
+    priorities << Priority{QStringLiteral("mkv"), QStringLiteral("h264_vaapi"), QStringLiteral("aac")};
   if (m_service->hwEncoders().contains(QStringLiteral("hevc_vaapi")))
-    priorities << Priority{QStringLiteral("mp4"), QStringLiteral("hevc_vaapi"),
-                           QStringLiteral("aac")};
+    priorities << Priority{QStringLiteral("mp4"), QStringLiteral("hevc_vaapi"), QStringLiteral("aac")};
 
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
@@ -492,14 +490,12 @@ void TestCodecMatrix::matrix_priorityCombinations() {
     const QStringList videos = optionIds(m_service->compatibleVideoCodecs(p.container));
     const QStringList audios = optionIds(m_service->compatibleAudioCodecs(p.container));
     if (!videos.contains(p.video) || !audios.contains(p.audio)) {
-      failures << QStringLiteral("%1/%2/%3: not offered by the service lists")
-                      .arg(p.container, p.video, p.audio);
+      failures << QStringLiteral("%1/%2/%3: not offered by the service lists").arg(p.container, p.video, p.audio);
       continue;
     }
     QVariantMap opts;
     opts["inputPath"] = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
-    opts["outputPath"] = dir.filePath(QStringLiteral("priority_%1_%2.%3")
-                                          .arg(p.container, p.video, p.container));
+    opts["outputPath"] = dir.filePath(QStringLiteral("priority_%1_%2.%3").arg(p.container, p.video, p.container));
     opts["container"] = p.container;
     opts["videoCodec"] = p.video;
     opts["audioCodec"] = p.audio;
@@ -512,14 +508,12 @@ void TestCodecMatrix::matrix_priorityCombinations() {
     const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
     if (!result.ok()) {
       failures << QStringLiteral("%1/%2/%3: %4 | cmd: %5")
-                      .arg(p.container, p.video, p.audio, stderrSummary(result),
-                           oneLine(shellJoin(args), 400));
+                      .arg(p.container, p.video, p.audio, stderrSummary(result), oneLine(shellJoin(args), 400));
     }
     QFile::remove(opts.value("outputPath").toString());
   }
   QVERIFY2(failures.isEmpty(),
-           qPrintable(QStringLiteral(
-                          "curated mainstream combinations that the UI offers failed:\n") +
+           qPrintable(QStringLiteral("curated mainstream combinations that the UI offers failed:\n") +
                       failures.join(QStringLiteral("\n"))));
 }
 
@@ -527,8 +521,7 @@ void TestCodecMatrix::matrix_copyOptionIsNotSourceAware() {
   // The video/audio lists always expose "copy"; only the container-switch path
   // consults canStreamCopy().  A user can therefore leave "copy" selected for a
   // WebM target with an H.264 source and the task fails at header time.
-  QVERIFY(optionIds(m_service->compatibleVideoCodecs(QStringLiteral("webm")))
-              .contains(QStringLiteral("copy")));
+  QVERIFY(optionIds(m_service->compatibleVideoCodecs(QStringLiteral("webm"))).contains(QStringLiteral("copy")));
   QVERIFY(!m_service->canStreamCopy(QStringLiteral("webm"), QStringLiteral("h264"), true));
 
   QTemporaryDir dir;
@@ -544,8 +537,7 @@ void TestCodecMatrix::matrix_copyOptionIsNotSourceAware() {
   const QStringList args = m_service->buildTranscodeArgs(opts);
   const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 60000);
 
-  QVERIFY2(!result.ok(),
-           "expected the source-dependent WebM copy to fail; report needs an update");
+  QVERIFY2(!result.ok(), "expected the source-dependent WebM copy to fail; report needs an update");
   qInfo().noquote() << QStringLiteral("webm+h264 copy failure: %1").arg(stderrSummary(result));
 }
 
@@ -562,21 +554,17 @@ void TestCodecMatrix::presetFilters_keepYuv420p() {
     bool expectYuv420p;
   };
   const QList<PresetCase> presets{
-      {QStringLiteral("warm"), true},
-      {QStringLiteral("cool"), true},
-      {QStringLiteral("sepia"), true},
-      {QStringLiteral("grayscale"), true},
-      {QStringLiteral("invert"), true},
+      {QStringLiteral("warm"), true},      {QStringLiteral("cool"), true},   {QStringLiteral("sepia"), true},
+      {QStringLiteral("grayscale"), true}, {QStringLiteral("invert"), true},
   };
 
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
   QStringList mismatches;
   for (const PresetCase &p : presets) {
-    QVariantMap opts = transcodeOpts(
-        FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
-        dir.filePath(QStringLiteral("preset_%1.mp4").arg(p.preset)),
-        QStringLiteral("mp4"));
+    QVariantMap opts =
+        transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+                      dir.filePath(QStringLiteral("preset_%1.mp4").arg(p.preset)), QStringLiteral("mp4"));
     opts["filterPreset"] = p.preset;
     opts["startTime"] = 0.0;
     opts["endTime"] = 0.5;
@@ -584,8 +572,7 @@ void TestCodecMatrix::presetFilters_keepYuv420p() {
     opts["crf"] = 30;
     const QStringList args = m_service->buildTranscodeArgs(opts);
     const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 60000);
-    QVERIFY2(result.ok(), qPrintable(QStringLiteral("%1: %2")
-                                         .arg(p.preset, stderrSummary(result))));
+    QVERIFY2(result.ok(), qPrintable(QStringLiteral("%1: %2").arg(p.preset, stderrSummary(result))));
     const MediaInfo info = parseProbe(opts.value("outputPath").toString());
     QVERIFY(info.parsed);
     const QString pixFmt = info.video.value("pix_fmt").toString();
@@ -597,27 +584,23 @@ void TestCodecMatrix::presetFilters_keepYuv420p() {
   }
 
   // Explicit pixFmt=yuv420p is the documented workaround; it must stay clean.
-  QVariantMap fixed = transcodeOpts(
-      FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
-      dir.filePath(QStringLiteral("preset_fixed.mp4")), QStringLiteral("mp4"));
+  QVariantMap fixed = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+                                    dir.filePath(QStringLiteral("preset_fixed.mp4")), QStringLiteral("mp4"));
   fixed["filterPreset"] = QStringLiteral("sepia");
   fixed["pixFmt"] = QStringLiteral("yuv420p");
   fixed["startTime"] = 0.0;
   fixed["endTime"] = 0.5;
   fixed["preset"] = QStringLiteral("ultrafast");
   fixed["crf"] = 30;
-  const auto fixedResult = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(fixed), 60000);
+  const auto fixedResult = FFChanTest::runProcess(FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(fixed), 60000);
   QVERIFY2(fixedResult.ok(), qPrintable(stderrSummary(fixedResult)));
   const MediaInfo fixedInfo = parseProbe(fixed.value("outputPath").toString());
   QCOMPARE(fixedInfo.video.value("pix_fmt").toString(), QStringLiteral("yuv420p"));
   QFile::remove(fixed.value("outputPath").toString());
 
-  QVERIFY2(mismatches.isEmpty(),
-           qPrintable(QStringLiteral(
-                          "filter presets silently changed the exported pixel format "
-                          "with pixFmt=auto:\n") +
-                      mismatches.join(QStringLiteral("\n"))));
+  QVERIFY2(mismatches.isEmpty(), qPrintable(QStringLiteral("filter presets silently changed the exported pixel format "
+                                                           "with pixFmt=auto:\n") +
+                                            mismatches.join(QStringLiteral("\n"))));
 }
 
 // ---------------------------------------------------------------------------
@@ -634,20 +617,17 @@ void TestCodecMatrix::extremeStack_softwareAllFeatures() {
   QVERIFY(args.contains(QStringLiteral("-af")));
 
   // No duplicated singleton output options are allowed.
-  for (const QString &key : {QStringLiteral("-c:v"), QStringLiteral("-c:a"),
-                             QStringLiteral("-vf"), QStringLiteral("-af"),
-                             QStringLiteral("-ss"), QStringLiteral("-t"),
-                             QStringLiteral("-r"), QStringLiteral("-pix_fmt"),
-                             QStringLiteral("-movflags"), QStringLiteral("-map_metadata")}) {
+  for (const QString &key :
+       {QStringLiteral("-c:v"), QStringLiteral("-c:a"), QStringLiteral("-vf"), QStringLiteral("-af"),
+        QStringLiteral("-ss"), QStringLiteral("-t"), QStringLiteral("-r"), QStringLiteral("-pix_fmt"),
+        QStringLiteral("-movflags"), QStringLiteral("-map_metadata")}) {
     QVERIFY2(countArg(args, key) <= 1,
-             qPrintable(QStringLiteral("duplicate option %1 in: %2")
-                            .arg(key, oneLine(shellJoin(args), 600))));
+             qPrintable(QStringLiteral("duplicate option %1 in: %2").arg(key, oneLine(shellJoin(args), 600))));
   }
 
   const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
   QVERIFY2(result.ok(), qPrintable(QStringLiteral("extreme software stack failed: %1\ncmd: %2")
-                                       .arg(stderrSummary(result),
-                                            oneLine(shellJoin(args), 800))));
+                                       .arg(stderrSummary(result), oneLine(shellJoin(args), 800))));
   const QString output = opts.value("outputPath").toString();
   QVERIFY(QFileInfo(output).size() > 0);
   const MediaInfo info = parseProbe(output);
@@ -658,11 +638,9 @@ void TestCodecMatrix::extremeStack_softwareAllFeatures() {
   const double duration = formatDuration(info);
   QVERIFY2(duration > 0.8 && duration < 1.3,
            qPrintable(QStringLiteral("trimmed duration should be ~1s, got %1").arg(duration)));
-  QCOMPARE(info.format.value("tags").toObject().value("title").toString(),
-           QStringLiteral("Extreme"));
+  QCOMPARE(info.format.value("tags").toObject().value("title").toString(), QStringLiteral("Extreme"));
   QVERIFY2(decodesCleanly(output), "extreme software output contains decode errors");
-  qInfo().noquote() << QStringLiteral("extreme software output pix_fmt=%1")
-                           .arg(info.video.value("pix_fmt").toString());
+  qInfo().noquote() << QStringLiteral("extreme software output pix_fmt=%1").arg(info.video.value("pix_fmt").toString());
 }
 
 void TestCodecMatrix::extremeStack_vaapiAllFeatures() {
@@ -688,8 +666,7 @@ void TestCodecMatrix::extremeStack_vaapiAllFeatures() {
 
   const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
   QVERIFY2(result.ok(), qPrintable(QStringLiteral("extreme VA-API stack failed: %1\ncmd: %2")
-                                       .arg(stderrSummary(result),
-                                            oneLine(shellJoin(args), 800))));
+                                       .arg(stderrSummary(result), oneLine(shellJoin(args), 800))));
   const QString output = opts.value("outputPath").toString();
   const MediaInfo info = parseProbe(output);
   QVERIFY(info.parsed);
@@ -698,8 +675,7 @@ void TestCodecMatrix::extremeStack_vaapiAllFeatures() {
   QCOMPARE(info.video.value("width").toInt(), 320);
   QCOMPARE(info.video.value("height").toInt(), 320);
   QCOMPARE(info.audio.value("codec_name").toString(), QStringLiteral("aac"));
-  QCOMPARE(info.format.value("tags").toObject().value("title").toString(),
-           QStringLiteral("Extreme"));
+  QCOMPARE(info.format.value("tags").toObject().value("title").toString(), QStringLiteral("Extreme"));
   QVERIFY2(decodesCleanly(output), "extreme VA-API output contains decode errors");
 }
 
@@ -725,12 +701,10 @@ void TestCodecMatrix::extremeStack_vaapiOddCropWithoutScale() {
 
   const QStringList args = m_service->buildTranscodeArgs(opts);
   const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
-  QVERIFY2(result.ok(),
-           qPrintable(QStringLiteral(
-                          "extreme stack with a 101x101 crop failed on h264_vaapi. "
-                          "UI crop accepts any integer (qml/pages/ConvertPage.qml:2123-2124) "
-                          "and hardware encoding is on by default. stderr: %1\ncmd: %2")
-                          .arg(stderrSummary(result), oneLine(shellJoin(args), 800))));
+  QVERIFY2(result.ok(), qPrintable(QStringLiteral("extreme stack with a 101x101 crop failed on h264_vaapi. "
+                                                  "UI crop accepts any integer (qml/pages/ConvertPage.qml:2123-2124) "
+                                                  "and hardware encoding is on by default. stderr: %1\ncmd: %2")
+                                       .arg(stderrSummary(result), oneLine(shellJoin(args), 800))));
 }
 
 // ---------------------------------------------------------------------------
@@ -764,14 +738,13 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
   };
   for (const VideoExpectation &e : videoExpectations) {
     const QVariantMap cap = m_service->videoCodecCapabilities(e.codec);
-    QCOMPARE(cap.value(QStringLiteral("supportsRateControl")).toBool(),
-             e.supportsRateControl);
+    QCOMPARE(cap.value(QStringLiteral("supportsRateControl")).toBool(), e.supportsRateControl);
     QCOMPARE(cap.value(QStringLiteral("supportsCrf")).toBool(), e.supportsCrf);
     const QStringList pix = cap.value(QStringLiteral("pixFmts")).toStringList();
     QVERIFY2(pix.contains(QStringLiteral("auto")), qPrintable(e.codec));
-    QVERIFY2(pix.contains(e.pixFmt),
-             qPrintable(QStringLiteral("%1: pixFmts (%2) missing %3")
-                            .arg(e.codec, pix.join(QLatin1Char(',')), e.pixFmt)));
+    QVERIFY2(
+        pix.contains(e.pixFmt),
+        qPrintable(QStringLiteral("%1: pixFmts (%2) missing %3").arg(e.codec, pix.join(QLatin1Char(',')), e.pixFmt)));
   }
 
   struct AudioExpectation {
@@ -779,11 +752,8 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
     bool supportsBitrate;
   };
   const QList<AudioExpectation> audioExpectations{
-      {QStringLiteral("pcm_u8"), false},
-      {QStringLiteral("adpcm_ms"), false},
-      {QStringLiteral("wmav1"), true},
-      {QStringLiteral("nellymoser"), false},
-      {QStringLiteral("libgsm"), false},
+      {QStringLiteral("pcm_u8"), false},     {QStringLiteral("adpcm_ms"), false}, {QStringLiteral("wmav1"), true},
+      {QStringLiteral("nellymoser"), false}, {QStringLiteral("libgsm"), false},
   };
   for (const AudioExpectation &e : audioExpectations) {
     const QVariantMap cap = m_service->audioCodecCapabilities(e.codec);
@@ -831,13 +801,11 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
       {QStringLiteral("amv"), QStringLiteral("adpcm_ima_amv"), false},
   };
   for (const ListExpectation &e : listExpectations) {
-    const QVariantList options = e.video ? m_service->compatibleVideoCodecs(e.container)
-                                         : m_service->compatibleAudioCodecs(e.container);
+    const QVariantList options =
+        e.video ? m_service->compatibleVideoCodecs(e.container) : m_service->compatibleAudioCodecs(e.container);
     QVERIFY2(optionIds(options).contains(e.codec),
              qPrintable(QStringLiteral("%1/%2: %3 missing from offered list")
-                            .arg(e.container, e.video ? QStringLiteral("video")
-                                                      : QStringLiteral("audio"),
-                                 e.codec)));
+                            .arg(e.container, e.video ? QStringLiteral("video") : QStringLiteral("audio"), e.codec)));
   }
 
   // canStreamCopy() must understand the new stream names too.
@@ -853,44 +821,40 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
   QVERIFY(m_service->canStreamCopy(QStringLiteral("rm"), QStringLiteral("ac3"), false));
 
   const QString input = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
-  const auto makeArgs = [&](const QString &container, const QString &video,
-                            const QString &audio, const QVariantMap &extra) {
+  const auto makeArgs = [&](const QString &container, const QString &video, const QString &audio,
+                            const QVariantMap &extra) {
     QVariantMap opts;
     opts["inputPath"] = input;
-    opts["outputPath"] =
-        QDir(QDir::tempPath()).filePath(QStringLiteral("ffchan_retro_args.%1").arg(container));
+    opts["outputPath"] = QDir(QDir::tempPath()).filePath(QStringLiteral("ffchan_retro_args.%1").arg(container));
     opts["container"] = container;
     opts["videoCodec"] = video;
     opts["audioCodec"] = audio;
     opts["rateMode"] = QStringLiteral("crf");
     opts["crf"] = 30;
     opts["videoBitrateKbps"] = 1200;
-    for (auto it = extra.constBegin(); it != extra.constEnd(); ++it) opts[it.key()] = it.value();
+    for (auto it = extra.constBegin(); it != extra.constEnd(); ++it)
+      opts[it.key()] = it.value();
     return m_service->buildTranscodeArgs(opts);
   };
 
   // Lossless / fixed-quantizer vintage codecs must not receive CRF or bitrate.
-  for (const QString &codec : {QStringLiteral("cinepak"), QStringLiteral("qtrle"),
-                               QStringLiteral("msvideo1"), QStringLiteral("zmbv"),
-                               QStringLiteral("flashsv"), QStringLiteral("svq1")}) {
+  for (const QString &codec : {QStringLiteral("cinepak"), QStringLiteral("qtrle"), QStringLiteral("msvideo1"),
+                               QStringLiteral("zmbv"), QStringLiteral("flashsv"), QStringLiteral("svq1")}) {
     const bool isMov = codec == QStringLiteral("qtrle") || codec == QStringLiteral("svq1");
-    const QString container = isMov ? QStringLiteral("mov")
-                                    : (codec == QStringLiteral("flashsv")
-                                           ? QStringLiteral("flv")
-                                           : QStringLiteral("avi"));
+    const QString container =
+        isMov ? QStringLiteral("mov")
+              : (codec == QStringLiteral("flashsv") ? QStringLiteral("flv") : QStringLiteral("avi"));
     const QStringList args = makeArgs(container, codec, QStringLiteral("aac"), QVariantMap());
-    QVERIFY2(!args.contains(QStringLiteral("-crf")),
-             qPrintable(QStringLiteral("%1 unexpectedly got -crf").arg(codec)));
-    QVERIFY2(!args.contains(QStringLiteral("-b:v")),
-             qPrintable(QStringLiteral("%1 unexpectedly got -b:v").arg(codec)));
+    QVERIFY2(!args.contains(QStringLiteral("-crf")), qPrintable(QStringLiteral("%1 unexpectedly got -crf").arg(codec)));
+    QVERIFY2(!args.contains(QStringLiteral("-b:v")), qPrintable(QStringLiteral("%1 unexpectedly got -b:v").arg(codec)));
   }
 
-  const QStringList msvideo1 = makeArgs(QStringLiteral("avi"), QStringLiteral("msvideo1"),
-                                        QStringLiteral("aac"), QVariantMap());
+  const QStringList msvideo1 =
+      makeArgs(QStringLiteral("avi"), QStringLiteral("msvideo1"), QStringLiteral("aac"), QVariantMap());
   QCOMPARE(argValue(msvideo1, QStringLiteral("-pix_fmt")), QStringLiteral("rgb555le"));
 
-  const QStringList rpza = makeArgs(QStringLiteral("mov"), QStringLiteral("rpza"),
-                                    QStringLiteral("aac"), QVariantMap());
+  const QStringList rpza =
+      makeArgs(QStringLiteral("mov"), QStringLiteral("rpza"), QStringLiteral("aac"), QVariantMap());
   QCOMPARE(argValue(rpza, QStringLiteral("-pix_fmt")), QStringLiteral("rgb555be"));
 
   QVariantMap oddSize;
@@ -898,8 +862,7 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
   oddSize["height"] = 242;
 
   // H.263+ needs 16-pixel macroblocks; the UI's 322x242 request becomes 320x240.
-  const QStringList h263p = makeArgs(QStringLiteral("mov"), QStringLiteral("h263p"),
-                                     QStringLiteral("aac"), oddSize);
+  const QStringList h263p = makeArgs(QStringLiteral("mov"), QStringLiteral("h263p"), QStringLiteral("aac"), oddSize);
   QVERIFY2(argValue(h263p, QStringLiteral("-vf")).contains(QStringLiteral("320:240")),
            qPrintable(argValue(h263p, QStringLiteral("-vf"))));
   QCOMPARE(argValue(h263p, QStringLiteral("-pix_fmt")), QStringLiteral("yuv420p"));
@@ -907,22 +870,21 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
   QVERIFY(!h263p.contains(QStringLiteral("-crf")));
 
   // SVQ1 is 4:1:0, so odd dimensions are rounded down to /4.
-  const QStringList svq1 = makeArgs(QStringLiteral("mov"), QStringLiteral("svq1"),
-                                    QStringLiteral("aac"), oddSize);
+  const QStringList svq1 = makeArgs(QStringLiteral("mov"), QStringLiteral("svq1"), QStringLiteral("aac"), oddSize);
   QVERIFY2(argValue(svq1, QStringLiteral("-vf")).contains(QStringLiteral("320:240")),
            qPrintable(argValue(svq1, QStringLiteral("-vf"))));
   QCOMPARE(argValue(svq1, QStringLiteral("-pix_fmt")), QStringLiteral("yuv410p"));
 
   // H.261 always snaps to CIF 352x288.
-  const QStringList h261 = makeArgs(QStringLiteral("avi"), QStringLiteral("h261"),
-                                    QStringLiteral("aac"), QVariantMap());
+  const QStringList h261 =
+      makeArgs(QStringLiteral("avi"), QStringLiteral("h261"), QStringLiteral("aac"), QVariantMap());
   QVERIFY2(argValue(h261, QStringLiteral("-vf")).contains(QStringLiteral("352:288")),
            qPrintable(argValue(h261, QStringLiteral("-vf"))));
   QCOMPARE(argValue(h261, QStringLiteral("-pix_fmt")), QStringLiteral("yuv420p"));
 
   // DV always snaps to NTSC 720x480@30000/1001 4:1:1 by default.
-  const QStringList dvvideo = makeArgs(QStringLiteral("avi"), QStringLiteral("dvvideo"),
-                                       QStringLiteral("aac"), QVariantMap());
+  const QStringList dvvideo =
+      makeArgs(QStringLiteral("avi"), QStringLiteral("dvvideo"), QStringLiteral("aac"), QVariantMap());
   QVERIFY2(argValue(dvvideo, QStringLiteral("-vf")).contains(QStringLiteral("720:480")),
            qPrintable(argValue(dvvideo, QStringLiteral("-vf"))));
   QCOMPARE(argValue(dvvideo, QStringLiteral("-r")), QStringLiteral("30000/1001"));
@@ -932,24 +894,23 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
   QVariantMap palSize;
   palSize["width"] = 720;
   palSize["height"] = 576;
-  const QStringList dvvideoPal = makeArgs(QStringLiteral("avi"), QStringLiteral("dvvideo"),
-                                          QStringLiteral("aac"), palSize);
+  const QStringList dvvideoPal =
+      makeArgs(QStringLiteral("avi"), QStringLiteral("dvvideo"), QStringLiteral("aac"), palSize);
   QVERIFY2(argValue(dvvideoPal, QStringLiteral("-vf")).contains(QStringLiteral("720:576")),
            qPrintable(argValue(dvvideoPal, QStringLiteral("-vf"))));
   QCOMPARE(argValue(dvvideoPal, QStringLiteral("-r")), QStringLiteral("25"));
   QCOMPARE(argValue(dvvideoPal, QStringLiteral("-pix_fmt")), QStringLiteral("yuv420p"));
 
   // RealVideo needs 16-pixel macroblocks too.
-  const QStringList rv20 = makeArgs(QStringLiteral("rm"), QStringLiteral("rv20"),
-                                    QStringLiteral("ac3"), oddSize);
+  const QStringList rv20 = makeArgs(QStringLiteral("rm"), QStringLiteral("rv20"), QStringLiteral("ac3"), oddSize);
   QVERIFY2(argValue(rv20, QStringLiteral("-vf")).contains(QStringLiteral("320:240")),
            qPrintable(argValue(rv20, QStringLiteral("-vf"))));
   QCOMPARE(argValue(rv20, QStringLiteral("-b:v")), QStringLiteral("1200k"));
 
   // AMV pins 25 fps so the 22050 Hz ADPCM block (882 samples) always matches.
   QVariantMap amvSize = oddSize;
-  const QStringList amv = makeArgs(QStringLiteral("amv"), QStringLiteral("amv"),
-                                   QStringLiteral("adpcm_ima_amv"), amvSize);
+  const QStringList amv =
+      makeArgs(QStringLiteral("amv"), QStringLiteral("amv"), QStringLiteral("adpcm_ima_amv"), amvSize);
   QCOMPARE(argValue(amv, QStringLiteral("-r")), QStringLiteral("25"));
   QCOMPARE(argValue(amv, QStringLiteral("-pix_fmt")), QStringLiteral("yuvj420p"));
   QCOMPARE(argValue(amv, QStringLiteral("-ar")), QStringLiteral("22050"));
@@ -958,8 +919,8 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
 
   // libgsm transparently uses the WAVE-compatible libgsm_ms encoder, fixed at
   // 8 kHz mono and without a bitrate option.
-  const QStringList libgsm = makeArgs(QStringLiteral("wav"), QStringLiteral("none"),
-                                      QStringLiteral("libgsm"), QVariantMap());
+  const QStringList libgsm =
+      makeArgs(QStringLiteral("wav"), QStringLiteral("none"), QStringLiteral("libgsm"), QVariantMap());
   QCOMPARE(argValue(libgsm, QStringLiteral("-c:a")), QStringLiteral("libgsm_ms"));
   QCOMPARE(argValue(libgsm, QStringLiteral("-ar")), QStringLiteral("8000"));
   QCOMPARE(argValue(libgsm, QStringLiteral("-ac")), QStringLiteral("1"));
@@ -969,16 +930,15 @@ void TestCodecMatrix::retroCodecs_capabilitiesAndFallbacks() {
   QVariantMap nellyOpts;
   nellyOpts["sampleRate"] = 96000;
   nellyOpts["channels"] = 6;
-  const QStringList nelly = makeArgs(QStringLiteral("flv"), QStringLiteral("none"),
-                                     QStringLiteral("nellymoser"), nellyOpts);
+  const QStringList nelly =
+      makeArgs(QStringLiteral("flv"), QStringLiteral("none"), QStringLiteral("nellymoser"), nellyOpts);
   QCOMPARE(argValue(nelly, QStringLiteral("-ar")), QStringLiteral("44100"));
   QCOMPARE(argValue(nelly, QStringLiteral("-ac")), QStringLiteral("1"));
   QVERIFY(!nelly.contains(QStringLiteral("-b:a")));
 
   // Fixed-rate audio codecs never get a bitrate option.
   for (const QString &codec : {QStringLiteral("pcm_u8"), QStringLiteral("adpcm_ms")}) {
-    const QStringList args = makeArgs(QStringLiteral("wav"), QStringLiteral("none"), codec,
-                                      QVariantMap());
+    const QStringList args = makeArgs(QStringLiteral("wav"), QStringLiteral("none"), codec, QVariantMap());
     QVERIFY2(!args.contains(QStringLiteral("-b:a")), qPrintable(codec));
   }
 }
@@ -996,40 +956,28 @@ void TestCodecMatrix::retroCodecs_encodeRealFiles() {
     QString suffix;
   };
   const QList<VideoCase> videoCases{
-      {QStringLiteral("avi"), QStringLiteral("cinepak"), QStringLiteral("cinepak"),
-       QStringLiteral("aac")},
-      {QStringLiteral("avi"), QStringLiteral("msvideo1"), QStringLiteral("msvideo1"),
-       QStringLiteral("aac")},
-      {QStringLiteral("mov"), QStringLiteral("qtrle"), QStringLiteral("qtrle"),
-       QStringLiteral("aac")},
-      {QStringLiteral("mov"), QStringLiteral("rpza"), QStringLiteral("rpza"),
-       QStringLiteral("aac")},
-      {QStringLiteral("mov"), QStringLiteral("svq1"), QStringLiteral("svq1"),
-       QStringLiteral("aac"), 322, 242, 320, 240},
-      {QStringLiteral("avi"), QStringLiteral("msmpeg4v2"), QStringLiteral("msmpeg4v2"),
-       QStringLiteral("aac")},
-      {QStringLiteral("wmv"), QStringLiteral("msmpeg4"), QStringLiteral("msmpeg4v3"),
-       QStringLiteral("wmav1")},
-      {QStringLiteral("wmv"), QStringLiteral("wmv1"), QStringLiteral("wmv1"),
-       QStringLiteral("wmav1")},
-      {QStringLiteral("mov"), QStringLiteral("h263p"), QStringLiteral("h263"),
-       QStringLiteral("aac"), 322, 242, 320, 240},
-      {QStringLiteral("avi"), QStringLiteral("zmbv"), QStringLiteral("zmbv"),
-       QStringLiteral("aac")},
-      {QStringLiteral("flv"), QStringLiteral("flashsv"), QStringLiteral("flashsv"),
-       QStringLiteral("aac")},
-      {QStringLiteral("rm"), QStringLiteral("rv10"), QStringLiteral("rv10"),
-       QStringLiteral("ac3"), 322, 242, 320, 240},
-      {QStringLiteral("rm"), QStringLiteral("rv20"), QStringLiteral("rv20"),
-       QStringLiteral("ac3"), 322, 242, 320, 240},
-      {QStringLiteral("avi"), QStringLiteral("dvvideo"), QStringLiteral("dvvideo"),
-       QStringLiteral("aac"), 0, 0, 720, 480},
-      {QStringLiteral("avi"), QStringLiteral("dvvideo"), QStringLiteral("dvvideo"),
-       QStringLiteral("aac"), 720, 576, 720, 576, QStringLiteral("_pal")},
-      {QStringLiteral("avi"), QStringLiteral("h261"), QStringLiteral("h261"),
-       QStringLiteral("aac"), 0, 0, 352, 288},
-      {QStringLiteral("amv"), QStringLiteral("amv"), QStringLiteral("amv"),
-       QStringLiteral("adpcm_ima_amv"), 322, 242, 320, 240},
+      {QStringLiteral("avi"), QStringLiteral("cinepak"), QStringLiteral("cinepak"), QStringLiteral("aac")},
+      {QStringLiteral("avi"), QStringLiteral("msvideo1"), QStringLiteral("msvideo1"), QStringLiteral("aac")},
+      {QStringLiteral("mov"), QStringLiteral("qtrle"), QStringLiteral("qtrle"), QStringLiteral("aac")},
+      {QStringLiteral("mov"), QStringLiteral("rpza"), QStringLiteral("rpza"), QStringLiteral("aac")},
+      {QStringLiteral("mov"), QStringLiteral("svq1"), QStringLiteral("svq1"), QStringLiteral("aac"), 322, 242, 320,
+       240},
+      {QStringLiteral("avi"), QStringLiteral("msmpeg4v2"), QStringLiteral("msmpeg4v2"), QStringLiteral("aac")},
+      {QStringLiteral("wmv"), QStringLiteral("msmpeg4"), QStringLiteral("msmpeg4v3"), QStringLiteral("wmav1")},
+      {QStringLiteral("wmv"), QStringLiteral("wmv1"), QStringLiteral("wmv1"), QStringLiteral("wmav1")},
+      {QStringLiteral("mov"), QStringLiteral("h263p"), QStringLiteral("h263"), QStringLiteral("aac"), 322, 242, 320,
+       240},
+      {QStringLiteral("avi"), QStringLiteral("zmbv"), QStringLiteral("zmbv"), QStringLiteral("aac")},
+      {QStringLiteral("flv"), QStringLiteral("flashsv"), QStringLiteral("flashsv"), QStringLiteral("aac")},
+      {QStringLiteral("rm"), QStringLiteral("rv10"), QStringLiteral("rv10"), QStringLiteral("ac3"), 322, 242, 320, 240},
+      {QStringLiteral("rm"), QStringLiteral("rv20"), QStringLiteral("rv20"), QStringLiteral("ac3"), 322, 242, 320, 240},
+      {QStringLiteral("avi"), QStringLiteral("dvvideo"), QStringLiteral("dvvideo"), QStringLiteral("aac"), 0, 0, 720,
+       480},
+      {QStringLiteral("avi"), QStringLiteral("dvvideo"), QStringLiteral("dvvideo"), QStringLiteral("aac"), 720, 576,
+       720, 576, QStringLiteral("_pal")},
+      {QStringLiteral("avi"), QStringLiteral("h261"), QStringLiteral("h261"), QStringLiteral("aac"), 0, 0, 352, 288},
+      {QStringLiteral("amv"), QStringLiteral("amv"), QStringLiteral("amv"), QStringLiteral("adpcm_ima_amv"), 322, 242,
+       320, 240},
   };
 
   QTemporaryDir dir;
@@ -1038,8 +986,7 @@ void TestCodecMatrix::retroCodecs_encodeRealFiles() {
   for (const VideoCase &c : videoCases) {
     QVariantMap opts;
     opts["inputPath"] = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
-    opts["outputPath"] = dir.filePath(
-        QStringLiteral("retro_%1.%2").arg(c.codec + c.suffix, c.container));
+    opts["outputPath"] = dir.filePath(QStringLiteral("retro_%1.%2").arg(c.codec + c.suffix, c.container));
     opts["container"] = c.container;
     opts["videoCodec"] = c.codec;
     opts["audioCodec"] = c.audio;
@@ -1048,28 +995,28 @@ void TestCodecMatrix::retroCodecs_encodeRealFiles() {
     opts["crf"] = 30;
     opts["videoBitrateKbps"] = 1200;
     opts["audioBitrateKbps"] = 96;
-    if (c.width > 0) opts["width"] = c.width;
-    if (c.height > 0) opts["height"] = c.height;
+    if (c.width > 0)
+      opts["width"] = c.width;
+    if (c.height > 0)
+      opts["height"] = c.height;
 
     const QStringList args = m_service->buildTranscodeArgs(opts);
     const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
     if (!result.ok()) {
       failures << QStringLiteral("%1/%2 encode failed: %3 | cmd: %4")
-                      .arg(c.container, c.codec, stderrSummary(result),
-                           oneLine(shellJoin(args), 400));
+                      .arg(c.container, c.codec, stderrSummary(result), oneLine(shellJoin(args), 400));
       continue;
     }
     const QString output = opts.value("outputPath").toString();
     const MediaInfo info = parseProbe(output);
     if (!info.parsed) {
-      failures << QStringLiteral("%1/%2: ffprobe could not parse %3")
-                      .arg(c.container, c.codec, output);
+      failures << QStringLiteral("%1/%2: ffprobe could not parse %3").arg(c.container, c.codec, output);
       continue;
     }
     const QString gotCodec = info.video.value("codec_name").toString();
     if (gotCodec != c.expectedCodec) {
-      failures << QStringLiteral("%1/%2: codec_name=%3, expected %4")
-                      .arg(c.container, c.codec, gotCodec, c.expectedCodec);
+      failures
+          << QStringLiteral("%1/%2: codec_name=%3, expected %4").arg(c.container, c.codec, gotCodec, c.expectedCodec);
     }
     if (c.expectedWidth > 0 && info.video.value("width").toInt() != c.expectedWidth) {
       failures << QStringLiteral("%1/%2: width=%3, expected %4")
@@ -1100,8 +1047,7 @@ void TestCodecMatrix::retroCodecs_encodeRealFiles() {
       {QStringLiteral("wav"), QStringLiteral("pcm_u8"), QStringLiteral("pcm_u8")},
       {QStringLiteral("wav"), QStringLiteral("adpcm_ms"), QStringLiteral("adpcm_ms")},
       {QStringLiteral("wma"), QStringLiteral("wmav1"), QStringLiteral("wmav1")},
-      {QStringLiteral("flv"), QStringLiteral("nellymoser"), QStringLiteral("nellymoser"),
-       44100, 1},
+      {QStringLiteral("flv"), QStringLiteral("nellymoser"), QStringLiteral("nellymoser"), 44100, 1},
       {QStringLiteral("wav"), QStringLiteral("libgsm"), QStringLiteral("gsm_ms"), 8000, 1},
       {QStringLiteral("mkv"), QStringLiteral("libgsm"), QStringLiteral("gsm_ms"), 8000, 1},
       {QStringLiteral("rm"), QStringLiteral("real_144"), QStringLiteral("ra_144"), 8000, 1},
@@ -1109,8 +1055,7 @@ void TestCodecMatrix::retroCodecs_encodeRealFiles() {
   for (const AudioCase &c : audioCases) {
     QVariantMap opts;
     opts["inputPath"] = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
-    opts["outputPath"] =
-        dir.filePath(QStringLiteral("retro_audio_%1.%2").arg(c.codec, c.container));
+    opts["outputPath"] = dir.filePath(QStringLiteral("retro_audio_%1.%2").arg(c.codec, c.container));
     opts["container"] = c.container;
     opts["videoCodec"] = QStringLiteral("none");
     opts["audioCodec"] = c.codec;
@@ -1125,21 +1070,19 @@ void TestCodecMatrix::retroCodecs_encodeRealFiles() {
     const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
     if (!result.ok()) {
       failures << QStringLiteral("%1/%2 audio encode failed: %3 | cmd: %4")
-                      .arg(c.container, c.codec, stderrSummary(result),
-                           oneLine(shellJoin(args), 400));
+                      .arg(c.container, c.codec, stderrSummary(result), oneLine(shellJoin(args), 400));
       continue;
     }
     const QString output = opts.value("outputPath").toString();
     const MediaInfo info = parseProbe(output);
     if (!info.parsed) {
-      failures << QStringLiteral("%1/%2: ffprobe could not parse %3")
-                      .arg(c.container, c.codec, output);
+      failures << QStringLiteral("%1/%2: ffprobe could not parse %3").arg(c.container, c.codec, output);
       continue;
     }
     const QString gotCodec = info.audio.value("codec_name").toString();
     if (gotCodec != c.expectedCodec) {
-      failures << QStringLiteral("%1/%2: codec_name=%3, expected %4")
-                      .arg(c.container, c.codec, gotCodec, c.expectedCodec);
+      failures
+          << QStringLiteral("%1/%2: codec_name=%3, expected %4").arg(c.container, c.codec, gotCodec, c.expectedCodec);
     }
     if (c.sampleRate > 0 && info.audio.value("sample_rate").toString().toInt() != c.sampleRate) {
       failures << QStringLiteral("%1/%2: sample_rate=%3, expected %4")
@@ -1157,8 +1100,7 @@ void TestCodecMatrix::retroCodecs_encodeRealFiles() {
   }
 
   QVERIFY2(failures.isEmpty(),
-           qPrintable(QStringLiteral("classic / retro codec regressions:\n") +
-                      failures.join(QStringLiteral("\n"))));
+           qPrintable(QStringLiteral("classic / retro codec regressions:\n") + failures.join(QStringLiteral("\n"))));
 }
 
 QTEST_MAIN(TestCodecMatrix)

@@ -48,7 +48,8 @@ qint64 maxSourcePixels() {
   // rejection path is covered without crafting a 160 MP image.
   bool ok = false;
   const int overridePixels = qEnvironmentVariableIntValue("FFCHAN_MAX_SOURCE_PIXELS", &ok);
-  if (ok && overridePixels > 0) return overridePixels;
+  if (ok && overridePixels > 0)
+    return overridePixels;
   return kMaxSourcePixels;
 }
 
@@ -57,7 +58,8 @@ qint64 animFrameBudgetBytes() {
   // budget instead of allocating half a gigabyte of frames.
   bool ok = false;
   const int overrideMb = qEnvironmentVariableIntValue("FFCHAN_ANIM_FRAME_BUDGET_MB", &ok);
-  if (ok && overrideMb > 0) return static_cast<qint64>(overrideMb) * 1024 * 1024;
+  if (ok && overrideMb > 0)
+    return static_cast<qint64>(overrideMb) * 1024 * 1024;
   return kDefaultAnimFrameBudgetBytes;
 }
 
@@ -66,8 +68,7 @@ void ensureProcessImageAllocationLimit() {
   // ImageService instances (preview + export snapshots) share the same process
   // limit, so setting it on every decode was a redundant global side effect.
   static const bool applied = [] {
-    if (QImageReader::allocationLimit() > 0 &&
-        QImageReader::allocationLimit() < kProcessAllocationLimitMiB) {
+    if (QImageReader::allocationLimit() > 0 && QImageReader::allocationLimit() < kProcessAllocationLimitMiB) {
       QImageReader::setAllocationLimit(kProcessAllocationLimitMiB);
     }
     return true;
@@ -75,15 +76,13 @@ void ensureProcessImageAllocationLimit() {
   Q_UNUSED(applied);
 }
 
-bool startProcess(QProcess &proc, const QString &program, const QStringList &args,
-                  QString *errorMessage) {
+bool startProcess(QProcess &proc, const QString &program, const QStringList &args, QString *errorMessage) {
   proc.start(program, args);
-  if (proc.waitForStarted(5000)) return true;
+  if (proc.waitForStarted(5000))
+    return true;
   if (errorMessage) {
     *errorMessage = QStringLiteral("无法启动 %1：%2")
-                        .arg(program, proc.errorString().isEmpty()
-                                           ? QStringLiteral("未知错误")
-                                           : proc.errorString());
+                        .arg(program, proc.errorString().isEmpty() ? QStringLiteral("未知错误") : proc.errorString());
   }
   return false;
 }
@@ -100,15 +99,18 @@ QString processFailureMessage(QProcess &proc, const QString &toolLabel, bool tim
     proc.waitForFinished(2000);
   }
   const QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
-  if (!err.isEmpty()) return err.right(240);
-  if (timedOut) return QStringLiteral("%1 执行超时").arg(toolLabel);
+  if (!err.isEmpty())
+    return err.right(240);
+  if (timedOut)
+    return QStringLiteral("%1 执行超时").arg(toolLabel);
   return QStringLiteral("%1 执行失败（退出码 %2）").arg(toolLabel).arg(proc.exitCode());
 }
 
 QString tempOutputSuffix(const QString &format) {
   if (format == QLatin1String("jpg") || format == QLatin1String("jpeg"))
     return QStringLiteral("jpg");
-  if (format.isEmpty()) return QStringLiteral("png");
+  if (format.isEmpty())
+    return QStringLiteral("png");
   return format;
 }
 
@@ -117,10 +119,12 @@ QString tempOutputSuffix(const QString &format) {
 // removing the old target. The freshly encoded temp file is still intact if the
 // second rename fails, and the caller reports the error.
 bool commitTempOutput(const QString &tempPath, const QString &targetPath) {
-  if (QFile::rename(tempPath, targetPath)) return true;
+  if (QFile::rename(tempPath, targetPath))
+    return true;
   const QFileInfo targetInfo(targetPath);
   // Never delete a directory the user picked as the output path.
-  if (targetInfo.isDir()) return false;
+  if (targetInfo.isDir())
+    return false;
   if (targetInfo.exists() && QFile::remove(targetPath)) {
     return QFile::rename(tempPath, targetPath);
   }
@@ -188,20 +192,21 @@ QSize estimateExportSize(const QSize &sourceSize, const QVariantMap &opts) {
 bool validateExportSize(const QSize &sourceSize, const QVariantMap &opts, QString *errorMessage) {
   const QSize estimated = estimateExportSize(sourceSize, opts);
   const qint64 pixels = static_cast<qint64>(estimated.width()) * estimated.height();
-  if (pixels <= kMaxExportPixels) return true;
+  if (pixels <= kMaxExportPixels)
+    return true;
   if (errorMessage) {
-    *errorMessage =
-        QStringLiteral("目标尺寸过大（%1×%2，约 %3 万像素），单张图片最多支持 %4 万像素，请减小导出尺寸")
-            .arg(estimated.width())
-            .arg(estimated.height())
-            .arg(pixels / 10000)
-            .arg(kMaxExportPixels / 10000);
+    *errorMessage = QStringLiteral("目标尺寸过大（%1×%2，约 %3 万像素），单张图片最多支持 %4 万像素，请减小导出尺寸")
+                        .arg(estimated.width())
+                        .arg(estimated.height())
+                        .arg(pixels / 10000)
+                        .arg(kMaxExportPixels / 10000);
   }
   return false;
 }
 
 QString formatLabel(const QString &format) {
-  if (format == QLatin1String("jpg") || format == QLatin1String("jpeg")) return QStringLiteral("JPG");
+  if (format == QLatin1String("jpg") || format == QLatin1String("jpeg"))
+    return QStringLiteral("JPG");
   return format.toUpper();
 }
 
@@ -218,11 +223,9 @@ double colorDistance(QRgb a, const QColor &b) {
 }
 
 bool isAllowedImageExt(const QString &ext) {
-  static const QStringList exts = {
-      "png", "jpg", "jpeg", "webp", "avif", "gif", "bmp", "ico",
-      "tiff", "tif", "tga", "ppm", "pgm", "pbm", "pnm", "jp2",
-      "j2k", "qoi", "hdr", "exr", "heic", "heif", "svg", "dds",
-      "pcx", "xbm", "xpm"};
+  static const QStringList exts = {"png", "jpg", "jpeg", "webp", "avif", "gif", "bmp", "ico", "tiff",
+                                   "tif", "tga", "ppm",  "pgm",  "pbm",  "pnm", "jp2", "j2k", "qoi",
+                                   "hdr", "exr", "heic", "heif", "svg",  "dds", "pcx", "xbm", "xpm"};
   return exts.contains(ext.toLower());
 }
 
@@ -231,44 +234,44 @@ bool isAllowedImageExt(const QString &ext) {
 ImageService::ImageService(QObject *parent) : QObject(parent) {
   m_animTimer.setSingleShot(true);
   connect(&m_animTimer, &QTimer::timeout, this, [this]() {
-    if (!m_animPlaying || m_animPreviewFrames.size() <= 1) return;
+    if (!m_animPlaying || m_animPreviewFrames.size() <= 1)
+      return;
     m_animIndex = (m_animIndex + 1) % m_animPreviewFrames.size();
     m_previewBase = m_animPreviewFrames[m_animIndex];
-    m_previewProcessed = m_lastPreviewOpts.isEmpty()
-                             ? m_previewBase
-                             : processImage(m_previewBase, m_lastPreviewOpts, true);
+    m_previewProcessed =
+        m_lastPreviewOpts.isEmpty() ? m_previewBase : processImage(m_previewBase, m_lastPreviewOpts, true);
     m_previewRevision++;
     emit currentFrameChanged();
     emit previewChanged();
-    const int delay = (m_animIndex < m_animDelaysMs.size() && m_animDelaysMs[m_animIndex] > 15)
-                          ? m_animDelaysMs[m_animIndex]
-                          : 80;
+    const int delay =
+        (m_animIndex < m_animDelaysMs.size() && m_animDelaysMs[m_animIndex] > 15) ? m_animDelaysMs[m_animIndex] : 80;
     m_animTimer.start(delay);
   });
 }
 
 QStringList ImageService::availableFormats() const {
-  return {
-      QStringLiteral("png"),  QStringLiteral("webp"), QStringLiteral("jpg"),
-      QStringLiteral("avif"), QStringLiteral("gif"),  QStringLiteral("bmp"),
-      QStringLiteral("ico"),  QStringLiteral("tiff"), QStringLiteral("tga"),
-      QStringLiteral("ppm"),  QStringLiteral("jp2"),  QStringLiteral("qoi"),
-      QStringLiteral("exr"),  QStringLiteral("hdr")};
+  return {QStringLiteral("png"), QStringLiteral("webp"), QStringLiteral("jpg"), QStringLiteral("avif"),
+          QStringLiteral("gif"), QStringLiteral("bmp"),  QStringLiteral("ico"), QStringLiteral("tiff"),
+          QStringLiteral("tga"), QStringLiteral("ppm"),  QStringLiteral("jp2"), QStringLiteral("qoi"),
+          QStringLiteral("exr"), QStringLiteral("hdr")};
 }
 
 QString ImageService::previewExportCommand(const QVariantMap &opts) const {
   const QString format = opts.value("format", "png").toString().toLower();
   const QString inputPath = opts.value("inputPath", m_sourcePath).toString();
   const QString outputPath = opts.value("outputPath").toString();
-  if (inputPath.isEmpty() || outputPath.isEmpty()) return {};
+  if (inputPath.isEmpty() || outputPath.isEmpty())
+    return {};
 
   const int quality = qBound(1, opts.value("quality", 90).toInt(), 100);
   const bool exportAnimated = opts.value("exportAnimated", true).toBool();
   const bool animatedExport = isAnimated() && exportAnimated && (format == "gif" || format == "webp");
 
   // Formats that are written entirely by Qt's image writer (no FFmpeg child).
-  if (format == "ico" || format == "bmp" || format == "ppm") return {};
-  if (format == "png" && opts.value("pngColorMode", "auto").toString() != "indexed8") return {};
+  if (format == "ico" || format == "bmp" || format == "ppm")
+    return {};
+  if (format == "png" && opts.value("pngColorMode", "auto").toString() != "indexed8")
+    return {};
   if (format == "jpg" || format == "jpeg") {
     const bool progressive = opts.value("jpgProgressive", false).toBool();
     const QString sub = opts.value("jpgSubsampling", "420").toString();
@@ -279,8 +282,7 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
   auto gifPaletteFilter = [&](bool animated) -> QString {
     const int maxColors = qBound(4, opts.value("gifMaxColors", 256).toInt(), 256);
     const bool reserveTrans = opts.value("gifReserveTransparent", true).toBool();
-    const QString statsMode = animated ? opts.value("gifStatsMode", "diff").toString()
-                                       : QStringLiteral("full");
+    const QString statsMode = animated ? opts.value("gifStatsMode", "diff").toString() : QStringLiteral("full");
     const QString dither = opts.value("gifDither", "bayer").toString();
     const int bayerScale = qBound(0, opts.value("gifBayerScale", 3).toInt(), 5);
     QString pgen = QStringLiteral("palettegen=max_colors=%1:reserve_transparent=%2:stats_mode=%3")
@@ -288,8 +290,10 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
                        .arg(reserveTrans ? 1 : 0)
                        .arg(statsMode);
     QString puse = QStringLiteral("paletteuse=dither=%1").arg(dither);
-    if (dither == "bayer") puse += QStringLiteral(":bayer_scale=%1").arg(bayerScale);
-    if (animated && statsMode == "single") puse += QStringLiteral(":new=1");
+    if (dither == "bayer")
+      puse += QStringLiteral(":bayer_scale=%1").arg(bayerScale);
+    if (animated && statsMode == "single")
+      puse += QStringLiteral(":new=1");
     return QStringLiteral("split[s0][s1];[s0]%1[p];[s1][p]%2").arg(pgen, puse);
   };
 
@@ -297,8 +301,8 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
   args << QStringLiteral("-y");
   if (animatedExport) {
     // The real export renders edited PNG frames first; the frame list itself is temporary.
-    args << QStringLiteral("-f") << QStringLiteral("concat") << QStringLiteral("-safe")
-         << QStringLiteral("0") << QStringLiteral("-i") << QStringLiteral("<FFChan 临时帧序列>");
+    args << QStringLiteral("-f") << QStringLiteral("concat") << QStringLiteral("-safe") << QStringLiteral("0")
+         << QStringLiteral("-i") << QStringLiteral("<FFChan 临时帧序列>");
   } else {
     // The real export encodes a processed temporary PNG; the source file is shown
     // so the command stays readable and close to what the encode stage runs.
@@ -314,16 +318,16 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
   } else if (format == "png") { // indexed palette PNG
     const int pngComp = qBound(0, opts.value("pngCompression", 6).toInt(), 9);
     args << QStringLiteral("-vf")
-         << QStringLiteral("split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse=dither=floyd_steinberg")
+         << QStringLiteral("split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse="
+                           "dither=floyd_steinberg")
          << QStringLiteral("-compression_level") << QString::number(pngComp);
   } else if (format == "webp") {
     const bool lossless = opts.value("webpLossless", false).toBool();
     const int method = qBound(0, opts.value("webpMethod", 4).toInt(), 6);
-    args << QStringLiteral("-c:v") << (animatedExport ? QStringLiteral("libwebp_anim")
-                                                      : QStringLiteral("libwebp"))
+    args << QStringLiteral("-c:v") << (animatedExport ? QStringLiteral("libwebp_anim") : QStringLiteral("libwebp"))
          << QStringLiteral("-lossless") << (lossless ? QStringLiteral("1") : QStringLiteral("0"))
-         << QStringLiteral("-compression_level") << QString::number(method)
-         << QStringLiteral("-quality") << QString::number(quality);
+         << QStringLiteral("-compression_level") << QString::number(method) << QStringLiteral("-quality")
+         << QString::number(quality);
     if (animatedExport)
       args << QStringLiteral("-loop") << QString::number(qMax(0, opts.value("gifLoop", 0).toInt()));
   } else if (format == "avif") {
@@ -331,17 +335,17 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
     const int speed = qBound(0, opts.value("avifSpeed", 6).toInt(), 8);
     const int bitDepth = opts.value("avifBitDepth", 8).toInt();
     args << QStringLiteral("-c:v") << QStringLiteral("libaom-av1") << QStringLiteral("-still-picture")
-         << QStringLiteral("1") << QStringLiteral("-crf") << QString::number(crf)
-         << QStringLiteral("-cpu-used") << QString::number(speed) << QStringLiteral("-pix_fmt")
+         << QStringLiteral("1") << QStringLiteral("-crf") << QString::number(crf) << QStringLiteral("-cpu-used")
+         << QString::number(speed) << QStringLiteral("-pix_fmt")
          << (bitDepth == 10 ? QStringLiteral("yuv420p10le") : QStringLiteral("yuv420p"));
   } else if (format == "jpg" || format == "jpeg") {
     const QString sub = opts.value("jpgSubsampling", "420").toString();
-    const QString pixFmt = (sub == "444") ? QStringLiteral("yuvj444p")
-                                          : (sub == "422") ? QStringLiteral("yuvj422p")
-                                                           : QStringLiteral("yuvj420p");
+    const QString pixFmt = (sub == "444")   ? QStringLiteral("yuvj444p")
+                           : (sub == "422") ? QStringLiteral("yuvj422p")
+                                            : QStringLiteral("yuvj420p");
     const int qscale = qBound(2, 31 - (quality * 29) / 100, 31);
-    args << QStringLiteral("-c:v") << QStringLiteral("mjpeg") << QStringLiteral("-pix_fmt")
-         << pixFmt << QStringLiteral("-q:v") << QString::number(qscale);
+    args << QStringLiteral("-c:v") << QStringLiteral("mjpeg") << QStringLiteral("-pix_fmt") << pixFmt
+         << QStringLiteral("-q:v") << QString::number(qscale);
   } else if (format == "jp2") {
     const bool lossless = opts.value("jp2Lossless", false).toBool();
     args << QStringLiteral("-c:v") << QStringLiteral("jpeg2000");
@@ -393,36 +397,36 @@ QVariantMap ImageService::sourceInfo() const {
   info[QStringLiteral("isAnimated")] = m_animFrames.size() > 1;
   info[QStringLiteral("frameCount")] = qMax(1, static_cast<int>(m_animFrames.size()));
   info[QStringLiteral("loadedFrameCount")] = static_cast<int>(m_animFrames.size());
-  info[QStringLiteral("sourceFrameCount")] =
-      qMax(static_cast<int>(m_animFrames.size()), m_animTotalFrameCount);
+  info[QStringLiteral("sourceFrameCount")] = qMax(static_cast<int>(m_animFrames.size()), m_animTotalFrameCount);
   info[QStringLiteral("framesTruncated")] = m_animFramesTruncated;
   info[QStringLiteral("warning")] = m_loadWarning;
   int totalMs = 0;
-  for (int d : m_animDelaysMs) totalMs += d;
+  for (int d : m_animDelaysMs)
+    totalMs += d;
   info[QStringLiteral("totalDurationMs")] = totalMs;
   return info;
 }
 
-bool ImageService::decodeImageFile(const QString &filePath,
-                                   QImage &outStatic,
-                                   QVector<QImage> &outAnimFrames,
-                                   QVector<int> &outAnimDelays,
-                                   QVector<QImage> *outPreviewFrames,
-                                   QString *outError,
-                                   bool *outFramesTruncated,
-                                   int *outTotalFrameCount) const {
+bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, QVector<QImage> &outAnimFrames,
+                                   QVector<int> &outAnimDelays, QVector<QImage> *outPreviewFrames, QString *outError,
+                                   bool *outFramesTruncated, int *outTotalFrameCount) const {
   outStatic = QImage();
   outAnimFrames.clear();
   outAnimDelays.clear();
-  if (outPreviewFrames) outPreviewFrames->clear();
-  if (outFramesTruncated) *outFramesTruncated = false;
-  if (outTotalFrameCount) *outTotalFrameCount = 0;
+  if (outPreviewFrames)
+    outPreviewFrames->clear();
+  if (outFramesTruncated)
+    *outFramesTruncated = false;
+  if (outTotalFrameCount)
+    *outTotalFrameCount = 0;
   auto fail = [&](const QString &message) {
-    if (outError) *outError = message;
+    if (outError)
+      *outError = message;
     outStatic = QImage();
     outAnimFrames.clear();
     outAnimDelays.clear();
-    if (outPreviewFrames) outPreviewFrames->clear();
+    if (outPreviewFrames)
+      outPreviewFrames->clear();
     return false;
   };
 
@@ -440,11 +444,9 @@ bool ImageService::decodeImageFile(const QString &filePath,
   // reader size can be invalid for a few exotic formats; those are decoded and
   // checked afterwards instead of being rejected blindly.
   const QSize declaredSize = reader.size();
-  const bool declaredValid = declaredSize.isValid() && declaredSize.width() > 0 &&
-                             declaredSize.height() > 0;
+  const bool declaredValid = declaredSize.isValid() && declaredSize.width() > 0 && declaredSize.height() > 0;
   const qint64 sourcePixelBudget = maxSourcePixels();
-  if (declaredValid &&
-      static_cast<qint64>(declaredSize.width()) * declaredSize.height() > sourcePixelBudget) {
+  if (declaredValid && static_cast<qint64>(declaredSize.width()) * declaredSize.height() > sourcePixelBudget) {
     return fail(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限")
                     .arg(declaredSize.width())
                     .arg(declaredSize.height())
@@ -475,9 +477,9 @@ bool ImageService::decodeImageFile(const QString &filePath,
         }
       }
       QImage frame = reader.read();
-      if (frame.isNull()) break;
-      const qint64 frameBytes =
-          static_cast<qint64>(frame.width()) * frame.height() * 4;
+      if (frame.isNull())
+        break;
+      const qint64 frameBytes = static_cast<qint64>(frame.width()) * frame.height() * 4;
       if (outAnimFrames.isEmpty()) {
         if (frameBytes > frameBudget) {
           return fail(QStringLiteral("动图单帧过大（%1×%2），超过 %3 MB 的内存预算")
@@ -490,7 +492,8 @@ bool ImageService::decodeImageFile(const QString &filePath,
         break;
       }
       QImage argb = frame.convertToFormat(QImage::Format_ARGB32);
-      if (argb.isNull()) break;
+      if (argb.isNull())
+        break;
       retainedBytes += frameBytes;
       outAnimFrames.append(argb);
       if (outPreviewFrames) {
@@ -500,10 +503,12 @@ bool ImageService::decodeImageFile(const QString &filePath,
         outPreviewFrames->append(pv);
       }
       int d = reader.nextImageDelay();
-      if (d < 20) d = 80;
+      if (d < 20)
+        d = 80;
       outAnimDelays.append(d);
     }
-    if (outFramesTruncated) *outFramesTruncated = truncated;
+    if (outFramesTruncated)
+      *outFramesTruncated = truncated;
     if (outTotalFrameCount) {
       *outTotalFrameCount = qMax(declaredFrameCount, static_cast<int>(outAnimFrames.size()));
     }
@@ -512,9 +517,9 @@ bool ImageService::decodeImageFile(const QString &filePath,
     }
   } else {
     img = reader.read();
-    if (!img.isNull() && outTotalFrameCount) *outTotalFrameCount = 1;
-    if (!img.isNull() &&
-        static_cast<qint64>(img.width()) * img.height() > sourcePixelBudget) {
+    if (!img.isNull() && outTotalFrameCount)
+      *outTotalFrameCount = 1;
+    if (!img.isNull() && static_cast<qint64>(img.width()) * img.height() > sourcePixelBudget) {
       return fail(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限")
                       .arg(img.width())
                       .arg(img.height())
@@ -529,8 +534,7 @@ bool ImageService::decodeImageFile(const QString &filePath,
       const QString tmpName = tmp.fileName();
       tmp.close();
       QProcess proc;
-      proc.start(resolvedFFmpegPath(),
-                 QStringList() << "-y" << "-i" << filePath << "-frames:v" << "1" << tmpName);
+      proc.start(resolvedFFmpegPath(), QStringList() << "-y" << "-i" << filePath << "-frames:v" << "1" << tmpName);
       if (proc.waitForFinished(5000) && proc.exitCode() == 0) {
         img.load(tmpName);
       }
@@ -539,7 +543,8 @@ bool ImageService::decodeImageFile(const QString &filePath,
     }
   }
 
-  if (img.isNull()) return fail(QStringLiteral("无法解码该图片文件"));
+  if (img.isNull())
+    return fail(QStringLiteral("无法解码该图片文件"));
   outStatic = std::move(img);
   return true;
 }
@@ -570,21 +575,19 @@ bool ImageService::loadImage(const QString &filePath) {
   QString decodeError;
   bool framesTruncated = false;
   int totalFrameCount = 0;
-  if (!decodeImageFile(filePath, decoded, animFrames, animDelays, &animPreviewFrames,
-                       &decodeError, &framesTruncated, &totalFrameCount)) {
+  if (!decodeImageFile(filePath, decoded, animFrames, animDelays, &animPreviewFrames, &decodeError, &framesTruncated,
+                       &totalFrameCount)) {
     m_lastSuccess = false;
     m_lastMessage = decodeError.isEmpty() ? QStringLiteral("无法解码该图片文件") : decodeError;
     emit statusChanged();
     return false;
   }
 
-  const QString warning =
-      framesTruncated
-          ? QStringLiteral("动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）")
-                .arg(animFrames.size())
-                .arg(totalFrameCount)
-                .arg(animFrameBudgetBytes() / (1024 * 1024))
-          : QString();
+  const QString warning = framesTruncated ? QStringLiteral("动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）")
+                                                .arg(animFrames.size())
+                                                .arg(totalFrameCount)
+                                                .arg(animFrameBudgetBytes() / (1024 * 1024))
+                                          : QString();
 
   m_animTimer.stop();
   m_animPlaying = false;
@@ -657,7 +660,8 @@ void ImageService::clearImage() {
 }
 
 void ImageService::setCurrentFrame(int frameIndex) {
-  if (m_animPreviewFrames.isEmpty()) return;
+  if (m_animPreviewFrames.isEmpty())
+    return;
   const int clamped = qBound(0, frameIndex, static_cast<int>(m_animPreviewFrames.size()) - 1);
   if (m_animPlaying) {
     m_animTimer.stop();
@@ -667,9 +671,8 @@ void ImageService::setCurrentFrame(int frameIndex) {
   if (m_animIndex != clamped) {
     m_animIndex = clamped;
     m_previewBase = m_animPreviewFrames[m_animIndex];
-    m_previewProcessed = m_lastPreviewOpts.isEmpty()
-                             ? m_previewBase
-                             : processImage(m_previewBase, m_lastPreviewOpts, true);
+    m_previewProcessed =
+        m_lastPreviewOpts.isEmpty() ? m_previewBase : processImage(m_previewBase, m_lastPreviewOpts, true);
     m_previewRevision++;
     emit currentFrameChanged();
     emit previewChanged();
@@ -685,12 +688,12 @@ void ImageService::setAnimPlaying(bool playing) {
     }
     return;
   }
-  if (m_animPlaying == playing) return;
+  if (m_animPlaying == playing)
+    return;
   m_animPlaying = playing;
   if (m_animPlaying) {
-    const int delay = (m_animIndex < m_animDelaysMs.size() && m_animDelaysMs[m_animIndex] > 15)
-                          ? m_animDelaysMs[m_animIndex]
-                          : 80;
+    const int delay =
+        (m_animIndex < m_animDelaysMs.size() && m_animDelaysMs[m_animIndex] > 15) ? m_animDelaysMs[m_animIndex] : 80;
     m_animTimer.start(delay);
   } else {
     m_animTimer.stop();
@@ -708,24 +711,28 @@ void ImageService::beginStroke(bool keep, double normX, double normY, double rad
 }
 
 void ImageService::addStrokePoint(double normX, double normY) {
-  if (m_strokes.isEmpty()) return;
+  if (m_strokes.isEmpty())
+    return;
   m_strokes.last().points.append(QPointF(qBound(0.0, normX, 1.0), qBound(0.0, normY, 1.0)));
 }
 
 void ImageService::undoStroke() {
-  if (m_strokes.isEmpty()) return;
+  if (m_strokes.isEmpty())
+    return;
   m_strokes.removeLast();
   emit strokesChanged();
 }
 
 void ImageService::clearStrokes() {
-  if (m_strokes.isEmpty()) return;
+  if (m_strokes.isEmpty())
+    return;
   m_strokes.clear();
   emit strokesChanged();
 }
 
 void ImageService::updatePreview(const QVariantMap &opts) {
-  if (m_previewBase.isNull()) return;
+  if (m_previewBase.isNull())
+    return;
   m_lastPreviewOpts = opts;
   m_previewProcessed = processImage(m_previewBase, opts, true);
   m_previewRevision++;
@@ -734,40 +741,42 @@ void ImageService::updatePreview(const QVariantMap &opts) {
 
 QColor ImageService::pickColorAt(double normX, double normY) const {
   const QImage &ref = m_previewBase.isNull() ? m_sourceImage : m_previewBase;
-  if (ref.isNull()) return QColor("#ffffff");
+  if (ref.isNull())
+    return QColor("#ffffff");
   const int x = qBound(0, static_cast<int>(normX * ref.width()), ref.width() - 1);
   const int y = qBound(0, static_cast<int>(normY * ref.height()), ref.height() - 1);
   return ref.pixelColor(x, y);
 }
 
 QImage ImageService::currentPreview(bool original) const {
-  if (original) return m_previewBase;
+  if (original)
+    return m_previewBase;
   return m_previewProcessed.isNull() ? m_previewBase : m_previewProcessed;
 }
 
 QImage ImageService::applyCrop(const QImage &src, const QVariantMap &opts) const {
-  if (!opts.value("cropEnabled", false).toBool() || src.isNull()) return src;
+  if (!opts.value("cropEnabled", false).toBool() || src.isNull())
+    return src;
   const int w = src.width();
   const int h = src.height();
   const int cx = qBound(0, static_cast<int>(qRound(opts.value("cropX", 0.0).toDouble() * w)), w - 1);
   const int cy = qBound(0, static_cast<int>(qRound(opts.value("cropY", 0.0).toDouble() * h)), h - 1);
   const int cw = qBound(1, static_cast<int>(qRound(opts.value("cropW", 1.0).toDouble() * w)), w - cx);
   const int ch = qBound(1, static_cast<int>(qRound(opts.value("cropH", 1.0).toDouble() * h)), h - cy);
-  if (cx == 0 && cy == 0 && cw == w && ch == h) return src;
+  if (cx == 0 && cy == 0 && cw == w && ch == h)
+    return src;
   return src.copy(cx, cy, cw, ch);
 }
 
-QImage ImageService::applyTransform(const QImage &src,
-                                    double rotateDeg,
-                                    bool flipH,
-                                    bool flipV,
-                                    bool fast) const {
+QImage ImageService::applyTransform(const QImage &src, double rotateDeg, bool flipH, bool flipV, bool fast) const {
   QImage img = src;
   if (flipH || flipV) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     Qt::Orientations orient;
-    if (flipH) orient |= Qt::Horizontal;
-    if (flipV) orient |= Qt::Vertical;
+    if (flipH)
+      orient |= Qt::Horizontal;
+    if (flipV)
+      orient |= Qt::Vertical;
     img = img.flipped(orient);
 #else
     img = img.mirrored(flipH, flipV);
@@ -781,8 +790,7 @@ QImage ImageService::applyTransform(const QImage &src,
   return img.convertToFormat(QImage::Format_ARGB32);
 }
 
-QImage ImageService::applyMatting(const QImage &src,
-                                  const QVariantMap &opts,
+QImage ImageService::applyMatting(const QImage &src, const QVariantMap &opts,
                                   const QVector<MattingStroke> *strokesOverride) const {
   const QVector<MattingStroke> &strokes = strokesOverride ? *strokesOverride : m_strokes;
   const QString mode = opts.value("mattingMode", "none").toString();
@@ -821,8 +829,12 @@ QImage ImageService::applyMatting(const QImage &src,
   if (hasRegion) {
     rx1 = qBound(0, static_cast<int>(opts.value("regionX", 0.08).toDouble() * w), w - 1);
     ry1 = qBound(0, static_cast<int>(opts.value("regionY", 0.08).toDouble() * h), h - 1);
-    rx2 = qBound(rx1, static_cast<int>((opts.value("regionX", 0.08).toDouble() + opts.value("regionW", 0.84).toDouble()) * w), w - 1);
-    ry2 = qBound(ry1, static_cast<int>((opts.value("regionY", 0.08).toDouble() + opts.value("regionH", 0.84).toDouble()) * h), h - 1);
+    rx2 = qBound(
+        rx1, static_cast<int>((opts.value("regionX", 0.08).toDouble() + opts.value("regionW", 0.84).toDouble()) * w),
+        w - 1);
+    ry2 = qBound(
+        ry1, static_cast<int>((opts.value("regionY", 0.08).toDouble() + opts.value("regionH", 0.84).toDouble()) * h),
+        h - 1);
 
     for (int y = 0; y < h; ++y) {
       for (int x = 0; x < w; ++x) {
@@ -839,7 +851,8 @@ QImage ImageService::applyMatting(const QImage &src,
       const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
       for (int x = rx1; x <= rx2; ++x) {
         const int idx = y * w + x;
-        if (mask[idx] == 0) continue;
+        if (mask[idx] == 0)
+          continue;
         const double dist = colorDistance(line[x], keyColor);
         if (dist <= thresh) {
           mask[idx] = 0;
@@ -863,7 +876,8 @@ QImage ImageService::applyMatting(const QImage &src,
 
     auto trySeed = [&](int x, int y) {
       const int idx = y * w + x;
-      if (visited[idx]) return;
+      if (visited[idx])
+        return;
       if (colorDistance(rowAt(y)[x], floodColor) <= outerThresh) {
         visited[idx] = 1;
         queue.enqueue(QPoint(x, y));
@@ -962,9 +976,8 @@ QImage ImageService::applyMatting(const QImage &src,
       auto seenIndex = [bw, bx0, by0](int x, int y) { return (y - by0) * bw + (x - bx0); };
       QQueue<QPoint> q;
       QVector<quint8> seen(static_cast<qsizetype>(bw) * bh, 0);
-      const QColor seedColor =
-          img.pixelColor(qBound(0, static_cast<int>(stroke.points[0].x() * w), w - 1),
-                         qBound(0, static_cast<int>(stroke.points[0].y() * h), h - 1));
+      const QColor seedColor = img.pixelColor(qBound(0, static_cast<int>(stroke.points[0].x() * w), w - 1),
+                                              qBound(0, static_cast<int>(stroke.points[0].y() * h), h - 1));
 
       for (int y = by0; y <= by1; ++y) {
         const uchar *sLine = strokeMask.constScanLine(y - by0);
@@ -973,7 +986,8 @@ QImage ImageService::applyMatting(const QImage &src,
             const int idx = y * w + x;
             if (stroke.keep) {
               // Restore original alpha only — never turn originally transparent pixels opaque/black
-              if (origAlpha[idx] == 0) continue;
+              if (origAlpha[idx] == 0)
+                continue;
               mask[idx] = origAlpha[idx];
             } else {
               mask[idx] = 0;
@@ -992,12 +1006,15 @@ QImage ImageService::applyMatting(const QImage &src,
         for (int k = 0; k < 4; ++k) {
           const int nx = pt.x() + dx[k];
           const int ny = pt.y() + dy[k];
-          if (nx < bx0 || nx > bx1 || ny < by0 || ny > by1) continue;
+          if (nx < bx0 || nx > bx1 || ny < by0 || ny > by1)
+            continue;
           const int sIdx = seenIndex(nx, ny);
-          if (seen[sIdx]) continue;
+          if (seen[sIdx])
+            continue;
           seen[sIdx] = 1;
           const int nIdx = ny * w + nx;
-          if (stroke.keep && origAlpha[nIdx] == 0) continue;
+          if (stroke.keep && origAlpha[nIdx] == 0)
+            continue;
           if (colorDistance(rowAt(ny)[nx], seedColor) <= localSpreadThresh) {
             mask[nIdx] = stroke.keep ? origAlpha[nIdx] : 0;
             q.enqueue(QPoint(nx, ny));
@@ -1031,10 +1048,7 @@ QImage ImageService::applyMatting(const QImage &src,
   return img;
 }
 
-QImage ImageService::applyColorAdjust(const QImage &src,
-                                      int brightness,
-                                      int contrast,
-                                      int saturation,
+QImage ImageService::applyColorAdjust(const QImage &src, int brightness, int contrast, int saturation,
                                       int hueShift) const {
   if (brightness == 0 && contrast == 0 && saturation == 0 && hueShift == 0) {
     return src;
@@ -1050,7 +1064,8 @@ QImage ImageService::applyColorAdjust(const QImage &src,
     for (int x = 0; x < img.width(); ++x) {
       const QRgb px = line[x];
       const int a = qAlpha(px);
-      if (a == 0) continue;
+      if (a == 0)
+        continue;
 
       double r = (qRed(px) - 128.0) * contrastFactor + 128.0 + brightShift;
       double g = (qGreen(px) - 128.0) * contrastFactor + 128.0 + brightShift;
@@ -1085,7 +1100,8 @@ QImage ImageService::applyColorAdjust(const QImage &src,
 }
 
 QImage ImageService::applyBoxBlur(const QImage &src, int radius) const {
-  if (radius <= 0 || src.isNull()) return src;
+  if (radius <= 0 || src.isNull())
+    return src;
   const int r = qBound(1, radius, 25);
   const int w = src.width();
   const int h = src.height();
@@ -1101,7 +1117,10 @@ QImage ImageService::applyBoxBlur(const QImage &src, int radius) const {
     int sr = 0, sg = 0, sb = 0, sa = 0, cnt = 0;
     for (int i = 0; i <= r && i < w; ++i) {
       const QRgb px = inLine[i];
-      sr += qRed(px); sg += qGreen(px); sb += qBlue(px); sa += qAlpha(px);
+      sr += qRed(px);
+      sg += qGreen(px);
+      sb += qBlue(px);
+      sa += qAlpha(px);
       ++cnt;
     }
     for (int x = 0; x < w; ++x) {
@@ -1110,12 +1129,18 @@ QImage ImageService::applyBoxBlur(const QImage &src, int radius) const {
       const int dropX = x - r;
       if (addX < w) {
         const QRgb px = inLine[addX];
-        sr += qRed(px); sg += qGreen(px); sb += qBlue(px); sa += qAlpha(px);
+        sr += qRed(px);
+        sg += qGreen(px);
+        sb += qBlue(px);
+        sa += qAlpha(px);
         ++cnt;
       }
       if (dropX >= 0) {
         const QRgb px = inLine[dropX];
-        sr -= qRed(px); sg -= qGreen(px); sb -= qBlue(px); sa -= qAlpha(px);
+        sr -= qRed(px);
+        sg -= qGreen(px);
+        sb -= qBlue(px);
+        sa -= qAlpha(px);
         --cnt;
       }
     }
@@ -1125,22 +1150,30 @@ QImage ImageService::applyBoxBlur(const QImage &src, int radius) const {
     int sr = 0, sg = 0, sb = 0, sa = 0, cnt = 0;
     for (int j = 0; j <= r && j < h; ++j) {
       const QRgb px = reinterpret_cast<const QRgb *>(tmp.constScanLine(j))[x];
-      sr += qRed(px); sg += qGreen(px); sb += qBlue(px); sa += qAlpha(px);
+      sr += qRed(px);
+      sg += qGreen(px);
+      sb += qBlue(px);
+      sa += qAlpha(px);
       ++cnt;
     }
     for (int y = 0; y < h; ++y) {
-      reinterpret_cast<QRgb *>(out.scanLine(y))[x] =
-          qRgba(sr / cnt, sg / cnt, sb / cnt, sa / cnt);
+      reinterpret_cast<QRgb *>(out.scanLine(y))[x] = qRgba(sr / cnt, sg / cnt, sb / cnt, sa / cnt);
       const int addY = y + r + 1;
       const int dropY = y - r;
       if (addY < h) {
         const QRgb px = reinterpret_cast<const QRgb *>(tmp.constScanLine(addY))[x];
-        sr += qRed(px); sg += qGreen(px); sb += qBlue(px); sa += qAlpha(px);
+        sr += qRed(px);
+        sg += qGreen(px);
+        sb += qBlue(px);
+        sa += qAlpha(px);
         ++cnt;
       }
       if (dropY >= 0) {
         const QRgb px = reinterpret_cast<const QRgb *>(tmp.constScanLine(dropY))[x];
-        sr -= qRed(px); sg -= qGreen(px); sb -= qBlue(px); sa -= qAlpha(px);
+        sr -= qRed(px);
+        sg -= qGreen(px);
+        sb -= qBlue(px);
+        sa -= qAlpha(px);
         --cnt;
       }
     }
@@ -1200,7 +1233,8 @@ QImage ImageService::applyFilters(const QImage &src, const QVariantMap &opts) co
       for (int x = 0; x < w; ++x) {
         const QRgb px = line[x];
         const int a = qAlpha(px);
-        if (a == 0) continue;
+        if (a == 0)
+          continue;
 
         double r = qRed(px);
         double g = qGreen(px);
@@ -1213,13 +1247,21 @@ QImage ImageService::applyFilters(const QImage &src, const QVariantMap &opts) co
           const double nr = 0.393 * r + 0.769 * g + 0.189 * b;
           const double ng = 0.349 * r + 0.686 * g + 0.168 * b;
           const double nb = 0.272 * r + 0.534 * g + 0.131 * b;
-          r = nr; g = ng; b = nb;
+          r = nr;
+          g = ng;
+          b = nb;
         } else if (preset == "invert") {
-          r = 255.0 - r; g = 255.0 - g; b = 255.0 - b;
+          r = 255.0 - r;
+          g = 255.0 - g;
+          b = 255.0 - b;
         } else if (preset == "cool") {
-          r *= 0.88; g *= 0.98; b = qMin(255.0, b * 1.16 + 10.0);
+          r *= 0.88;
+          g *= 0.98;
+          b = qMin(255.0, b * 1.16 + 10.0);
         } else if (preset == "warm") {
-          r = qMin(255.0, r * 1.12 + 10.0); g = qMin(255.0, g * 1.04 + 4.0); b *= 0.86;
+          r = qMin(255.0, r * 1.12 + 10.0);
+          g = qMin(255.0, g * 1.04 + 4.0);
+          b *= 0.86;
         } else if (preset == "vintage") {
           r = (r - 128.0) * 0.88 + 136.0;
           g = (g - 128.0) * 0.86 + 130.0;
@@ -1241,13 +1283,13 @@ QImage ImageService::applyFilters(const QImage &src, const QVariantMap &opts) co
           const double dy = y - cy;
           const double norm = (dx * dx + dy * dy) / maxDistSq;
           const double factor = qMax(0.15, 1.0 - norm * vigA * 0.85);
-          r *= factor; g *= factor; b *= factor;
+          r *= factor;
+          g *= factor;
+          b *= factor;
         }
 
-        line[x] = qRgba(qBound(0, static_cast<int>(qRound(r)), 255),
-                        qBound(0, static_cast<int>(qRound(g)), 255),
-                        qBound(0, static_cast<int>(qRound(b)), 255),
-                        a);
+        line[x] = qRgba(qBound(0, static_cast<int>(qRound(r)), 255), qBound(0, static_cast<int>(qRound(g)), 255),
+                        qBound(0, static_cast<int>(qRound(b)), 255), a);
       }
     }
   }
@@ -1256,7 +1298,8 @@ QImage ImageService::applyFilters(const QImage &src, const QVariantMap &opts) co
 }
 
 QImage ImageService::applyRoundedCorners(const QImage &src, int radiusPercent) const {
-  if (radiusPercent <= 0 || src.isNull()) return src;
+  if (radiusPercent <= 0 || src.isNull())
+    return src;
 
   QImage result(src.size(), QImage::Format_ARGB32);
   result.fill(Qt::transparent);
@@ -1277,10 +1320,9 @@ QImage ImageService::applyRoundedCorners(const QImage &src, int radiusPercent) c
   return result;
 }
 
-QImage ImageService::applyAlphaReplacement(const QImage &src,
-                                           const QString &mode,
-                                           const QColor &fillColor) const {
-  if (src.isNull()) return src;
+QImage ImageService::applyAlphaReplacement(const QImage &src, const QString &mode, const QColor &fillColor) const {
+  if (src.isNull())
+    return src;
   QImage out(src.size(), QImage::Format_RGB32);
   QPainter p(&out);
   if (mode == "checker") {
@@ -1302,11 +1344,9 @@ QImage ImageService::applyAlphaReplacement(const QImage &src,
   return out;
 }
 
-QImage ImageService::scaleWithAlgorithm(const QImage &src,
-                                        int targetW,
-                                        int targetH,
-                                        const QString &algo) const {
-  if (src.isNull() || (targetW <= 0 && targetH <= 0)) return src;
+QImage ImageService::scaleWithAlgorithm(const QImage &src, int targetW, int targetH, const QString &algo) const {
+  if (src.isNull() || (targetW <= 0 && targetH <= 0))
+    return src;
 
   int outW = targetW;
   int outH = targetH;
@@ -1316,14 +1356,13 @@ QImage ImageService::scaleWithAlgorithm(const QImage &src,
     outW = qMax(1, qRound(static_cast<double>(src.width()) * outH / src.height()));
   }
   // Defense in depth for direct callers: never allocate an absurd intermediate.
-  if (outW > 0 && outH > 0 &&
-      static_cast<qint64>(outW) * outH > kMaxExportPixels) {
-    const double factor =
-        std::sqrt(static_cast<double>(kMaxExportPixels) / (static_cast<double>(outW) * outH));
+  if (outW > 0 && outH > 0 && static_cast<qint64>(outW) * outH > kMaxExportPixels) {
+    const double factor = std::sqrt(static_cast<double>(kMaxExportPixels) / (static_cast<double>(outW) * outH));
     outW = qMax(1, static_cast<int>(outW * factor));
     outH = qMax(1, static_cast<int>(outH * factor));
   }
-  if (outW == src.width() && outH == src.height()) return src;
+  if (outW == src.width() && outH == src.height())
+    return src;
 
   // Pure naive point sampling (取单像素)
   if (algo == "single_pixel") {
@@ -1359,7 +1398,10 @@ QImage ImageService::scaleWithAlgorithm(const QImage &src,
           const QRgb *sLine = reinterpret_cast<const QRgb *>(in.constScanLine(sy));
           for (int sx = x0; sx <= x1; ++sx) {
             const QRgb px = sLine[sx];
-            sr += qRed(px); sg += qGreen(px); sb += qBlue(px); sa += qAlpha(px);
+            sr += qRed(px);
+            sg += qGreen(px);
+            sb += qBlue(px);
+            sa += qAlpha(px);
             cnt++;
           }
         }
@@ -1386,9 +1428,8 @@ QImage ImageService::scaleWithAlgorithm(const QImage &src,
       const QString safeAlgo = valid.contains(algo) ? algo : QStringLiteral("lanczos");
       QProcess proc;
       proc.start(resolvedFFmpegPath(),
-                 QStringList() << "-y" << "-i" << inName
-                               << "-vf" << QStringLiteral("scale=%1:%2:flags=%3").arg(outW).arg(outH).arg(safeAlgo)
-                               << outName);
+                 QStringList() << "-y" << "-i" << inName << "-vf"
+                               << QStringLiteral("scale=%1:%2:flags=%3").arg(outW).arg(outH).arg(safeAlgo) << outName);
       if (proc.waitForFinished(8000) && proc.exitCode() == 0) {
         QImage scaled(outName);
         if (!scaled.isNull()) {
@@ -1401,9 +1442,7 @@ QImage ImageService::scaleWithAlgorithm(const QImage &src,
   return src.scaled(outW, outH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
-QImage ImageService::processImage(const QImage &src,
-                                  const QVariantMap &opts,
-                                  bool forPreview,
+QImage ImageService::processImage(const QImage &src, const QVariantMap &opts, bool forPreview,
                                   const QVector<MattingStroke> *strokesOverride) const {
   QImage img = src;
 
@@ -1414,15 +1453,13 @@ QImage ImageService::processImage(const QImage &src,
 
   // 2. PPT-style Matting (box + flood/key + keep/remove brush strokes)
   QVariantMap matOpts = opts;
-  if (!forPreview) matOpts["showPptOverlay"] = false;
+  if (!forPreview)
+    matOpts["showPptOverlay"] = false;
   img = applyMatting(img, matOpts, strokesOverride);
 
   // 3. Color Adjustments
-  img = applyColorAdjust(img,
-                         opts.value("brightness", 0).toInt(),
-                         opts.value("contrast", 0).toInt(),
-                         opts.value("saturation", 0).toInt(),
-                         opts.value("hueShift", 0).toInt());
+  img = applyColorAdjust(img, opts.value("brightness", 0).toInt(), opts.value("contrast", 0).toInt(),
+                         opts.value("saturation", 0).toInt(), opts.value("hueShift", 0).toInt());
 
   // 4. Filters (Preset, Blur, Sharpen, Tint, Vignette)
   img = applyFilters(img, opts);
@@ -1431,11 +1468,8 @@ QImage ImageService::processImage(const QImage &src,
   img = applyRoundedCorners(img, opts.value("cornerRadius", 0).toInt());
 
   // 6. Transform (Rotate & Flip — fast mode during interactive preview slider drag so 0 lag!)
-  img = applyTransform(img,
-                       opts.value("rotateDeg", 0.0).toDouble(),
-                       opts.value("flipH", false).toBool(),
-                       opts.value("flipV", false).toBool(),
-                       forPreview);
+  img = applyTransform(img, opts.value("rotateDeg", 0.0).toDouble(), opts.value("flipH", false).toBool(),
+                       opts.value("flipV", false).toBool(), forPreview);
 
   // 7. Resize on export
   if (!forPreview) {
@@ -1469,13 +1503,11 @@ QImage ImageService::processImage(const QImage &src,
   return img;
 }
 
-bool ImageService::writeIcoFile(const QImage &baseImage,
-                                const QString &outputPath,
-                                const QList<int> &sizes,
-                                const QString &algo,
-                                QString *outError) const {
+bool ImageService::writeIcoFile(const QImage &baseImage, const QString &outputPath, const QList<int> &sizes,
+                                const QString &algo, QString *outError) const {
   auto fail = [outError](const QString &message) {
-    if (outError) *outError = message;
+    if (outError)
+      *outError = message;
     return false;
   };
   if (baseImage.isNull() || sizes.isEmpty()) {
@@ -1486,7 +1518,8 @@ bool ImageService::writeIcoFile(const QImage &baseImage,
   if (baseImage.width() != baseImage.height()) {
     const int side = qMax(baseImage.width(), baseImage.height());
     squareBase = QImage(side, side, QImage::Format_ARGB32);
-    if (squareBase.isNull()) return fail(QStringLiteral("ICO 图像分配失败"));
+    if (squareBase.isNull())
+      return fail(QStringLiteral("ICO 图像分配失败"));
     squareBase.fill(Qt::transparent);
     QPainter p(&squareBase);
     p.drawImage((side - baseImage.width()) / 2, (side - baseImage.height()) / 2, baseImage);
@@ -1502,11 +1535,14 @@ bool ImageService::writeIcoFile(const QImage &baseImage,
   for (int sz : sizes) {
     const int clamped = qBound(16, sz, 256);
     QImage scaled = scaleWithAlgorithm(squareBase, clamped, clamped, algo);
-    if (scaled.isNull()) return fail(QStringLiteral("ICO 尺寸缩放失败"));
+    if (scaled.isNull())
+      return fail(QStringLiteral("ICO 尺寸缩放失败"));
     QByteArray bytes;
     QBuffer buf(&bytes);
-    if (!buf.open(QIODevice::WriteOnly)) return fail(QStringLiteral("ICO 编码缓冲创建失败"));
-    if (!scaled.save(&buf, "PNG")) return fail(QStringLiteral("ICO 帧 PNG 编码失败"));
+    if (!buf.open(QIODevice::WriteOnly))
+      return fail(QStringLiteral("ICO 编码缓冲创建失败"));
+    if (!scaled.save(&buf, "PNG"))
+      return fail(QStringLiteral("ICO 帧 PNG 编码失败"));
     frames.append({clamped, bytes});
   }
 
@@ -1526,9 +1562,7 @@ bool ImageService::writeIcoFile(const QImage &baseImage,
   quint32 offset = 6 + 16 * static_cast<quint32>(frames.size());
   for (const IconFrame &f : frames) {
     const quint8 dim = (f.size >= 256) ? 0 : static_cast<quint8>(f.size);
-    out << dim << dim << quint8(0) << quint8(0)
-        << quint16(1) << quint16(32)
-        << quint32(f.pngData.size()) << offset;
+    out << dim << dim << quint8(0) << quint8(0) << quint16(1) << quint16(32) << quint32(f.pngData.size()) << offset;
     offset += static_cast<quint32>(f.pngData.size());
   }
 
@@ -1567,8 +1601,7 @@ bool ImageService::exportImage(const QVariantMap &opts) {
   return m_lastSuccess;
 }
 
-QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
-                                                  const ExportSnapshot &snap) const {
+QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const ExportSnapshot &snap) const {
   auto finish = [](bool ok, const QString &msg) -> QVariantMap {
     return QVariantMap{{QStringLiteral("ok"), ok}, {QStringLiteral("message"), msg}};
   };
@@ -1578,16 +1611,13 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
   QImage localStatic;
   QVector<QImage> localAnimFrames;
   QVector<int> localAnimDelays;
-  const bool useExternalInput =
-      !reqInput.isEmpty() && (reqInput != snap.sourcePath || snap.sourceImage.isNull());
+  const bool useExternalInput = !reqInput.isEmpty() && (reqInput != snap.sourcePath || snap.sourceImage.isNull());
   if (useExternalInput) {
     QString decodeError;
-    if (!decodeImageFile(reqInput, localStatic, localAnimFrames, localAnimDelays, nullptr,
-                         &decodeError, nullptr, nullptr)) {
-      const QString detail =
-          decodeError.isEmpty() ? QString() : QStringLiteral("（%1）").arg(decodeError);
-      return finish(false, QStringLiteral("无法解码图片：%1%2")
-                               .arg(QFileInfo(reqInput).fileName(), detail));
+    if (!decodeImageFile(reqInput, localStatic, localAnimFrames, localAnimDelays, nullptr, &decodeError, nullptr,
+                         nullptr)) {
+      const QString detail = decodeError.isEmpty() ? QString() : QStringLiteral("（%1）").arg(decodeError);
+      return finish(false, QStringLiteral("无法解码图片：%1%2").arg(QFileInfo(reqInput).fileName(), detail));
     }
     localStatic = localStatic.convertToFormat(QImage::Format_ARGB32);
     effectiveOpts[QStringLiteral("ignoreStrokes")] = true;
@@ -1625,12 +1655,11 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
   auto makeTempOutput = [&](QString *errorMessage) -> std::unique_ptr<QTemporaryFile> {
     const QFileInfo targetInfo(outputPath);
     const QString directory = targetInfo.absolutePath();
-    auto temp = std::make_unique<QTemporaryFile>(
-        directory + QStringLiteral("/.ffchan_exp_XXXXXX.") + tempOutputSuffix(format));
+    auto temp =
+        std::make_unique<QTemporaryFile>(directory + QStringLiteral("/.ffchan_exp_XXXXXX.") + tempOutputSuffix(format));
     if (!temp->open()) {
       if (errorMessage) {
-        *errorMessage = QStringLiteral("无法在目标目录创建临时文件：%1")
-                            .arg(QDir::toNativeSeparators(directory));
+        *errorMessage = QStringLiteral("无法在目标目录创建临时文件：%1").arg(QDir::toNativeSeparators(directory));
       }
       return nullptr;
     }
@@ -1638,16 +1667,17 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
     return temp;
   };
   auto publishTemp = [&](const QString &tempPath) -> QString {
-    if (commitTempOutput(tempPath, outputPath)) return QString();
-    return QStringLiteral("无法写出 %1 文件：%2")
-        .arg(formatLabel(format), QDir::toNativeSeparators(outputPath));
+    if (commitTempOutput(tempPath, outputPath))
+      return QString();
+    return QStringLiteral("无法写出 %1 文件：%2").arg(formatLabel(format), QDir::toNativeSeparators(outputPath));
   };
 
   // Helper to build accurate GIF palettegen + paletteuse filtergraph (solves GIF color conversion/banding!)
   auto buildGifPaletteFilter = [&](bool isAnimatedExport) -> QString {
     const int maxColors = qBound(4, effectiveOpts.value("gifMaxColors", 256).toInt(), 256);
     const bool reserveTrans = effectiveOpts.value("gifReserveTransparent", true).toBool();
-    const QString statsMode = isAnimatedExport ? effectiveOpts.value("gifStatsMode", "diff").toString() : QStringLiteral("full");
+    const QString statsMode =
+        isAnimatedExport ? effectiveOpts.value("gifStatsMode", "diff").toString() : QStringLiteral("full");
     const QString dither = effectiveOpts.value("gifDither", "bayer").toString();
     const int bayerScale = qBound(0, effectiveOpts.value("gifBayerScale", 3).toInt(), 5);
 
@@ -1679,9 +1709,11 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
     const QVariantList rawSizes = effectiveOpts.value("icoSizes").toList();
     for (const QVariant &v : rawSizes) {
       const int s = v.toInt();
-      if (s >= 16 && s <= 256 && !sizes.contains(s)) sizes.append(s);
+      if (s >= 16 && s <= 256 && !sizes.contains(s))
+        sizes.append(s);
     }
-    if (sizes.isEmpty()) sizes = {16, 32, 48, 64, 128, 256};
+    if (sizes.isEmpty())
+      sizes = {16, 32, 48, 64, 128, 256};
 
     QString icoError;
     const bool ok = writeIcoFile(processed, outputPath, sizes, scaleAlgo, &icoError);
@@ -1746,26 +1778,24 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
 
     const int loopCount = qMax(0, effectiveOpts.value("gifLoop", 0).toInt());
     QStringList args;
-    args << QStringLiteral("-y")
-         << QStringLiteral("-f") << QStringLiteral("concat")
-         << QStringLiteral("-safe") << QStringLiteral("0")
-         << QStringLiteral("-i") << listPath;
+    args << QStringLiteral("-y") << QStringLiteral("-f") << QStringLiteral("concat") << QStringLiteral("-safe")
+         << QStringLiteral("0") << QStringLiteral("-i") << listPath;
     if (format == "gif") {
-      args << QStringLiteral("-vf") << buildGifPaletteFilter(true)
-           << QStringLiteral("-loop") << QString::number(loopCount);
+      args << QStringLiteral("-vf") << buildGifPaletteFilter(true) << QStringLiteral("-loop")
+           << QString::number(loopCount);
     } else {
       const bool lossless = effectiveOpts.value("webpLossless", false).toBool();
       const int method = qBound(0, effectiveOpts.value("webpMethod", 4).toInt(), 6);
-      args << QStringLiteral("-c:v") << QStringLiteral("libwebp_anim")
-           << QStringLiteral("-lossless") << (lossless ? QStringLiteral("1") : QStringLiteral("0"))
-           << QStringLiteral("-compression_level") << QString::number(method)
-           << QStringLiteral("-quality") << QString::number(quality)
+      args << QStringLiteral("-c:v") << QStringLiteral("libwebp_anim") << QStringLiteral("-lossless")
+           << (lossless ? QStringLiteral("1") : QStringLiteral("0")) << QStringLiteral("-compression_level")
+           << QString::number(method) << QStringLiteral("-quality") << QString::number(quality)
            << QStringLiteral("-loop") << QString::number(loopCount);
     }
 
     QString tempError;
     std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
-    if (!outTemp) return finish(false, tempError);
+    if (!outTemp)
+      return finish(false, tempError);
     args << outTemp->fileName();
 
     QProcess proc;
@@ -1780,7 +1810,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
       return finish(false, processFailureMessage(proc, QStringLiteral("FFmpeg"), false));
     }
     const QString publishError = publishTemp(outTemp->fileName());
-    if (!publishError.isEmpty()) return finish(false, publishError);
+    if (!publishError.isEmpty())
+      return finish(false, publishError);
     return finish(true, QStringLiteral("动图导出成功 · %1 帧").arg(writtenFrames));
   }
 
@@ -1804,16 +1835,14 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
   if (format == "bmp" || format == "ppm") {
     QString tempError;
     std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
-    if (!outTemp) return finish(false, tempError);
+    if (!outTemp)
+      return finish(false, tempError);
     QImageWriter writer(outTemp->fileName(), format.toUpper().toLatin1().constData());
     if (!writer.write(processed)) {
-      return finish(false, writer.errorString().isEmpty()
-                               ? QStringLiteral("图片保存失败")
-                               : writer.errorString());
+      return finish(false, writer.errorString().isEmpty() ? QStringLiteral("图片保存失败") : writer.errorString());
     }
     const QString publishError = publishTemp(outTemp->fileName());
-    return finish(publishError.isEmpty(), publishError.isEmpty() ? QStringLiteral("图片导出成功")
-                                                                : publishError);
+    return finish(publishError.isEmpty(), publishError.isEmpty() ? QStringLiteral("图片导出成功") : publishError);
   }
 
   if (format == "png") {
@@ -1822,20 +1851,18 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
     if (pngColorMode != "indexed8") {
       QString tempError;
       std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
-      if (!outTemp) return finish(false, tempError);
+      if (!outTemp)
+        return finish(false, tempError);
       QImageWriter writer(outTemp->fileName(), "PNG");
       // Qt's PNG handler maps quality 0..100 inversely to zlib level 9..0;
       // calling setCompression() is unsupported by QPngHandler and suppresses setQuality().
       const int pngQuality = (pngComp >= 9) ? 0 : qBound(0, 100 - pngComp * 11, 100);
       writer.setQuality(pngQuality);
       if (!writer.write(processed)) {
-        return finish(false, writer.errorString().isEmpty()
-                                 ? QStringLiteral("PNG 编码失败")
-                                 : writer.errorString());
+        return finish(false, writer.errorString().isEmpty() ? QStringLiteral("PNG 编码失败") : writer.errorString());
       }
       const QString publishError = publishTemp(outTemp->fileName());
-      return finish(publishError.isEmpty(), publishError.isEmpty() ? QStringLiteral("图片导出成功")
-                                                                  : publishError);
+      return finish(publishError.isEmpty(), publishError.isEmpty() ? QStringLiteral("图片导出成功") : publishError);
     }
     // indexed8 falls through to FFmpeg palette quantization below!
   }
@@ -1859,23 +1886,23 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
   } else if (format == "png") {
     // 8-bit indexed palette PNG for ultra-compact file size
     const int pngComp = qBound(0, effectiveOpts.value("pngCompression", 6).toInt(), 9);
-    args << "-vf" << "split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse=dither=floyd_steinberg"
+    args << "-vf"
+         << "split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse=dither=floyd_"
+            "steinberg"
          << "-compression_level" << QString::number(pngComp);
   } else if (format == "webp") {
     const bool lossless = effectiveOpts.value("webpLossless", false).toBool();
     const int method = qBound(0, effectiveOpts.value("webpMethod", 4).toInt(), 6);
     args << "-c:v" << "libwebp"
-         << "-lossless" << (lossless ? "1" : "0")
-         << "-compression_level" << QString::number(method)
-         << "-quality" << QString::number(quality);
+         << "-lossless" << (lossless ? "1" : "0") << "-compression_level" << QString::number(method) << "-quality"
+         << QString::number(quality);
   } else if (format == "avif") {
     const int crf = qBound(0, 63 - (quality * 63) / 100, 63);
     const int speed = qBound(0, effectiveOpts.value("avifSpeed", 6).toInt(), 8);
     const int bitDepth = effectiveOpts.value("avifBitDepth", 8).toInt();
     args << "-c:v" << "libaom-av1" << "-still-picture" << "1"
-         << "-crf" << QString::number(crf)
-         << "-cpu-used" << QString::number(speed)
-         << "-pix_fmt" << (bitDepth == 10 ? "yuv420p10le" : "yuv420p");
+         << "-crf" << QString::number(crf) << "-cpu-used" << QString::number(speed) << "-pix_fmt"
+         << (bitDepth == 10 ? "yuv420p10le" : "yuv420p");
   } else if (format == "jpg" || format == "jpeg") {
     const QString sub = effectiveOpts.value("jpgSubsampling", "420").toString();
     const bool progressive = effectiveOpts.value("jpgProgressive", false).toBool();
@@ -1883,23 +1910,21 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
     if (progressive && (sub == "420" || jpegtranBin.isEmpty())) {
       QString tempError;
       std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
-      if (!outTemp) return finish(false, tempError);
+      if (!outTemp)
+        return finish(false, tempError);
       QImageWriter writer(outTemp->fileName(), "JPG");
       writer.setQuality(quality);
       writer.setProgressiveScanWrite(true);
       if (!writer.write(processed)) {
-        return finish(false, writer.errorString().isEmpty()
-                                 ? QStringLiteral("JPG 编码失败")
-                                 : writer.errorString());
+        return finish(false, writer.errorString().isEmpty() ? QStringLiteral("JPG 编码失败") : writer.errorString());
       }
       const QString publishError = publishTemp(outTemp->fileName());
-      return finish(publishError.isEmpty(), publishError.isEmpty() ? QStringLiteral("图片导出成功")
-                                                                  : publishError);
+      return finish(publishError.isEmpty(), publishError.isEmpty() ? QStringLiteral("图片导出成功") : publishError);
     }
     const int qscale = qBound(2, 31 - (quality * 29) / 100, 31);
-    const QString pixFmt = (sub == "444") ? QStringLiteral("yuvj444p")
-                                          : (sub == "422") ? QStringLiteral("yuvj422p")
-                                                           : QStringLiteral("yuvj420p");
+    const QString pixFmt = (sub == "444")   ? QStringLiteral("yuvj444p")
+                           : (sub == "422") ? QStringLiteral("yuvj422p")
+                                            : QStringLiteral("yuvj420p");
     if (progressive && !jpegtranBin.isEmpty()) {
       QTemporaryFile tmpJpg(QDir::tempPath() + "/ffchan_jpg_prog_XXXXXX.jpg");
       if (tmpJpg.open()) {
@@ -1909,13 +1934,13 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
         QString procError;
         if (startProcess(encProc, resolvedFFmpegPath(),
                          QStringList() << "-y" << "-i" << tmpName << "-c:v" << "mjpeg"
-                                       << "-pix_fmt" << pixFmt << "-q:v" << QString::number(qscale)
-                                       << tmpJpgName,
+                                       << "-pix_fmt" << pixFmt << "-q:v" << QString::number(qscale) << tmpJpgName,
                          &procError)) {
           if (encProc.waitForFinished(25000) && encProc.exitCode() == 0) {
             QString tempError;
             std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
-            if (!outTemp) return finish(false, tempError);
+            if (!outTemp)
+              return finish(false, tempError);
             QProcess jtProc;
             if (!startProcess(jtProc, jpegtranBin,
                               QStringList() << "-progressive" << "-copy" << "all"
@@ -1925,8 +1950,7 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
             }
             const bool jtFinished = jtProc.waitForFinished(15000);
             if (!jtFinished || jtProc.exitCode() != 0) {
-              return finish(false, processFailureMessage(jtProc, QStringLiteral("jpegtran"),
-                                                         !jtFinished));
+              return finish(false, processFailureMessage(jtProc, QStringLiteral("jpegtran"), !jtFinished));
             }
             const QString publishError = publishTemp(outTemp->fileName());
             return finish(publishError.isEmpty(),
@@ -1939,8 +1963,10 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
   } else if (format == "jp2") {
     const bool lossless = effectiveOpts.value("jp2Lossless", false).toBool();
     args << "-c:v" << "jpeg2000";
-    if (lossless) args << "-pred" << "1";
-    else args << "-q:v" << QString::number(qBound(1, 31 - (quality * 29) / 100, 31));
+    if (lossless)
+      args << "-pred" << "1";
+    else
+      args << "-q:v" << QString::number(qBound(1, 31 - (quality * 29) / 100, 31));
   } else if (format == "tiff") {
     const QString comp = effectiveOpts.value("tiffCompression", "deflate").toString();
     args << "-c:v" << "tiff" << "-compression_algo" << comp;
@@ -1958,7 +1984,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
 
   QString tempError;
   std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
-  if (!outTemp) return finish(false, tempError);
+  if (!outTemp)
+    return finish(false, tempError);
   args << outTemp->fileName();
 
   QProcess proc;
@@ -1973,21 +2000,21 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts,
     return finish(false, processFailureMessage(proc, QStringLiteral("FFmpeg"), false));
   }
   const QString publishError = publishTemp(outTemp->fileName());
-  return finish(publishError.isEmpty(), publishError.isEmpty() ? QStringLiteral("图片导出成功")
-                                                              : publishError);
+  return finish(publishError.isEmpty(), publishError.isEmpty() ? QStringLiteral("图片导出成功") : publishError);
 }
 
-QImage ImagePreviewProvider::requestImage(const QString &id,
-                                          QSize *size,
-                                          const QSize &requestedSize) {
-  if (!m_service) return {};
+QImage ImagePreviewProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {
+  if (!m_service)
+    return {};
   const bool wantOriginal = id.startsWith(QStringLiteral("original"));
   QImage img = m_service->currentPreview(wantOriginal);
-  if (img.isNull()) return {};
+  if (img.isNull())
+    return {};
   if (requestedSize.isValid() && !requestedSize.isEmpty()) {
     img = img.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
   }
-  if (size) *size = img.size();
+  if (size)
+    *size = img.size();
   return img;
 }
 

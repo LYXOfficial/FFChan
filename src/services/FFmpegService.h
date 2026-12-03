@@ -89,8 +89,7 @@ public:
   Q_INVOKABLE bool isAudioOnlyContainer(const QString &container) const;
   Q_INVOKABLE bool softSubtitleSupported(const QString &container) const;
   Q_INVOKABLE bool isUncommonContainer(const QString &container) const;
-  Q_INVOKABLE bool writeSubtitleSidecar(const QString &outputPath,
-                                        const QString &subtitlePath,
+  Q_INVOKABLE bool writeSubtitleSidecar(const QString &outputPath, const QString &subtitlePath,
                                         const QString &language = QString()) const;
   Q_INVOKABLE QVariantList compatibleVideoCodecs(const QString &container) const;
   Q_INVOKABLE QVariantList compatibleAudioCodecs(const QString &container) const;
@@ -98,41 +97,23 @@ public:
   Q_INVOKABLE QVariantMap videoCodecCapabilities(const QString &videoCodec) const;
   Q_INVOKABLE QVariantMap audioCodecCapabilities(const QString &audioCodec) const;
   Q_INVOKABLE int cpuCoreCount() const;
-  Q_INVOKABLE bool canStreamCopy(const QString &container,
-                                 const QString &sourceCodec,
-                                 bool isVideo) const;
+  Q_INVOKABLE bool canStreamCopy(const QString &container, const QString &sourceCodec, bool isVideo) const;
   Q_INVOKABLE QVariantList scalingAlgorithms() const;
 
   // Command builders
   Q_INVOKABLE QStringList buildTranscodeArgs(const QVariantMap &opts) const;
-  Q_INVOKABLE QStringList buildExtractFrameArgs(const QString &inputPath,
-                                                const QString &outputPath,
-                                                double timestampSec,
-                                                int width,
-                                                int height,
-                                                const QString &scaleAlgo,
+  Q_INVOKABLE QStringList buildExtractFrameArgs(const QString &inputPath, const QString &outputPath,
+                                                double timestampSec, int width, int height, const QString &scaleAlgo,
                                                 int quality) const;
-  Q_INVOKABLE QStringList buildBatchFramesArgs(const QString &inputPath,
-                                               const QString &outputDir,
-                                               const QString &prefix,
-                                               const QString &format,
-                                               double fps,
-                                               double startSec,
-                                               double endSec,
-                                               int width,
-                                               int height,
+  Q_INVOKABLE QStringList buildBatchFramesArgs(const QString &inputPath, const QString &outputDir,
+                                               const QString &prefix, const QString &format, double fps,
+                                               double startSec, double endSec, int width, int height,
                                                const QString &scaleAlgo) const;
-  Q_INVOKABLE QStringList buildGifArgs(const QString &inputPath,
-                                       const QString &outputPath,
-                                       double startSec,
-                                       double endSec,
-                                       int fps,
-                                       int width,
-                                       const QString &scaleAlgo) const;
+  Q_INVOKABLE QStringList buildGifArgs(const QString &inputPath, const QString &outputPath, double startSec,
+                                       double endSec, int fps, int width, const QString &scaleAlgo) const;
 
   Q_INVOKABLE QString formatCommand(const QStringList &arguments) const;
-  Q_INVOKABLE QString suggestOutputPath(const QString &inputPath,
-                                        const QString &extension,
+  Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &extension,
                                         const QString &suffix = QStringLiteral("_out")) const;
   Q_INVOKABLE QString formatTime(double seconds) const;
 

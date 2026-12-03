@@ -23,14 +23,13 @@ namespace {
 
 QVariantMap baseOptions() {
   QVariantMap options;
-  options.insert(QStringLiteral("code"),
-                 QStringLiteral("#include <QImage>\n"
-                                "\n"
-                                "// Render a code screenshot without extra deps.\n"
-                                "int main(int argc, char **argv) {\n"
-                                "    const QString title = \"hello\";\n"
-                                "    return argc > 0 ? title.size() : 0;\n"
-                                "}\n"));
+  options.insert(QStringLiteral("code"), QStringLiteral("#include <QImage>\n"
+                                                        "\n"
+                                                        "// Render a code screenshot without extra deps.\n"
+                                                        "int main(int argc, char **argv) {\n"
+                                                        "    const QString title = \"hello\";\n"
+                                                        "    return argc > 0 ? title.size() : 0;\n"
+                                                        "}\n"));
   options.insert(QStringLiteral("language"), QStringLiteral("cpp"));
   options.insert(QStringLiteral("theme"), QStringLiteral("one-dark"));
   options.insert(QStringLiteral("frame"), QStringLiteral("window"));
@@ -45,8 +44,7 @@ QVariantMap baseOptions() {
 }
 
 QString colorForToken(const QString &html, const QString &token) {
-  static const QRegularExpression spanRe(
-      QStringLiteral("<span style=\"color:(#[0-9a-fA-F]+)\">(.*?)</span>"));
+  static const QRegularExpression spanRe(QStringLiteral("<span style=\"color:(#[0-9a-fA-F]+)\">(.*?)</span>"));
   auto it = spanRe.globalMatch(html);
   while (it.hasNext()) {
     const QRegularExpressionMatch match = it.next();
@@ -55,7 +53,8 @@ QString colorForToken(const QString &html, const QString &token) {
     text.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
     text.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
     text.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
-    if (text == token || (token.size() > 1 && text.contains(token))) return match.captured(1);
+    if (text == token || (token.size() > 1 && text.contains(token)))
+      return match.captured(1);
   }
   return QString();
 }
@@ -63,7 +62,8 @@ QString colorForToken(const QString &html, const QString &token) {
 QString themeColor(CodeShotService &service, const QString &themeId, const QString &role) {
   for (const QVariant &entry : service.themes()) {
     const QVariantMap map = entry.toMap();
-    if (map.value(QStringLiteral("id")).toString() != themeId) continue;
+    if (map.value(QStringLiteral("id")).toString() != themeId)
+      continue;
     return map.value(role).value<QColor>().name();
   }
   return QString();
@@ -73,8 +73,7 @@ void verifyTokenColored(CodeShotService &service, const QString &html, const QSt
                         const QString &foreground) {
   Q_UNUSED(service);
   const QString color = colorForToken(html, token);
-  QVERIFY2(!color.isEmpty(),
-           qPrintable(QStringLiteral("token 未被 <span> 包裹: %1\n%2").arg(token, html)));
+  QVERIFY2(!color.isEmpty(), qPrintable(QStringLiteral("token 未被 <span> 包裹: %1\n%2").arg(token, html)));
   QVERIFY2(color.compare(foreground, Qt::CaseInsensitive) != 0,
            qPrintable(QStringLiteral("token 与正文同色: %1").arg(token)));
 }
@@ -111,8 +110,7 @@ void TestCodeShot::metadataIsComplete() {
   CodeShotService service;
 
   const QVariantList languages = service.languages();
-  QVERIFY2(languages.size() >= 20,
-           qPrintable(QStringLiteral("only %1 languages").arg(languages.size())));
+  QVERIFY2(languages.size() >= 20, qPrintable(QStringLiteral("only %1 languages").arg(languages.size())));
   QStringList ids;
   for (const QVariant &entry : languages) {
     const QVariantMap map = entry.toMap();
@@ -131,8 +129,7 @@ void TestCodeShot::metadataIsComplete() {
   QVERIFY(ids.contains(QStringLiteral("markdown")));
 
   const QVariantList themes = service.themes();
-  QVERIFY2(themes.size() >= 8,
-           qPrintable(QStringLiteral("only %1 themes").arg(themes.size())));
+  QVERIFY2(themes.size() >= 8, qPrintable(QStringLiteral("only %1 themes").arg(themes.size())));
   for (const QVariant &entry : themes) {
     const QVariantMap map = entry.toMap();
     QVERIFY(!map.value(QStringLiteral("id")).toString().isEmpty());
@@ -169,15 +166,13 @@ void TestCodeShot::lineNumbersWidenCodeArea() {
   const QImage withoutNumbers = service.renderImage(options);
   QVERIFY(!withNumbers.isNull());
   QVERIFY(!withoutNumbers.isNull());
-  QVERIFY2(withNumbers.width() > withoutNumbers.width(),
-           "enabling line numbers must reserve a gutter");
+  QVERIFY2(withNumbers.width() > withoutNumbers.width(), "enabling line numbers must reserve a gutter");
   QCOMPARE(withNumbers.height(), withoutNumbers.height());
 }
 
 void TestCodeShot::honoursExplicitCanvasSize() {
   CodeShotService service;
-  for (const QString &frame : {QStringLiteral("plain"), QStringLiteral("rounded"),
-                               QStringLiteral("window")}) {
+  for (const QString &frame : {QStringLiteral("plain"), QStringLiteral("rounded"), QStringLiteral("window")}) {
     QVariantMap options = baseOptions();
     options.insert(QStringLiteral("frame"), frame);
     options.insert(QStringLiteral("width"), 640);
@@ -250,11 +245,10 @@ void TestCodeShot::capsExtremeParameters() {
 void TestCodeShot::allLanguagesRender() {
   CodeShotService service;
   QVariantMap options = baseOptions();
-  options.insert(QStringLiteral("code"),
-                 QStringLiteral("function demo(value) {\n"
-                                "  // a comment with \"quotes\"\n"
-                                "  return value + 42;\n"
-                                "}\n"));
+  options.insert(QStringLiteral("code"), QStringLiteral("function demo(value) {\n"
+                                                        "  // a comment with \"quotes\"\n"
+                                                        "  return value + 42;\n"
+                                                        "}\n"));
   options.insert(QStringLiteral("width"), 480);
   options.insert(QStringLiteral("height"), 240);
 
@@ -272,10 +266,9 @@ void TestCodeShot::handlesUnicodeTabsAndBlankInput() {
   CodeShotService service;
 
   QVariantMap unicode = baseOptions();
-  unicode.insert(QStringLiteral("code"),
-                 QStringLiteral("// 中文注释 🚀\n"
-                                "QString\tgreeting = \"你好，世界\";\n"
-                                "int\tanswer = 42;"));
+  unicode.insert(QStringLiteral("code"), QStringLiteral("// 中文注释 🚀\n"
+                                                        "QString\tgreeting = \"你好，世界\";\n"
+                                                        "int\tanswer = 42;"));
   const QImage image = service.renderImage(unicode);
   QVERIFY(!image.isNull());
   QVERIFY(image.width() > 0);
@@ -288,8 +281,7 @@ void TestCodeShot::handlesUnicodeTabsAndBlankInput() {
   QVERIFY(emptyImage.height() > 0);
 
   QVariantMap windowsNewlines = baseOptions();
-  windowsNewlines.insert(QStringLiteral("code"),
-                         QStringLiteral("int a = 1;\r\nint b = 2;\r\n"));
+  windowsNewlines.insert(QStringLiteral("code"), QStringLiteral("int a = 1;\r\nint b = 2;\r\n"));
   QVERIFY(!service.renderImage(windowsNewlines).isNull());
 }
 
@@ -302,8 +294,7 @@ void TestCodeShot::exportsPngFile() {
   QVariantMap options = baseOptions();
   options.insert(QStringLiteral("width"), 720);
   options.insert(QStringLiteral("height"), 405);
-  QVERIFY2(service.exportImage(options, path),
-           qPrintable(service.lastMessage()));
+  QVERIFY2(service.exportImage(options, path), qPrintable(service.lastMessage()));
   QVERIFY(QFileInfo::exists(path));
   QVERIFY(QFileInfo(path).size() > 0);
 
@@ -311,8 +302,7 @@ void TestCodeShot::exportsPngFile() {
   QVERIFY(!loaded.isNull());
   QCOMPARE(loaded.size(), QSize(720, 405));
 
-  const QString missing =
-      dir.filePath(QStringLiteral("missing/subdir/code-shot.png"));
+  const QString missing = dir.filePath(QStringLiteral("missing/subdir/code-shot.png"));
   QVERIFY(!service.exportImage(options, missing));
   QVERIFY(!service.lastMessage().isEmpty());
   service.clearStatus();
@@ -348,32 +338,24 @@ void TestCodeShot::previewTracksLogicalSize() {
   QVERIFY(service.previewImage().width() <= 1600);
 }
 
-
 void TestCodeShot::highlightHtmlEscapesTokens() {
   CodeShotService service;
-  const QString html = service.highlightHtml(
-      QStringLiteral("#include <QImage>\nint main() { return 0; }"),
-      QStringLiteral("cpp"), QStringLiteral("one-dark"), true, 4);
+  const QString html = service.highlightHtml(QStringLiteral("#include <QImage>\nint main() { return 0; }"),
+                                             QStringLiteral("cpp"), QStringLiteral("one-dark"), true, 4);
 
-  QVERIFY2(html.contains(QStringLiteral("<span style=\"color:#")),
-           "highlighted HTML has no colored token spans");
-  QVERIFY2(html.contains(QStringLiteral("&lt;QImage&gt;")),
-           "angle brackets were not HTML-escaped");
-  QVERIFY2(html.contains(QStringLiteral("&nbsp;")),
-           "leading spaces were not preserved with non-breaking spaces");
-  QVERIFY2(html.contains(QStringLiteral("<br/>")),
-           "multiple lines were not joined with line breaks");
+  QVERIFY2(html.contains(QStringLiteral("<span style=\"color:#")), "highlighted HTML has no colored token spans");
+  QVERIFY2(html.contains(QStringLiteral("&lt;QImage&gt;")), "angle brackets were not HTML-escaped");
+  QVERIFY2(html.contains(QStringLiteral("&nbsp;")), "leading spaces were not preserved with non-breaking spaces");
+  QVERIFY2(html.contains(QStringLiteral("<br/>")), "multiple lines were not joined with line breaks");
 
-  const QString unhighlighted = service.highlightHtml(
-      QStringLiteral("int value = 42;"), QStringLiteral("cpp"),
-      QStringLiteral("one-dark"), false, 4);
+  const QString unhighlighted = service.highlightHtml(QStringLiteral("int value = 42;"), QStringLiteral("cpp"),
+                                                      QStringLiteral("one-dark"), false, 4);
   QVERIFY(unhighlighted.contains(QStringLiteral("&nbsp;")));
   QVERIFY(unhighlighted.contains(QStringLiteral("color:#")));
 
   // Very large documents deliberately skip the rich-text overlay.
   const QString huge(300001, QLatin1Char('x'));
-  QVERIFY(service.highlightHtml(huge, QStringLiteral("plain"),
-                                QStringLiteral("one-dark"), true, 4).isEmpty());
+  QVERIFY(service.highlightHtml(huge, QStringLiteral("plain"), QStringLiteral("one-dark"), true, 4).isEmpty());
 }
 
 void TestCodeShot::highlightToggleChangesRender() {
@@ -386,8 +368,7 @@ void TestCodeShot::highlightToggleChangesRender() {
   QVERIFY(!highlighted.isNull());
   QVERIFY(!plain.isNull());
   QCOMPARE(highlighted.size(), plain.size());
-  QVERIFY2(highlighted != plain,
-           "disabling syntax highlighting did not change the rendered image");
+  QVERIFY2(highlighted != plain, "disabling syntax highlighting did not change the rendered image");
 }
 
 void TestCodeShot::readsLocalCodeFile() {
@@ -404,18 +385,13 @@ void TestCodeShot::readsLocalCodeFile() {
   const QVariantMap result = service.readCodeFile(path);
   QVERIFY2(result.value(QStringLiteral("ok")).toBool(),
            qPrintable(result.value(QStringLiteral("errorKey")).toString()));
-  QCOMPARE(result.value(QStringLiteral("language")).toString(),
-           QStringLiteral("python"));
-  QCOMPARE(result.value(QStringLiteral("fileName")).toString(),
-           QStringLiteral("example.py"));
-  QVERIFY(result.value(QStringLiteral("text")).toString().contains(
-      QStringLiteral("print")));
+  QCOMPARE(result.value(QStringLiteral("language")).toString(), QStringLiteral("python"));
+  QCOMPARE(result.value(QStringLiteral("fileName")).toString(), QStringLiteral("example.py"));
+  QVERIFY(result.value(QStringLiteral("text")).toString().contains(QStringLiteral("print")));
 
-  const QVariantMap missing =
-      service.readCodeFile(dir.filePath(QStringLiteral("missing.cpp")));
+  const QVariantMap missing = service.readCodeFile(dir.filePath(QStringLiteral("missing.cpp")));
   QCOMPARE(missing.value(QStringLiteral("ok")).toBool(), false);
-  QCOMPARE(missing.value(QStringLiteral("errorKey")).toString(),
-           QStringLiteral("codeShot.openError.notFound"));
+  QCOMPARE(missing.value(QStringLiteral("errorKey")).toString(), QStringLiteral("codeShot.openError.notFound"));
 
   const QString binaryPath = dir.filePath(QStringLiteral("blob.bin"));
   QFile binary(binaryPath);
@@ -424,8 +400,7 @@ void TestCodeShot::readsLocalCodeFile() {
   binary.close();
   const QVariantMap binaryResult = service.readCodeFile(binaryPath);
   QCOMPARE(binaryResult.value(QStringLiteral("ok")).toBool(), false);
-  QCOMPARE(binaryResult.value(QStringLiteral("errorKey")).toString(),
-           QStringLiteral("codeShot.openError.binary"));
+  QCOMPARE(binaryResult.value(QStringLiteral("errorKey")).toString(), QStringLiteral("codeShot.openError.binary"));
 }
 
 void TestCodeShot::mapsLanguageSuffixes() {
@@ -440,56 +415,45 @@ void TestCodeShot::mapsLanguageSuffixes() {
 void TestCodeShot::mapsExtendedSuffixes() {
   CodeShotService service;
   QCOMPARE(service.languageForPath(QStringLiteral("data.toml")), QStringLiteral("toml"));
-  QCOMPARE(service.languageForPath(QStringLiteral("/tmp/CMakeLists.txt")),
-           QStringLiteral("cmake"));
+  QCOMPARE(service.languageForPath(QStringLiteral("/tmp/CMakeLists.txt")), QStringLiteral("cmake"));
   QCOMPARE(service.languageForPath(QStringLiteral("build.cmake")), QStringLiteral("cmake"));
-  QCOMPARE(service.languageForPath(QStringLiteral("Dockerfile")),
-           QStringLiteral("dockerfile"));
-  QCOMPARE(service.languageForPath(QStringLiteral("Dockerfile.prod")),
-           QStringLiteral("dockerfile"));
-  QCOMPARE(service.languageForPath(QStringLiteral("Makefile")),
-           QStringLiteral("makefile"));
+  QCOMPARE(service.languageForPath(QStringLiteral("Dockerfile")), QStringLiteral("dockerfile"));
+  QCOMPARE(service.languageForPath(QStringLiteral("Dockerfile.prod")), QStringLiteral("dockerfile"));
+  QCOMPARE(service.languageForPath(QStringLiteral("Makefile")), QStringLiteral("makefile"));
   QCOMPARE(service.languageForPath(QStringLiteral("rules.mk")), QStringLiteral("makefile"));
   QCOMPARE(service.languageForPath(QStringLiteral("app.ini")), QStringLiteral("ini"));
   QCOMPARE(service.languageForPath(QStringLiteral(".env")), QStringLiteral("ini"));
-  QCOMPARE(service.languageForPath(QStringLiteral("deploy.ps1")),
-           QStringLiteral("powershell"));
+  QCOMPARE(service.languageForPath(QStringLiteral("deploy.ps1")), QStringLiteral("powershell"));
   QCOMPARE(service.languageForPath(QStringLiteral("App.vue")), QStringLiteral("html"));
   QCOMPARE(service.languageForPath(QStringLiteral("view.mm")), QStringLiteral("cpp"));
   QCOMPARE(service.languageForPath(QStringLiteral("Helper.scala")), QStringLiteral("java"));
-  QCOMPARE(service.languageForPath(QStringLiteral("README.unknown")),
-           QStringLiteral("plain"));
+  QCOMPARE(service.languageForPath(QStringLiteral("README.unknown")), QStringLiteral("plain"));
 
   QStringList ids;
   for (const QVariant &entry : service.languages()) {
     ids << entry.toMap().value(QStringLiteral("id")).toString();
   }
-  for (const QString &required :
-       {QStringLiteral("toml"), QStringLiteral("cmake"), QStringLiteral("dockerfile"),
-        QStringLiteral("ini"), QStringLiteral("makefile"), QStringLiteral("powershell")}) {
+  for (const QString &required : {QStringLiteral("toml"), QStringLiteral("cmake"), QStringLiteral("dockerfile"),
+                                  QStringLiteral("ini"), QStringLiteral("makefile"), QStringLiteral("powershell")}) {
     QVERIFY2(ids.contains(required), qPrintable(required));
   }
 }
 
 void TestCodeShot::highlightsCssTokens() {
   CodeShotService service;
-  const QString code = QStringLiteral(
-      "body, .btn.primary #id:hover::after {\n"
-      "  color: #4f8cff !important;\n"
-      "  --brand: #1b1e28;\n"
-      "  background: linear-gradient(#fff, #000);\n"
-      "}\n");
-  const QString html =
-      service.highlightHtml(code, QStringLiteral("css"), QStringLiteral("one-dark"), true, 2);
+  const QString code = QStringLiteral("body, .btn.primary #id:hover::after {\n"
+                                      "  color: #4f8cff !important;\n"
+                                      "  --brand: #1b1e28;\n"
+                                      "  background: linear-gradient(#fff, #000);\n"
+                                      "}\n");
+  const QString html = service.highlightHtml(code, QStringLiteral("css"), QStringLiteral("one-dark"), true, 2);
   QVERIFY(!html.isEmpty());
-  const QString foreground =
-      themeColor(service, QStringLiteral("one-dark"), QStringLiteral("foreground"));
+  const QString foreground = themeColor(service, QStringLiteral("one-dark"), QStringLiteral("foreground"));
   QVERIFY(!foreground.isEmpty());
 
   for (const QString &token :
-       {QStringLiteral("body"), QStringLiteral(".btn"), QStringLiteral("#id"),
-        QStringLiteral(":hover"), QStringLiteral("::after"), QStringLiteral("#4f8cff"),
-        QStringLiteral("!important"), QStringLiteral("--brand"),
+       {QStringLiteral("body"), QStringLiteral(".btn"), QStringLiteral("#id"), QStringLiteral(":hover"),
+        QStringLiteral("::after"), QStringLiteral("#4f8cff"), QStringLiteral("!important"), QStringLiteral("--brand"),
         QStringLiteral("linear-gradient")}) {
     verifyTokenColored(service, html, token, foreground);
   }
@@ -497,40 +461,35 @@ void TestCodeShot::highlightsCssTokens() {
 
 void TestCodeShot::highlightsScssTomlDockerfile() {
   CodeShotService service;
-  const QString foreground =
-      themeColor(service, QStringLiteral("one-dark"), QStringLiteral("foreground"));
+  const QString foreground = themeColor(service, QStringLiteral("one-dark"), QStringLiteral("foreground"));
 
-  const QString scss = service.highlightHtml(
-      QStringLiteral("$brand: #4f8cff;\n.btn {\n  color: $brand;\n}\n"),
-      QStringLiteral("css"), QStringLiteral("one-dark"), true, 2);
+  const QString scss = service.highlightHtml(QStringLiteral("$brand: #4f8cff;\n.btn {\n  color: $brand;\n}\n"),
+                                             QStringLiteral("css"), QStringLiteral("one-dark"), true, 2);
   verifyTokenColored(service, scss, QStringLiteral("$brand"), foreground);
   verifyTokenColored(service, scss, QStringLiteral(".btn"), foreground);
 
-  const QString toml = service.highlightHtml(
-      QStringLiteral("title = \"demo\"\n[server]\nport = 8080\nenabled = true\n"),
-      QStringLiteral("toml"), QStringLiteral("one-dark"), true, 2);
+  const QString toml =
+      service.highlightHtml(QStringLiteral("title = \"demo\"\n[server]\nport = 8080\nenabled = true\n"),
+                            QStringLiteral("toml"), QStringLiteral("one-dark"), true, 2);
   verifyTokenColored(service, toml, QStringLiteral("title"), foreground);
   verifyTokenColored(service, toml, QStringLiteral("[server]"), foreground);
   verifyTokenColored(service, toml, QStringLiteral("port"), foreground);
   verifyTokenColored(service, toml, QStringLiteral("true"), foreground);
 
-  const QString dockerfile = service.highlightHtml(
-      QStringLiteral("FROM ubuntu:22.04\nRUN echo \"hi\"\n"),
-      QStringLiteral("dockerfile"), QStringLiteral("one-dark"), true, 4);
+  const QString dockerfile = service.highlightHtml(QStringLiteral("FROM ubuntu:22.04\nRUN echo \"hi\"\n"),
+                                                   QStringLiteral("dockerfile"), QStringLiteral("one-dark"), true, 4);
   verifyTokenColored(service, dockerfile, QStringLiteral("FROM"), foreground);
   verifyTokenColored(service, dockerfile, QStringLiteral("RUN"), foreground);
 
-  const QString cmake = service.highlightHtml(
-      QStringLiteral("cmake_minimum_required(VERSION 3.20)\n"
-                     "set(SOURCES main.cpp)\n"
-                     "# a comment\n"),
-      QStringLiteral("cmake"), QStringLiteral("one-dark"), true, 4);
+  const QString cmake = service.highlightHtml(QStringLiteral("cmake_minimum_required(VERSION 3.20)\n"
+                                                             "set(SOURCES main.cpp)\n"
+                                                             "# a comment\n"),
+                                              QStringLiteral("cmake"), QStringLiteral("one-dark"), true, 4);
   verifyTokenColored(service, cmake, QStringLiteral("cmake_minimum_required"), foreground);
   verifyTokenColored(service, cmake, QStringLiteral("set"), foreground);
 
-  const QString ini = service.highlightHtml(
-      QStringLiteral("; comment\n[server]\nhost = localhost\n"),
-      QStringLiteral("ini"), QStringLiteral("one-dark"), true, 4);
+  const QString ini = service.highlightHtml(QStringLiteral("; comment\n[server]\nhost = localhost\n"),
+                                            QStringLiteral("ini"), QStringLiteral("one-dark"), true, 4);
   verifyTokenColored(service, ini, QStringLiteral("[server]"), foreground);
   verifyTokenColored(service, ini, QStringLiteral("host"), foreground);
 }
@@ -538,16 +497,14 @@ void TestCodeShot::highlightsScssTomlDockerfile() {
 void TestCodeShot::improvesMarkdownHighlighting() {
   CodeShotService service;
   const QString code = QStringLiteral("# Heading\n"
-                                     "\n"
-                                     "Some **bold** and _italic_ text with `inline` and "
-                                     "[link](https://example.com).\n"
-                                     "\n"
-                                     "---\n");
-  const QString html = service.highlightHtml(code, QStringLiteral("markdown"),
-                                             QStringLiteral("one-dark"), true, 2);
+                                      "\n"
+                                      "Some **bold** and _italic_ text with `inline` and "
+                                      "[link](https://example.com).\n"
+                                      "\n"
+                                      "---\n");
+  const QString html = service.highlightHtml(code, QStringLiteral("markdown"), QStringLiteral("one-dark"), true, 2);
   QVERIFY(!html.isEmpty());
-  const QString foreground =
-      themeColor(service, QStringLiteral("one-dark"), QStringLiteral("foreground"));
+  const QString foreground = themeColor(service, QStringLiteral("one-dark"), QStringLiteral("foreground"));
 
   verifyTokenColored(service, html, QStringLiteral("# Heading"), foreground);
   verifyTokenColored(service, html, QStringLiteral("**bold**"), foreground);
@@ -571,8 +528,7 @@ void TestCodeShot::longFileAutoCanvasKeepsReadableScale() {
   service.updatePreview(options);
   QVERIFY(service.previewWidth() > 0);
   QVERIFY2(service.previewHeight() > 5120,
-           qPrintable(QStringLiteral("长文件自动画布仍被压到 %1 px 高")
-                          .arg(service.previewHeight())));
+           qPrintable(QStringLiteral("长文件自动画布仍被压到 %1 px 高").arg(service.previewHeight())));
   QVERIFY2(!service.previewWarning().isEmpty(), "长文件自动画布没有给出警告");
 
   const QImage full = service.renderImage(options);

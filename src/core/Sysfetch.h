@@ -23,13 +23,13 @@ public:
   Q_INVOKABLE QString openFile(const QString &filter) const;
   Q_INVOKABLE QString openFile(const QString &filter, const QString &title) const;
   Q_INVOKABLE QString openFile(const QString &filter, const QString &title, const QString &defaultPath) const;
-  Q_INVOKABLE QStringList openFiles(const QString &filter,
-                                    const QString &title = QString(),
+  Q_INVOKABLE QStringList openFiles(const QString &filter, const QString &title = QString(),
                                     const QString &defaultPath = QString()) const;
   Q_INVOKABLE QString openFolder(const QString &filter) const;
   Q_INVOKABLE QString openFolder(const QString &filter, const QString &title) const;
   Q_INVOKABLE QString openFolder(const QString &filter, const QString &title, const QString &defaultPath) const;
-  Q_INVOKABLE QString saveFile(const QString &filter, const QString &title, const QString &defaultPath = QString()) const;
+  Q_INVOKABLE QString saveFile(const QString &filter, const QString &title,
+                               const QString &defaultPath = QString()) const;
   Q_INVOKABLE QString picturesDir() const;
 
   // Cross-platform (Linux / Windows / macOS) path & shell integration helpers
@@ -41,11 +41,9 @@ public:
   Q_INVOKABLE QString fileExtension(const QString &path) const;
   Q_INVOKABLE QString joinPath(const QString &dir, const QString &file) const;
   Q_INVOKABLE bool isValidRegex(const QString &pattern) const;
-  Q_INVOKABLE QString formatOutputStem(const QString &baseName,
-                                       const QString &pattern = QString(),
+  Q_INVOKABLE QString formatOutputStem(const QString &baseName, const QString &pattern = QString(),
                                        const QString &replacement = QString()) const;
-  Q_INVOKABLE QString suggestOutputPath(const QString &inputPath,
-                                        const QString &extension,
+  Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &extension,
                                         const QString &outputDir = QString()) const;
   Q_INVOKABLE bool pathExists(const QString &path) const;
   Q_INVOKABLE QString resolveOutputPath(const QString &path) const;

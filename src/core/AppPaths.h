@@ -27,8 +27,8 @@ QString appImageDirectory();
 
 // Pure resolver used by dataDirectory() and by unit tests. Empty appImageDir is
 // allowed. userConfigDir is the final fallback when no candidate is writable.
-QString resolveDataDirectory(const QString &appImageDir, const QString &appDir,
-                             const QString &cwd, const QString &userConfigDir);
+QString resolveDataDirectory(const QString &appImageDir, const QString &appDir, const QString &cwd,
+                             const QString &userConfigDir);
 
 // Renames legacy config.yaml / history.json in |dir| to the ffchan_* names.
 // Returns the absolute config path (whether or not a legacy file existed).

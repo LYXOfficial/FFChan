@@ -34,8 +34,7 @@ struct DistroInfo {
 QString stripQuotes(QString value) {
   value = value.trimmed();
   if (value.size() >= 2 &&
-      ((value.startsWith('"') && value.endsWith('"')) ||
-       (value.startsWith('\'') && value.endsWith('\'')))) {
+      ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith('\'') && value.endsWith('\'')))) {
     return value.mid(1, value.size() - 2);
   }
   return value;
@@ -48,13 +47,14 @@ DistroInfo detectDistroAndPackageManager() {
     QTextStream in(&osRelease);
     while (!in.atEnd()) {
       const QString line = in.readLine().trimmed();
-      if (line.isEmpty() || line.startsWith('#')) continue;
+      if (line.isEmpty() || line.startsWith('#'))
+        continue;
       const qsizetype eq = line.indexOf('=');
-      if (eq <= 0) continue;
+      if (eq <= 0)
+        continue;
       const QString key = line.left(eq).trimmed();
       const QString val = stripQuotes(line.mid(eq + 1));
-      if (key == QLatin1String("PRETTY_NAME") ||
-          (key == QLatin1String("NAME") && info.prettyName.isEmpty())) {
+      if (key == QLatin1String("PRETTY_NAME") || (key == QLatin1String("NAME") && info.prettyName.isEmpty())) {
         info.prettyName = val;
       } else if (key == QLatin1String("ID")) {
         info.id = val.toLower();
@@ -67,15 +67,12 @@ DistroInfo detectDistroAndPackageManager() {
     info.prettyName = QStringLiteral("Linux");
   }
 
-  auto hasBin = [](const char *name) {
-    return !QStandardPaths::findExecutable(QString::fromLatin1(name)).isEmpty();
-  };
+  auto hasBin = [](const char *name) { return !QStandardPaths::findExecutable(QString::fromLatin1(name)).isEmpty(); };
 
   if (hasBin("pacman")) {
     info.packageManager = QStringLiteral("pacman");
     info.installCommand = QStringLiteral("sudo pacman -S --needed ffmpeg");
-    info.hwDriverCommand =
-        QStringLiteral("sudo pacman -S --needed libva-mesa-driver intel-media-driver libva-utils");
+    info.hwDriverCommand = QStringLiteral("sudo pacman -S --needed libva-mesa-driver intel-media-driver libva-utils");
   } else if (hasBin("apt-get") || hasBin("apt")) {
     info.packageManager = QStringLiteral("apt");
     info.installCommand = QStringLiteral("sudo apt update && sudo apt install -y ffmpeg");
@@ -113,9 +110,8 @@ DistroInfo detectDistroAndPackageManager() {
 
 QString detectTerminalEmulator() {
   static const char *const kTerminals[] = {
-      "konsole",       "gnome-terminal", "kitty",      "alacritty",
-      "xfce4-terminal", "wezterm",       "foot",       "lxterminal",
-      "mate-terminal", "xterm",
+      "konsole", "gnome-terminal", "kitty",      "alacritty",     "xfce4-terminal",
+      "wezterm", "foot",           "lxterminal", "mate-terminal", "xterm",
   };
   for (const char *term : kTerminals) {
     if (!QStandardPaths::findExecutable(QString::fromLatin1(term)).isEmpty()) {
@@ -128,30 +124,29 @@ QString detectTerminalEmulator() {
 QStringList scanLinuxFFmpegCandidates() {
   QStringList candidates;
   auto addIfExec = [&candidates](const QString &raw) {
-    if (raw.isEmpty()) return;
+    if (raw.isEmpty())
+      return;
     const QFileInfo fi(raw);
-    if (!fi.exists() || !fi.isFile() || !fi.isExecutable()) return;
+    if (!fi.exists() || !fi.isFile() || !fi.isExecutable())
+      return;
     const QString abs = fi.absoluteFilePath();
-    if (!candidates.contains(abs)) candidates.append(abs);
+    if (!candidates.contains(abs))
+      candidates.append(abs);
   };
 
   addIfExec(QStandardPaths::findExecutable(QStringLiteral("ffmpeg")));
 
   const QString home = QDir::homePath();
   const QStringList common = {
-      QStringLiteral("/usr/bin/ffmpeg"),
-      QStringLiteral("/usr/local/bin/ffmpeg"),
-      home + QStringLiteral("/.local/bin/ffmpeg"),
-      QStringLiteral("/opt/ffmpeg/bin/ffmpeg"),
-      QStringLiteral("/snap/bin/ffmpeg"),
-      QStringLiteral("/home/linuxbrew/.linuxbrew/bin/ffmpeg"),
+      QStringLiteral("/usr/bin/ffmpeg"),           QStringLiteral("/usr/local/bin/ffmpeg"),
+      home + QStringLiteral("/.local/bin/ffmpeg"), QStringLiteral("/opt/ffmpeg/bin/ffmpeg"),
+      QStringLiteral("/snap/bin/ffmpeg"),          QStringLiteral("/home/linuxbrew/.linuxbrew/bin/ffmpeg"),
   };
   for (const QString &p : common) {
     addIfExec(p);
   }
 
-  const QStringList pathDirs =
-      QString::fromUtf8(qgetenv("PATH")).split(':', Qt::SkipEmptyParts);
+  const QStringList pathDirs = QString::fromUtf8(qgetenv("PATH")).split(':', Qt::SkipEmptyParts);
   for (const QString &dir : pathDirs) {
     addIfExec(QDir(dir).filePath(QStringLiteral("ffmpeg")));
   }
@@ -160,13 +155,16 @@ QStringList scanLinuxFFmpegCandidates() {
 }
 
 QString probeBinaryVersion(const QString &binaryPath, const QString &expectedToken) {
-  if (binaryPath.isEmpty()) return {};
+  if (binaryPath.isEmpty())
+    return {};
   const QFileInfo fi(binaryPath);
-  if (!fi.exists() || !fi.isFile() || !fi.isExecutable()) return {};
+  if (!fi.exists() || !fi.isFile() || !fi.isExecutable())
+    return {};
 
   QProcess proc;
   proc.start(binaryPath, {QStringLiteral("-version")});
-  if (!proc.waitForStarted(600)) return {};
+  if (!proc.waitForStarted(600))
+    return {};
   if (!proc.waitForFinished(2000)) {
     proc.kill();
     proc.waitForFinished(300);
@@ -174,7 +172,8 @@ QString probeBinaryVersion(const QString &binaryPath, const QString &expectedTok
   }
   const QString out = QString::fromUtf8(proc.readAllStandardOutput() + proc.readAllStandardError());
   QString firstLine = out.section('\n', 0, 0).trimmed();
-  if (!firstLine.contains(expectedToken, Qt::CaseInsensitive)) return {};
+  if (!firstLine.contains(expectedToken, Qt::CaseInsensitive))
+    return {};
   return firstLine;
 }
 
@@ -200,14 +199,16 @@ QVariantList detectDrmRenderNodes(bool *hasInaccessibleOut) {
     for (const QString &entry : entries) {
       const QString fullPath = driDir.filePath(entry);
       const bool accessible = (::access(fullPath.toLocal8Bit().constData(), R_OK | W_OK) == 0);
-      if (!accessible) anyInaccessible = true;
+      if (!accessible)
+        anyInaccessible = true;
       QVariantMap item;
       item.insert(QStringLiteral("path"), fullPath);
       item.insert(QStringLiteral("accessible"), accessible);
       list.append(item);
     }
   }
-  if (hasInaccessibleOut) *hasInaccessibleOut = anyInaccessible;
+  if (hasInaccessibleOut)
+    *hasInaccessibleOut = anyInaccessible;
   return list;
 }
 
@@ -226,14 +227,13 @@ bool buildPkexecInstallCommand(const QString &pkgMgr, QString &programOut, QStri
   }
   if (pkgMgr == QLatin1String("dnf")) {
     programOut = QStringLiteral("pkexec");
-    argsOut = {QStringLiteral("dnf"), QStringLiteral("install"), QStringLiteral("-y"),
-               QStringLiteral("ffmpeg")};
+    argsOut = {QStringLiteral("dnf"), QStringLiteral("install"), QStringLiteral("-y"), QStringLiteral("ffmpeg")};
     return true;
   }
   if (pkgMgr == QLatin1String("zypper")) {
     programOut = QStringLiteral("pkexec");
-    argsOut = {QStringLiteral("zypper"), QStringLiteral("--non-interactive"),
-               QStringLiteral("install"), QStringLiteral("ffmpeg")};
+    argsOut = {QStringLiteral("zypper"), QStringLiteral("--non-interactive"), QStringLiteral("install"),
+               QStringLiteral("ffmpeg")};
     return true;
   }
   if (pkgMgr == QLatin1String("apk")) {
@@ -260,9 +260,7 @@ bool buildPkexecInstallCommand(const QString &pkgMgr, QString &programOut, QStri
 
 LinuxFFmpegSetup::LinuxFFmpegSetup(QObject *parent) : QObject(parent) {}
 
-LinuxFFmpegSetup::~LinuxFFmpegSetup() {
-  cancelInstall();
-}
+LinuxFFmpegSetup::~LinuxFFmpegSetup() { cancelInstall(); }
 
 bool LinuxFFmpegSetup::supported() const {
 #if defined(Q_OS_LINUX)
@@ -298,8 +296,7 @@ QVariantMap LinuxFFmpegSetup::inspectEnvironment(const QString &currentFFmpegPat
   QString prog;
   QStringList args;
   const bool canDirectInstall =
-      buildPkexecInstallCommand(distro.packageManager, prog, args) &&
-      (prog != QLatin1String("pkexec") || hasPkexec);
+      buildPkexecInstallCommand(distro.packageManager, prog, args) && (prog != QLatin1String("pkexec") || hasPkexec);
 
   const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
   const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
@@ -336,7 +333,8 @@ QVariantMap LinuxFFmpegSetup::inspectEnvironment(const QString &currentFFmpegPat
 
 bool LinuxFFmpegSetup::startPackageInstall() {
 #if defined(Q_OS_LINUX)
-  if (m_installing) return false;
+  if (m_installing)
+    return false;
 
   const DistroInfo distro = detectDistroAndPackageManager();
   QString program;
@@ -346,8 +344,7 @@ bool LinuxFFmpegSetup::startPackageInstall() {
     emit installFinished(false, QStringLiteral("Unsupported package manager"));
     return false;
   }
-  if (program == QLatin1String("pkexec") &&
-      QStandardPaths::findExecutable(QStringLiteral("pkexec")).isEmpty()) {
+  if (program == QLatin1String("pkexec") && QStandardPaths::findExecutable(QStringLiteral("pkexec")).isEmpty()) {
     setInstallStatus(QStringLiteral("error"));
     emit installFinished(false, QStringLiteral("pkexec not found"));
     return false;
@@ -357,30 +354,27 @@ bool LinuxFFmpegSetup::startPackageInstall() {
   m_cancelRequested = false;
   setInstalling(true);
   setInstallStatus(QStringLiteral("running"));
-  appendLog(QStringLiteral("$ ") + program + QLatin1Char(' ') + args.join(QLatin1Char(' ')) +
-            QLatin1Char('\n'));
+  appendLog(QStringLiteral("$ ") + program + QLatin1Char(' ') + args.join(QLatin1Char(' ')) + QLatin1Char('\n'));
 
   m_installProc = new QProcess(this);
   m_installProc->setProcessChannelMode(QProcess::MergedChannels);
 
   connect(m_installProc, &QProcess::readyReadStandardOutput, this, [this]() {
-    if (!m_installProc) return;
+    if (!m_installProc)
+      return;
     appendLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
   });
 
-  connect(m_installProc,
-          qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
-          this,
+  connect(m_installProc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this](int exitCode, QProcess::ExitStatus exitStatus) {
             if (m_installProc) {
               const QByteArray rest = m_installProc->readAllStandardOutput();
-              if (!rest.isEmpty()) appendLog(QString::fromUtf8(rest));
+              if (!rest.isEmpty())
+                appendLog(QString::fromUtf8(rest));
               m_installProc->deleteLater();
               m_installProc = nullptr;
             }
-            const bool ok = !m_cancelRequested &&
-                            exitStatus == QProcess::NormalExit &&
-                            exitCode == 0;
+            const bool ok = !m_cancelRequested && exitStatus == QProcess::NormalExit && exitCode == 0;
             setInstalling(false);
             if (m_cancelRequested) {
               setInstallStatus(QStringLiteral("cancelled"));
@@ -419,29 +413,31 @@ bool LinuxFFmpegSetup::startBinaryInstall(bool useChinaMirror) {
   Q_UNUSED(useChinaMirror);
   return false;
 #else
-  if (m_installing) return false;
+  if (m_installing)
+    return false;
   const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
   const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
   const QString archPart = isArm64 ? QStringLiteral("linuxarm64") : QStringLiteral("linux64");
   const QString originUrl =
-      QStringLiteral("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-%1-gpl.tar.xz")
+      QStringLiteral(
+          "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-%1-gpl.tar.xz")
           .arg(archPart);
   const QString url = useChinaMirror ? (QStringLiteral("https://gh-proxy.com/") + originUrl) : originUrl;
   const QString targetDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("ffmpeg"));
 
-  const QString script = QStringLiteral(
-                             "set -e\n"
-                             "mkdir -p '%1'\n"
-                             "TMP_ARC=\"%1/ffmpeg.tar.xz\"\n"
-                             "echo 'Downloading %2 ...'\n"
-                             "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar '%2' -o \"$TMP_ARC\"; "
-                             "else wget -O \"$TMP_ARC\" '%2'; fi\n"
-                             "echo 'Extracting ffmpeg & ffprobe to %1 ...'\n"
-                             "tar -xJf \"$TMP_ARC\" -C '%1' --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'\n"
-                             "rm -f \"$TMP_ARC\"\n"
-                             "chmod +x '%1/ffmpeg' '%1/ffprobe'\n"
-                             "echo 'Done.'\n")
-                             .arg(targetDir, url);
+  const QString script =
+      QStringLiteral("set -e\n"
+                     "mkdir -p '%1'\n"
+                     "TMP_ARC=\"%1/ffmpeg.tar.xz\"\n"
+                     "echo 'Downloading %2 ...'\n"
+                     "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar '%2' -o \"$TMP_ARC\"; "
+                     "else wget -O \"$TMP_ARC\" '%2'; fi\n"
+                     "echo 'Extracting ffmpeg & ffprobe to %1 ...'\n"
+                     "tar -xJf \"$TMP_ARC\" -C '%1' --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'\n"
+                     "rm -f \"$TMP_ARC\"\n"
+                     "chmod +x '%1/ffmpeg' '%1/ffprobe'\n"
+                     "echo 'Done.'\n")
+          .arg(targetDir, url);
 
   clearLog();
   m_cancelRequested = false;
@@ -449,16 +445,16 @@ bool LinuxFFmpegSetup::startBinaryInstall(bool useChinaMirror) {
   setInstallStatus(QStringLiteral("running"));
   appendLog(QStringLiteral("$ Portable FFmpeg binary (%1%2) -> %3\n")
                 .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"),
-                     useChinaMirror ? QStringLiteral(", CN mirror") : QString(),
-                     targetDir));
+                     useChinaMirror ? QStringLiteral(", CN mirror") : QString(), targetDir));
 
   m_installProc = new QProcess(this);
   m_installProc->setProcessChannelMode(QProcess::MergedChannels);
   connect(m_installProc, &QProcess::readyReadStandardOutput, this, [this]() {
-    if (m_installProc) appendLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
+    if (m_installProc)
+      appendLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
   });
-  connect(m_installProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-          this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
+  connect(m_installProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+          [this](int exitCode, QProcess::ExitStatus exitStatus) {
             if (m_installProc) {
               appendLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
               m_installProc->deleteLater();
@@ -482,7 +478,8 @@ bool LinuxFFmpegSetup::startBinaryInstall(bool useChinaMirror) {
 }
 
 void LinuxFFmpegSetup::cancelInstall() {
-  if (!m_installProc) return;
+  if (!m_installProc)
+    return;
   m_cancelRequested = true;
   if (m_installProc->state() != QProcess::NotRunning) {
     m_installProc->terminate();
@@ -496,24 +493,22 @@ void LinuxFFmpegSetup::cancelInstall() {
 bool LinuxFFmpegSetup::openInstallInTerminal() {
 #if defined(Q_OS_LINUX)
   const DistroInfo distro = detectDistroAndPackageManager();
-  if (distro.installCommand.isEmpty()) return false;
+  if (distro.installCommand.isEmpty())
+    return false;
   const QString term = detectTerminalEmulator();
-  if (term.isEmpty()) return false;
+  if (term.isEmpty())
+    return false;
 
-  const QString shellCmd = distro.installCommand +
-                           QStringLiteral("; echo ''; read -rp 'Press Enter to close...' _");
+  const QString shellCmd = distro.installCommand + QStringLiteral("; echo ''; read -rp 'Press Enter to close...' _");
 
   QStringList args;
   if (term == QLatin1String("gnome-terminal")) {
     args = {QStringLiteral("--"), QStringLiteral("bash"), QStringLiteral("-c"), shellCmd};
-  } else if (term == QLatin1String("xfce4-terminal") ||
-             term == QLatin1String("mate-terminal") ||
+  } else if (term == QLatin1String("xfce4-terminal") || term == QLatin1String("mate-terminal") ||
              term == QLatin1String("lxterminal")) {
-    args = {QStringLiteral("-e"),
-            QStringLiteral("bash -c \"%1\"").arg(QString(shellCmd).replace('"', "\\\""))};
+    args = {QStringLiteral("-e"), QStringLiteral("bash -c \"%1\"").arg(QString(shellCmd).replace('"', "\\\""))};
   } else if (term == QLatin1String("wezterm")) {
-    args = {QStringLiteral("start"), QStringLiteral("--"), QStringLiteral("bash"),
-            QStringLiteral("-c"), shellCmd};
+    args = {QStringLiteral("start"), QStringLiteral("--"), QStringLiteral("bash"), QStringLiteral("-c"), shellCmd};
   } else {
     // konsole, kitty, alacritty, foot, xterm
     args = {QStringLiteral("-e"), QStringLiteral("bash"), QStringLiteral("-c"), shellCmd};
@@ -541,19 +536,22 @@ void LinuxFFmpegSetup::clearLog() {
 }
 
 void LinuxFFmpegSetup::setInstalling(bool installing) {
-  if (m_installing == installing) return;
+  if (m_installing == installing)
+    return;
   m_installing = installing;
   emit installingChanged();
 }
 
 void LinuxFFmpegSetup::setInstallStatus(const QString &status) {
-  if (m_installStatus == status) return;
+  if (m_installStatus == status)
+    return;
   m_installStatus = status;
   emit installStatusChanged();
 }
 
 void LinuxFFmpegSetup::appendLog(const QString &chunk) {
-  if (chunk.isEmpty()) return;
+  if (chunk.isEmpty())
+    return;
   m_installLog.append(chunk);
   if (m_installLog.size() > 32768) {
     m_installLog = m_installLog.right(32768);

@@ -44,15 +44,14 @@ namespace {
 constexpr qint64 kCorruptLoadBudgetMs = 15000;
 constexpr qint64 kExtremeExportBudgetMs = 120000;
 
-void recordFailure(const QString &message) {
-  QTest::qFail(qPrintable(message), __FILE__, __LINE__);
-}
+void recordFailure(const QString &message) { QTest::qFail(qPrintable(message), __FILE__, __LINE__); }
 
 QString fixture(const QString &name) { return FFChanTest::fixturePath(name); }
 
 QByteArray readFileBytes(const QString &path) {
   QFile f(path);
-  if (!f.open(QIODevice::ReadOnly)) return {};
+  if (!f.open(QIODevice::ReadOnly))
+    return {};
   return f.readAll();
 }
 
@@ -60,7 +59,8 @@ QString readFileText(const QString &path) { return QString::fromUtf8(readFileByt
 
 bool writeFileBytes(const QString &path, const QByteArray &bytes) {
   QFile f(path);
-  if (!f.open(QIODevice::WriteOnly)) return false;
+  if (!f.open(QIODevice::WriteOnly))
+    return false;
   return f.write(bytes) == bytes.size();
 }
 
@@ -70,7 +70,8 @@ QImage readImageFile(const QString &path, QString *error = nullptr) {
   QImageReader reader(path);
   reader.setAutoTransform(false);
   QImage img = reader.read();
-  if (img.isNull() && error) *error = reader.errorString();
+  if (img.isNull() && error)
+    *error = reader.errorString();
   return img;
 }
 
@@ -78,21 +79,20 @@ QSize ffprobeImageSize(const QString &path) {
   const QByteArray json = FFChanTest::probeJson(path);
   const QJsonDocument doc = QJsonDocument::fromJson(json);
   const QJsonArray streams = doc.object().value(QStringLiteral("streams")).toArray();
-  if (streams.isEmpty()) return {};
+  if (streams.isEmpty())
+    return {};
   const QJsonObject s = streams.first().toObject();
-  return QSize(s.value(QStringLiteral("width")).toInt(),
-               s.value(QStringLiteral("height")).toInt());
+  return QSize(s.value(QStringLiteral("width")).toInt(), s.value(QStringLiteral("height")).toInt());
 }
 
 bool ffmpegHasEncoder(const QString &name) {
   static QSet<QString> encoders;
   static bool scanned = false;
   if (!scanned) {
-    const auto result = FFChanTest::runProcess(
-        FFChanTest::ffmpegBin(), {QStringLiteral("-hide_banner"), QStringLiteral("-encoders")});
+    const auto result =
+        FFChanTest::runProcess(FFChanTest::ffmpegBin(), {QStringLiteral("-hide_banner"), QStringLiteral("-encoders")});
     for (const QString &line : QString::fromUtf8(result.out).split('\n')) {
-      for (const QString &part : line.split(QRegularExpression(QStringLiteral("\\s+")),
-                                            Qt::SkipEmptyParts)) {
+      for (const QString &part : line.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts)) {
         encoders.insert(part);
       }
     }
@@ -104,14 +104,17 @@ bool ffmpegHasEncoder(const QString &name) {
 qint64 peakRssKb() {
 #ifdef Q_OS_LINUX
   QFile f(QStringLiteral("/proc/self/status"));
-  if (!f.open(QIODevice::ReadOnly)) return -1;
+  if (!f.open(QIODevice::ReadOnly))
+    return -1;
   const QByteArray data = f.readAll();
   const int idx = data.indexOf("VmHWM:");
-  if (idx < 0) return -1;
+  if (idx < 0)
+    return -1;
   const int end = data.indexOf('\n', idx);
   const QByteArray line = data.mid(idx, end - idx);
   const QList<QByteArray> parts = line.simplified().split(' ');
-  if (parts.size() < 2) return -1;
+  if (parts.size() < 2)
+    return -1;
   return parts.at(1).toLongLong();
 #else
   return -1;
@@ -143,27 +146,29 @@ struct IcoEntry {
 QList<IcoEntry> parseIco(const QString &path) {
   QList<IcoEntry> entries;
   const QByteArray d = readFileBytes(path);
-  if (d.size() < 6) return entries;
-  auto u16 = [&](int off) -> int {
-    return static_cast<quint8>(d[off]) | (static_cast<quint8>(d[off + 1]) << 8);
-  };
+  if (d.size() < 6)
+    return entries;
+  auto u16 = [&](int off) -> int { return static_cast<quint8>(d[off]) | (static_cast<quint8>(d[off + 1]) << 8); };
   auto u32 = [&](int off) -> quint32 {
     return static_cast<quint32>(static_cast<quint8>(d[off])) |
            (static_cast<quint32>(static_cast<quint8>(d[off + 1])) << 8) |
            (static_cast<quint32>(static_cast<quint8>(d[off + 2])) << 16) |
            (static_cast<quint32>(static_cast<quint8>(d[off + 3])) << 24);
   };
-  if (u16(0) != 0 || u16(2) != 1) return entries;
+  if (u16(0) != 0 || u16(2) != 1)
+    return entries;
   const int count = u16(4);
   for (int i = 0; i < count; ++i) {
     const int base = 6 + 16 * i;
-    if (base + 16 > d.size()) break;
+    if (base + 16 > d.size())
+      break;
     IcoEntry e;
     e.width = static_cast<quint8>(d[base]) == 0 ? 256 : static_cast<quint8>(d[base]);
     e.height = static_cast<quint8>(d[base + 1]) == 0 ? 256 : static_cast<quint8>(d[base + 1]);
     const quint32 size = u32(base + 8);
     const quint32 offset = u32(base + 12);
-    if (static_cast<int>(offset + size) <= d.size()) e.payload = d.mid(static_cast<int>(offset), static_cast<int>(size));
+    if (static_cast<int>(offset + size) <= d.size())
+      e.payload = d.mid(static_cast<int>(offset), static_cast<int>(size));
     entries.append(e);
   }
   return entries;
@@ -172,8 +177,10 @@ QList<IcoEntry> parseIco(const QString &path) {
 int gifLoopCount(const QString &path) {
   const QByteArray d = readFileBytes(path);
   const int idx = d.indexOf("NETSCAPE2.0");
-  if (idx < 0 || idx + 15 > d.size()) return -1;
-  if (static_cast<quint8>(d[idx + 11]) != 0x03 || static_cast<quint8>(d[idx + 12]) != 0x01) return -1;
+  if (idx < 0 || idx + 15 > d.size())
+    return -1;
+  if (static_cast<quint8>(d[idx + 11]) != 0x03 || static_cast<quint8>(d[idx + 12]) != 0x01)
+    return -1;
   return static_cast<quint8>(d[idx + 13]) | (static_cast<quint8>(d[idx + 14]) << 8);
 }
 
@@ -221,15 +228,17 @@ struct ChildOutcome {
 
 ChildOutcome parseChildOutcome(const QString &output) {
   ChildOutcome c;
-  const QRegularExpression re(QStringLiteral(
-      "CHILD_RESULT ok=(\\d+) lastSuccess=(\\d+) readable=(\\d+) fileSize=(-?\\d+) "
-      "outW=(-?\\d+) outH=(-?\\d+) loadOk=(\\d+) previewW=(-?\\d+) previewH=(-?\\d+) "
-      "generationOk=(\\d+) elapsedMs=(-?\\d+) peakRssKb=(-?\\d+) message=(.*)"));
+  const QRegularExpression re(
+      QStringLiteral("CHILD_RESULT ok=(\\d+) lastSuccess=(\\d+) readable=(\\d+) fileSize=(-?\\d+) "
+                     "outW=(-?\\d+) outH=(-?\\d+) loadOk=(\\d+) previewW=(-?\\d+) previewH=(-?\\d+) "
+                     "generationOk=(\\d+) elapsedMs=(-?\\d+) peakRssKb=(-?\\d+) message=(.*)"));
   for (const QString &line : output.split('\n')) {
     const int marker = line.indexOf(QStringLiteral("CHILD_RESULT"));
-    if (marker < 0) continue;
+    if (marker < 0)
+      continue;
     const QRegularExpressionMatch m = re.match(line.mid(marker));
-    if (!m.hasMatch()) continue;
+    if (!m.hasMatch())
+      continue;
     c.ok = m.captured(1).toInt() != 0;
     c.lastSuccess = m.captured(2).toInt() != 0;
     c.readable = m.captured(3).toInt() != 0;
@@ -263,11 +272,12 @@ ChildRun runIsolatedScenario(const QString &scenario, int timeoutMs) {
   QElapsedTimer timer;
   timer.start();
   // ulimit -v 3 GiB, -f ~1-2 GiB, -t 170 s; then exec the test binary itself.
-  const QString script = QStringLiteral(
-      "ulimit -v 3145728; ulimit -f 2097152; ulimit -t 170; exec \"$0\" childScenario");
+  const QString script =
+      QStringLiteral("ulimit -v 3145728; ulimit -f 2097152; ulimit -t 170; exec \"$0\" childScenario");
   p.start(QStringLiteral("/bin/bash"), QStringList{QStringLiteral("-c"), script, self});
   r.started = p.waitForStarted(5000);
-  if (!r.started) return r;
+  if (!r.started)
+    return r;
   if (!p.waitForFinished(timeoutMs)) {
     r.timedOut = true;
     p.kill();
@@ -301,9 +311,8 @@ void printChildOutcome(const ChildOutcome &c) {
           "CHILD_RESULT ok=%d lastSuccess=%d readable=%d fileSize=%lld outW=%d outH=%d "
           "loadOk=%d previewW=%d previewH=%d generationOk=%d elapsedMs=%lld peakRssKb=%lld "
           "message=%s\n",
-          c.ok ? 1 : 0, c.lastSuccess ? 1 : 0, c.readable ? 1 : 0,
-          static_cast<long long>(c.fileSize), c.outW, c.outH, c.loadOk ? 1 : 0, c.previewW,
-          c.previewH, c.generationOk ? 1 : 0, static_cast<long long>(c.elapsedMs),
+          c.ok ? 1 : 0, c.lastSuccess ? 1 : 0, c.readable ? 1 : 0, static_cast<long long>(c.fileSize), c.outW, c.outH,
+          c.loadOk ? 1 : 0, c.previewW, c.previewH, c.generationOk ? 1 : 0, static_cast<long long>(c.elapsedMs),
           static_cast<long long>(c.peakRssKb), msg.toUtf8().constData());
   fflush(stdout);
 }
@@ -365,9 +374,7 @@ void TestImageExtreme::initTestCase() {
                     << "peakRssKb(before)=" << peakRssKb();
 }
 
-void TestImageExtreme::cleanupTestCase() {
-  qInfo().noquote() << "peakRssKb(after)=" << peakRssKb();
-}
+void TestImageExtreme::cleanupTestCase() { qInfo().noquote() << "peakRssKb(after)=" << peakRssKb(); }
 
 // ---------------------------------------------------------------------------
 // 1) Extreme export parameters
@@ -377,42 +384,24 @@ void TestImageExtreme::cropExtremes_data() {
   QTest::addColumn<QVariantMap>("crop");
   QTest::addColumn<QSize>("expectedPreview");
 
-  QTest::newRow("negative") << QVariantMap{{"cropEnabled", true},
-                                           {"cropX", -1.0},
-                                           {"cropY", -1.0},
-                                           {"cropW", 0.0},
-                                           {"cropH", 0.0}}
-                            << QSize(1, 1);
-  QTest::newRow("overflow") << QVariantMap{{"cropEnabled", true},
-                                           {"cropX", 2.0},
-                                           {"cropY", 2.0},
-                                           {"cropW", 0.5},
-                                           {"cropH", 0.5}}
-                            << QSize(1, 1);
-  QTest::newRow("zero-size") << QVariantMap{{"cropEnabled", true},
-                                            {"cropX", 0.0},
-                                            {"cropY", 0.0},
-                                            {"cropW", 0.0},
-                                            {"cropH", 0.0}}
-                              << QSize(1, 1);
-  QTest::newRow("tiny") << QVariantMap{{"cropEnabled", true},
-                                       {"cropX", 0.99},
-                                       {"cropY", 0.99},
-                                       {"cropW", 0.001},
-                                       {"cropH", 0.001}}
-                        << QSize(1, 1);
-  QTest::newRow("negative-w") << QVariantMap{{"cropEnabled", true},
-                                             {"cropX", 0.5},
-                                             {"cropY", 0.5},
-                                             {"cropW", -5.0},
-                                             {"cropH", -5.0}}
-                               << QSize(1, 1);
-  QTest::newRow("valid-half") << QVariantMap{{"cropEnabled", true},
-                                             {"cropX", 0.25},
-                                             {"cropY", 0.25},
-                                             {"cropW", 0.5},
-                                             {"cropH", 0.5}}
-                               << QSize(320, 240);
+  QTest::newRow("negative")
+      << QVariantMap{{"cropEnabled", true}, {"cropX", -1.0}, {"cropY", -1.0}, {"cropW", 0.0}, {"cropH", 0.0}}
+      << QSize(1, 1);
+  QTest::newRow("overflow")
+      << QVariantMap{{"cropEnabled", true}, {"cropX", 2.0}, {"cropY", 2.0}, {"cropW", 0.5}, {"cropH", 0.5}}
+      << QSize(1, 1);
+  QTest::newRow("zero-size")
+      << QVariantMap{{"cropEnabled", true}, {"cropX", 0.0}, {"cropY", 0.0}, {"cropW", 0.0}, {"cropH", 0.0}}
+      << QSize(1, 1);
+  QTest::newRow("tiny")
+      << QVariantMap{{"cropEnabled", true}, {"cropX", 0.99}, {"cropY", 0.99}, {"cropW", 0.001}, {"cropH", 0.001}}
+      << QSize(1, 1);
+  QTest::newRow("negative-w")
+      << QVariantMap{{"cropEnabled", true}, {"cropX", 0.5}, {"cropY", 0.5}, {"cropW", -5.0}, {"cropH", -5.0}}
+      << QSize(1, 1);
+  QTest::newRow("valid-half")
+      << QVariantMap{{"cropEnabled", true}, {"cropX", 0.25}, {"cropY", 0.25}, {"cropW", 0.5}, {"cropH", 0.5}}
+      << QSize(320, 240);
 }
 
 void TestImageExtreme::cropExtremes() {
@@ -448,8 +437,7 @@ void TestImageExtreme::cropExtremes() {
   QVERIFY2(!img.isNull(), "越界 crop 导出的 PNG 无法读取");
   QCOMPARE(img.size(), expectedPreview);
   QVERIFY(elapsed < 30000);
-  qInfo() << "crop" << crop.value("cropX") << crop.value("cropW") << "->" << img.size()
-          << "elapsedMs=" << elapsed;
+  qInfo() << "crop" << crop.value("cropX") << crop.value("cropW") << "->" << img.size() << "elapsedMs=" << elapsed;
 }
 
 void TestImageExtreme::targetSizeExtremes() {
@@ -486,25 +474,19 @@ void TestImageExtreme::targetSizeExtremes() {
     t.start();
     const bool ok = svc.exportImage(opts);
     const qint64 elapsed = t.elapsed();
-    QVERIFY2(ok, qPrintable(QStringLiteral("width=%1 height=%2 导出失败: %3")
-                                .arg(c.width)
-                                .arg(c.height)
-                                .arg(svc.lastMessage())));
+    QVERIFY2(ok,
+             qPrintable(
+                 QStringLiteral("width=%1 height=%2 导出失败: %3").arg(c.width).arg(c.height).arg(svc.lastMessage())));
     QVERIFY(svc.lastSuccess());
     QString err;
     const QImage img = readImageFile(out, &err);
-    QVERIFY2(!img.isNull(), qPrintable(QStringLiteral("width=%1 height=%2 输出无法读取: %3")
-                                           .arg(c.width)
-                                           .arg(c.height)
-                                           .arg(err)));
+    QVERIFY2(!img.isNull(),
+             qPrintable(QStringLiteral("width=%1 height=%2 输出无法读取: %3").arg(c.width).arg(c.height).arg(err)));
     QCOMPARE(img.size(), c.expected);
-    QVERIFY2(elapsed < kExtremeExportBudgetMs,
-             qPrintable(QStringLiteral("width=%1 height=%2 导出耗时 %3ms 超预算")
-                            .arg(c.width)
-                            .arg(c.height)
-                            .arg(elapsed)));
-    qInfo() << "target" << c.name << "->" << img.size() << "elapsedMs=" << elapsed
-            << "peakRssKb=" << peakRssKb();
+    QVERIFY2(
+        elapsed < kExtremeExportBudgetMs,
+        qPrintable(QStringLiteral("width=%1 height=%2 导出耗时 %3ms 超预算").arg(c.width).arg(c.height).arg(elapsed)));
+    qInfo() << "target" << c.name << "->" << img.size() << "elapsedMs=" << elapsed << "peakRssKb=" << peakRssKb();
   }
 }
 
@@ -618,8 +600,7 @@ void TestImageExtreme::blurFilterExtremes() {
   const bool ok = svc.exportImage(opts);
   const qint64 elapsed = t.elapsed();
   QVERIFY2(ok, qPrintable(svc.lastMessage()));
-  QVERIFY2(elapsed < kExtremeExportBudgetMs,
-           qPrintable(QStringLiteral("极端滤镜导出耗时 %1ms").arg(elapsed)));
+  QVERIFY2(elapsed < kExtremeExportBudgetMs, qPrintable(QStringLiteral("极端滤镜导出耗时 %1ms").arg(elapsed)));
   const QImage img = readImageFile(opts.value("outputPath").toString());
   QVERIFY(!img.isNull());
   QCOMPARE(img.size(), QSize(320, 240));
@@ -647,9 +628,7 @@ void TestImageExtreme::alphaFillExtremes() {
 
   for (int caseIndex = 0; caseIndex < cases.size(); ++caseIndex) {
     const FillCase &c = cases.at(caseIndex);
-    const QString out = dir.filePath(QStringLiteral("fill_%1_%2.jpg")
-                                         .arg(c.mode)
-                                         .arg(caseIndex));
+    const QString out = dir.filePath(QStringLiteral("fill_%1_%2.jpg").arg(c.mode).arg(caseIndex));
     QVariantMap opts;
     opts["outputPath"] = out;
     opts["format"] = "jpg";
@@ -674,8 +653,7 @@ void TestImageExtreme::icoExtremes_data() {
   QTest::newRow("only-512") << QVariantList{512} << 6 << QList<int>({16, 32, 48, 64, 128, 256});
   QTest::newRow("duplicates") << QVariantList{32, 32, 32} << 1 << QList<int>({32});
   QTest::newRow("empty") << QVariantList{} << 6 << QList<int>({16, 32, 48, 64, 128, 256});
-  QTest::newRow("invalid") << QVariantList{0, -5, 1000} << 6
-                           << QList<int>({16, 32, 48, 64, 128, 256});
+  QTest::newRow("invalid") << QVariantList{0, -5, 1000} << 6 << QList<int>({16, 32, 48, 64, 128, 256});
   QTest::newRow("single-16") << QVariantList{16} << 1 << QList<int>({16});
 }
 
@@ -717,7 +695,8 @@ void TestImageExtreme::gifStaticExtremes() {
   auto exportGif = [&](const QString &name, const QVariantMap &extra) -> QString {
     const QString out = dir.filePath(name);
     QVariantMap opts{{"format", "gif"}, {"width", 64}, {"height", 48}};
-    for (auto it = extra.cbegin(); it != extra.cend(); ++it) opts.insert(it.key(), it.value());
+    for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+      opts.insert(it.key(), it.value());
     opts["outputPath"] = out;
     if (!svc.exportImage(opts)) {
       recordFailure(QStringLiteral("%1 导出失败: %2").arg(name, svc.lastMessage()));
@@ -728,10 +707,9 @@ void TestImageExtreme::gifStaticExtremes() {
 
   for (const int colors : {0, 2, 256}) {
     const QString out = exportGif(QStringLiteral("colors_%1.gif").arg(colors),
-                                  QVariantMap{{"gifMaxColors", colors},
-                                              {"gifDither", "none"},
-                                              {"gifLoop", -1}});
-    if (out.isEmpty()) return;
+                                  QVariantMap{{"gifMaxColors", colors}, {"gifDither", "none"}, {"gifLoop", -1}});
+    if (out.isEmpty())
+      return;
     const QImage img = readImageFile(out);
     QVERIFY2(!img.isNull(), qPrintable(QStringLiteral("gifMaxColors=%1 输出无法读取").arg(colors)));
     QCOMPARE(img.size(), QSize(64, 48));
@@ -740,11 +718,11 @@ void TestImageExtreme::gifStaticExtremes() {
   // A still GIF has no observable loop behaviour; out-of-range loop values must
   // at least not crash and must produce a readable file.
   for (const int loop : {-1, 0, 5, 1000, 70000}) {
-    const QString out = exportGif(QStringLiteral("loop_%1.gif").arg(loop),
-                                  QVariantMap{{"gifLoop", loop}, {"gifMaxColors", 16}});
-    if (out.isEmpty()) return;
-    QVERIFY2(!readImageFile(out).isNull(),
-             qPrintable(QStringLiteral("gifLoop=%1 输出无法读取").arg(loop)));
+    const QString out =
+        exportGif(QStringLiteral("loop_%1.gif").arg(loop), QVariantMap{{"gifLoop", loop}, {"gifMaxColors", 16}});
+    if (out.isEmpty())
+      return;
+    QVERIFY2(!readImageFile(out).isNull(), qPrintable(QStringLiteral("gifLoop=%1 输出无法读取").arg(loop)));
   }
 
   // Invalid dither values must fail cleanly with a message, not crash.
@@ -761,8 +739,8 @@ void TestImageExtreme::gifStaticExtremes() {
   }
 
   // 1x1 output is still a valid GIF.
-  const QString tiny = exportGif(QStringLiteral("tiny.gif"),
-                                 QVariantMap{{"width", 1}, {"height", 1}, {"gifMaxColors", 2}});
+  const QString tiny =
+      exportGif(QStringLiteral("tiny.gif"), QVariantMap{{"width", 1}, {"height", 1}, {"gifMaxColors", 2}});
   if (!tiny.isEmpty()) {
     QCOMPARE(readImageFile(tiny).size(), QSize(1, 1));
   }
@@ -791,19 +769,19 @@ void TestImageExtreme::gifAnimatedExtremes() {
     return out;
   };
 
-  const QString tiny = exportAnimated(
-      QStringLiteral("animated_tiny.gif"),
-      QVariantMap{{"width", 1},
-                  {"height", 1},
-                  {"gifMaxColors", 2},
-                  {"gifLoop", -1},
-                  {"gifDither", "none"},
-                  {"gifBayerScale", 1000}});
-  if (tiny.isEmpty()) return;
+  const QString tiny = exportAnimated(QStringLiteral("animated_tiny.gif"), QVariantMap{{"width", 1},
+                                                                                       {"height", 1},
+                                                                                       {"gifMaxColors", 2},
+                                                                                       {"gifLoop", -1},
+                                                                                       {"gifDither", "none"},
+                                                                                       {"gifBayerScale", 1000}});
+  if (tiny.isEmpty())
+    return;
   QImageReader reader(tiny);
   QVERIFY(reader.canRead());
   QCOMPARE(reader.size(), QSize(1, 1));
-  if (reader.supportsAnimation()) QVERIFY(reader.imageCount() > 1);
+  if (reader.supportsAnimation())
+    QVERIFY(reader.imageCount() > 1);
   QCOMPARE(gifLoopCount(tiny), 0);
 
   // stats_mode is passed verbatim into the FFmpeg filtergraph; an invalid value
@@ -895,10 +873,8 @@ void TestImageExtreme::gifDelayExtremes() {
   t.restart();
   const bool ok = maxSvc.exportImage(opts);
   const qint64 exportMs = t.elapsed();
-  qInfo() << "max-delay animated export ok=" << ok << "elapsedMs=" << exportMs
-          << "message=" << maxSvc.lastMessage();
-  QVERIFY2(exportMs < kExtremeExportBudgetMs,
-           qPrintable(QStringLiteral("极端延时动图导出耗时 %1ms").arg(exportMs)));
+  qInfo() << "max-delay animated export ok=" << ok << "elapsedMs=" << exportMs << "message=" << maxSvc.lastMessage();
+  QVERIFY2(exportMs < kExtremeExportBudgetMs, qPrintable(QStringLiteral("极端延时动图导出耗时 %1ms").arg(exportMs)));
   if (ok) {
     QImageReader reader(out);
     QVERIFY(reader.canRead());
@@ -969,15 +945,12 @@ void TestImageExtreme::qualityExtremes() {
     t.start();
     const bool ok = svc.exportImage(opts);
     const qint64 elapsed = t.elapsed();
-    QVERIFY2(ok, qPrintable(QStringLiteral("pngCompression=%1 导出失败: %2")
-                                .arg(compression)
-                                .arg(svc.lastMessage())));
+    QVERIFY2(ok, qPrintable(QStringLiteral("pngCompression=%1 导出失败: %2").arg(compression).arg(svc.lastMessage())));
     QVERIFY(QFileInfo(out).size() > 0);
     const QImage img = readImageFile(out);
     QVERIFY2(!img.isNull(), qPrintable(QStringLiteral("pngCompression=%1 输出无法读取").arg(compression)));
     QCOMPARE(img.size(), QSize(64, 48));
-    qInfo() << "png compression" << compression << "size=" << QFileInfo(out).size()
-            << "elapsedMs=" << elapsed;
+    qInfo() << "png compression" << compression << "size=" << QFileInfo(out).size() << "elapsedMs=" << elapsed;
   }
 
   if (!ffmpegHasEncoder(QStringLiteral("libaom-av1"))) {
@@ -998,20 +971,16 @@ void TestImageExtreme::qualityExtremes() {
     t.start();
     const bool ok = svc.exportImage(opts);
     const qint64 elapsed = t.elapsed();
-    QVERIFY2(ok, qPrintable(QStringLiteral("avifSpeed=%1 导出失败: %2")
-                                .arg(speed)
-                                .arg(svc.lastMessage())));
+    QVERIFY2(ok, qPrintable(QStringLiteral("avifSpeed=%1 导出失败: %2").arg(speed).arg(svc.lastMessage())));
     QVERIFY(elapsed < kExtremeExportBudgetMs);
     // Qt < 6.12 official builds do not ship the AVIF image plugin. The export
     // itself is produced by FFmpeg, so validate it with ffprobe instead of
     // failing merely because the test host cannot read AVIF through Qt.
     const QImage img = readImageFile(out);
     const QSize size = img.isNull() ? ffprobeImageSize(out) : img.size();
-    QVERIFY2(size.isValid(), qPrintable(QStringLiteral("avifSpeed=%1 输出无法读取（Qt/ffprobe 均失败）")
-                                            .arg(speed)));
+    QVERIFY2(size.isValid(), qPrintable(QStringLiteral("avifSpeed=%1 输出无法读取（Qt/ffprobe 均失败）").arg(speed)));
     QCOMPARE(size, QSize(32, 24));
-    qInfo() << "avif speed" << speed << "elapsedMs=" << elapsed
-            << "validatedBy=" << (img.isNull() ? "ffprobe" : "Qt");
+    qInfo() << "avif speed" << speed << "elapsedMs=" << elapsed << "validatedBy=" << (img.isNull() ? "ffprobe" : "Qt");
   }
 }
 
@@ -1028,18 +997,17 @@ void TestImageExtreme::pngCompressionParameterHasEffect() {
     opts["format"] = "png";
     opts["pngCompression"] = compression;
     if (!svc.exportImage(opts)) {
-      recordFailure(QStringLiteral("pngCompression=%1 导出失败: %2")
-                        .arg(compression)
-                        .arg(svc.lastMessage()));
+      recordFailure(QStringLiteral("pngCompression=%1 导出失败: %2").arg(compression).arg(svc.lastMessage()));
       return {};
     }
     return out;
   };
 
-  const QString none = exportPng(0, QStringLiteral("comp0.png"));   // requested: no compression
-  const QString max = exportPng(9, QStringLiteral("comp9.png"));    // requested: max compression
+  const QString none = exportPng(0, QStringLiteral("comp0.png"));       // requested: no compression
+  const QString max = exportPng(9, QStringLiteral("comp9.png"));        // requested: max compression
   const QString qmlDefault = exportPng(6, QStringLiteral("comp6.png")); // PicturesPage default
-  if (none.isEmpty() || max.isEmpty() || qmlDefault.isEmpty()) return;
+  if (none.isEmpty() || max.isEmpty() || qmlDefault.isEmpty())
+    return;
 
   const qint64 size0 = QFileInfo(none).size();
   const qint64 size9 = QFileInfo(max).size();
@@ -1051,14 +1019,12 @@ void TestImageExtreme::pngCompressionParameterHasEffect() {
   QCOMPARE(img0.size(), QSize(640, 480));
   QCOMPARE(img9.size(), QSize(640, 480));
 
-  qInfo() << "pngCompression sizes: comp0=" << size0 << "comp6=" << size6
-          << "comp9=" << size9;
+  qInfo() << "pngCompression sizes: comp0=" << size0 << "comp6=" << size6 << "comp9=" << size9;
   // max compression must be meaningfully smaller than no compression on a
   // detailed test image; if both are the same the parameter is being ignored.
   QVERIFY2(size9 * 10 < size0 * 9,
-           qPrintable(QStringLiteral(
-                          "pngCompression 参数无效：comp0=%1 B、comp9=%2 B、QML 默认 comp6=%3 B"
-                          "（三档均为无压缩输出，压缩滑块不影响文件体积）")
+           qPrintable(QStringLiteral("pngCompression 参数无效：comp0=%1 B、comp9=%2 B、QML 默认 comp6=%3 B"
+                                     "（三档均为无压缩输出，压缩滑块不影响文件体积）")
                           .arg(size0)
                           .arg(size9)
                           .arg(size6)));
@@ -1076,18 +1042,17 @@ void TestImageExtreme::exportFailureExtremes() {
       recordFailure(QStringLiteral("%1 本应失败却成功: %2").arg(what, svc.lastMessage()));
       return;
     }
-    if (svc.lastSuccess()) recordFailure(QStringLiteral("%1 失败但 lastSuccess 仍为 true").arg(what));
+    if (svc.lastSuccess())
+      recordFailure(QStringLiteral("%1 失败但 lastSuccess 仍为 true").arg(what));
     if (svc.lastMessage().isEmpty())
       recordFailure(QStringLiteral("%1 失败但没有错误信息").arg(what));
   };
 
-  expectFailure(QVariantMap{{"outputPath", QString()}, {"format", "png"}},
-                QStringLiteral("空输出路径"));
+  expectFailure(QVariantMap{{"outputPath", QString()}, {"format", "png"}}, QStringLiteral("空输出路径"));
 
   // Path length beyond the filesystem limit.
   const QString longName = dir.filePath(QString(300, QLatin1Char('a')) + QStringLiteral(".png"));
-  expectFailure(QVariantMap{{"outputPath", longName}, {"format", "png"}},
-                QStringLiteral("超长输出文件名"));
+  expectFailure(QVariantMap{{"outputPath", longName}, {"format", "png"}}, QStringLiteral("超长输出文件名"));
 
 #ifdef Q_OS_LINUX
   if (QFileInfo::exists(QStringLiteral("/dev/full"))) {
@@ -1097,8 +1062,7 @@ void TestImageExtreme::exportFailureExtremes() {
 #endif
 
   // Trailing space / unknown format must fail cleanly, not crash.
-  expectFailure(QVariantMap{{"outputPath", dir.filePath(QStringLiteral("x.png "))},
-                            {"format", "png "}},
+  expectFailure(QVariantMap{{"outputPath", dir.filePath(QStringLiteral("x.png "))}, {"format", "png "}},
                 QStringLiteral("未知 format"));
 
   // Uppercase format is accepted by toLower() and must still work.
@@ -1163,10 +1127,9 @@ void TestImageExtreme::corruptedInputs() {
   } else if (kind == "png-as-mp4") {
     QVERIFY(writeFileBytes(path, png));
   } else if (kind == "svg") {
-    QVERIFY(writeFileBytes(path,
-                           QByteArrayLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" "
-                                             "width=\"64\" height=\"48\"><rect width=\"64\" "
-                                             "height=\"48\" fill=\"red\"/></svg>")));
+    QVERIFY(writeFileBytes(path, QByteArrayLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" "
+                                                   "width=\"64\" height=\"48\"><rect width=\"64\" "
+                                                   "height=\"48\" fill=\"red\"/></svg>")));
   } else {
     QFAIL("unknown corrupted-input kind");
   }
@@ -1176,8 +1139,7 @@ void TestImageExtreme::corruptedInputs() {
   t.start();
   const bool ok = svc.loadImage(path);
   const qint64 loadMs = t.elapsed();
-  qInfo() << fileName << "loadOk=" << ok << "elapsedMs=" << loadMs
-          << "message=" << svc.lastMessage().left(120);
+  qInfo() << fileName << "loadOk=" << ok << "elapsedMs=" << loadMs << "message=" << svc.lastMessage().left(120);
 
   QVERIFY2(loadMs < kCorruptLoadBudgetMs,
            qPrintable(QStringLiteral("%1 加载耗时 %2ms，疑似卡死").arg(fileName).arg(loadMs)));
@@ -1196,8 +1158,10 @@ void TestImageExtreme::corruptedInputs() {
     QVERIFY2(!svc.lastMessage().isEmpty(), qPrintable(fileName + " 加载失败但没有错误信息"));
     QVERIFY(svc.currentPreview(false).isNull());
   }
-  if (expect == 0) QVERIFY2(!ok, qPrintable(fileName + " 不应被解码成功"));
-  if (expect == 1) QVERIFY2(ok, qPrintable(fileName + " 应能加载"));
+  if (expect == 0)
+    QVERIFY2(!ok, qPrintable(fileName + " 不应被解码成功"));
+  if (expect == 1)
+    QVERIFY2(ok, qPrintable(fileName + " 应能加载"));
 
   // A follow-up edit on a failed/partial service must not crash.
   svc.updatePreview(QVariantMap{{"brightness", 50}, {"rotateDeg", 45}, {"cornerRadius", 100}});
@@ -1231,11 +1195,11 @@ void TestImageExtreme::singleFrameGif() {
   const QString gif = dir.filePath(QStringLiteral("single.gif"));
   const auto result = FFChanTest::runProcess(
       FFChanTest::ffmpegBin(),
-      {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"),
-       QStringLiteral("error"), QStringLiteral("-i"), fixture("sample_image.png"),
-       QStringLiteral("-frames:v"), QStringLiteral("1"), gif},
+      {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+       QStringLiteral("-i"), fixture("sample_image.png"), QStringLiteral("-frames:v"), QStringLiteral("1"), gif},
       60000);
-  if (!result.ok() || !QFileInfo(gif).size()) QSKIP("无法生成单帧 GIF fixture");
+  if (!result.ok() || !QFileInfo(gif).size())
+    QSKIP("无法生成单帧 GIF fixture");
 
   ImageService svc;
   QElapsedTimer t;
@@ -1475,7 +1439,8 @@ void TestImageExtreme::childScenario() {
 
   auto verifyHeader = [](const QString &path) -> QSize {
     QImageReader reader(path);
-    if (!reader.canRead()) return {};
+    if (!reader.canRead())
+      return {};
     return reader.size();
   };
 
@@ -1526,10 +1491,9 @@ void TestImageExtreme::childScenario() {
     const QString src = dir.filePath(QStringLiteral("huge_12000.png"));
     const auto gen = FFChanTest::runProcess(
         FFChanTest::ffmpegBin(),
-        {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"),
-         QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"),
-         QStringLiteral("-i"), QStringLiteral("color=c=red:s=12000x12000"),
-         QStringLiteral("-frames:v"), QStringLiteral("1"), src},
+        {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error"),
+         QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+         QStringLiteral("color=c=red:s=12000x12000"), QStringLiteral("-frames:v"), QStringLiteral("1"), src},
         170000);
     c.generationOk = gen.ok() && QFileInfo(src).size() > 0;
     if (c.generationOk) {
@@ -1575,18 +1539,15 @@ void TestImageExtreme::isolatedMegaSizeExport() {
 #endif
   const ChildRun run = runIsolatedScenario(QStringLiteral("megasize"), 180000);
   QVERIFY2(run.started, qPrintable(childEvidence(run)));
-  QVERIFY2(!run.crashed,
-           qPrintable(QStringLiteral("100000x100000 导出使隔离子进程崩溃（疑似 bad_alloc/SIGABRT）\n")
-                      + childEvidence(run)));
-  QVERIFY2(!run.timedOut, qPrintable(QStringLiteral("100000x100000 导出超时（疑似卡死）\n") +
+  QVERIFY2(!run.crashed, qPrintable(QStringLiteral("100000x100000 导出使隔离子进程崩溃（疑似 bad_alloc/SIGABRT）\n") +
                                     childEvidence(run)));
+  QVERIFY2(!run.timedOut, qPrintable(QStringLiteral("100000x100000 导出超时（疑似卡死）\n") + childEvidence(run)));
   QVERIFY2(run.exitCode == 0, qPrintable(childEvidence(run)));
 
   const ChildOutcome c = parseChildOutcome(run.out);
   QVERIFY2(c.elapsedMs >= 0, qPrintable(QStringLiteral("子进程未输出 CHILD_RESULT\n") + childEvidence(run)));
-  qInfo() << "megasize: ok=" << c.ok << "lastSuccess=" << c.lastSuccess
-          << "elapsedMs=" << c.elapsedMs << "peakRssKb=" << c.peakRssKb
-          << "message=" << c.message.left(200);
+  qInfo() << "megasize: ok=" << c.ok << "lastSuccess=" << c.lastSuccess << "elapsedMs=" << c.elapsedMs
+          << "peakRssKb=" << c.peakRssKb << "message=" << c.message.left(200);
   if (c.ok) {
     QVERIFY2(c.readable, "100000x100000 导出声称成功但输出不可读");
     QCOMPARE(c.outW, 100000);
@@ -1605,10 +1566,8 @@ void TestImageExtreme::isolatedUIMaxExport() {
   const ChildRun run = runIsolatedScenario(QStringLiteral("ui-max"), 180000);
   QVERIFY2(run.started, qPrintable(childEvidence(run)));
   QVERIFY2(!run.crashed,
-           qPrintable(QStringLiteral("16384x16384 导出使隔离子进程崩溃（UI 允许的最大尺寸）\n") +
-                      childEvidence(run)));
-  QVERIFY2(!run.timedOut, qPrintable(QStringLiteral("16384x16384 导出超时（疑似卡死）\n") +
-                                    childEvidence(run)));
+           qPrintable(QStringLiteral("16384x16384 导出使隔离子进程崩溃（UI 允许的最大尺寸）\n") + childEvidence(run)));
+  QVERIFY2(!run.timedOut, qPrintable(QStringLiteral("16384x16384 导出超时（疑似卡死）\n") + childEvidence(run)));
   QVERIFY2(run.exitCode == 0, qPrintable(childEvidence(run)));
 
   const ChildOutcome c = parseChildOutcome(run.out);
@@ -1632,21 +1591,18 @@ void TestImageExtreme::isolatedHugeSource() {
 #endif
   const ChildRun run = runIsolatedScenario(QStringLiteral("huge-source"), 240000);
   QVERIFY2(run.started, qPrintable(childEvidence(run)));
-  QVERIFY2(!run.crashed,
-           qPrintable(QStringLiteral("12000x12000 源图加载使隔离子进程崩溃\n") +
-                      childEvidence(run)));
-  QVERIFY2(!run.timedOut, qPrintable(QStringLiteral("12000x12000 源图加载超时（疑似卡死）\n") +
-                                    childEvidence(run)));
+  QVERIFY2(!run.crashed, qPrintable(QStringLiteral("12000x12000 源图加载使隔离子进程崩溃\n") + childEvidence(run)));
+  QVERIFY2(!run.timedOut, qPrintable(QStringLiteral("12000x12000 源图加载超时（疑似卡死）\n") + childEvidence(run)));
   QVERIFY2(run.exitCode == 0, qPrintable(childEvidence(run)));
 
   const ChildOutcome c = parseChildOutcome(run.out);
   QVERIFY2(c.elapsedMs >= 0, qPrintable(QStringLiteral("子进程未输出 CHILD_RESULT\n") + childEvidence(run)));
-  qInfo() << "huge-source: generationOk=" << c.generationOk << "loadOk=" << c.loadOk
-          << "preview=" << c.previewW << "x" << c.previewH << "edited=" << c.outW << "x"
-          << c.outH << "elapsedMs=" << c.elapsedMs << "peakRssKb=" << c.peakRssKb;
-  if (!c.generationOk) QSKIP("12000x12000 fixture 在内存限制下无法生成，跳过该内存风险场景");
-  QVERIFY2(c.loadOk, qPrintable(QStringLiteral("12000x12000 有效 PNG 加载失败: %1")
-                                    .arg(c.message)));
+  qInfo() << "huge-source: generationOk=" << c.generationOk << "loadOk=" << c.loadOk << "preview=" << c.previewW << "x"
+          << c.previewH << "edited=" << c.outW << "x" << c.outH << "elapsedMs=" << c.elapsedMs
+          << "peakRssKb=" << c.peakRssKb;
+  if (!c.generationOk)
+    QSKIP("12000x12000 fixture 在内存限制下无法生成，跳过该内存风险场景");
+  QVERIFY2(c.loadOk, qPrintable(QStringLiteral("12000x12000 有效 PNG 加载失败: %1").arg(c.message)));
   QVERIFY(c.previewW > 0 && c.previewH > 0);
   QVERIFY(c.outW > 0 && c.outH > 0);
   QVERIFY2(c.elapsedMs < 240000, "12000x12000 加载+预览耗时过长");

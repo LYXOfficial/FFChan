@@ -87,19 +87,17 @@ QString msgTypeName(QtMsgType type) {
 // runtime reports binding/type errors as QtWarningMsg from category "qml"
 // with the offending qml file/line in the context.
 bool looksQmlRelated(const QMessageLogContext &ctx, const QString &message) {
-  const QString category =
-      ctx.category ? QString::fromLatin1(ctx.category) : QString();
+  const QString category = ctx.category ? QString::fromLatin1(ctx.category) : QString();
   const QString file = ctx.file ? QString::fromLatin1(ctx.file) : QString();
 
-  if (category.startsWith(QStringLiteral("qml")) ||
-      category.startsWith(QStringLiteral("qt.qml")) ||
+  if (category.startsWith(QStringLiteral("qml")) || category.startsWith(QStringLiteral("qt.qml")) ||
       category.startsWith(QStringLiteral("qt.quick"))) {
     return true;
   }
-  if (file.endsWith(QStringLiteral(".qml"), Qt::CaseInsensitive)) return true;
+  if (file.endsWith(QStringLiteral(".qml"), Qt::CaseInsensitive))
+    return true;
 
-  static const QRegularExpression qmlFileRef(
-      QStringLiteral(R"((?:qrc:/|file://|/)[^\s:]*\.qml:\d+)"));
+  static const QRegularExpression qmlFileRef(QStringLiteral(R"((?:qrc:/|file://|/)[^\s:]*\.qml:\d+)"));
   return message.contains(qmlFileRef);
 }
 
@@ -134,31 +132,23 @@ private slots:
   void cleanupTestCase();
 
 private:
-  static void messageHandler(QtMsgType type, const QMessageLogContext &ctx,
-                             const QString &message);
-  void handleMessage(QtMsgType type, const QMessageLogContext &ctx,
-                     const QString &message);
+  static void messageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &message);
+  void handleMessage(QtMsgType type, const QMessageLogContext &ctx, const QString &message);
 
   QVector<CapturedMessage> takeQmlIssues();
   bool checkpoint(const QString &label);
   QString describe(const QVector<CapturedMessage> &messages) const;
 
-  QObject *findPage(const QString &classNameFragment,
-                    const QString &requiredProperty) const;
-  QObject *findChildWithProperty(QObject *root,
-                                 const QString &classNameFragment,
-                                 const char *property,
+  QObject *findPage(const QString &classNameFragment, const QString &requiredProperty) const;
+  QObject *findChildWithProperty(QObject *root, const QString &classNameFragment, const char *property,
                                  const QVariant &value) const;
-  QQuickItem *findItemWithProperty(QObject *root,
-                                   const QString &classNameFragment,
-                                   const char *property,
+  QQuickItem *findItemWithProperty(QObject *root, const QString &classNameFragment, const char *property,
                                    const QVariant &value) const;
   QQuickItem *bottomMostTextField(QObject *root) const;
   QObject *findComboByLabel(QObject *root, const QString &label) const;
   QPointF itemCenterInWindow(const QQuickItem *item) const;
   QStringList hitChainAt(const QPointF &windowPoint) const;
-  bool invokeQmlFunction(QObject *object, const char *function,
-                         const QVariant &argument = QVariant());
+  bool invokeQmlFunction(QObject *object, const char *function, const QVariant &argument = QVariant());
   QVariant readProperty(QObject *object, const char *name) const;
   QString saveWindowScreenshot(QQuickWindow *window, const QString &name);
   QString grabScreenshot(const QString &name);
@@ -199,9 +189,7 @@ private:
 TestQmlSmoke *TestQmlSmoke::s_instance = nullptr;
 static QtMessageHandler s_previousHandler = nullptr;
 
-void TestQmlSmoke::messageHandler(QtMsgType type,
-                                  const QMessageLogContext &ctx,
-                                  const QString &message) {
+void TestQmlSmoke::messageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &message) {
   if (s_instance) {
     s_instance->handleMessage(type, ctx, message);
   }
@@ -210,10 +198,9 @@ void TestQmlSmoke::messageHandler(QtMsgType type,
   }
 }
 
-void TestQmlSmoke::handleMessage(QtMsgType type,
-                                 const QMessageLogContext &ctx,
-                                 const QString &message) {
-  if (type == QtDebugMsg || type == QtInfoMsg) return;
+void TestQmlSmoke::handleMessage(QtMsgType type, const QMessageLogContext &ctx, const QString &message) {
+  if (type == QtDebugMsg || type == QtInfoMsg)
+    return;
   CapturedMessage captured;
   captured.type = type;
   captured.category = ctx.category ? QString::fromLatin1(ctx.category) : QString();
@@ -228,20 +215,21 @@ void TestQmlSmoke::handleMessage(QtMsgType type,
 QVector<CapturedMessage> TestQmlSmoke::takeQmlIssues() {
   QVector<CapturedMessage> issues;
   for (int i = m_checkedUpTo; i < m_messages.size(); ++i) {
-    if (m_messages.at(i).qmlRelated) issues.append(m_messages.at(i));
+    if (m_messages.at(i).qmlRelated)
+      issues.append(m_messages.at(i));
   }
   return issues;
 }
 
-QString TestQmlSmoke::describe(
-    const QVector<CapturedMessage> &messages) const {
+QString TestQmlSmoke::describe(const QVector<CapturedMessage> &messages) const {
   QStringList lines;
   for (const CapturedMessage &m : messages) {
     QString location = m.file;
-    if (m.line > 0) location += QStringLiteral(":%1").arg(m.line);
-    if (location.isEmpty()) location = QStringLiteral("<no file>");
-    lines << QStringLiteral("[%1] %2:%3 %4")
-                 .arg(msgTypeName(m.type), location, m.function, m.message);
+    if (m.line > 0)
+      location += QStringLiteral(":%1").arg(m.line);
+    if (location.isEmpty())
+      location = QStringLiteral("<no file>");
+    lines << QStringLiteral("[%1] %2:%3 %4").arg(msgTypeName(m.type), location, m.function, m.message);
   }
   return lines.join(QLatin1Char('\n'));
 }
@@ -249,21 +237,21 @@ QString TestQmlSmoke::describe(
 bool TestQmlSmoke::checkpoint(const QString &label) {
   const QVector<CapturedMessage> issues = takeQmlIssues();
   m_checkedUpTo = m_messages.size();
-  if (issues.isEmpty()) return true;
-  qInfo().noquote() << "QML defects after" << label << ":\n"
-                    << describe(issues);
+  if (issues.isEmpty())
+    return true;
+  qInfo().noquote() << "QML defects after" << label << ":\n" << describe(issues);
   return false;
 }
 
-QObject *TestQmlSmoke::findPage(const QString &classNameFragment,
-                                const QString &requiredProperty) const {
+QObject *TestQmlSmoke::findPage(const QString &classNameFragment, const QString &requiredProperty) const {
   const auto roots = m_engine.rootObjects();
-  if (roots.isEmpty()) return nullptr;
+  if (roots.isEmpty())
+    return nullptr;
   const QList<QObject *> all = roots.first()->findChildren<QObject *>();
   for (QObject *candidate : all) {
-    const QString className =
-        QString::fromLatin1(candidate->metaObject()->className());
-    if (!className.contains(classNameFragment, Qt::CaseInsensitive)) continue;
+    const QString className = QString::fromLatin1(candidate->metaObject()->className());
+    if (!className.contains(classNameFragment, Qt::CaseInsensitive))
+      continue;
     if (candidate->metaObject()->indexOfProperty(requiredProperty.toLatin1()) < 0)
       continue;
     return candidate;
@@ -271,61 +259,63 @@ QObject *TestQmlSmoke::findPage(const QString &classNameFragment,
   return nullptr;
 }
 
-QObject *TestQmlSmoke::findChildWithProperty(QObject *root,
-                                             const QString &classNameFragment,
-                                             const char *property,
+QObject *TestQmlSmoke::findChildWithProperty(QObject *root, const QString &classNameFragment, const char *property,
                                              const QVariant &value) const {
-  if (!root) return nullptr;
+  if (!root)
+    return nullptr;
   const QList<QObject *> all = root->findChildren<QObject *>();
   for (QObject *candidate : all) {
-    const QString className =
-        QString::fromLatin1(candidate->metaObject()->className());
-    if (!className.contains(classNameFragment, Qt::CaseInsensitive)) continue;
-    if (candidate->property(property) == value) return candidate;
+    const QString className = QString::fromLatin1(candidate->metaObject()->className());
+    if (!className.contains(classNameFragment, Qt::CaseInsensitive))
+      continue;
+    if (candidate->property(property) == value)
+      return candidate;
   }
   return nullptr;
 }
 
 namespace {
 void collectVisualItems(QQuickItem *item, QList<QQuickItem *> *out) {
-  if (!item) return;
+  if (!item)
+    return;
   out->append(item);
   const QList<QQuickItem *> children = item->childItems();
-  for (QQuickItem *child : children) collectVisualItems(child, out);
+  for (QQuickItem *child : children)
+    collectVisualItems(child, out);
 }
 } // namespace
 
-QQuickItem *TestQmlSmoke::findItemWithProperty(QObject *root,
-                                               const QString &classNameFragment,
-                                               const char *property,
+QQuickItem *TestQmlSmoke::findItemWithProperty(QObject *root, const QString &classNameFragment, const char *property,
                                                const QVariant &value) const {
   auto *rootItem = qobject_cast<QQuickItem *>(root);
-  if (!rootItem) return nullptr;
+  if (!rootItem)
+    return nullptr;
   QList<QQuickItem *> items;
   collectVisualItems(rootItem, &items);
   for (QQuickItem *item : items) {
-    const QString className =
-        QString::fromLatin1(item->metaObject()->className());
-    if (!className.contains(classNameFragment, Qt::CaseInsensitive)) continue;
-    if (item->property(property) == value) return item;
+    const QString className = QString::fromLatin1(item->metaObject()->className());
+    if (!className.contains(classNameFragment, Qt::CaseInsensitive))
+      continue;
+    if (item->property(property) == value)
+      return item;
   }
   return nullptr;
 }
 
 QQuickItem *TestQmlSmoke::bottomMostTextField(QObject *root) const {
   auto *rootItem = qobject_cast<QQuickItem *>(root);
-  if (!rootItem) return nullptr;
+  if (!rootItem)
+    return nullptr;
   QList<QQuickItem *> items;
   collectVisualItems(rootItem, &items);
   QQuickItem *best = nullptr;
   qreal bestY = -1.0;
   for (QQuickItem *item : items) {
-    const QString className =
-        QString::fromLatin1(item->metaObject()->className());
-    if (!className.contains(QStringLiteral("AppTextField"),
-                            Qt::CaseInsensitive))
+    const QString className = QString::fromLatin1(item->metaObject()->className());
+    if (!className.contains(QStringLiteral("AppTextField"), Qt::CaseInsensitive))
       continue;
-    if (!item->isVisible()) continue;
+    if (!item->isVisible())
+      continue;
     const QPointF center = itemCenterInWindow(item);
     if (center.y() > bestY) {
       bestY = center.y();
@@ -336,9 +326,9 @@ QQuickItem *TestQmlSmoke::bottomMostTextField(QObject *root) const {
 }
 
 QPointF TestQmlSmoke::itemCenterInWindow(const QQuickItem *item) const {
-  if (!item) return QPointF();
-  const QPointF scene = item->mapToScene(QPointF(item->width() / 2.0,
-                                                 item->height() / 2.0));
+  if (!item)
+    return QPointF();
+  const QPointF scene = item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0));
   return scene + m_window->contentItem()->position();
 }
 
@@ -346,10 +336,8 @@ QStringList TestQmlSmoke::hitChainAt(const QPointF &windowPoint) const {
   QStringList chain;
   QQuickItem *item = m_window->contentItem();
   while (item) {
-    const QString className =
-        QString::fromLatin1(item->metaObject()->className());
-    const QPointF centerScene = item->mapToScene(
-        QPointF(item->width() / 2.0, item->height() / 2.0));
+    const QString className = QString::fromLatin1(item->metaObject()->className());
+    const QPointF centerScene = item->mapToScene(QPointF(item->width() / 2.0, item->height() / 2.0));
     chain << QStringLiteral("%1 center=(%2,%3) %4x%5 vis=%6 en=%7 buttons=0x%8")
                  .arg(className)
                  .arg(int(centerScene.x()))
@@ -361,21 +349,20 @@ QStringList TestQmlSmoke::hitChainAt(const QPointF &windowPoint) const {
                  .arg(int(item->acceptedMouseButtons()));
     const QPointF local = item->mapFromScene(windowPoint);
     QQuickItem *child = item->childAt(local.x(), local.y());
-    if (!child) break;
+    if (!child)
+      break;
     item = child;
   }
   return chain;
 }
 
-QObject *TestQmlSmoke::findComboByLabel(QObject *root,
-                                        const QString &label) const {
-  if (!root) return nullptr;
+QObject *TestQmlSmoke::findComboByLabel(QObject *root, const QString &label) const {
+  if (!root)
+    return nullptr;
   const QList<QObject *> all = root->findChildren<QObject *>();
   for (QObject *candidate : all) {
-    const QString className =
-        QString::fromLatin1(candidate->metaObject()->className());
-    if (!className.contains(QStringLiteral("AppComboBox"),
-                            Qt::CaseInsensitive))
+    const QString className = QString::fromLatin1(candidate->metaObject()->className());
+    if (!className.contains(QStringLiteral("AppComboBox"), Qt::CaseInsensitive))
       continue;
     const QVariantList model = candidate->property("model").toList();
     for (const QVariant &entry : model) {
@@ -388,9 +375,9 @@ QObject *TestQmlSmoke::findComboByLabel(QObject *root,
   return nullptr;
 }
 
-bool TestQmlSmoke::invokeQmlFunction(QObject *object, const char *function,
-                                     const QVariant &argument) {
-  if (!object) return false;
+bool TestQmlSmoke::invokeQmlFunction(QObject *object, const char *function, const QVariant &argument) {
+  if (!object)
+    return false;
 
   // QML functions with default parameters are still exposed through the meta
   // object with their full signature, so call them with the exact arity rather
@@ -399,7 +386,8 @@ bool TestQmlSmoke::invokeQmlFunction(QObject *object, const char *function,
   const QMetaObject *meta = object->metaObject();
   for (int i = 0; i < meta->methodCount(); ++i) {
     const QMetaMethod method = meta->method(i);
-    if (method.name() != name) continue;
+    if (method.name() != name)
+      continue;
     const int count = method.parameterCount();
     if (count == 0 && !argument.isValid()) {
       return method.invoke(object, Qt::DirectConnection);
@@ -408,29 +396,28 @@ bool TestQmlSmoke::invokeQmlFunction(QObject *object, const char *function,
       return method.invoke(object, Qt::DirectConnection, Q_ARG(QVariant, argument));
     }
     if (count == 2) {
-      return method.invoke(object, Qt::DirectConnection, Q_ARG(QVariant, argument),
-                           Q_ARG(QVariant, QVariant()));
+      return method.invoke(object, Qt::DirectConnection, Q_ARG(QVariant, argument), Q_ARG(QVariant, QVariant()));
     }
     if (count == 3) {
-      return method.invoke(object, Qt::DirectConnection, Q_ARG(QVariant, argument),
-                           Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+      return method.invoke(object, Qt::DirectConnection, Q_ARG(QVariant, argument), Q_ARG(QVariant, QVariant()),
+                           Q_ARG(QVariant, QVariant()));
     }
   }
   if (!argument.isValid()) {
     return QMetaObject::invokeMethod(object, function, Qt::DirectConnection);
   }
-  return QMetaObject::invokeMethod(object, function, Qt::DirectConnection,
-                                   Q_ARG(QVariant, argument));
+  return QMetaObject::invokeMethod(object, function, Qt::DirectConnection, Q_ARG(QVariant, argument));
 }
 
 QVariant TestQmlSmoke::readProperty(QObject *object, const char *name) const {
-  if (!object) return QVariant();
+  if (!object)
+    return QVariant();
   return object->property(name);
 }
 
-QString TestQmlSmoke::saveWindowScreenshot(QQuickWindow *window,
-                                            const QString &name) {
-  if (!window) return QString();
+QString TestQmlSmoke::saveWindowScreenshot(QQuickWindow *window, const QString &name) {
+  if (!window)
+    return QString();
   QTest::qWait(60);
   window->requestUpdate();
   QTest::qWait(220);
@@ -441,8 +428,7 @@ QString TestQmlSmoke::saveWindowScreenshot(QQuickWindow *window,
     return QString();
   }
 
-  const QString dir =
-      QDir(FFChanTest::sourceDir()).filePath(QStringLiteral(".agents/screenshots"));
+  const QString dir = QDir(FFChanTest::sourceDir()).filePath(QStringLiteral(".agents/screenshots"));
   if (!QDir().mkpath(dir)) {
     m_screenshotFailures << name + QStringLiteral(" (mkdir failed)");
     return QString();
@@ -457,33 +443,25 @@ QString TestQmlSmoke::saveWindowScreenshot(QQuickWindow *window,
   return path;
 }
 
-QString TestQmlSmoke::grabScreenshot(const QString &name) {
-  return saveWindowScreenshot(m_window, name);
-}
+QString TestQmlSmoke::grabScreenshot(const QString &name) { return saveWindowScreenshot(m_window, name); }
 
 void TestQmlSmoke::initTestCase() {
   s_instance = this;
 
-  QVERIFY2(QDir::setCurrent(FFChanTest::sourceDir()),
-           "cannot enter repository root");
+  QVERIFY2(QDir::setCurrent(FFChanTest::sourceDir()), "cannot enter repository root");
   QVERIFY(m_workDir.isValid());
   // Keep ffchan_config.yaml / QSettings side effects out of the repository.
   QVERIFY2(QDir::setCurrent(m_workDir.path()), "cannot enter temp dir");
 
   // Keep QSettings (in addition to ffchan_config.yaml) out of the user's profile.
-  QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
-                     m_workDir.filePath(QStringLiteral("config")));
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
-                     m_workDir.filePath(QStringLiteral("config")));
+  QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_workDir.filePath(QStringLiteral("config")));
+  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_workDir.filePath(QStringLiteral("config")));
   const QString configPath = m_workDir.filePath(QStringLiteral("ffchan_config.yaml"));
   FFChan::initializeSettings(configPath);
 
-  m_translator.setLocale(
-      FFChan::getSetting(QStringLiteral("language"), QStringLiteral("en")));
-  m_themeManager.setColor(QColor(
-      FFChan::getSetting(QStringLiteral("theme/color"), QStringLiteral("#39c5bb"))));
-  m_themeManager.setMode(
-      FFChan::getSetting(QStringLiteral("theme/mode"), QStringLiteral("auto")));
+  m_translator.setLocale(FFChan::getSetting(QStringLiteral("language"), QStringLiteral("en")));
+  m_themeManager.setColor(QColor(FFChan::getSetting(QStringLiteral("theme/color"), QStringLiteral("#39c5bb"))));
+  m_themeManager.setMode(FFChan::getSetting(QStringLiteral("theme/mode"), QStringLiteral("auto")));
   m_themeManager.applyTheme();
 
   s_previousHandler = qInstallMessageHandler(&TestQmlSmoke::messageHandler);
@@ -517,13 +495,10 @@ void TestQmlSmoke::initTestCase() {
   QVERIFY2(m_codeShotPage, "CodeShotPage root object not found in QML tree");
   QVERIFY2(m_documentsPage, "DocumentsPage root object not found in QML tree");
 
-  qInfo().noquote() << "QML smoke context ready; pages:"
-                    << m_convertPage->metaObject()->className()
-                    << m_picturesPage->metaObject()->className()
-                    << m_codeShotPage->metaObject()->className()
+  qInfo().noquote() << "QML smoke context ready; pages:" << m_convertPage->metaObject()->className()
+                    << m_picturesPage->metaObject()->className() << m_codeShotPage->metaObject()->className()
                     << m_documentsPage->metaObject()->className()
-                    << (m_queueFlyout ? m_queueFlyout->metaObject()->className()
-                                      : "<QueueFlyout missing>");
+                    << (m_queueFlyout ? m_queueFlyout->metaObject()->className() : "<QueueFlyout missing>");
 }
 
 void TestQmlSmoke::registerContextProperties(QQmlApplicationEngine &engine) {
@@ -540,25 +515,22 @@ void TestQmlSmoke::registerContextProperties(QQmlApplicationEngine &engine) {
   context->setContextProperty("linuxFFmpegSetup", &m_linuxFFmpegSetup);
   context->setContextProperty("taskQueue", &m_taskQueue);
 
-  engine.addImageProvider("imgpreview",
-                          new ImagePreviewProvider(&m_imageService));
-  engine.addImageProvider("codeshot",
-                          new CodeShotPreviewProvider(&m_codeShotService));
+  engine.addImageProvider("imgpreview", new ImagePreviewProvider(&m_imageService));
+  engine.addImageProvider("codeshot", new CodeShotPreviewProvider(&m_codeShotService));
   engine.addImageProvider("fa", new QtAwesomeQuickImageProvider(m_awesome));
 
-  QObject::connect(
-      &m_settingsBridge, &SettingsBridge::settingChanged, &engine,
-      [this](const QString &key, const QVariant &value) {
-        if (key == QStringLiteral("language")) {
-          m_translator.setLocale(value.toString());
-        } else if (key == QStringLiteral("theme/color")) {
-          m_themeManager.setColor(QColor(value.toString()));
-        } else if (key == QStringLiteral("theme/mode")) {
-          m_themeManager.setMode(value.toString());
-        } else if (key == QStringLiteral("ffmpeg-path")) {
-          m_ffmpegService.refreshVersion();
-        }
-      });
+  QObject::connect(&m_settingsBridge, &SettingsBridge::settingChanged, &engine,
+                   [this](const QString &key, const QVariant &value) {
+                     if (key == QStringLiteral("language")) {
+                       m_translator.setLocale(value.toString());
+                     } else if (key == QStringLiteral("theme/color")) {
+                       m_themeManager.setColor(QColor(value.toString()));
+                     } else if (key == QStringLiteral("theme/mode")) {
+                       m_themeManager.setMode(value.toString());
+                     } else if (key == QStringLiteral("ffmpeg-path")) {
+                       m_ffmpegService.refreshVersion();
+                     }
+                   });
 }
 
 void TestQmlSmoke::mainWindow_loadsWithoutQmlErrors() {
@@ -573,19 +545,14 @@ void TestQmlSmoke::mainWindow_loadsWithoutQmlErrors() {
 }
 
 void TestQmlSmoke::tabs_allSixNavigate() {
-  static const QStringList names{QStringLiteral("home"), QStringLiteral("convert"),
-                                 QStringLiteral("pictures"),
-                                 QStringLiteral("codeshot"),
-                                 QStringLiteral("documents"),
-                                 QStringLiteral("settings")};
+  static const QStringList names{QStringLiteral("home"),     QStringLiteral("convert"),   QStringLiteral("pictures"),
+                                 QStringLiteral("codeshot"), QStringLiteral("documents"), QStringLiteral("settings")};
   for (int tab = 0; tab < names.size(); ++tab) {
     QVERIFY2(m_window->setProperty("currentTab", tab), "cannot set currentTab");
     QTest::qWait(650); // entrance animation is 460 ms
     QCOMPARE(m_window->property("currentTab").toInt(), tab);
     grabScreenshot(QStringLiteral("smoke-01-tab%1-%2").arg(tab).arg(names.at(tab)));
-    QVERIFY2(checkpoint(QStringLiteral("navigating to tab %1 (%2)")
-                            .arg(tab)
-                            .arg(names.at(tab))),
+    QVERIFY2(checkpoint(QStringLiteral("navigating to tab %1 (%2)").arg(tab).arg(names.at(tab))),
              qPrintable(QStringLiteral("QML defects while showing tab %1").arg(tab)));
   }
 }
@@ -594,38 +561,26 @@ void TestQmlSmoke::codeShotPage_rendersPreview() {
   QVERIFY(m_window->setProperty("currentTab", 3));
   QTest::qWait(700);
 
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(&m_codeShotService, "previewRevision").toInt() > 0, 6000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_codeShotService, "previewRevision").toInt() > 0, 6000);
   QVERIFY(readProperty(&m_codeShotService, "previewWidth").toInt() > 0);
   QVERIFY(readProperty(&m_codeShotService, "previewHeight").toInt() > 0);
-  QVERIFY2(!m_codeShotService.previewImage().isNull(),
-           "CodeShotService produced no preview bitmap");
+  QVERIFY2(!m_codeShotService.previewImage().isNull(), "CodeShotService produced no preview bitmap");
 
-  const int previousRevision =
-      readProperty(&m_codeShotService, "previewRevision").toInt();
+  const int previousRevision = readProperty(&m_codeShotService, "previewRevision").toInt();
   QVERIFY(m_codeShotPage->setProperty("lineNumbers", false));
-  QVERIFY2(invokeQmlFunction(m_codeShotPage, "renderPreviewNow"),
-           "CodeShotPage.renderPreviewNow is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(&m_codeShotService, "previewRevision").toInt() >
-          previousRevision,
-      4000);
+  QVERIFY2(invokeQmlFunction(m_codeShotPage, "renderPreviewNow"), "CodeShotPage.renderPreviewNow is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_codeShotService, "previewRevision").toInt() > previousRevision, 4000);
   // Locked aspect ratio: setting a width must scale the code and derive the
   // matching height from the natural card size.
   QVERIFY2(invokeQmlFunction(m_codeShotPage, "setCanvasWidth", QVariant(800)),
            "CodeShotPage.setCanvasWidth is not invokable");
-  QTRY_COMPARE_WITH_TIMEOUT(
-      readProperty(&m_codeShotService, "previewWidth").toInt(), 800, 4000);
-  const int naturalWidth =
-      readProperty(&m_codeShotService, "naturalWidth").toInt();
-  const int naturalHeight =
-      readProperty(&m_codeShotService, "naturalHeight").toInt();
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_codeShotService, "previewWidth").toInt(), 800, 4000);
+  const int naturalWidth = readProperty(&m_codeShotService, "naturalWidth").toInt();
+  const int naturalHeight = readProperty(&m_codeShotService, "naturalHeight").toInt();
   QVERIFY(naturalWidth > 0);
   QVERIFY(naturalHeight > 0);
-  const int expectedHeight =
-      qRound(800.0 * naturalHeight / naturalWidth);
-  QVERIFY2(qAbs(readProperty(&m_codeShotService, "previewHeight").toInt() -
-                expectedHeight) <= 1,
+  const int expectedHeight = qRound(800.0 * naturalHeight / naturalWidth);
+  QVERIFY2(qAbs(readProperty(&m_codeShotService, "previewHeight").toInt() - expectedHeight) <= 1,
            "locked ratio did not preserve the natural canvas aspect");
   QVERIFY(!readProperty(m_codeShotPage, "heightText").toString().isEmpty());
   QTest::qWait(250);
@@ -635,43 +590,31 @@ void TestQmlSmoke::codeShotPage_rendersPreview() {
   QVERIFY(m_codeShotPage->setProperty("aspectLocked", false));
   QVERIFY(m_codeShotPage->setProperty("widthText", QStringLiteral("800")));
   QVERIFY(m_codeShotPage->setProperty("heightText", QStringLiteral("600")));
-  QVERIFY2(invokeQmlFunction(m_codeShotPage, "renderPreviewNow"),
-           "CodeShotPage.renderPreviewNow is not invokable");
-  QTRY_COMPARE_WITH_TIMEOUT(
-      readProperty(&m_codeShotService, "previewWidth").toInt(), 800, 4000);
-  QTRY_COMPARE_WITH_TIMEOUT(
-      readProperty(&m_codeShotService, "previewHeight").toInt(), 600, 4000);
+  QVERIFY2(invokeQmlFunction(m_codeShotPage, "renderPreviewNow"), "CodeShotPage.renderPreviewNow is not invokable");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_codeShotService, "previewWidth").toInt(), 800, 4000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_codeShotService, "previewHeight").toInt(), 600, 4000);
   QVERIFY(m_codeShotPage->setProperty("aspectLocked", true));
 
   // Syntax highlighting toggle must refresh both the editor overlay and the
   // exported/preview bitmap.
-  const int beforeHighlight =
-      readProperty(&m_codeShotService, "previewRevision").toInt();
+  const int beforeHighlight = readProperty(&m_codeShotService, "previewRevision").toInt();
   QVERIFY(m_codeShotPage->setProperty("highlight", false));
   QVERIFY(invokeQmlFunction(m_codeShotPage, "refreshHighlight"));
-  QVERIFY2(invokeQmlFunction(m_codeShotPage, "renderPreviewNow"),
-           "CodeShotPage.renderPreviewNow is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(&m_codeShotService, "previewRevision").toInt() >
-          beforeHighlight,
-      4000);
-  QVERIFY(readProperty(m_codeShotPage, "highlightedHtml")
-              .toString()
-              .contains(QStringLiteral("<span")));
+  QVERIFY2(invokeQmlFunction(m_codeShotPage, "renderPreviewNow"), "CodeShotPage.renderPreviewNow is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_codeShotService, "previewRevision").toInt() > beforeHighlight, 4000);
+  QVERIFY(readProperty(m_codeShotPage, "highlightedHtml").toString().contains(QStringLiteral("<span")));
   m_codeShotPage->setProperty("highlight", true);
   QVERIFY(invokeQmlFunction(m_codeShotPage, "refreshHighlight"));
 
   // The lightbox is a modal full-window preview.
   QVERIFY(invokeQmlFunction(m_codeShotPage, "openPreviewLightbox"));
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_codeShotPage, "lightboxOpen").toBool(), 3000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_codeShotPage, "lightboxOpen").toBool(), 3000);
   QTest::qWait(250);
   grabScreenshot(QStringLiteral("smoke-01b-codeshot-lightbox"));
   QVERIFY2(checkpoint(QStringLiteral("CodeShotPage lightbox")),
            "QML warnings/errors while opening the preview lightbox");
   QVERIFY(invokeQmlFunction(m_codeShotPage, "closePreviewLightbox"));
-  QTRY_VERIFY_WITH_TIMEOUT(
-      !readProperty(m_codeShotPage, "lightboxOpen").toBool(), 3000);
+  QTRY_VERIFY_WITH_TIMEOUT(!readProperty(m_codeShotPage, "lightboxOpen").toBool(), 3000);
 
   QVERIFY(invokeQmlFunction(m_codeShotPage, "resetCanvasSize"));
   QVERIFY2(checkpoint(QStringLiteral("CodeShotPage preview render")),
@@ -685,8 +628,7 @@ void TestQmlSmoke::codeShotPage_narrowLayout() {
   QTest::qWait(700);
 
   grabScreenshot(QStringLiteral("smoke-01c-codeshot-narrow"));
-  QVERIFY2(checkpoint(QStringLiteral("CodeShotPage narrow layout")),
-           "QML warnings/errors at the minimum window size");
+  QVERIFY2(checkpoint(QStringLiteral("CodeShotPage narrow layout")), "QML warnings/errors at the minimum window size");
 
   QVERIFY(m_window->setProperty("width", 1180));
   QVERIFY(m_window->setProperty("height", 730));
@@ -707,16 +649,13 @@ void TestQmlSmoke::codeShotPage_canvasClampWriteBack() {
   // within 5120 px) must be written back instead of staying 6000.
   const int width = widthText.toInt();
   QVERIFY2(width >= 1 && width <= 5120,
-           qPrintable(QStringLiteral("canvas width not clamped to 5120: %1")
-                          .arg(widthText)));
+           qPrintable(QStringLiteral("canvas width not clamped to 5120: %1").arg(widthText)));
   QVERIFY2(width != 6000, "canvas width still reports the unclamped 6000");
-  const QString heightText =
-      readProperty(m_codeShotPage, "heightText").toString();
+  const QString heightText = readProperty(m_codeShotPage, "heightText").toString();
   if (!heightText.isEmpty()) {
     const int height = heightText.toInt();
     QVERIFY2(height >= 1 && height <= 5120,
-             qPrintable(QStringLiteral("locked canvas height out of range: %1")
-                            .arg(height)));
+             qPrintable(QStringLiteral("locked canvas height out of range: %1").arg(height)));
   }
 
   QVERIFY(invokeQmlFunction(m_codeShotPage, "resetCanvasSize"));
@@ -736,9 +675,7 @@ void TestQmlSmoke::convertPage_loadsMediaFixture() {
   QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", fixture),
            "ConvertPage.requestLoadInputFile is not invokable");
 
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(),
-      15000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
 
   const QVariantMap mediaInfo = readProperty(m_convertPage, "mediaInfo").toMap();
   QCOMPARE(mediaInfo.value("valid").toBool(), true);
@@ -750,10 +687,8 @@ void TestQmlSmoke::convertPage_loadsMediaFixture() {
   QCOMPARE(mediaInfo.value("height").toInt(), 360);
   QCOMPARE(mediaInfo.value("displayWidth").toInt(), 640);
   QCOMPARE(mediaInfo.value("displayHeight").toInt(), 360);
-  QVERIFY2(mediaInfo.value("duration").toDouble() > 3.0 &&
-               mediaInfo.value("duration").toDouble() < 5.0,
-           qPrintable(QStringLiteral("unexpected duration %1")
-                          .arg(mediaInfo.value("duration").toDouble())));
+  QVERIFY2(mediaInfo.value("duration").toDouble() > 3.0 && mediaInfo.value("duration").toDouble() < 5.0,
+           qPrintable(QStringLiteral("unexpected duration %1").arg(mediaInfo.value("duration").toDouble())));
 
   QCOMPARE(readProperty(m_convertPage, "inputPath").toString(), fixture);
   QCOMPARE(readProperty(m_convertPage, "validationError").toString(), QString());
@@ -761,55 +696,41 @@ void TestQmlSmoke::convertPage_loadsMediaFixture() {
   // Output suggestion: "<stem>_out.mp4" next to the input file.
   const QString outputPath = readProperty(m_convertPage, "outputPath").toString();
   QVERIFY2(!outputPath.isEmpty(), "ConvertPage did not suggest an output path");
-  QVERIFY2(outputPath.endsWith(QStringLiteral(".mp4")),
-           qPrintable("unexpected output suggestion: " + outputPath));
-  QVERIFY2(outputPath.contains(QStringLiteral("_out")),
-           qPrintable("missing _out suffix: " + outputPath));
+  QVERIFY2(outputPath.endsWith(QStringLiteral(".mp4")), qPrintable("unexpected output suggestion: " + outputPath));
+  QVERIFY2(outputPath.contains(QStringLiteral("_out")), qPrintable("missing _out suffix: " + outputPath));
 
   // Codec list must have been synchronized for the mp4 container.
   QVariant currentContainer;
-  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentContainer",
-                                    Qt::DirectConnection,
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentContainer", Qt::DirectConnection,
                                     Q_RETURN_ARG(QVariant, currentContainer)));
   QCOMPARE(currentContainer.toString(), QStringLiteral("mp4"));
   QVariant selectedVideoCodec;
-  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedVideoCodecId",
-                                    Qt::DirectConnection,
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedVideoCodecId", Qt::DirectConnection,
                                     Q_RETURN_ARG(QVariant, selectedVideoCodec)));
-  const QVariantList codecOptions =
-      readProperty(m_convertPage, "videoCodecOptions").toList();
+  const QVariantList codecOptions = readProperty(m_convertPage, "videoCodecOptions").toList();
   QVERIFY2(!codecOptions.isEmpty(), "video codec option list is empty");
   // A fresh load must reset the encoder to the page's own default choice
   // (hardware encoder when the probe actually resolved one, otherwise the
   // software encoder) instead of inheriting whatever was selected before.
   QVariant defaultCodecIndex;
-  QVERIFY(QMetaObject::invokeMethod(
-      m_convertPage, "defaultVideoCodecIndex", Qt::DirectConnection,
-      Q_RETURN_ARG(QVariant, defaultCodecIndex),
-      Q_ARG(QVariant, QVariant(codecOptions))));
-  QVERIFY(defaultCodecIndex.toInt() >= 0 &&
-          defaultCodecIndex.toInt() < codecOptions.size());
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "defaultVideoCodecIndex", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, defaultCodecIndex),
+                                    Q_ARG(QVariant, QVariant(codecOptions))));
+  QVERIFY(defaultCodecIndex.toInt() >= 0 && defaultCodecIndex.toInt() < codecOptions.size());
   const QString expectedDefaultVCodec =
-      codecOptions.at(defaultCodecIndex.toInt())
-          .toMap()
-          .value(QStringLiteral("id"))
-          .toString();
-  QVERIFY2(expectedDefaultVCodec.compare(QStringLiteral("none"),
-                                         Qt::CaseInsensitive) != 0,
+      codecOptions.at(defaultCodecIndex.toInt()).toMap().value(QStringLiteral("id")).toString();
+  QVERIFY2(expectedDefaultVCodec.compare(QStringLiteral("none"), Qt::CaseInsensitive) != 0,
            "fresh load chose 'none' as the default video encoder");
   QCOMPARE(selectedVideoCodec.toString(), expectedDefaultVCodec);
   QVariant selectedAudioCodec;
-  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedAudioCodecId",
-                                    Qt::DirectConnection,
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedAudioCodecId", Qt::DirectConnection,
                                     Q_RETURN_ARG(QVariant, selectedAudioCodec)));
   QCOMPARE(selectedAudioCodec.toString(), QStringLiteral("aac"));
-  QVERIFY2(readProperty(m_convertPage, "audioCodecOptions").toList().size() > 0,
-           "audio codec option list is empty");
+  QVERIFY2(readProperty(m_convertPage, "audioCodecOptions").toList().size() > 0, "audio codec option list is empty");
 
   // Building arguments must not enqueue/run an actual transcode.
   QVariant currentArgs;
-  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
-                                    Qt::DirectConnection,
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection,
                                     Q_RETURN_ARG(QVariant, currentArgs)));
   const QVariantList args = currentArgs.toList();
   QVERIFY2(args.size() > 4, "currentArgs() returned too few arguments");
@@ -834,22 +755,17 @@ void TestQmlSmoke::convertPage_audioOnlyContainerGatesVideoFx() {
   QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
   QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", fixture),
            "ConvertPage.requestLoadInputFile is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(),
-      15000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
 
   const auto selectContainer = [this](const QString &container) {
     // selectContainer(container, syncNow) takes two QML parameters; pass
     // syncNow=true so the codec lists are synchronized immediately.
-    return QMetaObject::invokeMethod(m_convertPage, "selectContainer",
-                                     Qt::DirectConnection,
-                                     Q_ARG(QVariant, QVariant(container)),
-                                     Q_ARG(QVariant, QVariant(true)));
+    return QMetaObject::invokeMethod(m_convertPage, "selectContainer", Qt::DirectConnection,
+                                     Q_ARG(QVariant, QVariant(container)), Q_ARG(QVariant, QVariant(true)));
   };
 
   // A video container keeps the whole picture pipeline alive.
-  QVERIFY2(selectContainer(QStringLiteral("mp4")),
-           "ConvertPage.selectContainer is not invokable");
+  QVERIFY2(selectContainer(QStringLiteral("mp4")), "ConvertPage.selectContainer is not invokable");
   QCOMPARE(readProperty(m_convertPage, "audioOnlyOutput").toBool(), false);
   QCOMPARE(readProperty(m_convertPage, "allowVideoFx").toBool(), true);
 
@@ -866,8 +782,7 @@ void TestQmlSmoke::convertPage_audioOnlyContainerGatesVideoFx() {
 
   // The Video FX pill itself is disabled (greyed out), not silently clickable.
   const QString fxLabel = m_translator.tr(QStringLiteral("convert.tab.fx"));
-  QQuickItem *fxPill = findItemWithProperty(
-      m_convertPage, QStringLiteral("PillButton"), "text", QVariant(fxLabel));
+  QQuickItem *fxPill = findItemWithProperty(m_convertPage, QStringLiteral("PillButton"), "text", QVariant(fxLabel));
   QVERIFY2(fxPill, "ConvertPage Video FX pill not found");
   QCOMPARE(fxPill->isEnabled(), false);
 
@@ -880,14 +795,12 @@ void TestQmlSmoke::convertPage_audioOnlyContainerGatesVideoFx() {
   for (int tab = 0; tab <= 1; ++tab) {
     m_convertPage->setProperty("inspectorTab", tab);
     QVERIFY2(readProperty(m_convertPage, "containerPickerVisible").toBool(),
-             qPrintable(QStringLiteral("container picker hidden on media tab %1")
-                            .arg(tab)));
+             qPrintable(QStringLiteral("container picker hidden on media tab %1").arg(tab)));
   }
   for (int tab = 2; tab <= 4; ++tab) {
     m_convertPage->setProperty("inspectorTab", tab);
     QVERIFY2(!readProperty(m_convertPage, "containerPickerVisible").toBool(),
-             qPrintable(QStringLiteral("container picker still shown on tab %1")
-                            .arg(tab)));
+             qPrintable(QStringLiteral("container picker still shown on tab %1").arg(tab)));
   }
 
   // Visual evidence: a non-media tab starts straight with its own controls.
@@ -915,21 +828,17 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
   QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
   QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", audio),
            "ConvertPage.requestLoadInputFile is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(),
-      15000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
   QCOMPARE(readProperty(m_convertPage, "mediaInfo").toMap().value("hasVideo").toBool(), false);
 
   const auto selectContainer = [this](const QString &container) {
-    return QMetaObject::invokeMethod(m_convertPage, "selectContainer",
-                                     Qt::DirectConnection,
-                                     Q_ARG(QVariant, QVariant(container)),
-                                     Q_ARG(QVariant, QVariant(true)));
+    return QMetaObject::invokeMethod(m_convertPage, "selectContainer", Qt::DirectConnection,
+                                     Q_ARG(QVariant, QVariant(container)), Q_ARG(QVariant, QVariant(true)));
   };
   const auto invokeVariant = [this](const QString &function) -> QVariant {
     QVariant value;
-    if (!QMetaObject::invokeMethod(m_convertPage, function.toLatin1().constData(),
-                                   Qt::DirectConnection, Q_RETURN_ARG(QVariant, value))) {
+    if (!QMetaObject::invokeMethod(m_convertPage, function.toLatin1().constData(), Qt::DirectConnection,
+                                   Q_RETURN_ARG(QVariant, value))) {
       return QVariant();
     }
     return value;
@@ -941,7 +850,8 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
   const auto argValues = [](const QVariantList &args, const QString &key) -> QStringList {
     QStringList values;
     for (int i = 0; i + 1 < args.size(); ++i) {
-      if (args.at(i).toString() == key) values << args.at(i + 1).toString();
+      if (args.at(i).toString() == key)
+        values << args.at(i + 1).toString();
     }
     return values;
   };
@@ -952,7 +862,8 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
         continue;
       const QVariantList model = candidate->property("model").toList();
       for (const QVariant &entry : model) {
-        if (entry.toMap().value(QStringLiteral("id")).toString() == id) return candidate;
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id)
+          return candidate;
       }
     }
     return nullptr;
@@ -971,14 +882,12 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
   QCOMPARE(invokeVariant(QStringLiteral("resolvedFps")).toDouble(), 0.0);
 
   // Picking a real video encoder must seed 720p60 instead of "keep original".
-  QObject *codecCombo =
-      findComboContainingOption(QStringLiteral("libx264"));
+  QObject *codecCombo = findComboContainingOption(QStringLiteral("libx264"));
   QVERIFY2(codecCombo, "video codec combo offering libx264 not found");
   const QVariantList codecModel = codecCombo->property("model").toList();
   int x264Index = -1;
   for (int i = 0; i < codecModel.size(); ++i) {
-    if (codecModel.at(i).toMap().value(QStringLiteral("id")).toString() ==
-        QStringLiteral("libx264")) {
+    if (codecModel.at(i).toMap().value(QStringLiteral("id")).toString() == QStringLiteral("libx264")) {
       x264Index = i;
       break;
     }
@@ -996,12 +905,10 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
   const QVariantList args = invokeVariant(QStringLiteral("currentArgs")).toList();
   QCOMPARE(argValues(args, QStringLiteral("-i")).size(), 2);
   QCOMPARE(argValue(args, QStringLiteral("-f")), QStringLiteral("lavfi"));
-  QCOMPARE(argValues(args, QStringLiteral("-map")),
-           QStringList({QStringLiteral("1:v:0"), QStringLiteral("0:a:0?")}));
+  QCOMPARE(argValues(args, QStringLiteral("-map")), QStringList({QStringLiteral("1:v:0"), QStringLiteral("0:a:0?")}));
   QVERIFY(args.contains(QStringLiteral("-shortest")));
   QCOMPARE(argValue(args, QStringLiteral("-r")), QStringLiteral("60"));
-  QVERIFY2(!args.contains(QStringLiteral("-hwaccel")),
-           "hardware decoding must be disabled for audio-only sources");
+  QVERIFY2(!args.contains(QStringLiteral("-hwaccel")), "hardware decoding must be disabled for audio-only sources");
 
   // No stream copy for a source without a picture.
   QStringList videoIds;
@@ -1009,18 +916,15 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
     videoIds << entry.toMap().value(QStringLiteral("id")).toString();
   }
   QVERIFY2(videoIds.contains(QStringLiteral("libx264")), "real video encoders stay available");
-  QVERIFY2(!videoIds.contains(QStringLiteral("copy")),
-           "copy must not be offered for a source without a video stream");
+  QVERIFY2(!videoIds.contains(QStringLiteral("copy")), "copy must not be offered for a source without a video stream");
 
   // Hardware decode and the target-size estimator have nothing to operate on.
   auto *hwDecodeCard = m_convertPage->findChild<QObject *>(QStringLiteral("hwDecodeCard"));
   auto *estimator = m_convertPage->findChild<QObject *>(QStringLiteral("targetSizeEstimator"));
   QVERIFY2(hwDecodeCard, "hardware decode card not found");
   QVERIFY2(estimator, "target size estimator card not found");
-  QVERIFY2(!hwDecodeCard->property("visible").toBool(),
-           "hardware decode block must be hidden for audio-only sources");
-  QVERIFY2(!estimator->property("visible").toBool(),
-           "target size estimator must be hidden for synthetic video");
+  QVERIFY2(!hwDecodeCard->property("visible").toBool(), "hardware decode block must be hidden for audio-only sources");
+  QVERIFY2(!estimator->property("visible").toBool(), "target size estimator must be hidden for synthetic video");
 
   // The mixer's bottom stop is a true mute, not a faint -20 dB residue.
   QObject *masterVolume = nullptr;
@@ -1028,8 +932,7 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
     if (!QString::fromLatin1(candidate->metaObject()->className())
              .contains(QStringLiteral("AppSlider"), Qt::CaseInsensitive))
       continue;
-    if (candidate->property("from").toDouble() == -60.0 &&
-        candidate->property("to").toDouble() == 20.0) {
+    if (candidate->property("from").toDouble() == -60.0 && candidate->property("to").toDouble() == 20.0) {
       masterVolume = candidate;
       break;
     }
@@ -1039,8 +942,7 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
   QVERIFY(masterVolume->setProperty("value", -60.0));
   QCOMPARE(readProperty(m_convertPage, "masterVolumeMuted").toBool(), true);
   QCOMPARE(readProperty(m_convertPage, "masterVolumeDb").toDouble(), -60.0);
-  QCOMPARE(argValue(invokeVariant(QStringLiteral("currentArgs")).toList(),
-                    QStringLiteral("-af")),
+  QCOMPARE(argValue(invokeVariant(QStringLiteral("currentArgs")).toList(), QStringLiteral("-af")),
            QStringLiteral("volume=0"));
 
   // Visual evidence: the mixer's bottom stop reads −∞ dB.
@@ -1049,8 +951,7 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
   grabScreenshot(QStringLiteral("smoke-02e-convert-master-volume-mute"));
 
   QVERIFY(masterVolume->setProperty("value", -3.0));
-  QCOMPARE(argValue(invokeVariant(QStringLiteral("currentArgs")).toList(),
-                    QStringLiteral("-af")),
+  QCOMPARE(argValue(invokeVariant(QStringLiteral("currentArgs")).toList(), QStringLiteral("-af")),
            QStringLiteral("volume=-3.0dB"));
   QVERIFY(masterVolume->setProperty("value", 0.0));
 
@@ -1064,19 +965,15 @@ void TestQmlSmoke::convertPage_audioOnlySourceSynthesizesVideo() {
   QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
   QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", video),
            "ConvertPage.requestLoadInputFile is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "mediaInfo").toMap().value("hasVideo").toBool(), 15000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("hasVideo").toBool(), 15000);
   QCOMPARE(readProperty(m_convertPage, "syntheticVideoActive").toBool(), false);
   videoIds.clear();
   for (const QVariant &entry : readProperty(m_convertPage, "videoCodecOptions").toList()) {
     videoIds << entry.toMap().value(QStringLiteral("id")).toString();
   }
-  QVERIFY2(videoIds.contains(QStringLiteral("copy")),
-           "copy must come back for a real video source");
-  QVERIFY2(hwDecodeCard->property("visible").toBool(),
-           "hardware decode block must return for a real video source");
-  QVERIFY2(estimator->property("visible").toBool(),
-           "target size estimator must return for a real video source");
+  QVERIFY2(videoIds.contains(QStringLiteral("copy")), "copy must come back for a real video source");
+  QVERIFY2(hwDecodeCard->property("visible").toBool(), "hardware decode block must return for a real video source");
+  QVERIFY2(estimator->property("visible").toBool(), "target size estimator must return for a real video source");
   QVERIFY2(checkpoint(QStringLiteral("audio-only synthetic video")),
            "QML warnings/errors after enabling synthetic video");
 }
@@ -1089,8 +986,7 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
   QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
   QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", fixture),
            "ConvertPage.requestLoadInputFile is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
 
   const auto stringList = [this](const char *name) {
     QStringList out;
@@ -1100,10 +996,8 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     return out;
   };
   const auto selectContainer = [this](const QString &container) {
-    return QMetaObject::invokeMethod(m_convertPage, "selectContainer",
-                                     Qt::DirectConnection,
-                                     Q_ARG(QVariant, QVariant(container)),
-                                     Q_ARG(QVariant, QVariant(true)));
+    return QMetaObject::invokeMethod(m_convertPage, "selectContainer", Qt::DirectConnection,
+                                     Q_ARG(QVariant, QVariant(container)), Q_ARG(QVariant, QVariant(true)));
   };
   const auto findComboContaining = [this](const QString &id) -> QObject * {
     for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
@@ -1112,14 +1006,16 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
         continue;
       const QVariantList model = candidate->property("model").toList();
       for (const QVariant &entry : model) {
-        if (entry.toMap().value(QStringLiteral("id")).toString() == id) return candidate;
+        if (entry.toMap().value(QStringLiteral("id")).toString() == id)
+          return candidate;
       }
     }
     return nullptr;
   };
   const auto selectCodec = [&](const QString &id) {
     QObject *combo = findComboContaining(id);
-    if (!combo) return false;
+    if (!combo)
+      return false;
     const QVariantList model = combo->property("model").toList();
     int index = -1;
     for (int i = 0; i < model.size(); ++i) {
@@ -1128,7 +1024,8 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
         break;
       }
     }
-    if (index < 0) return false;
+    if (index < 0)
+      return false;
     const bool ok = combo->setProperty("currentIndex", index);
     QTest::qWait(180);
     return ok;
@@ -1142,8 +1039,7 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
                .contains(QStringLiteral("AppComboBox"), Qt::CaseInsensitive))
         continue;
       for (const QVariant &entry : item->property("model").toList()) {
-        if (entry.toMap().value(QStringLiteral("label")).toString() == label ||
-            entry.toString() == label) {
+        if (entry.toMap().value(QStringLiteral("label")).toString() == label || entry.toString() == label) {
           return item;
         }
       }
@@ -1173,7 +1069,8 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
       if (!QString::fromLatin1(item->metaObject()->className())
                .contains(QStringLiteral("AppTextField"), Qt::CaseInsensitive))
         continue;
-      if (item->property("text").toString() == text) return item;
+      if (item->property("text").toString() == text)
+        return item;
     }
     return nullptr;
   };
@@ -1182,9 +1079,11 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     QList<QQuickItem *> items;
     collectVisualItems(rootItem, &items);
     for (QQuickItem *item : items) {
-      if (!item->isVisible()) continue;
+      if (!item->isVisible())
+        continue;
       const QString text = item->property("text").toString();
-      if (!text.isEmpty() && text.contains(needle)) return item;
+      if (!text.isEmpty() && text.contains(needle))
+        return item;
     }
     return nullptr;
   };
@@ -1204,13 +1103,11 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
   };
   const auto argValue = [](const QVariantList &args, const QString &key) {
     const int index = args.indexOf(QVariant(key));
-    return (index >= 0 && index + 1 < args.size()) ? args.at(index + 1).toString()
-                                                   : QString();
+    return (index >= 0 && index + 1 < args.size()) ? args.at(index + 1).toString() : QString();
   };
   const auto currentArgs = [this]() {
     QVariant value;
-    if (!QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection,
-                                   Q_RETURN_ARG(QVariant, value))) {
+    if (!QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection, Q_RETURN_ARG(QVariant, value))) {
       return QVariantList();
     }
     return value.toList();
@@ -1225,14 +1122,12 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
   QCOMPARE(videoContainers.value(0), QStringLiteral("mp4"));
   QCOMPARE(audioContainers.value(0), QStringLiteral("mp3"));
   for (const QString &container :
-       {QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov"),
-        QStringLiteral("avi"), QStringLiteral("flv"), QStringLiteral("wmv"),
-        QStringLiteral("rm"), QStringLiteral("amv")}) {
+       {QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov"), QStringLiteral("avi"),
+        QStringLiteral("flv"), QStringLiteral("wmv"), QStringLiteral("rm"), QStringLiteral("amv")}) {
     QVERIFY2(videoContainers.contains(container), qPrintable(container));
   }
-  for (const QString &container :
-       {QStringLiteral("mp3"), QStringLiteral("m4a"), QStringLiteral("flac"),
-        QStringLiteral("wav"), QStringLiteral("wma")}) {
+  for (const QString &container : {QStringLiteral("mp3"), QStringLiteral("m4a"), QStringLiteral("flac"),
+                                   QStringLiteral("wav"), QStringLiteral("wma")}) {
     QVERIFY2(audioContainers.contains(container), qPrintable(container));
   }
   for (const QString &container : {QStringLiteral("mp3"), QStringLiteral("wav")}) {
@@ -1243,8 +1138,7 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     QVERIFY2(!audioContainers.contains(container),
              qPrintable(QStringLiteral("%1 must stay in the video column").arg(container)));
   }
-  QVERIFY2(checkpoint(QStringLiteral("retro container columns")),
-           "QML warnings after opening the container picker");
+  QVERIFY2(checkpoint(QStringLiteral("retro container columns")), "QML warnings after opening the container picker");
 
   // 2) AVI + msvideo1: fixed-rate RGB codec.  CRF and bitrate controls must
   //    both disappear, and only the legal RGB555 pixel format is listed.
@@ -1259,17 +1153,13 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     const QVariantMap cap = readProperty(m_convertPage, "videoCap").toMap();
     QCOMPARE(cap.value(QStringLiteral("supportsRateControl")).toBool(), false);
     QCOMPARE(cap.value(QStringLiteral("supportsCrf")).toBool(), false);
-    QVERIFY2(pixelIds().contains(QStringLiteral("rgb555le")),
-             "msvideo1 does not advertise rgb555le");
+    QVERIFY2(pixelIds().contains(QStringLiteral("rgb555le")), "msvideo1 does not advertise rgb555le");
     QQuickItem *pixCombo = findComboWithLabel(QStringLiteral("rgb555le"));
-    QVERIFY2(pixCombo && pixCombo->isVisible(),
-             "pixel format combo is not visible for msvideo1");
+    QVERIFY2(pixCombo && pixCombo->isVisible(), "pixel format combo is not visible for msvideo1");
     QQuickItem *rateMode = findComboWithLabel(m_translator.tr(QStringLiteral("convert.rateMode.bitrate")));
-    QVERIFY2(!rateMode || !rateMode->isVisible(),
-             "rate-control selector must be hidden for a fixed-rate encoder");
+    QVERIFY2(!rateMode || !rateMode->isVisible(), "rate-control selector must be hidden for a fixed-rate encoder");
     QQuickItem *crfSlider = findSliderByRange(14.0, 35.0);
-    QVERIFY2(!crfSlider || !crfSlider->isVisible(),
-             "CRF slider must be hidden for a fixed-rate encoder");
+    QVERIFY2(!crfSlider || !crfSlider->isVisible(), "CRF slider must be hidden for a fixed-rate encoder");
     QQuickItem *bitrateField = findTextFieldWithText(QStringLiteral("4000"));
     QVERIFY2(!bitrateField || !bitrateField->isVisible(),
              "video bitrate field must be hidden for a fixed-rate encoder");
@@ -1279,36 +1169,29 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
   }
   QTest::qWait(250);
   grabScreenshot(QStringLiteral("retro-ui-01-msvideo1-fixed-rate"));
-  QVERIFY2(checkpoint(QStringLiteral("retro msvideo1 capability UI")),
-           "QML warnings for the msvideo1 capability UI");
+  QVERIFY2(checkpoint(QStringLiteral("retro msvideo1 capability UI")), "QML warnings for the msvideo1 capability UI");
 
   // 3) msmpeg4v2: bitrate-only.  The CRF/rate-mode selector is hidden (there
   //    is no CRF to choose) while the bitrate field appears.
   QVERIFY2(selectCodec(QStringLiteral("h261")), "h261 combo selection failed");
-  QVERIFY2(findVisibleText(QStringLiteral("352×288")) != nullptr,
-           "h261 must explain its fixed CIF geometry");
+  QVERIFY2(findVisibleText(QStringLiteral("352×288")) != nullptr, "h261 must explain its fixed CIF geometry");
   QVERIFY2(selectCodec(QStringLiteral("dvvideo")), "dvvideo combo selection failed");
-  QVERIFY2(findVisibleText(QStringLiteral("720×480")) != nullptr,
-           "dvvideo must explain its fixed NTSC/PAL geometry");
+  QVERIFY2(findVisibleText(QStringLiteral("720×480")) != nullptr, "dvvideo must explain its fixed NTSC/PAL geometry");
   QVERIFY2(selectCodec(QStringLiteral("msmpeg4v2")), "msmpeg4v2 combo selection failed");
   {
     const QVariantMap cap = readProperty(m_convertPage, "videoCap").toMap();
     QCOMPARE(cap.value(QStringLiteral("supportsRateControl")).toBool(), true);
     QCOMPARE(cap.value(QStringLiteral("supportsCrf")).toBool(), false);
     QQuickItem *rateMode = findComboWithLabel(m_translator.tr(QStringLiteral("convert.rateMode.bitrate")));
-    QVERIFY2(!rateMode || !rateMode->isVisible(),
-             "bitrate-only encoder must hide the CRF/rate-mode selector");
+    QVERIFY2(!rateMode || !rateMode->isVisible(), "bitrate-only encoder must hide the CRF/rate-mode selector");
     QQuickItem *bitrateField = findTextFieldWithText(QStringLiteral("4000"));
-    QVERIFY2(bitrateField && bitrateField->isVisible(),
-             "bitrate-only encoder must show the video bitrate field");
+    QVERIFY2(bitrateField && bitrateField->isVisible(), "bitrate-only encoder must show the video bitrate field");
     QQuickItem *crfSlider = findSliderByRange(14.0, 35.0);
-    QVERIFY2(!crfSlider || !crfSlider->isVisible(),
-             "bitrate-only encoder must not show the CRF slider");
+    QVERIFY2(!crfSlider || !crfSlider->isVisible(), "bitrate-only encoder must not show the CRF slider");
   }
   QTest::qWait(250);
   grabScreenshot(QStringLiteral("retro-ui-02-msmpeg4v2-bitrate-only"));
-  QVERIFY2(checkpoint(QStringLiteral("retro msmpeg4v2 capability UI")),
-           "QML warnings for the msmpeg4v2 capability UI");
+  QVERIFY2(checkpoint(QStringLiteral("retro msmpeg4v2 capability UI")), "QML warnings for the msmpeg4v2 capability UI");
 
   // 4) zmbv is lossless: no rate-control selector, no bitrate field.
   QVERIFY2(selectCodec(QStringLiteral("zmbv")), "zmbv combo selection failed");
@@ -1317,29 +1200,23 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
     QCOMPARE(cap.value(QStringLiteral("supportsRateControl")).toBool(), false);
     QCOMPARE(cap.value(QStringLiteral("supportsCrf")).toBool(), false);
     QQuickItem *rateMode = findComboWithLabel(m_translator.tr(QStringLiteral("convert.rateMode.bitrate")));
-    QVERIFY2(!rateMode || !rateMode->isVisible(),
-             "lossless encoder must hide the rate-control selector");
+    QVERIFY2(!rateMode || !rateMode->isVisible(), "lossless encoder must hide the rate-control selector");
     QQuickItem *bitrateField = findTextFieldWithText(QStringLiteral("4000"));
-    QVERIFY2(!bitrateField || !bitrateField->isVisible(),
-             "lossless encoder must hide the bitrate field");
+    QVERIFY2(!bitrateField || !bitrateField->isVisible(), "lossless encoder must hide the bitrate field");
   }
 
   // 5) MOV + qtrle exposes the alpha-capable argb pixel format.
   QVERIFY2(selectContainer(QStringLiteral("mov")), "selectContainer(mov) failed");
   QTest::qWait(180);
   QVERIFY2(selectCodec(QStringLiteral("qtrle")), "qtrle combo selection failed");
-  QVERIFY2(pixelIds().contains(QStringLiteral("argb")),
-           "qtrle does not advertise argb");
-  QVERIFY2(findComboWithLabel(QStringLiteral("argb")) != nullptr,
-           "qtrle pixel format combo is missing argb");
+  QVERIFY2(pixelIds().contains(QStringLiteral("argb")), "qtrle does not advertise argb");
+  QVERIFY2(findComboWithLabel(QStringLiteral("argb")) != nullptr, "qtrle pixel format combo is missing argb");
 
   // 6) RM + rv20: RealVideo is bitrate-only and exposes the RM container.
   QVERIFY2(selectContainer(QStringLiteral("rm")), "selectContainer(rm) failed");
   QTest::qWait(180);
-  QVERIFY2(codecIds("videoCodecOptions").contains(QStringLiteral("rv10")),
-           "RM video codec list is missing rv10");
-  QVERIFY2(codecIds("videoCodecOptions").contains(QStringLiteral("rv20")),
-           "RM video codec list is missing rv20");
+  QVERIFY2(codecIds("videoCodecOptions").contains(QStringLiteral("rv10")), "RM video codec list is missing rv10");
+  QVERIFY2(codecIds("videoCodecOptions").contains(QStringLiteral("rv20")), "RM video codec list is missing rv20");
   QVERIFY2(codecIds("audioCodecOptions").contains(QStringLiteral("real_144")),
            "RM audio codec list is missing real_144");
   QVERIFY2(selectCodec(QStringLiteral("rv20")), "rv20 combo selection failed");
@@ -1348,34 +1225,30 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
   {
     const QVariantList args = currentArgs();
     QVariant selectedVideo;
-    QMetaObject::invokeMethod(m_convertPage, "selectedVideoCodecId",
-                              Qt::DirectConnection, Q_RETURN_ARG(QVariant, selectedVideo));
+    QMetaObject::invokeMethod(m_convertPage, "selectedVideoCodecId", Qt::DirectConnection,
+                              Q_RETURN_ARG(QVariant, selectedVideo));
 
     QVERIFY2(argValue(args, QStringLiteral("-c:v")) == QStringLiteral("rv20"),
              qPrintable(QStringLiteral("selected=%1 args=%2")
-                            .arg(selectedVideo.toString(),
-                                 QStringList([&args] {
-                                   QStringList out;
-                                   for (const QVariant &v : args) out << v.toString();
-                                   return out;
-                                 }()).join(QLatin1Char(' ')))));
-    QVERIFY2(!argValue(args, QStringLiteral("-b:v")).isEmpty(),
-             "rv20 must lock a target bitrate");
-    QVERIFY2(findVisibleText(QStringLiteral("1280×720")) != nullptr,
-             "RealVideo must explain its 1280x720 cap");
+                            .arg(selectedVideo.toString(), QStringList([&args] {
+                                                             QStringList out;
+                                                             for (const QVariant &v : args)
+                                                               out << v.toString();
+                                                             return out;
+                                                           }())
+                                                               .join(QLatin1Char(' ')))));
+    QVERIFY2(!argValue(args, QStringLiteral("-b:v")).isEmpty(), "rv20 must lock a target bitrate");
+    QVERIFY2(findVisibleText(QStringLiteral("1280×720")) != nullptr, "RealVideo must explain its 1280x720 cap");
   }
   QTest::qWait(250);
   grabScreenshot(QStringLiteral("retro-ui-03-rm-realvideo"));
-  QVERIFY2(checkpoint(QStringLiteral("retro RM capability UI")),
-           "QML warnings for the RM capability UI");
+  QVERIFY2(checkpoint(QStringLiteral("retro RM capability UI")), "QML warnings for the RM capability UI");
 
   // 7) AMV: single audio stream, 25 fps, 22050 Hz mono and block_size 882.
   QVERIFY2(selectContainer(QStringLiteral("amv")), "selectContainer(amv) failed");
   QTest::qWait(180);
-  QVERIFY2(codecIds("videoCodecOptions").contains(QStringLiteral("amv")),
-           "AMV video codec list is missing amv");
-  QVERIFY2(!codecIds("videoCodecOptions").contains(QStringLiteral("none")),
-           "AMV cannot encode without a video stream");
+  QVERIFY2(codecIds("videoCodecOptions").contains(QStringLiteral("amv")), "AMV video codec list is missing amv");
+  QVERIFY2(!codecIds("videoCodecOptions").contains(QStringLiteral("none")), "AMV cannot encode without a video stream");
   QVERIFY2(codecIds("audioCodecOptions").contains(QStringLiteral("adpcm_ima_amv")),
            "AMV audio codec list is missing adpcm_ima_amv");
   QVERIFY2(selectCodec(QStringLiteral("amv")), "amv combo selection failed");
@@ -1392,20 +1265,17 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
   }
   QTest::qWait(250);
   grabScreenshot(QStringLiteral("retro-ui-04-amv"));
-  QVERIFY2(checkpoint(QStringLiteral("retro AMV capability UI")),
-           "QML warnings for the AMV capability UI");
+  QVERIFY2(checkpoint(QStringLiteral("retro AMV capability UI")), "QML warnings for the AMV capability UI");
 
   // 8) WAV + libgsm hides the audio bitrate controls and keeps GSM 6.10.
   QVERIFY2(selectContainer(QStringLiteral("wav")), "selectContainer(wav) failed");
   QTest::qWait(180);
-  QVERIFY2(codecIds("audioCodecOptions").contains(QStringLiteral("libgsm")),
-           "WAV audio codec list is missing libgsm");
+  QVERIFY2(codecIds("audioCodecOptions").contains(QStringLiteral("libgsm")), "WAV audio codec list is missing libgsm");
   QVERIFY2(selectCodec(QStringLiteral("libgsm")), "libgsm combo selection failed");
   {
     const QVariantMap cap = readProperty(m_convertPage, "audioCap").toMap();
     QCOMPARE(cap.value(QStringLiteral("supportsBitrate")).toBool(), false);
-    const QVariantList bitrateModel =
-        readProperty(m_convertPage, "audioBitrateOptions").toList();
+    const QVariantList bitrateModel = readProperty(m_convertPage, "audioBitrateOptions").toList();
     QQuickItem *audioBitrate = nullptr;
     auto *rootItem = qobject_cast<QQuickItem *>(m_convertPage);
     QList<QQuickItem *> items;
@@ -1419,8 +1289,7 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
         break;
       }
     }
-    QVERIFY2(!audioBitrate || !audioBitrate->isVisible(),
-             "audio bitrate selector must be hidden for libgsm");
+    QVERIFY2(!audioBitrate || !audioBitrate->isVisible(), "audio bitrate selector must be hidden for libgsm");
     QVERIFY(invokeQmlFunction(m_convertPage, "updateOutputSuggestion"));
     const QVariantList args = currentArgs();
     QCOMPARE(argValue(args, QStringLiteral("-c:a")), QStringLiteral("libgsm_ms"));
@@ -1429,8 +1298,7 @@ void TestQmlSmoke::convertPage_retroCodecsDriveCapabilityUi() {
   }
   QTest::qWait(250);
   grabScreenshot(QStringLiteral("retro-ui-05-libgsm"));
-  QVERIFY2(checkpoint(QStringLiteral("retro libgsm capability UI")),
-           "QML warnings for the libgsm capability UI");
+  QVERIFY2(checkpoint(QStringLiteral("retro libgsm capability UI")), "QML warnings for the libgsm capability UI");
 }
 
 void TestQmlSmoke::convertPage_mp2OutputAndCapabilities() {
@@ -1441,14 +1309,11 @@ void TestQmlSmoke::convertPage_mp2OutputAndCapabilities() {
   QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
   QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile", fixture),
            "ConvertPage.requestLoadInputFile is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
 
   const auto selectContainer = [this](const QString &container) {
-    return QMetaObject::invokeMethod(m_convertPage, "selectContainer",
-                                     Qt::DirectConnection,
-                                     Q_ARG(QVariant, QVariant(container)),
-                                     Q_ARG(QVariant, QVariant(true)));
+    return QMetaObject::invokeMethod(m_convertPage, "selectContainer", Qt::DirectConnection,
+                                     Q_ARG(QVariant, QVariant(container)), Q_ARG(QVariant, QVariant(true)));
   };
   const auto codecIds = [this](const char *name) {
     QStringList ids;
@@ -1459,16 +1324,14 @@ void TestQmlSmoke::convertPage_mp2OutputAndCapabilities() {
   };
   const auto currentArgs = [this]() {
     QVariant value;
-    if (!QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection,
-                                   Q_RETURN_ARG(QVariant, value))) {
+    if (!QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection, Q_RETURN_ARG(QVariant, value))) {
       return QVariantList();
     }
     return value.toList();
   };
   const auto argValue = [](const QVariantList &args, const QString &key) {
     const int index = args.indexOf(QVariant(key));
-    return (index >= 0 && index + 1 < args.size()) ? args.at(index + 1).toString()
-                                                   : QString();
+    return (index >= 0 && index + 1 < args.size()) ? args.at(index + 1).toString() : QString();
   };
 
   QVERIFY2(selectContainer(QStringLiteral("mp2")), "selectContainer(mp2) failed");
@@ -1477,15 +1340,12 @@ void TestQmlSmoke::convertPage_mp2OutputAndCapabilities() {
   QCOMPARE(codecIds("videoCodecOptions"), QStringList{QStringLiteral("none")});
   {
     QStringList audioContainers;
-    for (const QVariant &value :
-         readProperty(m_convertPage, "audioContainers").toList()) {
+    for (const QVariant &value : readProperty(m_convertPage, "audioContainers").toList()) {
       audioContainers << value.toString();
     }
-    QVERIFY2(audioContainers.indexOf(QStringLiteral("mp2")) >
-                 audioContainers.indexOf(QStringLiteral("wav")),
+    QVERIFY2(audioContainers.indexOf(QStringLiteral("mp2")) > audioContainers.indexOf(QStringLiteral("wav")),
              "MP2 container must be sorted below the common audio containers");
-    QVERIFY2(audioContainers.indexOf(QStringLiteral("mp2")) <
-                 audioContainers.indexOf(QStringLiteral("spx")),
+    QVERIFY2(audioContainers.indexOf(QStringLiteral("mp2")) < audioContainers.indexOf(QStringLiteral("spx")),
              "MP2 container must stay above the raw Speex/DTS containers");
   }
   const QStringList audioIds = codecIds("audioCodecOptions");
@@ -1506,8 +1366,7 @@ void TestQmlSmoke::convertPage_mp2OutputAndCapabilities() {
 
   // The custom bitrate editor must clamp itself to 384 kbps for MP2, and the
   // service must clamp even when a caller bypasses the validator.
-  const QVariantList bitrateOptions =
-      readProperty(m_convertPage, "audioBitrateOptions").toList();
+  const QVariantList bitrateOptions = readProperty(m_convertPage, "audioBitrateOptions").toList();
   QObject *bitrateCombo = nullptr;
   for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
     if (!QString::fromLatin1(candidate->metaObject()->className())
@@ -1546,8 +1405,7 @@ void TestQmlSmoke::convertPage_mp2OutputAndCapabilities() {
   }
   QTest::qWait(250);
   grabScreenshot(QStringLiteral("mp2-ui-01-output"));
-  QVERIFY2(checkpoint(QStringLiteral("MP2 output UI")),
-           "QML warnings for the MP2 output UI");
+  QVERIFY2(checkpoint(QStringLiteral("MP2 output UI")), "QML warnings for the MP2 output UI");
 
   // HLS defaults are wired through the new segment controls.
   QVERIFY2(selectContainer(QStringLiteral("m3u8")), "selectContainer(m3u8) failed");
@@ -1558,13 +1416,11 @@ void TestQmlSmoke::convertPage_mp2OutputAndCapabilities() {
     QCOMPARE(argValue(args, QStringLiteral("-f")), QStringLiteral("hls"));
     QCOMPARE(argValue(args, QStringLiteral("-hls_time")), QStringLiteral("2"));
     QCOMPARE(argValue(args, QStringLiteral("-hls_list_size")), QStringLiteral("0"));
-    QVERIFY(argValue(args, QStringLiteral("-hls_segment_filename"))
-                .endsWith(QStringLiteral("_%03d.ts")));
+    QVERIFY(argValue(args, QStringLiteral("-hls_segment_filename")).endsWith(QStringLiteral("_%03d.ts")));
     QVERIFY(args.contains(QStringLiteral("-force_key_frames")));
     QVERIFY(!args.contains(QStringLiteral("-hls_segment_type")));
   }
-  QVERIFY2(checkpoint(QStringLiteral("HLS defaults UI")),
-           "QML warnings for the HLS segment controls");
+  QVERIFY2(checkpoint(QStringLiteral("HLS defaults UI")), "QML warnings for the HLS segment controls");
 
   // Do not strand later ConvertPage tests in the audio-only container.
   QVERIFY(selectContainer(QStringLiteral("mp4")));
@@ -1572,10 +1428,8 @@ void TestQmlSmoke::convertPage_mp2OutputAndCapabilities() {
   QVERIFY(invokeQmlFunction(m_convertPage, "updateOutputSuggestion"));
   {
     const QVariantList args = currentArgs();
-    QVERIFY2(args.contains(QStringLiteral("-b:v")),
-             "default rate mode must use a target bitrate");
-    QVERIFY2(!args.contains(QStringLiteral("-crf")),
-             "default rate mode must not use CRF");
+    QVERIFY2(args.contains(QStringLiteral("-b:v")), "default rate mode must use a target bitrate");
+    QVERIFY2(!args.contains(QStringLiteral("-crf")), "default rate mode must not use CRF");
   }
 }
 
@@ -1588,12 +1442,10 @@ void TestQmlSmoke::picturesPage_loadsImageFixture() {
   QVERIFY2(invokeQmlFunction(m_picturesPage, "requestLoadInputFile", fixture),
            "PicturesPage.requestLoadInputFile is not invokable");
 
-  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_imageService, "sourceWidth").toInt() > 0,
-                           15000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_imageService, "sourceWidth").toInt() > 0, 15000);
   QCOMPARE(readProperty(m_picturesPage, "inputPath").toString(), fixture);
   QVERIFY2(readProperty(&m_imageService, "lastSuccess").toBool(),
-           qPrintable("ImageService reported failure: " +
-                      readProperty(&m_imageService, "lastMessage").toString()));
+           qPrintable("ImageService reported failure: " + readProperty(&m_imageService, "lastMessage").toString()));
   QVERIFY2(readProperty(m_picturesPage, "outputPath").toString().size() > 0,
            "PicturesPage did not suggest an output path");
   QCOMPARE(readProperty(&m_imageService, "isAnimated").toBool(), false);
@@ -1613,18 +1465,13 @@ void TestQmlSmoke::documentsPage_loadsMarkdownFixture() {
   QVERIFY2(invokeQmlFunction(m_documentsPage, "loadInputFile", fixture),
            "DocumentsPage.loadInputFile is not invokable");
 
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_documentsPage, "inputPath").toString() == fixture, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_documentsPage, "inputPath").toString() == fixture, 10000);
   QCOMPARE(readProperty(m_documentsPage, "inputPath").toString(), fixture);
   QVERIFY2(readProperty(m_documentsPage, "outputPath").toString().size() > 0,
            "DocumentsPage did not suggest an output path");
-  QVERIFY2(readProperty(m_documentsPage, "targetFormats").toList().size() > 0,
-           "DocumentsPage targetFormats is empty");
+  QVERIFY2(readProperty(m_documentsPage, "targetFormats").toList().size() > 0, "DocumentsPage targetFormats is empty");
   QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_documentsPage, "previewText")
-          .toString()
-          .contains(QStringLiteral("FFChan Test Document")),
-      10000);
+      readProperty(m_documentsPage, "previewText").toString().contains(QStringLiteral("FFChan Test Document")), 10000);
 
   QTest::qWait(400);
   grabScreenshot(QStringLiteral("smoke-04-documents-loaded"));
@@ -1636,36 +1483,28 @@ void TestQmlSmoke::themeAndLanguage_switchWithoutQmlErrors() {
   QVERIFY(m_window->setProperty("currentTab", 5));
   QTest::qWait(500);
 
-  for (const QString &mode : {QStringLiteral("dark"), QStringLiteral("light"),
-                              QStringLiteral("auto")}) {
+  for (const QString &mode : {QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("auto")}) {
     m_settingsBridge.set(QStringLiteral("theme/mode"), mode);
-    QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_themeManager, "mode").toString(),
-                              mode, 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_themeManager, "mode").toString(), mode, 3000);
     QTest::qWait(350);
     QVERIFY2(checkpoint(QStringLiteral("theme mode %1").arg(mode)),
-             qPrintable(QStringLiteral("QML defects after switching theme to %1")
-                            .arg(mode)));
+             qPrintable(QStringLiteral("QML defects after switching theme to %1").arg(mode)));
     if (mode == QStringLiteral("dark")) {
       grabScreenshot(QStringLiteral("smoke-05-settings-dark"));
     }
   }
 
   m_settingsBridge.set(QStringLiteral("theme/color"), QStringLiteral("#5c6bc0"));
-  QTRY_COMPARE_WITH_TIMEOUT(
-      readProperty(&m_themeManager, "color").toString(), QStringLiteral("#5c6bc0"),
-      3000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_themeManager, "color").toString(), QStringLiteral("#5c6bc0"), 3000);
 
   for (const QString &locale : {QStringLiteral("zh_CN"), QStringLiteral("en")}) {
     m_settingsBridge.set(QStringLiteral("language"), locale);
-    QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_translator, "locale").toString(),
-                              locale, 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_translator, "locale").toString(), locale, 3000);
     QTest::qWait(350);
     QVERIFY2(checkpoint(QStringLiteral("locale %1").arg(locale)),
-             qPrintable(QStringLiteral("QML defects after switching language to %1")
-                            .arg(locale)));
+             qPrintable(QStringLiteral("QML defects after switching language to %1").arg(locale)));
   }
-  QVERIFY2(!grabScreenshot(QStringLiteral("smoke-06-settings-after-switch"))
-                .isEmpty(),
+  QVERIFY2(!grabScreenshot(QStringLiteral("smoke-06-settings-after-switch")).isEmpty(),
            "settings screenshot could not be captured");
 }
 
@@ -1675,11 +1514,9 @@ void TestQmlSmoke::settingsPage_showsQueueConcurrency() {
 
   // Default concurrency is 2 and it is the value the queue manager uses.
   QCOMPARE(readProperty(&m_taskQueue, "maxConcurrency").toInt(), 2);
-  QCOMPARE(m_settingsBridge.get(QStringLiteral("queue/concurrency"), QStringLiteral("2")),
-           QStringLiteral("2"));
+  QCOMPARE(m_settingsBridge.get(QStringLiteral("queue/concurrency"), QStringLiteral("2")), QStringLiteral("2"));
 
-  QObject *settingsPage =
-      findPage(QStringLiteral("SettingsPage"), QStringLiteral("currentFFmpegPath"));
+  QObject *settingsPage = findPage(QStringLiteral("SettingsPage"), QStringLiteral("currentFFmpegPath"));
   QVERIFY2(settingsPage, "SettingsPage root object not found in QML tree");
 
   // Locate the 1..8 concurrency selector and confirm it reflects the saved value.
@@ -1689,7 +1526,8 @@ void TestQmlSmoke::settingsPage_showsQueueConcurrency() {
              .contains(QStringLiteral("AppComboBox"), Qt::CaseInsensitive))
       continue;
     const QVariantList model = candidate->property("model").toList();
-    if (model.size() != 8) continue;
+    if (model.size() != 8)
+      continue;
     bool numeric = true;
     for (int i = 0; i < model.size(); ++i) {
       if (model.at(i).toString() != QString::number(i + 1)) {
@@ -1709,8 +1547,7 @@ void TestQmlSmoke::settingsPage_showsQueueConcurrency() {
   QQuickItem *flickable = nullptr;
   for (QObject *child : settingsPage->findChildren<QObject *>()) {
     auto *item = qobject_cast<QQuickItem *>(child);
-    if (item && QString::fromLatin1(item->metaObject()->className())
-                    .contains(QStringLiteral("Flickable"))) {
+    if (item && QString::fromLatin1(item->metaObject()->className()).contains(QStringLiteral("Flickable"))) {
       flickable = item;
       break;
     }
@@ -1733,8 +1570,7 @@ void TestQmlSmoke::queueFlyout_opens() {
   // middle-elided (".wav", not "...av").
   const auto titleParts = [this](const QString &title) -> QVariantMap {
     QVariant parts;
-    if (!QMetaObject::invokeMethod(m_queueFlyout, "titleParts", Qt::DirectConnection,
-                                   Q_RETURN_ARG(QVariant, parts),
+    if (!QMetaObject::invokeMethod(m_queueFlyout, "titleParts", Qt::DirectConnection, Q_RETURN_ARG(QVariant, parts),
                                    Q_ARG(QVariant, QVariant(title)))) {
       return {};
     }
@@ -1750,8 +1586,7 @@ void TestQmlSmoke::queueFlyout_opens() {
   QCOMPARE(frames.value(QStringLiteral("tail")).toString(), QStringLiteral(" · 提取帧"));
 
   // Queue one real (fast) job with a long .wav name as visual evidence.
-  const QString longWav = m_workDir.filePath(
-      QStringLiteral("oj都干了哪些坏东西啊这到底是怎么回事呢我的天哪.wav"));
+  const QString longWav = m_workDir.filePath(QStringLiteral("oj都干了哪些坏东西啊这到底是怎么回事呢我的天哪.wav"));
   QVERIFY(QFile::copy(FFChanTest::fixturePath(QStringLiteral("sample_audio.wav")), longWav));
   QVariantMap opts;
   opts["inputPath"] = longWav;
@@ -1764,16 +1599,12 @@ void TestQmlSmoke::queueFlyout_opens() {
   QVERIFY(!queueArgs.isEmpty());
   QVERIFY(QMetaObject::invokeMethod(
       &m_taskQueue, "enqueueFFmpegTask", Qt::DirectConnection,
-      Q_ARG(QString, QFileInfo(longWav).fileName() + QStringLiteral(" → MP3")),
-      Q_ARG(QString, longWav),
-      Q_ARG(QString, opts.value(QStringLiteral("outputPath")).toString()),
-      Q_ARG(QStringList, queueArgs),
-      Q_ARG(double, 3.0),
-      Q_ARG(QString, QStringLiteral("normal"))));
+      Q_ARG(QString, QFileInfo(longWav).fileName() + QStringLiteral(" → MP3")), Q_ARG(QString, longWav),
+      Q_ARG(QString, opts.value(QStringLiteral("outputPath")).toString()), Q_ARG(QStringList, queueArgs),
+      Q_ARG(double, 3.0), Q_ARG(QString, QStringLiteral("normal"))));
   QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_taskQueue, "activeCount").toInt() == 0, 30000);
 
-  QVERIFY2(invokeQmlFunction(m_queueFlyout, "open"),
-           "QueueFlyout.open() is not invokable");
+  QVERIFY2(invokeQmlFunction(m_queueFlyout, "open"), "QueueFlyout.open() is not invokable");
   QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_queueFlyout, "opened").toBool(), 3000);
   QTest::qWait(400);
   grabScreenshot(QStringLiteral("smoke-07-queue-flyout-open"));
@@ -1785,41 +1616,32 @@ void TestQmlSmoke::queueFlyout_opens() {
            "QML warnings/errors while closing the queue flyout");
 }
 
-
 void TestQmlSmoke::documentsPage_rightPanelClicksAndHitTest() {
   QVERIFY(m_window->setProperty("currentTab", 4));
   QTest::qWait(900);
 
-  const QVariantList formats =
-      readProperty(m_documentsPage, "targetFormats").toList();
+  const QVariantList formats = readProperty(m_documentsPage, "targetFormats").toList();
   QVERIFY2(formats.size() >= 3, "DocumentsPage targetFormats is empty");
 
   int pngIndex = -1;
   for (int i = 0; i < formats.size(); ++i) {
-    if (formats.at(i).toString().compare(QStringLiteral("png"),
-                                        Qt::CaseInsensitive) == 0) {
+    if (formats.at(i).toString().compare(QStringLiteral("png"), Qt::CaseInsensitive) == 0) {
       pngIndex = i;
       break;
     }
   }
   QVERIFY2(pngIndex >= 0, "PNG target format is not offered");
 
-  QQuickItem *pngButton = findItemWithProperty(
-      m_documentsPage, QStringLiteral("PillButton"), "text",
-      QStringLiteral("PNG"));
+  QQuickItem *pngButton =
+      findItemWithProperty(m_documentsPage, QStringLiteral("PillButton"), "text", QStringLiteral("PNG"));
   if (!pngButton) {
     QStringList candidates;
     for (QObject *candidate : m_documentsPage->findChildren<QObject *>()) {
-      const QString className =
-          QString::fromLatin1(candidate->metaObject()->className());
-      if (className.contains(QStringLiteral("PillButton"),
-                             Qt::CaseInsensitive)) {
+      const QString className = QString::fromLatin1(candidate->metaObject()->className());
+      if (className.contains(QStringLiteral("PillButton"), Qt::CaseInsensitive)) {
         candidates << QStringLiteral("%1 text=%2 visible=%3")
-                          .arg(className,
-                               candidate->property("text").toString(),
-                               candidate->property("visible").toBool()
-                                   ? QStringLiteral("1")
-                                   : QStringLiteral("0"));
+                          .arg(className, candidate->property("text").toString(),
+                               candidate->property("visible").toBool() ? QStringLiteral("1") : QStringLiteral("0"));
       }
     }
     qInfo().noquote() << "DocumentsPage PillButtons:" << candidates.join(QStringLiteral(" | "));
@@ -1827,41 +1649,34 @@ void TestQmlSmoke::documentsPage_rightPanelClicksAndHitTest() {
   QVERIFY2(pngButton, "could not locate the PNG PillButton");
   const QPointF pngPoint = itemCenterInWindow(pngButton);
   const QStringList buttonChain = hitChainAt(pngPoint);
-  qInfo().noquote() << "DocumentsPage target-format hit chain at"
-                    << pngPoint << ":" << buttonChain.join(QStringLiteral(" > "));
+  qInfo().noquote() << "DocumentsPage target-format hit chain at" << pngPoint << ":"
+                    << buttonChain.join(QStringLiteral(" > "));
 
   // childAt() reports the topmost *visual* item, which is the full-window
   // DropArea. Only a real press tells us which item grabs the mouse and can
   // therefore reveal an input-blocking overlay.
-  QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier,
-                    pngPoint.toPoint());
+  QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, pngPoint.toPoint());
   QQuickItem *grabber = m_window->mouseGrabberItem();
   const QString grabberClass =
-      grabber ? QString::fromLatin1(grabber->metaObject()->className())
-              : QStringLiteral("<none>");
-  qInfo().noquote() << "DocumentsPage target-format press grabber:"
-                    << grabberClass;
-  QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier,
-                      pngPoint.toPoint());
+      grabber ? QString::fromLatin1(grabber->metaObject()->className()) : QStringLiteral("<none>");
+  qInfo().noquote() << "DocumentsPage target-format press grabber:" << grabberClass;
+  QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, pngPoint.toPoint());
   QTest::qWait(500);
-  QVERIFY2(grabber,
-           qPrintable(QStringLiteral("no mouse grabber for the target-format "
-                                     "button; hit chain: ") +
-                      buttonChain.join(QStringLiteral(" > "))));
+  QVERIFY2(grabber, qPrintable(QStringLiteral("no mouse grabber for the target-format "
+                                              "button; hit chain: ") +
+                               buttonChain.join(QStringLiteral(" > "))));
   QVERIFY2(!grabberClass.contains(QStringLiteral("DropArea")),
            qPrintable(QStringLiteral("global DropArea grabbed the click instead "
                                      "of the target-format button; hit chain: ") +
                       buttonChain.join(QStringLiteral(" > "))));
   QVERIFY2(grabberClass.contains(QStringLiteral("MouseArea")),
            qPrintable(QStringLiteral("unexpected mouse grabber for the "
-                                     "target-format button: ") + grabberClass));
+                                     "target-format button: ") +
+                      grabberClass));
 
-  const int previousIndex =
-      readProperty(m_documentsPage, "targetIndex").toInt();
+  const int previousIndex = readProperty(m_documentsPage, "targetIndex").toInt();
   QCOMPARE(readProperty(m_documentsPage, "targetIndex").toInt(), pngIndex);
-  QVERIFY2(readProperty(m_documentsPage, "outputPath")
-               .toString()
-               .endsWith(QStringLiteral(".png"), Qt::CaseInsensitive),
+  QVERIFY2(readProperty(m_documentsPage, "outputPath").toString().endsWith(QStringLiteral(".png"), Qt::CaseInsensitive),
            qPrintable(QStringLiteral("output suggestion did not follow the PNG "
                                      "target: ") +
                       readProperty(m_documentsPage, "outputPath").toString()));
@@ -1870,38 +1685,34 @@ void TestQmlSmoke::documentsPage_rightPanelClicksAndHitTest() {
   QVERIFY2(outputField, "could not locate the DocumentsPage output path field");
   const QPointF fieldPoint = itemCenterInWindow(outputField);
   const QStringList fieldChain = hitChainAt(fieldPoint);
-  qInfo().noquote() << "DocumentsPage output-field hit chain at"
-                    << fieldPoint << ":" << fieldChain.join(QStringLiteral(" > "));
+  qInfo().noquote() << "DocumentsPage output-field hit chain at" << fieldPoint << ":"
+                    << fieldChain.join(QStringLiteral(" > "));
 
-  QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier,
-                    fieldPoint.toPoint());
+  QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, fieldPoint.toPoint());
   QQuickItem *fieldGrabber = m_window->mouseGrabberItem();
   const QString fieldGrabberClass =
-      fieldGrabber ? QString::fromLatin1(fieldGrabber->metaObject()->className())
-                   : QStringLiteral("<none>");
-  qInfo().noquote() << "DocumentsPage output-field press grabber:"
-                    << fieldGrabberClass;
-  QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier,
-                      fieldPoint.toPoint());
+      fieldGrabber ? QString::fromLatin1(fieldGrabber->metaObject()->className()) : QStringLiteral("<none>");
+  qInfo().noquote() << "DocumentsPage output-field press grabber:" << fieldGrabberClass;
+  QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, fieldPoint.toPoint());
   QTest::qWait(250);
-  QVERIFY2(fieldGrabber,
-           qPrintable(QStringLiteral("no mouse grabber for the output path "
-                                     "field; hit chain: ") +
-                      fieldChain.join(QStringLiteral(" > "))));
+  QVERIFY2(fieldGrabber, qPrintable(QStringLiteral("no mouse grabber for the output path "
+                                                   "field; hit chain: ") +
+                                    fieldChain.join(QStringLiteral(" > "))));
   QVERIFY2(fieldGrabberClass.contains(QStringLiteral("TextInput")) ||
                fieldGrabberClass.contains(QStringLiteral("TextField")) ||
                fieldGrabberClass.contains(QStringLiteral("TextEdit")),
            qPrintable(QStringLiteral("unexpected mouse grabber for the output "
-                                     "path field: ") + fieldGrabberClass));
+                                     "path field: ") +
+                      fieldGrabberClass));
   QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
   for (const QChar ch : QStringLiteral("_ui_probe")) {
     QTest::keyClick(m_window, ch.toLatin1());
   }
   QTest::qWait(400);
   QVariant extRet;
-  QVERIFY(QMetaObject::invokeMethod(m_documentsPage, "currentTargetExt", Qt::DirectConnection, Q_RETURN_ARG(QVariant, extRet)));
-  QCOMPARE(readProperty(m_documentsPage, "outputPath").toString(),
-           QStringLiteral("_ui_probe.") + extRet.toString());
+  QVERIFY(QMetaObject::invokeMethod(m_documentsPage, "currentTargetExt", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, extRet)));
+  QCOMPARE(readProperty(m_documentsPage, "outputPath").toString(), QStringLiteral("_ui_probe.") + extRet.toString());
 
   grabScreenshot(QStringLiteral("smoke-08-documents-right-panel-clicks"));
   QVERIFY2(checkpoint(QStringLiteral("DocumentsPage right-panel mouse hits")),
@@ -1920,37 +1731,29 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
   // a bogus command line.
   m_convertPage->setProperty("outputPath", QString());
   QVariant args;
-  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
-                                    Qt::DirectConnection,
-                                    Q_RETURN_ARG(QVariant, args)));
-  QVERIFY2(args.toList().isEmpty(),
-           "empty outputPath should not produce ffmpeg arguments");
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection, Q_RETURN_ARG(QVariant, args)));
+  QVERIFY2(args.toList().isEmpty(), "empty outputPath should not produce ffmpeg arguments");
 
   // Extreme trim range.
   m_convertPage->setProperty("startSec", -3600.0);
   m_convertPage->setProperty("endSec", 1.0e12);
   QVariant duration;
-  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "effectiveDuration",
-                                    Qt::DirectConnection,
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "effectiveDuration", Qt::DirectConnection,
                                     Q_RETURN_ARG(QVariant, duration)));
   QVERIFY(duration.toDouble() > 0.0);
   m_convertPage->setProperty("startSec", 0.0);
   m_convertPage->setProperty("endSec", 0.0);
 
   // Custom resolution extremes (0 / negative / absurdly large).
-  if (QObject *resCombo = findComboByLabel(
-          m_convertPage, m_translator.tr(QStringLiteral("convert.res.custom")))) {
+  if (QObject *resCombo = findComboByLabel(m_convertPage, m_translator.tr(QStringLiteral("convert.res.custom")))) {
     const int last = resCombo->property("model").toList().size() - 1;
     QVERIFY(last >= 0);
     resCombo->setProperty("currentIndex", last);
-    const QString widthLabel =
-        m_translator.tr(QStringLiteral("convert.placeholderWidth"));
-    const QString heightLabel =
-        m_translator.tr(QStringLiteral("convert.placeholderHeight"));
+    const QString widthLabel = m_translator.tr(QStringLiteral("convert.placeholderWidth"));
+    const QString heightLabel = m_translator.tr(QStringLiteral("convert.placeholderHeight"));
     const auto fields = m_convertPage->findChildren<QObject *>();
     for (QObject *candidate : fields) {
-      if (!QString::fromLatin1(candidate->metaObject()->className())
-               .contains(QStringLiteral("AppTextField")))
+      if (!QString::fromLatin1(candidate->metaObject()->className()).contains(QStringLiteral("AppTextField")))
         continue;
       const QString placeholder = candidate->property("placeholderText").toString();
       if (placeholder == widthLabel)
@@ -1959,46 +1762,33 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
         candidate->setProperty("text", QStringLiteral("999999"));
     }
     QVariant size;
-    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "resolvedTargetSize",
-                                      Qt::DirectConnection,
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "resolvedTargetSize", Qt::DirectConnection,
                                       Q_RETURN_ARG(QVariant, size)));
     QVERIFY(size.toMap().contains(QStringLiteral("w")));
-    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "updateOutputSuggestion",
-                                      Qt::DirectConnection));
-    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
-                                      Qt::DirectConnection,
-                                      Q_RETURN_ARG(QVariant, args)));
-    QVERIFY2(!args.toList().isEmpty(),
-             "custom extreme size should still build arguments without crashing");
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "updateOutputSuggestion", Qt::DirectConnection));
+    QVERIFY(
+        QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection, Q_RETURN_ARG(QVariant, args)));
+    QVERIFY2(!args.toList().isEmpty(), "custom extreme size should still build arguments without crashing");
     resCombo->setProperty("currentIndex", 0);
   }
 
   // Invalid / absurd custom frame rate.
-  const QString cropWLabel =
-      m_translator.tr(QStringLiteral("convert.cropWidthPlaceholder"));
-  const QString cropHLabel =
-      m_translator.tr(QStringLiteral("convert.cropHeightPlaceholder"));
-  if (QObject *fpsCombo = findComboByLabel(
-          m_convertPage, m_translator.tr(QStringLiteral("convert.fps.custom")))) {
+  const QString cropWLabel = m_translator.tr(QStringLiteral("convert.cropWidthPlaceholder"));
+  const QString cropHLabel = m_translator.tr(QStringLiteral("convert.cropHeightPlaceholder"));
+  if (QObject *fpsCombo = findComboByLabel(m_convertPage, m_translator.tr(QStringLiteral("convert.fps.custom")))) {
     const int last = fpsCombo->property("model").toList().size() - 1;
     QVERIFY(last >= 0);
     fpsCombo->setProperty("currentIndex", last);
     for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
-      if (!QString::fromLatin1(candidate->metaObject()->className())
-               .contains(QStringLiteral("AppTextField")))
+      if (!QString::fromLatin1(candidate->metaObject()->className()).contains(QStringLiteral("AppTextField")))
         continue;
-      if (candidate->property("placeholderText").toString() ==
-          QStringLiteral("23.976 / 29.97 / 60")) {
-        for (const QString &bad :
-             {QStringLiteral("abc"), QStringLiteral("-1e9"),
-              QStringLiteral("1e12"), QString()}) {
+      if (candidate->property("placeholderText").toString() == QStringLiteral("23.976 / 29.97 / 60")) {
+        for (const QString &bad : {QStringLiteral("abc"), QStringLiteral("-1e9"), QStringLiteral("1e12"), QString()}) {
           candidate->setProperty("text", bad);
           QVariant fps;
-          QVERIFY(QMetaObject::invokeMethod(m_convertPage, "resolvedFps",
-                                            Qt::DirectConnection,
+          QVERIFY(QMetaObject::invokeMethod(m_convertPage, "resolvedFps", Qt::DirectConnection,
                                             Q_RETURN_ARG(QVariant, fps)));
-          QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
-                                            Qt::DirectConnection,
+          QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection,
                                             Q_RETURN_ARG(QVariant, args)));
         }
         candidate->setProperty("text", QStringLiteral("29.97"));
@@ -2009,29 +1799,21 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
 
   // Out-of-bounds crop values.
   for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
-    if (!QString::fromLatin1(candidate->metaObject()->className())
-             .contains(QStringLiteral("AppTextField")))
+    if (!QString::fromLatin1(candidate->metaObject()->className()).contains(QStringLiteral("AppTextField")))
       continue;
     const QString placeholder = candidate->property("placeholderText").toString();
     if (placeholder == cropWLabel || placeholder == cropHLabel)
       candidate->setProperty("text", QStringLiteral("999999"));
-    else if (placeholder == QStringLiteral("X") ||
-             placeholder == QStringLiteral("Y"))
+    else if (placeholder == QStringLiteral("X") || placeholder == QStringLiteral("Y"))
       candidate->setProperty("text", QStringLiteral("-123"));
   }
-  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
-                                    Qt::DirectConnection,
-                                    Q_RETURN_ARG(QVariant, args)));
-  QVERIFY2(!args.toList().isEmpty(),
-           "out-of-bounds crop should not crash argument construction");
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection, Q_RETURN_ARG(QVariant, args)));
+  QVERIFY2(!args.toList().isEmpty(), "out-of-bounds crop should not crash argument construction");
   for (QObject *candidate : m_convertPage->findChildren<QObject *>()) {
-    if (!QString::fromLatin1(candidate->metaObject()->className())
-             .contains(QStringLiteral("AppTextField")))
+    if (!QString::fromLatin1(candidate->metaObject()->className()).contains(QStringLiteral("AppTextField")))
       continue;
     const QString placeholder = candidate->property("placeholderText").toString();
-    if (placeholder == cropWLabel ||
-        placeholder == cropHLabel ||
-        placeholder == QStringLiteral("X") ||
+    if (placeholder == cropWLabel || placeholder == cropHLabel || placeholder == QStringLiteral("X") ||
         placeholder == QStringLiteral("Y"))
       candidate->setProperty("text", QStringLiteral("0"));
   }
@@ -2040,11 +1822,9 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
   for (int mode = 0; mode < 3; ++mode) {
     m_convertPage->setProperty("studioMode", mode);
     QTest::qWait(120);
-    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "updateOutputSuggestion",
-                                      Qt::DirectConnection));
-    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "currentArgs",
-                                      Qt::DirectConnection,
-                                      Q_RETURN_ARG(QVariant, args)));
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "updateOutputSuggestion", Qt::DirectConnection));
+    QVERIFY(
+        QMetaObject::invokeMethod(m_convertPage, "currentArgs", Qt::DirectConnection, Q_RETURN_ARG(QVariant, args)));
   }
   m_convertPage->setProperty("studioMode", 0);
 
@@ -2057,15 +1837,12 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
   m_picturesPage->setProperty("cropW", 0.0);
   m_picturesPage->setProperty("cropH", -1.0);
   m_picturesPage->setProperty("zoomScale", 0.0);
-  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "buildOptions",
-                                    Qt::DirectConnection,
-                                    Q_RETURN_ARG(QVariant, args)));
+  QVERIFY(
+      QMetaObject::invokeMethod(m_picturesPage, "buildOptions", Qt::DirectConnection, Q_RETURN_ARG(QVariant, args)));
   QVERIFY(!args.toMap().isEmpty());
-  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "resetViewToFit",
-                                    Qt::DirectConnection));
+  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "resetViewToFit", Qt::DirectConnection));
   m_picturesPage->setProperty("zoomScale", 1.0e9);
-  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "resetViewToFit",
-                                    Qt::DirectConnection));
+  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "resetViewToFit", Qt::DirectConnection));
   m_picturesPage->setProperty("cropX", 0.0);
   m_picturesPage->setProperty("cropY", 0.0);
   m_picturesPage->setProperty("cropW", 1.0);
@@ -2076,20 +1853,17 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
   // Cycle every document target format and its output suggestion.
   QVERIFY(m_window->setProperty("currentTab", 4));
   QTest::qWait(500);
-  const QVariantList formats =
-      readProperty(m_documentsPage, "targetFormats").toList();
+  const QVariantList formats = readProperty(m_documentsPage, "targetFormats").toList();
   for (int i = 0; i < formats.size(); ++i) {
     const QString ext = formats.at(i).toString();
     m_documentsPage->setProperty("targetIndex", i);
-    QVERIFY(QMetaObject::invokeMethod(m_documentsPage, "updateOutputSuggestion",
-                                      Qt::DirectConnection));
+    QVERIFY(QMetaObject::invokeMethod(m_documentsPage, "updateOutputSuggestion", Qt::DirectConnection));
     const QString out = readProperty(m_documentsPage, "outputPath").toString();
     QVERIFY2(out.endsWith(QLatin1Char('.') + ext, Qt::CaseInsensitive),
              qPrintable(QStringLiteral("bad suggestion for %1: %2").arg(ext, out)));
   }
   m_documentsPage->setProperty("targetIndex", 0);
-  QVERIFY(QMetaObject::invokeMethod(m_documentsPage, "updateOutputSuggestion",
-                                    Qt::DirectConnection));
+  QVERIFY(QMetaObject::invokeMethod(m_documentsPage, "updateOutputSuggestion", Qt::DirectConnection));
 
   // Rapid navigation + queue flyout toggling + theme flipping.
   for (int i = 0; i < 10; ++i) {
@@ -2106,9 +1880,7 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
     QTest::qWait(50);
   }
   for (int i = 0; i < 4; ++i) {
-    m_settingsBridge.set(QStringLiteral("theme/mode"),
-                         i % 2 == 0 ? QStringLiteral("dark")
-                                    : QStringLiteral("light"));
+    m_settingsBridge.set(QStringLiteral("theme/mode"), i % 2 == 0 ? QStringLiteral("dark") : QStringLiteral("light"));
     QTest::qWait(80);
   }
   m_settingsBridge.set(QStringLiteral("theme/mode"), QStringLiteral("auto"));
@@ -2121,7 +1893,6 @@ void TestQmlSmoke::extremeParameters_doNotCrash() {
            "QML warnings/errors during extreme parameter interaction");
 }
 
-
 // Regression for review P1-1 / R3-P1-16: two enabled `Space` shortcuts inside
 // one window make Qt report "Ambiguous shortcut overload" and neither fires.
 void TestQmlSmoke::convertPage_singleSpaceShortcut() {
@@ -2129,13 +1900,10 @@ void TestQmlSmoke::convertPage_singleSpaceShortcut() {
   QVERIFY(m_window->setProperty("currentTab", 1));
   QTest::qWait(300);
   QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
-  QVERIFY2(invokeQmlFunction(
-               m_convertPage, "requestLoadInputFile",
-               FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
            "ConvertPage.requestLoadInputFile is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(),
-      15000);
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
   QTest::qWait(300);
 
   const QKeySequence space(Qt::Key_Space);
@@ -2144,28 +1912,28 @@ void TestQmlSmoke::convertPage_singleSpaceShortcut() {
   QStringList details;
   const QList<QObject *> children = m_convertPage->findChildren<QObject *>();
   for (QObject *candidate : children) {
-    const QString cls =
-        QString::fromLatin1(candidate->metaObject()->className());
-    if (!cls.contains(QStringLiteral("Shortcut"), Qt::CaseInsensitive)) continue;
-    if (cls.contains(QStringLiteral("Text"), Qt::CaseInsensitive)) continue;
+    const QString cls = QString::fromLatin1(candidate->metaObject()->className());
+    if (!cls.contains(QStringLiteral("Shortcut"), Qt::CaseInsensitive))
+      continue;
+    if (cls.contains(QStringLiteral("Text"), Qt::CaseInsensitive))
+      continue;
     bool hasSpace = false;
     const QVariant sequence = candidate->property("sequence");
-    if (sequence.isValid() &&
-        sequence.value<QKeySequence>() == space) {
+    if (sequence.isValid() && sequence.value<QKeySequence>() == space) {
       hasSpace = true;
     }
-    for (const QVariant &entry :
-         candidate->property("sequences").toList()) {
+    for (const QVariant &entry : candidate->property("sequences").toList()) {
       const QKeySequence seq = entry.value<QKeySequence>();
-      if (!seq.isEmpty() && seq == space) hasSpace = true;
+      if (!seq.isEmpty() && seq == space)
+        hasSpace = true;
     }
-    if (!hasSpace) continue;
+    if (!hasSpace)
+      continue;
     ++spaceShortcuts;
     const bool enabled = candidate->property("enabled").toBool();
-    details << QStringLiteral("%1 enabled=%2")
-                   .arg(cls, enabled ? QStringLiteral("1")
-                                     : QStringLiteral("0"));
-    if (enabled) ++enabledSpaceShortcuts;
+    details << QStringLiteral("%1 enabled=%2").arg(cls, enabled ? QStringLiteral("1") : QStringLiteral("0"));
+    if (enabled)
+      ++enabledSpaceShortcuts;
   }
   qInfo().noquote() << "ConvertPage Space shortcuts:" << details.join(QStringLiteral(", "))
                     << "enabled:" << enabledSpaceShortcuts;
@@ -2181,15 +1949,11 @@ void TestQmlSmoke::convertPage_trimValidationClampsRanges() {
   QVERIFY(m_window->setProperty("currentTab", 1));
   QTest::qWait(300);
   QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
-  QVERIFY2(invokeQmlFunction(
-               m_convertPage, "requestLoadInputFile",
-               FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
            "ConvertPage.requestLoadInputFile is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(),
-      15000);
-  const double duration =
-      readProperty(m_convertPage, "mediaInfo").toMap().value("duration").toDouble();
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+  const double duration = readProperty(m_convertPage, "mediaInfo").toMap().value("duration").toDouble();
   QVERIFY(duration > 0.0);
 
   QVERIFY2(invokeQmlFunction(m_convertPage, "applyTrimStart", QVariant(-5.0)),
@@ -2200,15 +1964,12 @@ void TestQmlSmoke::convertPage_trimValidationClampsRanges() {
            "ConvertPage.applyTrimEnd is not invokable");
   const double clampedEnd = readProperty(m_convertPage, "endSec").toDouble();
   QVERIFY2(clampedEnd > 0.0 && clampedEnd <= duration + 0.06,
-           qPrintable(QStringLiteral("endSec %1 not clamped to duration %2")
-                          .arg(clampedEnd)
-                          .arg(duration)));
+           qPrintable(QStringLiteral("endSec %1 not clamped to duration %2").arg(clampedEnd).arg(duration)));
 
   // start >= end must be rejected before enqueueing.
   m_convertPage->setProperty("startSec", 2.0);
   m_convertPage->setProperty("endSec", 1.0);
-  QVERIFY2(invokeQmlFunction(m_convertPage, "enqueueCurrentTask"),
-           "ConvertPage.enqueueCurrentTask is not invokable");
+  QVERIFY2(invokeQmlFunction(m_convertPage, "enqueueCurrentTask"), "ConvertPage.enqueueCurrentTask is not invokable");
   QCOMPARE(readProperty(m_convertPage, "validationError").toString(),
            m_translator.tr(QStringLiteral("convert.errTrimOrder")));
   QCOMPARE(readProperty(&m_taskQueue, "activeCount").toInt(), 0);
@@ -2216,18 +1977,15 @@ void TestQmlSmoke::convertPage_trimValidationClampsRanges() {
   m_convertPage->setProperty("startSec", 0.0);
   m_convertPage->setProperty("endSec", 0.0);
   m_convertPage->setProperty("validationError", QString());
-  QVERIFY2(checkpoint(QStringLiteral("ConvertPage trim validation")),
-           "QML warnings/errors after trim validation");
+  QVERIFY2(checkpoint(QStringLiteral("ConvertPage trim validation")), "QML warnings/errors after trim validation");
 }
 
 // Regression for review P2-8: removing a batch entry down to one file must keep
 // the shared parameters (they used to be reset to defaults).
 void TestQmlSmoke::convertPage_batchRemovePreservesParams() {
   QVERIFY(m_convertPage);
-  const QString first =
-      FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
-  const QString second =
-      FFChanTest::fixturePath(QStringLiteral("sample_hevc.mkv"));
+  const QString first = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const QString second = FFChanTest::fixturePath(QStringLiteral("sample_hevc.mkv"));
   QVERIFY2(QFileInfo::exists(first), qPrintable("missing fixture " + first));
   QVERIFY2(QFileInfo::exists(second), qPrintable("missing fixture " + second));
 
@@ -2235,41 +1993,30 @@ void TestQmlSmoke::convertPage_batchRemovePreservesParams() {
   QTest::qWait(300);
   QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
   QVERIFY(m_convertPage->setProperty("studioMode", 0));
-  QVERIFY(QMetaObject::invokeMethod(
-      m_convertPage, "loadInputFiles", Qt::DirectConnection,
-      Q_ARG(QVariant, QVariant(QVariantList{first, second})),
-      Q_ARG(QVariant, QVariant(false))));
-  QTRY_VERIFY_WITH_TIMEOUT(
-      readProperty(m_convertPage, "batchEntries").toList().size() == 2, 15000);
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "loadInputFiles", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(QVariantList{first, second})),
+                                    Q_ARG(QVariant, QVariant(false))));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "batchEntries").toList().size() == 2, 15000);
 
   // Tune a few shared parameters and switch to a non-default container.
   m_convertPage->setProperty("vBrightness", 42);
   m_convertPage->setProperty("vFilterPreset", QStringLiteral("sepia"));
-  QVERIFY(QMetaObject::invokeMethod(
-      m_convertPage, "selectContainer", Qt::DirectConnection,
-      Q_ARG(QVariant, QVariant(QStringLiteral("mkv"))),
-      Q_ARG(QVariant, QVariant(true))));
-  QCOMPARE(readProperty(m_convertPage, "selectedContainer").toString(),
-           QStringLiteral("mkv"));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectContainer", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(QStringLiteral("mkv"))), Q_ARG(QVariant, QVariant(true))));
+  QCOMPARE(readProperty(m_convertPage, "selectedContainer").toString(), QStringLiteral("mkv"));
   QCOMPARE(readProperty(m_convertPage, "hasUnsavedChanges").toBool(), true);
 
-  QVERIFY(QMetaObject::invokeMethod(
-      m_convertPage, "removeBatchItem", Qt::DirectConnection,
-      Q_ARG(QVariant, QVariant(0))));
-  QTRY_COMPARE_WITH_TIMEOUT(
-      readProperty(m_convertPage, "batchEntries").toList().size(), 1, 10000);
+  QVERIFY(
+      QMetaObject::invokeMethod(m_convertPage, "removeBatchItem", Qt::DirectConnection, Q_ARG(QVariant, QVariant(0))));
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "batchEntries").toList().size(), 1, 10000);
   QCOMPARE(readProperty(m_convertPage, "inputPath").toString(), second);
   QCOMPARE(readProperty(m_convertPage, "vBrightness").toInt(), 42);
-  QCOMPARE(readProperty(m_convertPage, "vFilterPreset").toString(),
-           QStringLiteral("sepia"));
-  QCOMPARE(readProperty(m_convertPage, "selectedContainer").toString(),
-           QStringLiteral("mkv"));
+  QCOMPARE(readProperty(m_convertPage, "vFilterPreset").toString(), QStringLiteral("sepia"));
+  QCOMPARE(readProperty(m_convertPage, "selectedContainer").toString(), QStringLiteral("mkv"));
   QCOMPARE(readProperty(m_convertPage, "hasUnsavedChanges").toBool(), true);
-  QVERIFY2(checkpoint(QStringLiteral("ConvertPage batch remove")),
-           "QML warnings/errors after removing a batch entry");
+  QVERIFY2(checkpoint(QStringLiteral("ConvertPage batch remove")), "QML warnings/errors after removing a batch entry");
 
-  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "clearLoadedFile",
-                                    Qt::DirectConnection));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "clearLoadedFile", Qt::DirectConnection));
   QCOMPARE(readProperty(m_convertPage, "inputPath").toString(), QString());
 }
 
@@ -2277,8 +2024,7 @@ void TestQmlSmoke::wizard_fiveStepFlow() {
   QQmlApplicationEngine wizardEngine;
   registerContextProperties(wizardEngine);
   wizardEngine.load(QUrl(QStringLiteral("qrc:/qml/Wizard.qml")));
-  QVERIFY2(!wizardEngine.rootObjects().isEmpty(),
-           "qrc:/qml/Wizard.qml produced no root object");
+  QVERIFY2(!wizardEngine.rootObjects().isEmpty(), "qrc:/qml/Wizard.qml produced no root object");
   QObject *wizard = wizardEngine.rootObjects().first();
   auto *wizardWindow = qobject_cast<QQuickWindow *>(wizard);
   QVERIFY(wizardWindow);
@@ -2287,33 +2033,27 @@ void TestQmlSmoke::wizard_fiveStepFlow() {
 
   QCOMPARE(wizard->property("lastStep").toInt(), 4);
   QCOMPARE(wizard->property("step").toInt(), 0);
-  QVERIFY2(checkpoint(QStringLiteral("Wizard initial load")),
-           "QML warnings/errors while loading Wizard.qml");
+  QVERIFY2(checkpoint(QStringLiteral("Wizard initial load")), "QML warnings/errors while loading Wizard.qml");
 
   for (int step = 0; step <= 4; ++step) {
     QVERIFY2(wizard->setProperty("step", step), "cannot advance the wizard");
     QTest::qWait(320);
     QCOMPARE(wizard->property("step").toInt(), step);
-    saveWindowScreenshot(wizardWindow,
-                         QStringLiteral("smoke-10-wizard-step%1").arg(step));
+    saveWindowScreenshot(wizardWindow, QStringLiteral("smoke-10-wizard-step%1").arg(step));
     QVERIFY2(checkpoint(QStringLiteral("Wizard step %1").arg(step)),
-             qPrintable(QStringLiteral("QML warnings/errors at wizard step %1")
-                            .arg(step)));
+             qPrintable(QStringLiteral("QML warnings/errors at wizard step %1").arg(step)));
   }
 
   // Finishing must create MainWindow and keep a strong reference (AGENTS.md:
   // the wizard must not let the created window be garbage collected).
-  QVERIFY2(invokeQmlFunction(wizard, "finishWizard"),
-           "Wizard.finishWizard() is not invokable");
-  QTRY_VERIFY_WITH_TIMEOUT(wizard->property("mainWin").value<QObject *>() != nullptr,
-                           8000);
+  QVERIFY2(invokeQmlFunction(wizard, "finishWizard"), "Wizard.finishWizard() is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(wizard->property("mainWin").value<QObject *>() != nullptr, 8000);
   QObject *createdMainWindow = wizard->property("mainWin").value<QObject *>();
   QVERIFY(createdMainWindow);
   auto *createdWindow = qobject_cast<QQuickWindow *>(createdMainWindow);
   QVERIFY2(createdWindow, "wizard did not create a QQuickWindow as MainWindow");
   QTRY_VERIFY_WITH_TIMEOUT(createdWindow->isVisible(), 4000);
-  saveWindowScreenshot(createdWindow,
-                       QStringLiteral("smoke-10-wizard-finished-mainwindow"));
+  saveWindowScreenshot(createdWindow, QStringLiteral("smoke-10-wizard-finished-mainwindow"));
   QVERIFY2(checkpoint(QStringLiteral("Wizard finish -> MainWindow")),
            "QML warnings/errors while the wizard handed over to MainWindow");
 
@@ -2333,14 +2073,11 @@ void TestQmlSmoke::cleanupTestCase() {
     qWarning().noquote() << "  screenshot FAILED:" << failure;
   }
 
-  QVERIFY2(m_screenshots >= 9,
-           qPrintable(QStringLiteral("only %1 screenshots were captured")
-                          .arg(m_screenshots)));
+  QVERIFY2(m_screenshots >= 9, qPrintable(QStringLiteral("only %1 screenshots were captured").arg(m_screenshots)));
 
   // Report any QML defect that no checkpoint consumed (e.g. emitted during
   // teardown still counts).
-  QVERIFY2(checkpoint(QStringLiteral("test teardown")),
-           "QML warnings/errors emitted after the last checkpoint");
+  QVERIFY2(checkpoint(QStringLiteral("test teardown")), "QML warnings/errors emitted after the last checkpoint");
 
   s_instance = nullptr;
   qInstallMessageHandler(s_previousHandler);

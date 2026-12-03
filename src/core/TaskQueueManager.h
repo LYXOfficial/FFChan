@@ -73,10 +73,7 @@ class TaskQueueManager : public QObject {
   Q_PROPERTY(QString lastCompletedOutput READ lastCompletedOutput NOTIFY tasksChanged)
 
 public:
-  TaskQueueManager(FFmpegService *ffmpeg,
-                   ImageService *image,
-                   DocumentService *doc,
-                   QObject *parent = nullptr);
+  TaskQueueManager(FFmpegService *ffmpeg, ImageService *image, DocumentService *doc, QObject *parent = nullptr);
   ~TaskQueueManager() override;
 
   QVariantList tasks() const;
@@ -114,19 +111,12 @@ public:
   // must never move such a path to the recycle bin.
   Q_INVOKABLE bool outputIsDirectory(int id) const;
 
-  Q_INVOKABLE int enqueueFFmpegTask(const QString &title,
-                                    const QString &inputPath,
-                                    const QString &outputPath,
-                                    const QStringList &arguments,
-                                    double durationSec = 0.0,
+  Q_INVOKABLE int enqueueFFmpegTask(const QString &title, const QString &inputPath, const QString &outputPath,
+                                    const QStringList &arguments, double durationSec = 0.0,
                                     const QString &cpuPriority = QStringLiteral("normal"));
-  Q_INVOKABLE int enqueueImageTask(const QString &title,
-                                   const QString &inputPath,
-                                   const QString &outputPath,
+  Q_INVOKABLE int enqueueImageTask(const QString &title, const QString &inputPath, const QString &outputPath,
                                    const QVariantMap &imageOpts);
-  Q_INVOKABLE int enqueueDocumentTask(const QString &title,
-                                      const QString &inputPath,
-                                      const QString &outputPath,
+  Q_INVOKABLE int enqueueDocumentTask(const QString &title, const QString &inputPath, const QString &outputPath,
                                       const QVariantMap &docOpts = {});
 
   Q_INVOKABLE void pauseTask(int id);

@@ -38,11 +38,12 @@ public:
   explicit TextFocusDismisser(QObject *parent) : QObject(parent) {}
 
 protected:
-  bool eventFilter(QObject *watched, QEvent *event) override
-  {
-    if (event->type() != QEvent::MouseButtonPress) return false;
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    if (event->type() != QEvent::MouseButtonPress)
+      return false;
     auto *window = qobject_cast<QQuickWindow *>(watched);
-    if (!window) return false;
+    if (!window)
+      return false;
     QQuickItem *focus = window->activeFocusItem();
     if (!focus || (!focus->inherits("QQuickTextInput") && !focus->inherits("QQuickTextEdit")))
       return false;
@@ -54,10 +55,12 @@ protected:
     for (QQuickItem *item = hit; item; item = item->parentItem()) {
       // Presses inside the editor (caret, selection) or its control (padding,
       // clear button) keep focus.
-      if (item == focus || item == control) return false;
+      if (item == focus || item == control)
+        return false;
       // A popup (context menu, queue flyout, combo list) manages its own focus;
       // closing it returns control to the editor.
-      if (QByteArray(item->metaObject()->className()).contains("PopupItem")) return false;
+      if (QByteArray(item->metaObject()->className()).contains("PopupItem"))
+        return false;
     }
     focus->setFocus(false);
     return false;
@@ -76,18 +79,23 @@ QString instanceServerName() {
 }
 
 void raiseMainWindow(QQmlApplicationEngine &engine) {
-  if (engine.rootObjects().isEmpty()) return;
+  if (engine.rootObjects().isEmpty())
+    return;
   auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
-  if (!window) return;
-  if (window->visibility() == QWindow::Minimized) window->showNormal();
-  if (!window->isVisible()) window->show();
+  if (!window)
+    return;
+  if (window->visibility() == QWindow::Minimized)
+    window->showNormal();
+  if (!window->isVisible())
+    window->show();
   window->raise();
   window->requestActivate();
 }
 
 // Server is declared after the engine by the caller so it is destroyed first.
 void startActivationServer(QLocalServer &server, QQmlApplicationEngine &engine) {
-  if (!singleInstanceEnabled()) return;
+  if (!singleInstanceEnabled())
+    return;
   const QString name = instanceServerName();
   QLocalServer::removeServer(name);
   if (!server.listen(name)) {
@@ -105,14 +113,14 @@ void startActivationServer(QLocalServer &server, QQmlApplicationEngine &engine) 
 
 QString sanitizeLanguage(const Translator &translator, const QString &language) {
   const QStringList available = translator.availableLocales();
-  if (available.contains(language)) return language;
+  if (available.contains(language))
+    return language;
   // An unsupported language would leave every UI string as its raw key.
-  return available.contains(QStringLiteral("zh_CN")) ? QStringLiteral("zh_CN")
-                                                     : available.value(0);
+  return available.contains(QStringLiteral("zh_CN")) ? QStringLiteral("zh_CN") : available.value(0);
 }
 
-void registerCommonContext(QQmlApplicationEngine &engine, Translator &translator,
-                           ThemeManager &themeManager, Sysfetch &sysfetch) {
+void registerCommonContext(QQmlApplicationEngine &engine, Translator &translator, ThemeManager &themeManager,
+                           Sysfetch &sysfetch) {
   engine.rootContext()->setContextProperty("appVersion", QStringLiteral(FFCHAN_VERSION_STRING));
   engine.rootContext()->setContextProperty("i18n", &translator);
   engine.rootContext()->setContextProperty("sysfetch", &sysfetch);
@@ -121,10 +129,10 @@ void registerCommonContext(QQmlApplicationEngine &engine, Translator &translator
 
 void applyTheme(ThemeManager &themeManager, Sysfetch &sysfetch) {
   const QString savedColor = getSetting("theme/color");
-  QColor initialColor = (!savedColor.isEmpty() && QColor(savedColor).isValid())
-                            ? QColor(savedColor)
-                            : sysfetch.getSystemThemeColor();
-  if (!initialColor.isValid()) initialColor = QColor("#f5b1c3");
+  QColor initialColor =
+      (!savedColor.isEmpty() && QColor(savedColor).isValid()) ? QColor(savedColor) : sysfetch.getSystemThemeColor();
+  if (!initialColor.isValid())
+    initialColor = QColor("#f5b1c3");
   themeManager.setColor(initialColor);
   themeManager.setMode(getSetting("theme/mode", "auto"));
   themeManager.applyTheme();
@@ -167,8 +175,7 @@ int initializeAndRunEngine() {
     LinuxFFmpegSetup linuxFFmpegSetup;
 
     TaskQueueManager taskQueue(&ffmpegService, &imageService, &docService);
-    taskQueue.initHistory(AppPaths::historyFilePath(),
-                          getSettingBool("history/enabled", false));
+    taskQueue.initHistory(AppPaths::historyFilePath(), getSettingBool("history/enabled", false));
     taskQueue.setOverwriteWarnEnabled(getSettingBool("overwrite/warn", true));
     taskQueue.setMaxConcurrency(getSettingInt("queue/concurrency", 2, 1, 8));
 
@@ -191,8 +198,7 @@ int initializeAndRunEngine() {
 
     QObject::connect(
         &settingsBridge, &SettingsBridge::settingChanged,
-        [&translator, &themeManager, &ffmpegService, &taskQueue](const QString &key,
-                                                                const QVariant &value) {
+        [&translator, &themeManager, &ffmpegService, &taskQueue](const QString &key, const QVariant &value) {
           if (key == "language") {
             translator.setLocale(sanitizeLanguage(translator, value.toString()));
           } else if (key == "theme/color") {
@@ -237,10 +243,12 @@ int initializeAndRunEngine() {
 }
 
 bool activateRunningInstance() {
-  if (!singleInstanceEnabled()) return false;
+  if (!singleInstanceEnabled())
+    return false;
   QLocalSocket socket;
   socket.connectToServer(instanceServerName());
-  if (!socket.waitForConnected(500)) return false;
+  if (!socket.waitForConnected(500))
+    return false;
   socket.write("activate\n");
   socket.flush();
   socket.waitForBytesWritten(300);
@@ -264,7 +272,8 @@ int runSingleInstanceDialog() {
     registerCommonContext(engine, translator, themeManager, sysfetch);
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/SingleInstanceDialog.qml")));
-    if (engine.rootObjects().isEmpty()) return 0;
+    if (engine.rootObjects().isEmpty())
+      return 0;
     exitCode = QCoreApplication::exec();
   }
   return exitCode;

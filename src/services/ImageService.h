@@ -96,40 +96,23 @@ signals:
   void statusChanged();
 
 private:
-  bool decodeImageFile(const QString &filePath,
-                       QImage &outStatic,
-                       QVector<QImage> &outAnimFrames,
-                       QVector<int> &outAnimDelays,
-                       QVector<QImage> *outPreviewFrames = nullptr,
-                       QString *outError = nullptr,
-                       bool *outFramesTruncated = nullptr,
+  bool decodeImageFile(const QString &filePath, QImage &outStatic, QVector<QImage> &outAnimFrames,
+                       QVector<int> &outAnimDelays, QVector<QImage> *outPreviewFrames = nullptr,
+                       QString *outError = nullptr, bool *outFramesTruncated = nullptr,
                        int *outTotalFrameCount = nullptr) const;
-  QImage processImage(const QImage &src,
-                      const QVariantMap &opts,
-                      bool forPreview,
+  QImage processImage(const QImage &src, const QVariantMap &opts, bool forPreview,
                       const QVector<MattingStroke> *strokesOverride = nullptr) const;
   QImage applyCrop(const QImage &src, const QVariantMap &opts) const;
   QImage applyTransform(const QImage &src, double rotateDeg, bool flipH, bool flipV, bool fast) const;
-  QImage applyMatting(const QImage &src,
-                      const QVariantMap &opts,
+  QImage applyMatting(const QImage &src, const QVariantMap &opts,
                       const QVector<MattingStroke> *strokesOverride = nullptr) const;
-  QImage applyColorAdjust(const QImage &src,
-                          int brightness,
-                          int contrast,
-                          int saturation,
-                          int hueShift) const;
+  QImage applyColorAdjust(const QImage &src, int brightness, int contrast, int saturation, int hueShift) const;
   QImage applyFilters(const QImage &src, const QVariantMap &opts) const;
   QImage applyBoxBlur(const QImage &src, int radius) const;
   QImage applyRoundedCorners(const QImage &src, int radiusPercent) const;
   QImage applyAlphaReplacement(const QImage &src, const QString &mode, const QColor &fillColor) const;
-  QImage scaleWithAlgorithm(const QImage &src,
-                            int targetW,
-                            int targetH,
-                            const QString &algo) const;
-  bool writeIcoFile(const QImage &baseImage,
-                    const QString &outputPath,
-                    const QList<int> &sizes,
-                    const QString &algo,
+  QImage scaleWithAlgorithm(const QImage &src, int targetW, int targetH, const QString &algo) const;
+  bool writeIcoFile(const QImage &baseImage, const QString &outputPath, const QList<int> &sizes, const QString &algo,
                     QString *outError = nullptr) const;
 
   QString m_sourcePath;

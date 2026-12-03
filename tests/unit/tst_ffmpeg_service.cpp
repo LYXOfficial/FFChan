@@ -59,14 +59,16 @@ QString argValue(const QStringList &args, const QString &key) {
 QStringList argValues(const QStringList &args, const QString &key) {
   QStringList values;
   for (int i = 0; i + 1 < args.size(); ++i) {
-    if (args.at(i) == key) values << args.at(i + 1);
+    if (args.at(i) == key)
+      values << args.at(i + 1);
   }
   return values;
 }
 
 QStringList optionIds(const QVariantList &options) {
   QStringList ids;
-  for (const QVariant &option : options) ids << option.toMap().value("id").toString();
+  for (const QVariant &option : options)
+    ids << option.toMap().value("id").toString();
   return ids;
 }
 
@@ -91,31 +93,32 @@ struct MediaInfo {
 MediaInfo parseProbe(const QString &file) {
   MediaInfo info;
   const QByteArray json = FFChanTest::probeJson(file);
-  if (json.isEmpty()) return info;
+  if (json.isEmpty())
+    return info;
   const QJsonObject root = QJsonDocument::fromJson(json).object();
-  if (root.isEmpty()) return info;
+  if (root.isEmpty())
+    return info;
   info.parsed = true;
   info.format = root.value("format").toObject();
   const QJsonArray streams = root.value("streams").toArray();
   for (const QJsonValue &value : streams) {
     const QJsonObject stream = value.toObject();
     const QString type = stream.value("codec_type").toString();
-    if (type == QStringLiteral("video") && info.video.isEmpty()) info.video = stream;
-    else if (type == QStringLiteral("audio") && info.audio.isEmpty()) info.audio = stream;
+    if (type == QStringLiteral("video") && info.video.isEmpty())
+      info.video = stream;
+    else if (type == QStringLiteral("audio") && info.audio.isEmpty())
+      info.audio = stream;
   }
   return info;
 }
 
-double formatDuration(const MediaInfo &info) {
-  return info.format.value("duration").toString().toDouble();
-}
+double formatDuration(const MediaInfo &info) { return info.format.value("duration").toString().toDouble(); }
 
 bool decodesCleanly(const QString &file) {
-  const auto result = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(),
-      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"),
-       QStringLiteral("-i"), file, QStringLiteral("-f"), QStringLiteral("null"),
-       QStringLiteral("-")});
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(),
+                                             {QStringLiteral("-hide_banner"), QStringLiteral("-v"),
+                                              QStringLiteral("error"), QStringLiteral("-i"), file, QStringLiteral("-f"),
+                                              QStringLiteral("null"), QStringLiteral("-")});
   return result.ok();
 }
 
@@ -124,29 +127,32 @@ bool decodesCleanly(const QString &file) {
 double meanLumaOfFirstFrame(const QString &file) {
   const auto result = FFChanTest::runProcess(
       FFChanTest::ffmpegBin(),
-      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"),
-       QStringLiteral("-i"), file, QStringLiteral("-frames:v"), QStringLiteral("1"),
-       QStringLiteral("-f"), QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"),
-       QStringLiteral("gray"), QStringLiteral("-")},
+      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-i"), file,
+       QStringLiteral("-frames:v"), QStringLiteral("1"), QStringLiteral("-f"), QStringLiteral("rawvideo"),
+       QStringLiteral("-pix_fmt"), QStringLiteral("gray"), QStringLiteral("-")},
       60000);
-  if (!result.ok() || result.out.isEmpty()) return -1.0;
+  if (!result.ok() || result.out.isEmpty())
+    return -1.0;
   qint64 sum = 0;
-  for (char raw : result.out) sum += static_cast<unsigned char>(raw);
+  for (char raw : result.out)
+    sum += static_cast<unsigned char>(raw);
   return static_cast<double>(sum) / static_cast<double>(result.out.size());
 }
 
 // Peak sample level reported by ffmpeg's volumedetect filter (-999 dB = -inf).
 double peakVolumeDb(const QString &file) {
-  const auto result = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(),
-      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("info"),
-       QStringLiteral("-i"), file, QStringLiteral("-af"), QStringLiteral("volumedetect"),
-       QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")},
-      60000);
+  const auto result =
+      FFChanTest::runProcess(FFChanTest::ffmpegBin(),
+                             {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("info"),
+                              QStringLiteral("-i"), file, QStringLiteral("-af"), QStringLiteral("volumedetect"),
+                              QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")},
+                             60000);
   for (const QString &line : result.stderrText().split('\n')) {
-    if (!line.contains(QStringLiteral("max_volume:"))) continue;
+    if (!line.contains(QStringLiteral("max_volume:")))
+      continue;
     const QString value = line.section(QLatin1Char(':'), 1).trimmed();
-    if (value.contains(QStringLiteral("inf"))) return -999.0;
+    if (value.contains(QStringLiteral("inf")))
+      return -999.0;
     return value.section(QLatin1Char(' '), 0, 0).toDouble();
   }
   return std::numeric_limits<double>::quiet_NaN();
@@ -162,7 +168,8 @@ QString stderrSummary(const FFChanTest::ProcessResult &result, int maxLines = 2)
         line.contains(QStringLiteral("unsupported")) || line.contains(QStringLiteral("ailed")) ||
         line.contains(QStringLiteral("not supported in container"))) {
       picked << line;
-      if (picked.size() >= maxLines) break;
+      if (picked.size() >= maxLines)
+        break;
     }
   }
   if (picked.isEmpty()) {
@@ -173,7 +180,8 @@ QString stderrSummary(const FFChanTest::ProcessResult &result, int maxLines = 2)
 
 QStringList cancelledStatuses(const QSignalSpy &spy) {
   QStringList statuses;
-  for (int i = 0; i < spy.count(); ++i) statuses << spy.at(i).at(1).toString();
+  for (int i = 0; i < spy.count(); ++i)
+    statuses << spy.at(i).at(1).toString();
   return statuses;
 }
 
@@ -181,12 +189,13 @@ QStringList localGpuVendors() {
   QStringList vendors;
 #if defined(Q_OS_LINUX)
   const QDir drm(QStringLiteral("/sys/class/drm"));
-  const QStringList cards =
-      drm.entryList(QStringList{QStringLiteral("card*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+  const QStringList cards = drm.entryList(QStringList{QStringLiteral("card*")}, QDir::Dirs | QDir::NoDotAndDotDot);
   for (const QString &card : cards) {
-    if (card.contains(QLatin1Char('-'))) continue;  // skip connector entries
+    if (card.contains(QLatin1Char('-')))
+      continue; // skip connector entries
     QFile vendorFile(drm.filePath(card + QStringLiteral("/device/vendor")));
-    if (!vendorFile.open(QIODevice::ReadOnly)) continue;
+    if (!vendorFile.open(QIODevice::ReadOnly))
+      continue;
     const QString hex = QString::fromUtf8(vendorFile.readAll()).trimmed().toLower();
     if (hex == QStringLiteral("0x1002") && !vendors.contains(QStringLiteral("AMD")))
       vendors << QStringLiteral("AMD");
@@ -201,19 +210,16 @@ QStringList localGpuVendors() {
   return vendors;
 }
 
-bool vaapiEncoderUsable(const QString &encoder,
-                        const QString &device = QStringLiteral("/dev/dri/renderD128")) {
+bool vaapiEncoderUsable(const QString &encoder, const QString &device = QStringLiteral("/dev/dri/renderD128")) {
 #if defined(Q_OS_LINUX)
-  if (!QFileInfo::exists(device)) return false;
+  if (!QFileInfo::exists(device))
+    return false;
   const auto result = FFChanTest::runProcess(
       FFChanTest::ffmpegBin(),
-      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"),
-       QStringLiteral("-vaapi_device"), device,
-       QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
-       QStringLiteral("color=black:s=256x256:d=0.05"),
-       QStringLiteral("-vf"), QStringLiteral("format=nv12,hwupload"),
-       QStringLiteral("-c:v"), encoder,
-       QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")});
+      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-vaapi_device"),
+       device, QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+       QStringLiteral("color=black:s=256x256:d=0.05"), QStringLiteral("-vf"), QStringLiteral("format=nv12,hwupload"),
+       QStringLiteral("-c:v"), encoder, QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")});
   return result.ok();
 #else
   Q_UNUSED(encoder);
@@ -227,7 +233,8 @@ bool vaapiEncoderUsable(const QString &encoder,
 // per-stream DURATION tag without forging an invalid container.
 bool zeroMatroskaSegmentDuration(const QString &source, const QString &dest) {
   QFile in(source);
-  if (!in.open(QIODevice::ReadOnly)) return false;
+  if (!in.open(QIODevice::ReadOnly))
+    return false;
   QByteArray data = in.readAll();
   in.close();
 
@@ -236,7 +243,8 @@ bool zeroMatroskaSegmentDuration(const QString &source, const QString &dest) {
   int from = 0;
   while (true) {
     const int pos = data.indexOf(needle, from);
-    if (pos < 0 || pos + 11 > data.size()) break;
+    if (pos < 0 || pos + 11 > data.size())
+      break;
     quint64 bits = 0;
     for (int i = 0; i < 8; ++i) {
       bits = (bits << 8) | static_cast<quint8>(static_cast<unsigned char>(data.at(pos + 3 + i)));
@@ -244,21 +252,25 @@ bool zeroMatroskaSegmentDuration(const QString &source, const QString &dest) {
     double value = 0.0;
     std::memcpy(&value, &bits, sizeof(double));
     if (value > 0.1 && value < 1.0e7) {
-      for (int i = 0; i < 8; ++i) data[pos + 3 + i] = '\0';
+      for (int i = 0; i < 8; ++i)
+        data[pos + 3 + i] = '\0';
       patched = true;
       break;
     }
     from = pos + 3;
   }
-  if (!patched) return false;
+  if (!patched)
+    return false;
 
   QFile out(dest);
-  if (!out.open(QIODevice::WriteOnly)) return false;
+  if (!out.open(QIODevice::WriteOnly))
+    return false;
   return out.write(data) == data.size();
 }
 
 bool executableExists(const QString &program) {
-  if (program.contains(QLatin1Char('/'))) return QFileInfo(program).isExecutable();
+  if (program.contains(QLatin1Char('/')))
+    return QFileInfo(program).isExecutable();
   return !QStandardPaths::findExecutable(program).isEmpty();
 }
 
@@ -272,12 +284,16 @@ qint64 findFfmpegPidForArgument(const QString &needle) {
   for (const QString &entry : entries) {
     bool isPid = false;
     const qint64 pid = entry.toLongLong(&isPid);
-    if (!isPid) continue;
+    if (!isPid)
+      continue;
     QFile cmdline(proc.filePath(entry + QStringLiteral("/cmdline")));
-    if (!cmdline.open(QIODevice::ReadOnly)) continue;
+    if (!cmdline.open(QIODevice::ReadOnly))
+      continue;
     const QByteArray data = cmdline.readAll();
-    if (!data.contains(needle.toUtf8())) continue;
-    if (!data.contains("ffmpeg")) continue;
+    if (!data.contains(needle.toUtf8()))
+      continue;
+    if (!data.contains("ffmpeg"))
+      continue;
     return pid;
   }
   return -1;
@@ -300,7 +316,8 @@ private:
 
 QString writeTextFile(const QString &path, const QString &text) {
   QFile file(path);
-  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return QString();
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    return QString();
   file.write(text.toUtf8());
   file.close();
   return path;
@@ -310,10 +327,12 @@ QString writeTextFile(const QString &path, const QString &text) {
 QString subtitlesFilterFilename(const QString &vfilter) {
   const QString marker = QStringLiteral("filename='");
   const int start = vfilter.indexOf(marker);
-  if (start < 0) return QString();
+  if (start < 0)
+    return QString();
   const int from = start + marker.size();
   const int end = vfilter.indexOf(QLatin1Char('\''), from);
-  if (end < 0) return QString();
+  if (end < 0)
+    return QString();
   return vfilter.mid(from, end - from);
 }
 
@@ -322,13 +341,13 @@ QString subtitlesFilterFilename(const QString &vfilter) {
 int maxLumaAt(const QString &file, double sec) {
   const auto result = FFChanTest::runProcess(
       FFChanTest::ffmpegBin(),
-      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"),
-       QStringLiteral("-ss"), QString::number(sec, 'f', 3), QStringLiteral("-i"), file,
-       QStringLiteral("-frames:v"), QStringLiteral("1"), QStringLiteral("-f"),
-       QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"), QStringLiteral("gray"),
+      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-ss"),
+       QString::number(sec, 'f', 3), QStringLiteral("-i"), file, QStringLiteral("-frames:v"), QStringLiteral("1"),
+       QStringLiteral("-f"), QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"), QStringLiteral("gray"),
        QStringLiteral("-")},
       60000);
-  if (!result.ok() || result.out.isEmpty()) return -1;
+  if (!result.ok() || result.out.isEmpty())
+    return -1;
   int peak = 0;
   for (const char raw : result.out) {
     peak = qMax(peak, static_cast<int>(static_cast<unsigned char>(raw)));
@@ -337,40 +356,49 @@ int maxLumaAt(const QString &file, double sec) {
 }
 
 QStringList subtitlePacketPts(const QString &file) {
-  const auto result = FFChanTest::runProcess(
-      FFChanTest::ffprobeBin(),
-      {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-select_streams"),
-       QStringLiteral("s"), QStringLiteral("-show_entries"), QStringLiteral("packet=pts_time"),
-       QStringLiteral("-of"), QStringLiteral("csv=p=0"), file},
-      30000);
+  const auto result =
+      FFChanTest::runProcess(FFChanTest::ffprobeBin(),
+                             {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-select_streams"),
+                              QStringLiteral("s"), QStringLiteral("-show_entries"), QStringLiteral("packet=pts_time"),
+                              QStringLiteral("-of"), QStringLiteral("csv=p=0"), file},
+                             30000);
   QStringList out;
   const QStringList lines = result.stdoutText().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
   for (const QString &line : lines) {
     const QString value = line.section(QLatin1Char(','), 0, 0).trimmed();
-    if (!value.isEmpty()) out << value;
+    if (!value.isEmpty())
+      out << value;
   }
   return out;
 }
 
 // Solid-black clip with a tone: burn-in offset tests measure the frame luma, so
 // the source must not contain any bright picture content of its own.
-bool generateBlackClip(const QString &outPath, double seconds = 3.0, int width = 320,
-                       int height = 240, int fps = 25) {
+bool generateBlackClip(const QString &outPath, double seconds = 3.0, int width = 320, int height = 240, int fps = 25) {
   const auto result = FFChanTest::runProcess(
       FFChanTest::ffmpegBin(),
-      {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-v"),
-       QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+      {QStringLiteral("-y"),
+       QStringLiteral("-hide_banner"),
+       QStringLiteral("-v"),
+       QStringLiteral("error"),
+       QStringLiteral("-f"),
+       QStringLiteral("lavfi"),
        QStringLiteral("-i"),
-       QStringLiteral("color=c=black:s=%1x%2:r=%3:d=%4")
-           .arg(width)
-           .arg(height)
-           .arg(fps)
-           .arg(seconds),
-       QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+       QStringLiteral("color=c=black:s=%1x%2:r=%3:d=%4").arg(width).arg(height).arg(fps).arg(seconds),
+       QStringLiteral("-f"),
+       QStringLiteral("lavfi"),
+       QStringLiteral("-i"),
        QStringLiteral("sine=r=48000:duration=%1").arg(seconds),
-       QStringLiteral("-c:v"), QStringLiteral("libx264"), QStringLiteral("-preset"),
-       QStringLiteral("ultrafast"), QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"),
-       QStringLiteral("-c:a"), QStringLiteral("aac"), QStringLiteral("-shortest"), outPath},
+       QStringLiteral("-c:v"),
+       QStringLiteral("libx264"),
+       QStringLiteral("-preset"),
+       QStringLiteral("ultrafast"),
+       QStringLiteral("-pix_fmt"),
+       QStringLiteral("yuv420p"),
+       QStringLiteral("-c:a"),
+       QStringLiteral("aac"),
+       QStringLiteral("-shortest"),
+       outPath},
       60000);
   return result.ok() && QFileInfo::exists(outPath);
 }
@@ -378,8 +406,7 @@ bool generateBlackClip(const QString &outPath, double seconds = 3.0, int width =
 // Tiny fake FFmpeg: answers the capability probes, optionally fails `-version`
 // once a marker file exists (used to prove refreshVersion() clears the cache),
 // and echoes its arguments otherwise (used by the shell round-trip test).
-QString writeFakeFfmpeg(const QString &dir, const QString &name,
-                        const QString &breakMarker = QString()) {
+QString writeFakeFfmpeg(const QString &dir, const QString &name, const QString &breakMarker = QString()) {
   const QString path = QDir(dir).filePath(name);
   QString body = QStringLiteral(R"SH(#!/usr/bin/env bash
 if [[ -n "__BREAK_MARKER__" && -f "__BREAK_MARKER__" ]]; then exit 1; fi
@@ -424,10 +451,10 @@ for a in "$@"; do printf '%s\n' "$a"; done
 exit 0
 )SH");
   body.replace(QStringLiteral("__BREAK_MARKER__"), breakMarker);
-  if (writeTextFile(path, body).isEmpty()) return QString();
-  QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner |
-                                  QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther |
-                                  QFile::ExeOther);
+  if (writeTextFile(path, body).isEmpty())
+    return QString();
+  QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup |
+                                  QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
   return path;
 }
 
@@ -440,11 +467,10 @@ QStringList runShellCapture(const QString &command) {
     sh.waitForFinished(1000);
     return {};
   }
-  return QString::fromUtf8(sh.readAllStandardOutput())
-      .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  return QString::fromUtf8(sh.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 }
 
-}  // namespace
+} // namespace
 
 class TestFFmpegService : public QObject {
   Q_OBJECT
@@ -565,8 +591,8 @@ private:
 
 void TestFFmpegService::initTestCase() {
   QVERIFY2(QFileInfo::exists(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
-           qPrintable(QStringLiteral("Missing fixtures at %1 — run ctest -R fixtures_setup")
-                          .arg(FFChanTest::fixturesDir())));
+           qPrintable(
+               QStringLiteral("Missing fixtures at %1 — run ctest -R fixtures_setup").arg(FFChanTest::fixturesDir())));
   QVERIFY2(executableExists(FFChanTest::ffmpegBin()),
            qPrintable(QStringLiteral("ffmpeg not runnable: %1").arg(FFChanTest::ffmpegBin())));
 
@@ -583,8 +609,7 @@ void TestFFmpegService::initTestCase() {
   m_service = std::make_unique<FFmpegService>();
   m_service->refreshVersion();
 
-  QVERIFY2(!m_service->ffmpegVersion().isEmpty(),
-           "refreshVersion() did not parse `ffmpeg -version` output");
+  QVERIFY2(!m_service->ffmpegVersion().isEmpty(), "refreshVersion() did not parse `ffmpeg -version` output");
 }
 
 void TestFFmpegService::cleanupTestCase() {
@@ -600,17 +625,16 @@ void TestFFmpegService::refreshVersion_reportsVersionAndProbePaths() {
   QVERIFY(m_service->ffmpegVersion().contains(QStringLiteral("ffmpeg version")));
   QVERIFY(!m_service->ffmpegPath().isEmpty());
   QVERIFY2(executableExists(m_service->ffmpegPath()),
-           qPrintable(QStringLiteral("ffmpegPath() is not runnable: %1")
-                          .arg(m_service->ffmpegPath())));
+           qPrintable(QStringLiteral("ffmpegPath() is not runnable: %1").arg(m_service->ffmpegPath())));
   QVERIFY(!m_service->ffprobePath().isEmpty());
   QVERIFY2(executableExists(m_service->ffprobePath()),
-           qPrintable(QStringLiteral("ffprobePath() is not runnable: %1")
-                          .arg(m_service->ffprobePath())));
+           qPrintable(QStringLiteral("ffprobePath() is not runnable: %1").arg(m_service->ffprobePath())));
 }
 
 void TestFFmpegService::refreshVersion_detectsGpuVendorsFromSysfs() {
   const QStringList expected = localGpuVendors();
-  if (expected.isEmpty()) QSKIP("No /sys/class/drm vendor information on this machine");
+  if (expected.isEmpty())
+    QSKIP("No /sys/class/drm vendor information on this machine");
 
   QStringList actual = m_service->gpuVendors();
   QStringList sortedExpected = expected;
@@ -630,7 +654,8 @@ void TestFFmpegService::refreshVersion_detectsUsableVaapiEncoders() {
     anyUsable = anyUsable || usable;
     QCOMPARE(m_service->hwEncoders().contains(encoder), usable);
   }
-  if (!anyUsable) QSKIP("VA-API encoders are not usable on this machine");
+  if (!anyUsable)
+    QSKIP("VA-API encoders are not usable on this machine");
 
   QVERIFY(m_service->hwAccelAvailable());
   QCOMPARE(m_service->activeHwApi(), QStringLiteral("vaapi"));
@@ -672,8 +697,7 @@ void TestFFmpegService::resolveHwEncoder_mapsFamilies() {
   QCOMPARE(m_service->resolveHwEncoder(QStringLiteral("libx264"), QStringLiteral("vaapi")),
            QStringLiteral("h264_vaapi"));
   QVERIFY(!m_service->hwEncoders().contains(QStringLiteral("h264_nvenc")));
-  QCOMPARE(m_service->resolveHwEncoder(QStringLiteral("libx264"), QStringLiteral("cuda")),
-           QStringLiteral("libx264"));
+  QCOMPARE(m_service->resolveHwEncoder(QStringLiteral("libx264"), QStringLiteral("cuda")), QStringLiteral("libx264"));
 }
 
 void TestFFmpegService::activeHwApi_honorsSettingPreference() {
@@ -702,8 +726,7 @@ void TestFFmpegService::buildTranscodeArgs_rejectsMissingPaths() {
 }
 
 void TestFFmpegService::buildTranscodeArgs_basicTranscode() {
-  QVariantMap opts = transcodeOpts(QStringLiteral("/tmp/ffchan-in.mp4"),
-                                   QStringLiteral("/tmp/ffchan-out.mp4"));
+  QVariantMap opts = transcodeOpts(QStringLiteral("/tmp/ffchan-in.mp4"), QStringLiteral("/tmp/ffchan-out.mp4"));
   opts["startTime"] = 1.25;
   opts["endTime"] = 4.75;
   opts["rateMode"] = QStringLiteral("crf");
@@ -741,14 +764,13 @@ void TestFFmpegService::buildTranscodeArgs_startEndTrimming() {
 
   QVariantMap invalidTrim = noTrim;
   invalidTrim["startTime"] = 5.0;
-  invalidTrim["endTime"] = 4.0;  // end < start must not emit a negative -t
+  invalidTrim["endTime"] = 4.0; // end < start must not emit a negative -t
   const QStringList invalidArgs = m_service->buildTranscodeArgs(invalidTrim);
   QVERIFY(!invalidArgs.contains(QStringLiteral("-t")));
 }
 
 void TestFFmpegService::buildTranscodeArgs_audioOnlyContainer() {
-  QVariantMap opts = transcodeOpts(QStringLiteral("in.mp4"), QStringLiteral("out.mp3"),
-                                   QStringLiteral("mp3"));
+  QVariantMap opts = transcodeOpts(QStringLiteral("in.mp4"), QStringLiteral("out.mp3"), QStringLiteral("mp3"));
   opts["audioCodec"] = QStringLiteral("libmp3lame");
   opts["startTime"] = 0.5;
   opts["endTime"] = 2.5;
@@ -766,8 +788,7 @@ void TestFFmpegService::buildTranscodeArgs_audioOnlyContainer() {
 }
 
 void TestFFmpegService::buildTranscodeArgs_copyMode() {
-  QVariantMap opts = transcodeOpts(QStringLiteral("in.mkv"), QStringLiteral("out.mkv"),
-                                   QStringLiteral("mkv"));
+  QVariantMap opts = transcodeOpts(QStringLiteral("in.mkv"), QStringLiteral("out.mkv"), QStringLiteral("mkv"));
   opts["videoCodec"] = QStringLiteral("copy");
   opts["audioCodec"] = QStringLiteral("copy");
   opts["useHwAccel"] = true;
@@ -831,7 +852,8 @@ void TestFFmpegService::buildTranscodeArgs_scaleModes() {
   opts["width"] = width;
   opts["height"] = height;
   opts["scaleAlgo"] = scaleAlgo;
-  if (!padColor.isEmpty()) opts["padColor"] = padColor;
+  if (!padColor.isEmpty())
+    opts["padColor"] = padColor;
 
   const QStringList args = m_service->buildTranscodeArgs(opts);
   QCOMPARE(argValue(args, QStringLiteral("-vf")), expectedFilter);
@@ -858,15 +880,17 @@ void TestFFmpegService::buildTranscodeArgs_videoFilterChain() {
   opts["sharpen"] = 40;
   opts["reverseVideo"] = true;
 
-  const QString expected =
-      QStringLiteral("crop=320:180:10:20,transpose=1,hflip,vflip,scale=640:360:flags=lanczos,"
-                     "eq=brightness=0.10:contrast=1.20:saturation=0.90,negate,gblur=sigma=5,"
-                     "unsharp=5:5:0.80:5:5:0.0,reverse");
+  const QString expected = QStringLiteral("crop=320:180:10:20,transpose=1,hflip,vflip,scale=640:360:flags=lanczos,"
+                                          "eq=brightness=0.10:contrast=1.20:saturation=0.90,negate,gblur=sigma=5,"
+                                          "unsharp=5:5:0.80:5:5:0.0,reverse");
   const QStringList args = m_service->buildTranscodeArgs(opts);
   QCOMPARE(argValue(args, QStringLiteral("-vf")), expected);
 
   // Rotation + flip matrix
-  struct RotCase { int deg; QString filter; };
+  struct RotCase {
+    int deg;
+    QString filter;
+  };
   const QList<RotCase> cases{
       {180, QStringLiteral("hflip,vflip")},
       {-90, QStringLiteral("transpose=2")},
@@ -904,11 +928,10 @@ void TestFFmpegService::buildTranscodeArgs_audioFilterChain() {
   QVERIFY2(!af.isEmpty(), "audio filter chain missing");
   QVERIFY(af.contains(QStringLiteral("bass=g=3.0:f=100:w=0.6")));
   QVERIFY(af.contains(QStringLiteral("equalizer=f=250:t=o:w=1.4:g=-2.0")));
-  QVERIFY(!af.contains(QStringLiteral("f=1000")));  // zero-gain band must be skipped
+  QVERIFY(!af.contains(QStringLiteral("f=1000"))); // zero-gain band must be skipped
   QVERIFY(af.contains(QStringLiteral("equalizer=f=3500:t=o:w=1.4:g=4.0")));
   QVERIFY(af.contains(QStringLiteral("treble=g=5.0:f=8000:w=0.6")));
-  QVERIFY(af.contains(QStringLiteral(
-      "acompressor=threshold=0.1259:ratio=4.0:attack=20.0:release=250.0:makeup=1.259")));
+  QVERIFY(af.contains(QStringLiteral("acompressor=threshold=0.1259:ratio=4.0:attack=20.0:release=250.0:makeup=1.259")));
   QVERIFY(af.contains(QStringLiteral("aecho=0.8:0.88:60|125|210|320:0.36|0.27|0.20|0.13")));
   QVERIFY(af.contains(QStringLiteral("aecho=0.8:0.86:45|95:0.25|0.15")));
   QVERIFY(af.contains(QStringLiteral("volume=-3.0dB")));
@@ -924,25 +947,21 @@ void TestFFmpegService::buildTranscodeArgs_audioFilterChain() {
 }
 
 void TestFFmpegService::buildTranscodeArgs_masterVolumeBottomStopIsMute() {
-  QVariantMap opts = transcodeOpts(QStringLiteral("in.mp3"), QStringLiteral("out.mp3"),
-                                   QStringLiteral("mp3"));
+  QVariantMap opts = transcodeOpts(QStringLiteral("in.mp3"), QStringLiteral("out.mp3"), QStringLiteral("mp3"));
   opts["videoCodec"] = QStringLiteral("none");
   opts["audioCodec"] = QStringLiteral("libmp3lame");
 
   // The mixer slider's minimum (-60 dB) is a true mute, not a faint residue.
   opts["volumeDb"] = -60.0;
-  QCOMPARE(argValue(m_service->buildTranscodeArgs(opts), QStringLiteral("-af")),
-           QStringLiteral("volume=0"));
+  QCOMPARE(argValue(m_service->buildTranscodeArgs(opts), QStringLiteral("-af")), QStringLiteral("volume=0"));
 
   // Anything above the bottom stop keeps its ordinary gain.
   opts["volumeDb"] = -6.0;
-  QCOMPARE(argValue(m_service->buildTranscodeArgs(opts), QStringLiteral("-af")),
-           QStringLiteral("volume=-6.0dB"));
+  QCOMPARE(argValue(m_service->buildTranscodeArgs(opts), QStringLiteral("-af")), QStringLiteral("volume=-6.0dB"));
 }
 
 void TestFFmpegService::buildTranscodeArgs_syntheticVideoForAudioOnlyInput() {
-  QVariantMap opts = transcodeOpts(QStringLiteral("in.mp3"), QStringLiteral("out.mp4"),
-                                   QStringLiteral("mp4"));
+  QVariantMap opts = transcodeOpts(QStringLiteral("in.mp3"), QStringLiteral("out.mp4"), QStringLiteral("mp4"));
   opts["hasVideo"] = false;
   opts["width"] = 1280;
   opts["height"] = 720;
@@ -952,14 +971,12 @@ void TestFFmpegService::buildTranscodeArgs_syntheticVideoForAudioOnlyInput() {
   const QStringList args = m_service->buildTranscodeArgs(opts);
   // Original audio + one synthetic lavfi picture input.
   QCOMPARE(argValues(args, QStringLiteral("-i")),
-           QStringList({QStringLiteral("in.mp3"),
-                        QStringLiteral("color=c=black:s=1280x720:r=60:d=4.500")}));
+           QStringList({QStringLiteral("in.mp3"), QStringLiteral("color=c=black:s=1280x720:r=60:d=4.500")}));
   const int lavfiIdx = args.indexOf(QStringLiteral("lavfi"));
   QVERIFY(lavfiIdx > 0);
   QCOMPARE(args.at(lavfiIdx - 1), QStringLiteral("-f"));
   // Both streams are mapped explicitly, and the synthetic picture ends with the audio.
-  QCOMPARE(argValues(args, QStringLiteral("-map")),
-           QStringList({QStringLiteral("1:v:0"), QStringLiteral("0:a:0?")}));
+  QCOMPARE(argValues(args, QStringLiteral("-map")), QStringList({QStringLiteral("1:v:0"), QStringLiteral("0:a:0?")}));
   QVERIFY(args.contains(QStringLiteral("-shortest")));
   QCOMPARE(argValue(args, QStringLiteral("-c:v")), QStringLiteral("libx264"));
   QCOMPARE(argValue(args, QStringLiteral("-c:a")), QStringLiteral("aac"));
@@ -971,8 +988,7 @@ void TestFFmpegService::buildTranscodeArgs_syntheticVideoForAudioOnlyInput() {
   bare.remove("fps");
   bare.remove("durationSec");
   const QStringList bareArgs = m_service->buildTranscodeArgs(bare);
-  QCOMPARE(argValues(bareArgs, QStringLiteral("-i")).at(1),
-           QStringLiteral("color=c=black:s=1280x720:r=60"));
+  QCOMPARE(argValues(bareArgs, QStringLiteral("-i")).at(1), QStringLiteral("color=c=black:s=1280x720:r=60"));
 
   // Video "copy" makes no sense without a picture: fall back to a real encoder.
   QVariantMap copyOpts = opts;
@@ -997,7 +1013,7 @@ void TestFFmpegService::buildTranscodeArgs_vaapiFlags() {
   opts["useHwAccel"] = true;
   opts["rateMode"] = QStringLiteral("crf");
   opts["crf"] = 23;
-  opts["pixFmt"] = QStringLiteral("yuv420p");  // must be ignored for VA-API
+  opts["pixFmt"] = QStringLiteral("yuv420p"); // must be ignored for VA-API
 
   const QStringList args = m_service->buildTranscodeArgs(opts);
   QCOMPARE(argValue(args, QStringLiteral("-c:v")), QStringLiteral("h264_vaapi"));
@@ -1034,18 +1050,15 @@ void TestFFmpegService::buildTranscodeArgs_vaapiFlags() {
 
 void TestFFmpegService::buildTranscodeArgs_containerAndMetadataFlags() {
   QVariantMap mp4 = transcodeOpts(QStringLiteral("in.mp4"), QStringLiteral("out.mp4"));
-  QCOMPARE(argValue(m_service->buildTranscodeArgs(mp4), QStringLiteral("-movflags")),
-           QStringLiteral("+faststart"));
+  QCOMPARE(argValue(m_service->buildTranscodeArgs(mp4), QStringLiteral("-movflags")), QStringLiteral("+faststart"));
 
   mp4["faststart"] = false;
   QVERIFY(!m_service->buildTranscodeArgs(mp4).contains(QStringLiteral("-movflags")));
 
-  QVariantMap mkv = transcodeOpts(QStringLiteral("in.mkv"), QStringLiteral("out.mkv"),
-                                  QStringLiteral("mkv"));
+  QVariantMap mkv = transcodeOpts(QStringLiteral("in.mkv"), QStringLiteral("out.mkv"), QStringLiteral("mkv"));
   QVERIFY(!m_service->buildTranscodeArgs(mkv).contains(QStringLiteral("-movflags")));
 
-  QVariantMap m4a = transcodeOpts(QStringLiteral("in.mp4"), QStringLiteral("out.m4a"),
-                                  QStringLiteral("m4a"));
+  QVariantMap m4a = transcodeOpts(QStringLiteral("in.mp4"), QStringLiteral("out.m4a"), QStringLiteral("m4a"));
   const QStringList m4aArgs = m_service->buildTranscodeArgs(m4a);
   QVERIFY(m4aArgs.contains(QStringLiteral("-vn")));
   QVERIFY(!m4aArgs.contains(QStringLiteral("-c:v")));
@@ -1117,8 +1130,7 @@ void TestFFmpegService::transcode_libx264_outputIsDecodable() {
   QVERIFY(dir.isValid());
   const QString output = dir.filePath(QStringLiteral("x264.mp4"));
 
-  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
-                                   output);
+  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output);
   opts["startTime"] = 1.0;
   opts["endTime"] = 3.0;
   opts["preset"] = QStringLiteral("ultrafast");
@@ -1169,8 +1181,7 @@ void TestFFmpegService::transcode_fullFilterChain_outputIsDecodable() {
   QVERIFY(dir.isValid());
   const QString output = dir.filePath(QStringLiteral("full-fx.mp4"));
 
-  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
-                                   output);
+  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output);
   opts["startTime"] = 0.0;
   opts["endTime"] = 1.0;
   opts["preset"] = QStringLiteral("ultrafast");
@@ -1244,11 +1255,8 @@ void TestFFmpegService::transcode_audioOnlyInputBecomesBlackVideo() {
   opts["fps"] = 30.0;
   opts["audioBitrateKbps"] = 128;
 
-  const auto result = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts), 180000);
-  QVERIFY2(result.ok(),
-           qPrintable(QStringLiteral("synthetic-video transcode failed: ") +
-                      stderrSummary(result, 3)));
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts), 180000);
+  QVERIFY2(result.ok(), qPrintable(QStringLiteral("synthetic-video transcode failed: ") + stderrSummary(result, 3)));
   QVERIFY(QFileInfo(output).size() > 0);
 
   const MediaInfo info = parseProbe(output);
@@ -1263,28 +1271,24 @@ void TestFFmpegService::transcode_audioOnlyInputBecomesBlackVideo() {
   QCOMPARE(info.audio.value("codec_name").toString(), QStringLiteral("aac"));
   const double duration = formatDuration(info);
   QVERIFY2(duration > 2.5 && duration < 3.6,
-           qPrintable(QStringLiteral("synthetic-video duration should be ~3s, ffprobe says %1")
-                          .arg(duration)));
+           qPrintable(QStringLiteral("synthetic-video duration should be ~3s, ffprobe says %1").arg(duration)));
   QVERIFY2(decodesCleanly(output), "synthetic-video output contains decode errors");
   const double luma = meanLumaOfFirstFrame(output);
   QVERIFY2(luma >= 0.0 && luma < 20.0,
-           qPrintable(QStringLiteral("expected a black picture track, mean luma=%1")
-                          .arg(luma, 0, 'f', 1)));
+           qPrintable(QStringLiteral("expected a black picture track, mean luma=%1").arg(luma, 0, 'f', 1)));
 
   // Even without an explicit duration the -shortest guard must end the encode.
   QVariantMap unbounded = opts;
   unbounded.remove("durationSec");
   const QString second = dir.filePath(QStringLiteral("black-shortest.mp4"));
   unbounded["outputPath"] = second;
-  const auto bounded = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(unbounded), 180000);
-  QVERIFY2(bounded.ok(),
-           qPrintable(QStringLiteral("duration-less synthetic transcode did not terminate: ") +
-                      stderrSummary(bounded, 3)));
+  const auto bounded =
+      FFChanTest::runProcess(FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(unbounded), 180000);
+  QVERIFY2(bounded.ok(), qPrintable(QStringLiteral("duration-less synthetic transcode did not terminate: ") +
+                                    stderrSummary(bounded, 3)));
   const double boundedDuration = FFChanTest::mediaDuration(second);
   QVERIFY2(boundedDuration > 2.5 && boundedDuration < 3.6,
-           qPrintable(QStringLiteral("-shortest did not bound the picture, got %1s")
-                          .arg(boundedDuration)));
+           qPrintable(QStringLiteral("-shortest did not bound the picture, got %1s").arg(boundedDuration)));
 }
 
 void TestFFmpegService::transcode_masterVolumeMuteProducesSilence() {
@@ -1292,19 +1296,18 @@ void TestFFmpegService::transcode_masterVolumeMuteProducesSilence() {
   QVERIFY(dir.isValid());
   const QString output = dir.filePath(QStringLiteral("muted.mp3"));
 
-  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_audio.mp3")),
-                                   output, QStringLiteral("mp3"));
+  QVariantMap opts =
+      transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_audio.mp3")), output, QStringLiteral("mp3"));
   opts["videoCodec"] = QStringLiteral("none");
   opts["audioCodec"] = QStringLiteral("libmp3lame");
   opts["volumeDb"] = -60.0;
 
-  const auto result = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts), 120000);
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts), 120000);
   QVERIFY2(result.ok(), qPrintable("muted transcode failed: " + stderrSummary(result, 3)));
   const double peak = peakVolumeDb(output);
-  QVERIFY2(peak < -80.0,
-           qPrintable(QStringLiteral("master volume at the bottom stop is not silent: peak=%1 dB")
-                          .arg(peak, 0, 'f', 1)));
+  QVERIFY2(
+      peak < -80.0,
+      qPrintable(QStringLiteral("master volume at the bottom stop is not silent: peak=%1 dB").arg(peak, 0, 'f', 1)));
 }
 
 void TestFFmpegService::transcode_vaapi_outputIsDecodable() {
@@ -1315,8 +1318,7 @@ void TestFFmpegService::transcode_vaapi_outputIsDecodable() {
   QVERIFY(dir.isValid());
   const QString output = dir.filePath(QStringLiteral("vaapi.mp4"));
 
-  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
-                                   output);
+  QVariantMap opts = transcodeOpts(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output);
   opts["useHwAccel"] = true;
   opts["startTime"] = 1.0;
   opts["endTime"] = 3.0;
@@ -1328,8 +1330,7 @@ void TestFFmpegService::transcode_vaapi_outputIsDecodable() {
   service.refreshVersion();
   QSignalSpy finished(&service, &FFmpegService::taskFinished);
   const QStringList args = service.buildTranscodeArgs(opts);
-  QVERIFY2(args.contains(QStringLiteral("h264_vaapi")),
-           "hardware toggle did not resolve to a VA-API encoder");
+  QVERIFY2(args.contains(QStringLiteral("h264_vaapi")), "hardware toggle did not resolve to a VA-API encoder");
   QVERIFY(service.startTask(args, 2.0));
   QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, kTaskTimeoutMs);
   QCOMPARE(finished.count(), 1);
@@ -1356,11 +1357,16 @@ void TestFFmpegService::transcode_cancellationEmitsSingleFinishedSignal() {
 
   FFmpegService service;
   QSignalSpy finished(&service, &FFmpegService::taskFinished);
-  const QStringList args{
-      QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
-      QStringLiteral("-i"), QStringLiteral("testsrc2=size=1280x720:rate=30:duration=20"),
-      QStringLiteral("-c:v"), QStringLiteral("libx264"),
-      QStringLiteral("-preset"), QStringLiteral("veryslow"), output};
+  const QStringList args{QStringLiteral("-y"),
+                         QStringLiteral("-f"),
+                         QStringLiteral("lavfi"),
+                         QStringLiteral("-i"),
+                         QStringLiteral("testsrc2=size=1280x720:rate=30:duration=20"),
+                         QStringLiteral("-c:v"),
+                         QStringLiteral("libx264"),
+                         QStringLiteral("-preset"),
+                         QStringLiteral("veryslow"),
+                         output};
 
   QVERIFY(service.startTask(args, 20.0));
   QTest::qWait(400);
@@ -1368,11 +1374,10 @@ void TestFFmpegService::transcode_cancellationEmitsSingleFinishedSignal() {
   service.cancelTask();
 
   QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
-  QTest::qWait(400);  // give a duplicate completion signal time to arrive
+  QTest::qWait(400); // give a duplicate completion signal time to arrive
   const QStringList statuses = cancelledStatuses(finished);
   QVERIFY2(finished.count() == 1,
-           qPrintable(QStringLiteral(
-                          "cancelTask() must emit exactly one taskFinished, got %1 signals: %2")
+           qPrintable(QStringLiteral("cancelTask() must emit exactly one taskFinished, got %1 signals: %2")
                           .arg(finished.count())
                           .arg(statuses.join(QStringLiteral(", ")))));
   QCOMPARE(statuses.value(0), QStringLiteral("cancelled"));
@@ -1388,7 +1393,7 @@ void TestFFmpegService::transcode_failureReportsFailed() {
   FFmpegService service;
   QSignalSpy finished(&service, &FFmpegService::taskFinished);
   const QStringList args{
-      QStringLiteral("-y"), QStringLiteral("-i"), dir.filePath(QStringLiteral("does-not-exist.mp4")),
+      QStringLiteral("-y"),   QStringLiteral("-i"),      dir.filePath(QStringLiteral("does-not-exist.mp4")),
       QStringLiteral("-c:v"), QStringLiteral("libx264"), output};
   QVERIFY(service.startTask(args, 1.0));
   QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 60000);
@@ -1407,11 +1412,16 @@ void TestFFmpegService::transcode_hardCrashEmitsSingleFinishedSignal() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
   const QString output = dir.filePath(QStringLiteral("crash-target.mp4"));
-  const QStringList args{
-      QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("lavfi"),
-      QStringLiteral("-i"), QStringLiteral("testsrc2=size=1280x720:rate=30:duration=30"),
-      QStringLiteral("-c:v"), QStringLiteral("libx264"),
-      QStringLiteral("-preset"), QStringLiteral("veryslow"), output};
+  const QStringList args{QStringLiteral("-y"),
+                         QStringLiteral("-f"),
+                         QStringLiteral("lavfi"),
+                         QStringLiteral("-i"),
+                         QStringLiteral("testsrc2=size=1280x720:rate=30:duration=30"),
+                         QStringLiteral("-c:v"),
+                         QStringLiteral("libx264"),
+                         QStringLiteral("-preset"),
+                         QStringLiteral("veryslow"),
+                         output};
 
   FFmpegService service;
   QSignalSpy finished(&service, &FFmpegService::taskFinished);
@@ -1424,11 +1434,10 @@ void TestFFmpegService::transcode_hardCrashEmitsSingleFinishedSignal() {
   QCOMPARE(::kill(static_cast<pid_t>(pid), SIGKILL), 0);
 
   QTRY_VERIFY_WITH_TIMEOUT(finished.count() >= 1, 30000);
-  QTest::qWait(400);  // allow the second (duplicate) completion signal to arrive
+  QTest::qWait(400); // allow the second (duplicate) completion signal to arrive
   const QStringList statuses = cancelledStatuses(finished);
   QVERIFY2(finished.count() == 1,
-           qPrintable(QStringLiteral(
-                          "a hard-killed ffmpeg must emit exactly one taskFinished, got %1 signals: %2")
+           qPrintable(QStringLiteral("a hard-killed ffmpeg must emit exactly one taskFinished, got %1 signals: %2")
                           .arg(finished.count())
                           .arg(statuses.join(QStringLiteral(", ")))));
   QCOMPARE(statuses.value(0), QStringLiteral("failed"));
@@ -1447,9 +1456,8 @@ void TestFFmpegService::extractFrame_pngProducesImage() {
   QVERIFY(dir.isValid());
   const QString output = dir.filePath(QStringLiteral("frame.png"));
 
-  const QStringList args = m_service->buildExtractFrameArgs(
-      FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output, 1.0, 160, 90,
-      QStringLiteral("area"), 90);
+  const QStringList args = m_service->buildExtractFrameArgs(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+                                                            output, 1.0, 160, 90, QStringLiteral("area"), 90);
   const int inputIdx = args.indexOf(QStringLiteral("-i"));
   QVERIFY(args.indexOf(QStringLiteral("-ss")) < inputIdx);
   QVERIFY(args.contains(QStringLiteral("-frames:v")));
@@ -1487,8 +1495,7 @@ void TestFFmpegService::extractFrame_qualityArguments() {
   QFETCH(QString, expectedValue);
 
   const QStringList args = m_service->buildExtractFrameArgs(
-      QStringLiteral("in.mp4"), QStringLiteral("frame.") + extension, 1.0, 160, 90,
-      QStringLiteral("lanczos"), quality);
+      QStringLiteral("in.mp4"), QStringLiteral("frame.") + extension, 1.0, 160, 90, QStringLiteral("lanczos"), quality);
   if (expectedKey.isEmpty()) {
     QVERIFY(!args.contains(QStringLiteral("-q:v")));
     QVERIFY(!args.contains(QStringLiteral("-quality")));
@@ -1501,20 +1508,17 @@ void TestFFmpegService::batchFrames_writesRequestedFrames() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
 
-  const QStringList args = m_service->buildBatchFramesArgs(
-      FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), dir.path(),
-      QStringLiteral("frame"), QStringLiteral("png"), 2.0, 0.5, 1.5, 160, 90,
-      QStringLiteral("area"));
+  const QStringList args = m_service->buildBatchFramesArgs(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+                                                           dir.path(), QStringLiteral("frame"), QStringLiteral("png"),
+                                                           2.0, 0.5, 1.5, 160, 90, QStringLiteral("area"));
   QVERIFY(args.last().endsWith(QStringLiteral("frame_%04d.png")));
 
   const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args);
   QVERIFY2(result.ok(), qPrintable(result.stderrText()));
 
-  const QStringList files = QDir(dir.path()).entryList(QStringList{QStringLiteral("frame_*.png")},
-                                                       QDir::Files);
+  const QStringList files = QDir(dir.path()).entryList(QStringList{QStringLiteral("frame_*.png")}, QDir::Files);
   QVERIFY2(files.size() == 2,
-           qPrintable(QStringLiteral("expected 2 frames for fps=2 over 1s, got %1")
-                          .arg(files.size())));
+           qPrintable(QStringLiteral("expected 2 frames for fps=2 over 1s, got %1").arg(files.size())));
   const QString first = dir.filePath(QStringLiteral("frame_0001.png"));
   QVERIFY(QFileInfo::exists(first));
   const MediaInfo info = parseProbe(first);
@@ -1528,9 +1532,8 @@ void TestFFmpegService::gif_exportProducesAnimatedGif() {
   QVERIFY(dir.isValid());
   const QString output = dir.filePath(QStringLiteral("clip.gif"));
 
-  const QStringList args = m_service->buildGifArgs(
-      FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output, 0.0, 1.5, 10, 160,
-      QStringLiteral("lanczos"));
+  const QStringList args = m_service->buildGifArgs(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output,
+                                                   0.0, 1.5, 10, 160, QStringLiteral("lanczos"));
   QVERIFY(args.contains(QStringLiteral("-vf")));
   QVERIFY(argValue(args, QStringLiteral("-vf")).contains(QStringLiteral("palettegen")));
   QVERIFY(argValue(args, QStringLiteral("-vf")).contains(QStringLiteral("paletteuse")));
@@ -1545,8 +1548,7 @@ void TestFFmpegService::gif_exportProducesAnimatedGif() {
   QCOMPARE(info.video.value("codec_name").toString(), QStringLiteral("gif"));
   QCOMPARE(info.video.value("width").toInt(), 160);
   const int frames = info.video.value("nb_frames").toString().toInt();
-  QVERIFY2(frames >= 10 && frames <= 20,
-           qPrintable(QStringLiteral("expected ~15 GIF frames, got %1").arg(frames)));
+  QVERIFY2(frames >= 10 && frames <= 20, qPrintable(QStringLiteral("expected ~15 GIF frames, got %1").arg(frames)));
   QVERIFY2(decodesCleanly(output), "GIF output failed a full decode pass");
 }
 
@@ -1597,8 +1599,7 @@ void TestFFmpegService::gif_toVideoProducesDecodableMp4() {
 // ---------------------------------------------------------------------------
 
 void TestFFmpegService::probeMedia_videoWithAudio() {
-  const QVariantMap info =
-      m_service->probeMedia(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")));
+  const QVariantMap info = m_service->probeMedia(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")));
   QVERIFY(info.value("valid").toBool());
   QVERIFY(info.value("hasVideo").toBool());
   QVERIFY(info.value("hasAudio").toBool());
@@ -1610,10 +1611,9 @@ void TestFFmpegService::probeMedia_videoWithAudio() {
   QCOMPARE(info.value("displayHeight").toInt(), 360);
   QCOMPARE(info.value("displayRotation").toInt(), 0);
   QCOMPARE(info.value("sampleRate").toInt(), 48000);
-  QCOMPARE(info.value("channels").toInt(), 1);  // fixture sine source is mono
+  QCOMPARE(info.value("channels").toInt(), 1); // fixture sine source is mono
   const double duration = info.value("duration").toDouble();
-  QVERIFY2(qAbs(duration - 4.0) < 0.2,
-           qPrintable(QStringLiteral("duration should be ~4s, got %1").arg(duration)));
+  QVERIFY2(qAbs(duration - 4.0) < 0.2, qPrintable(QStringLiteral("duration should be ~4s, got %1").arg(duration)));
   const double fps = info.value("fps").toDouble();
   QVERIFY2(qAbs(fps - 30.0) < 0.5, qPrintable(QStringLiteral("fps should be ~30, got %1").arg(fps)));
   QVERIFY(info.value("size").toLongLong() > 0);
@@ -1622,8 +1622,7 @@ void TestFFmpegService::probeMedia_videoWithAudio() {
 }
 
 void TestFFmpegService::probeMedia_missingAndAudioOnly() {
-  const QVariantMap missing =
-      m_service->probeMedia(QStringLiteral("/definitely/not/a/real/file-12345.mp4"));
+  const QVariantMap missing = m_service->probeMedia(QStringLiteral("/definitely/not/a/real/file-12345.mp4"));
   QVERIFY(!missing.value("valid").toBool());
   QVERIFY(!missing.value("hasVideo").toBool());
   QVERIFY(!missing.value("hasAudio").toBool());
@@ -1638,8 +1637,7 @@ void TestFFmpegService::probeMedia_missingAndAudioOnly() {
   QVERIFY(!videoOnly.value("hasAudio").toBool());
   QVERIFY(qAbs(videoOnly.value("duration").toDouble() - 2.0) < 0.2);
 
-  const QVariantMap audioOnly =
-      m_service->probeMedia(FFChanTest::fixturePath(QStringLiteral("sample_audio.mp3")));
+  const QVariantMap audioOnly = m_service->probeMedia(FFChanTest::fixturePath(QStringLiteral("sample_audio.mp3")));
   QVERIFY(audioOnly.value("valid").toBool());
   QVERIFY(!audioOnly.value("hasVideo").toBool());
   QVERIFY(audioOnly.value("hasAudio").toBool());
@@ -1648,8 +1646,7 @@ void TestFFmpegService::probeMedia_missingAndAudioOnly() {
 }
 
 void TestFFmpegService::probeMedia_readsRotationMetadata() {
-  const QVariantMap info =
-      m_service->probeMedia(FFChanTest::fixturePath(QStringLiteral("sample_rotate.mp4")));
+  const QVariantMap info = m_service->probeMedia(FFChanTest::fixturePath(QStringLiteral("sample_rotate.mp4")));
   QVERIFY(info.value("valid").toBool());
   QVERIFY(info.value("hasVideo").toBool());
   QCOMPARE(info.value("width").toInt(), 320);
@@ -1677,10 +1674,8 @@ void TestFFmpegService::probeMedia_mkvDurationFallback() {
   // path in probeMedia() is not exercised.
   const QByteArray raw = FFChanTest::probeJson(patched);
   QVERIFY(!raw.isEmpty());
-  const QJsonObject format =
-      QJsonDocument::fromJson(raw).object().value("format").toObject();
-  QVERIFY2(!format.contains(QStringLiteral("duration")),
-           "patched MKV still reports a container duration");
+  const QJsonObject format = QJsonDocument::fromJson(raw).object().value("format").toObject();
+  QVERIFY2(!format.contains(QStringLiteral("duration")), "patched MKV still reports a container duration");
 
   const QVariantMap info = m_service->probeMedia(patched);
   QVERIFY2(info.value("valid").toBool(), "probeMedia rejected the patched MKV");
@@ -1726,16 +1721,11 @@ void TestFFmpegService::needsCompatProxy_syntheticMatrix_data() {
   QTest::addColumn<bool>("valid");
   QTest::addColumn<bool>("expected");
 
-  QTest::newRow("mkv-h264-yuv444p")
-      << "clip.mkv" << "h264" << "yuv444p" << "" << true << true;
-  QTest::newRow("mkv-hevc-yuv420p")
-      << "clip.mkv" << "hevc" << "yuv420p" << "" << true << false;
-  QTest::newRow("mkv-av1-yuv420p")
-      << "clip.mkv" << "av1" << "yuv420p" << "" << true << false;
-  QTest::newRow("mkv-dts-audio")
-      << "clip.mka" << "" << "" << "dts" << true << true;
-  QTest::newRow("invalid-info")
-      << "clip.mkv" << "hevc" << "yuv444p" << "" << false << false;
+  QTest::newRow("mkv-h264-yuv444p") << "clip.mkv" << "h264" << "yuv444p" << "" << true << true;
+  QTest::newRow("mkv-hevc-yuv420p") << "clip.mkv" << "hevc" << "yuv420p" << "" << true << false;
+  QTest::newRow("mkv-av1-yuv420p") << "clip.mkv" << "av1" << "yuv420p" << "" << true << false;
+  QTest::newRow("mkv-dts-audio") << "clip.mka" << "" << "" << "dts" << true << true;
+  QTest::newRow("invalid-info") << "clip.mkv" << "hevc" << "yuv444p" << "" << false << false;
 }
 
 void TestFFmpegService::needsCompatProxy_syntheticMatrix() {
@@ -1806,7 +1796,7 @@ void TestFFmpegService::prepareCompatProxy_transcodesYuv444ToSeekableH264() {
   QVERIFY(proxyInfo.parsed);
   QCOMPARE(proxyInfo.video.value("codec_name").toString(), QStringLiteral("h264"));
   QCOMPARE(proxyInfo.video.value("pix_fmt").toString(), QStringLiteral("yuv420p"));
-  QVERIFY(proxyInfo.audio.isEmpty());  // fixture has no audio track
+  QVERIFY(proxyInfo.audio.isEmpty()); // fixture has no audio track
   const double duration = formatDuration(proxyInfo);
   QVERIFY2(duration > 1.5 && duration < 2.5,
            qPrintable(QStringLiteral("proxy duration should be ~2s, got %1").arg(duration)));
@@ -1815,10 +1805,9 @@ void TestFFmpegService::prepareCompatProxy_transcodesYuv444ToSeekableH264() {
   // The proxy must be seekable, which is the entire point of the remux.
   const auto seek = FFChanTest::runProcess(
       FFChanTest::ffmpegBin(),
-      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"),
-       QStringLiteral("-ss"), QStringLiteral("1.0"), QStringLiteral("-i"), proxy,
-       QStringLiteral("-frames:v"), QStringLiteral("1"), QStringLiteral("-f"),
-       QStringLiteral("null"), QStringLiteral("-")});
+      {QStringLiteral("-hide_banner"), QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-ss"),
+       QStringLiteral("1.0"), QStringLiteral("-i"), proxy, QStringLiteral("-frames:v"), QStringLiteral("1"),
+       QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")});
   QVERIFY2(seek.ok(), "compat proxy cannot be seeked");
 
   QFile::remove(proxy);
@@ -1860,10 +1849,9 @@ void TestFFmpegService::prepareCompatProxy_remuxesH264WithoutReencode() {
   QVERIFY(dir.isValid());
   const QString source = dir.filePath(QStringLiteral("source.mkv"));
   const auto remux = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(),
-      {QStringLiteral("-y"), QStringLiteral("-v"), QStringLiteral("error"),
-       QStringLiteral("-i"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
-       QStringLiteral("-c"), QStringLiteral("copy"), source});
+      FFChanTest::ffmpegBin(), {QStringLiteral("-y"), QStringLiteral("-v"), QStringLiteral("error"),
+                                QStringLiteral("-i"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+                                QStringLiteral("-c"), QStringLiteral("copy"), source});
   QVERIFY2(remux.ok(), qPrintable(remux.stderrText()));
 
   const QVariantMap info = m_service->probeMedia(source);
@@ -1904,8 +1892,7 @@ void TestFFmpegService::prepareCompatProxy_unusableInfoReportsFailure() {
   // cannot produce any output stream, so the service must report a clean
   // failure instead of a bogus success path.
   QSignalSpy ready(m_service.get(), &FFmpegService::compatProxyReady);
-  m_service->prepareCompatProxy(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
-                                QVariantMap{});
+  m_service->prepareCompatProxy(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), QVariantMap{});
   QTRY_VERIFY_WITH_TIMEOUT(ready.count() >= 1, 60000);
   QCOMPARE(ready.count(), 1);
   QCOMPARE(ready.at(0).at(1).toBool(), false);
@@ -1945,7 +1932,7 @@ void TestFFmpegService::renderPreviewClip_videoWithFilters() {
   const MediaInfo info = parseProbe(clip);
   QVERIFY(info.parsed);
   QCOMPARE(info.video.value("codec_name").toString(), QStringLiteral("h264"));
-  QCOMPARE(info.video.value("width").toInt(), 360);   // 640x360 rotated 90 degrees
+  QCOMPARE(info.video.value("width").toInt(), 360); // 640x360 rotated 90 degrees
   QCOMPARE(info.video.value("height").toInt(), 640);
   QVERIFY(!info.audio.isEmpty());
   const double duration = formatDuration(info);
@@ -1961,7 +1948,7 @@ void TestFFmpegService::renderPreviewClip_audioOnly() {
   opts["previewStartSec"] = 0.5;
   opts["previewDurationSec"] = 1.5;
   opts["audioOnlyPreview"] = true;
-  opts["hasVideo"] = true;  // ignored when audioOnlyPreview is set
+  opts["hasVideo"] = true; // ignored when audioOnlyPreview is set
   opts["hasAudio"] = true;
 
   FFmpegService service;
@@ -1997,15 +1984,15 @@ void TestFFmpegService::renderPreviewClip_invalidInputIsNoop() {
 void TestFFmpegService::liveMixAudio_invalidInputStaysInactive() {
   FFmpegService service;
   service.startLiveMixAudio(QVariantMap{{"inputPath", "/definitely/not/here.flac"}}, 0.0, 0.5);
-  QVERIFY2(!service.liveMixActive(),
-           "startLiveMixAudio must stay inactive for a missing input file");
+  QVERIFY2(!service.liveMixActive(), "startLiveMixAudio must stay inactive for a missing input file");
   service.stopLiveMixAudio();
   QVERIFY(!service.liveMixActive());
 }
 
 void TestFFmpegService::liveMixAudio_startsAndStopsWhenDeviceAvailable() {
   const QAudioDevice device = QMediaDevices::defaultAudioOutput();
-  if (device.isNull()) QSKIP("No audio output device in this environment");
+  if (device.isNull())
+    QSKIP("No audio output device in this environment");
 
   QVariantMap opts;
   opts["inputPath"] = FFChanTest::fixturePath(QStringLiteral("sample_audio.wav"));
@@ -2085,15 +2072,13 @@ void TestFFmpegService::canStreamCopy_falsePositivesAreReallyCopyable() {
   QVERIFY(dir.isValid());
 
   const QString proresMov = dir.filePath(QStringLiteral("source.mov"));
-  const auto encode = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(),
-      {QStringLiteral("-y"), QStringLiteral("-v"), QStringLiteral("error"),
-       QStringLiteral("-i"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
-       QStringLiteral("-t"), QStringLiteral("1"), QStringLiteral("-c:v"),
-       QStringLiteral("prores_ks"), QStringLiteral("-profile:v"), QStringLiteral("0"),
-       QStringLiteral("-an"), proresMov});
-  QVERIFY2(encode.ok(), qPrintable(QStringLiteral("could not build a ProRes fixture: %1")
-                                       .arg(encode.stderrText())));
+  const auto encode =
+      FFChanTest::runProcess(FFChanTest::ffmpegBin(),
+                             {QStringLiteral("-y"), QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-i"),
+                              FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), QStringLiteral("-t"),
+                              QStringLiteral("1"), QStringLiteral("-c:v"), QStringLiteral("prores_ks"),
+                              QStringLiteral("-profile:v"), QStringLiteral("0"), QStringLiteral("-an"), proresMov});
+  QVERIFY2(encode.ok(), qPrintable(QStringLiteral("could not build a ProRes fixture: %1").arg(encode.stderrText())));
   QCOMPARE(parseProbe(proresMov).video.value("codec_name").toString(), QStringLiteral("prores"));
 
   for (const QString &container : {QStringLiteral("mp4"), QStringLiteral("m4v")}) {
@@ -2119,30 +2104,28 @@ void TestFFmpegService::canStreamCopy_falseNegativesAreActuallyCopyable() {
   QVERIFY(dir.isValid());
   QStringList failures;
   for (const Case &c : cases) {
-    if (m_service->canStreamCopy(c.container, c.codec, false)) continue;  // no defect here
+    if (m_service->canStreamCopy(c.container, c.codec, false))
+      continue; // no defect here
     const QString output = dir.filePath(QStringLiteral("copy.") + c.container);
-    const auto result = FFChanTest::runProcess(
-        FFChanTest::ffmpegBin(),
-        {QStringLiteral("-y"), QStringLiteral("-v"), QStringLiteral("error"),
-         QStringLiteral("-i"), FFChanTest::fixturePath(c.fixture),
-         QStringLiteral("-c:a"), QStringLiteral("copy"), output});
+    const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(),
+                                               {QStringLiteral("-y"), QStringLiteral("-v"), QStringLiteral("error"),
+                                                QStringLiteral("-i"), FFChanTest::fixturePath(c.fixture),
+                                                QStringLiteral("-c:a"), QStringLiteral("copy"), output});
     if (result.ok()) {
-      failures << QStringLiteral("%1/%2: canStreamCopy() returned false but stream copy succeeds")
-                      .arg(c.container, c.codec);
+      failures
+          << QStringLiteral("%1/%2: canStreamCopy() returned false but stream copy succeeds").arg(c.container, c.codec);
     }
   }
 
-  QVERIFY2(failures.isEmpty(),
-           qPrintable(QStringLiteral(
-                          "canStreamCopy() rejects supported audio stream copies:\n") +
-                      failures.join(QStringLiteral("\n"))));
+  QVERIFY2(failures.isEmpty(), qPrintable(QStringLiteral("canStreamCopy() rejects supported audio stream copies:\n") +
+                                          failures.join(QStringLiteral("\n"))));
 }
 
 void TestFFmpegService::compatibleCodecMatrix_offeredCombinationsAreUsable() {
   // Every codec the UI offers for a container must be muxable by ffmpeg.
   struct Case {
     QString container;
-    QString kind;  // "video" or "audio"
+    QString kind; // "video" or "audio"
     QString codec;
   };
   const QList<Case> cases{
@@ -2161,10 +2144,9 @@ void TestFFmpegService::compatibleCodecMatrix_offeredCombinationsAreUsable() {
   QStringList failures;
 
   for (const Case &c : cases) {
-    const QStringList offered =
-        c.kind == QStringLiteral("video")
-            ? optionIds(m_service->compatibleVideoCodecs(c.container))
-            : optionIds(m_service->compatibleAudioCodecs(c.container));
+    const QStringList offered = c.kind == QStringLiteral("video")
+                                    ? optionIds(m_service->compatibleVideoCodecs(c.container))
+                                    : optionIds(m_service->compatibleAudioCodecs(c.container));
     if (!offered.contains(c.codec)) {
       // Incompatible combinations removed from the offered list pass by construction.
       continue;
@@ -2189,17 +2171,15 @@ void TestFFmpegService::compatibleCodecMatrix_offeredCombinationsAreUsable() {
       opts["audioCodec"] = c.codec;
     }
 
-    const auto result =
-        FFChanTest::runProcess(FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts));
+    const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts));
     if (!result.ok()) {
-      failures << QStringLiteral("%1/%2/%3: mux/encode failed: %4")
-                      .arg(c.container, c.kind, c.codec, stderrSummary(result));
+      failures
+          << QStringLiteral("%1/%2/%3: mux/encode failed: %4").arg(c.container, c.kind, c.codec, stderrSummary(result));
     }
   }
 
   QVERIFY2(failures.isEmpty(),
-           qPrintable(QStringLiteral(
-                          "codec lists advertise container/codec combinations ffmpeg cannot mux:\n") +
+           qPrintable(QStringLiteral("codec lists advertise container/codec combinations ffmpeg cannot mux:\n") +
                       failures.join(QStringLiteral("\n"))));
 }
 
@@ -2218,8 +2198,7 @@ void TestFFmpegService::codecLists_includeDetectedHwEncoders() {
   QVERIFY(!webmVideo.contains(QStringLiteral("libx264")));
 
   if (m_service->hwEncoders().contains(QStringLiteral("h264_vaapi"))) {
-    QVERIFY2(optionIds(m_service->compatibleVideoCodecs(QStringLiteral("mkv")))
-                 .contains(QStringLiteral("h264_vaapi")),
+    QVERIFY2(optionIds(m_service->compatibleVideoCodecs(QStringLiteral("mkv"))).contains(QStringLiteral("h264_vaapi")),
              "detected h264_vaapi encoder is missing from the MKV codec list");
   }
 
@@ -2238,29 +2217,23 @@ void TestFFmpegService::containers_areUniqueAndClassified() {
     QVERIFY(!m_service->compatibleVideoCodecs(container).isEmpty());
     QVERIFY(!m_service->compatibleAudioCodecs(container).isEmpty());
   }
-  for (const QString &required : {QStringLiteral("mp4"), QStringLiteral("mkv"),
-                                  QStringLiteral("webm"), QStringLiteral("mp3"),
-                                  QStringLiteral("flac")}) {
+  for (const QString &required : {QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("webm"),
+                                  QStringLiteral("mp3"), QStringLiteral("flac")}) {
     QVERIFY2(containers.contains(required), qPrintable(required));
   }
 
-  const QStringList audioOnly{QStringLiteral("mp3"),  QStringLiteral("m4a"),
-                              QStringLiteral("flac"), QStringLiteral("wav"),
-                              QStringLiteral("ogg"),  QStringLiteral("opus"),
-                              QStringLiteral("aac"),  QStringLiteral("ac3"),
-                              QStringLiteral("aiff"), QStringLiteral("wma"),
-                              QStringLiteral("amr"),  QStringLiteral("wv"),
-                              QStringLiteral("mka"),  QStringLiteral("caf"),
-                              QStringLiteral("au")};
+  const QStringList audioOnly{QStringLiteral("mp3"), QStringLiteral("m4a"), QStringLiteral("flac"),
+                              QStringLiteral("wav"), QStringLiteral("ogg"), QStringLiteral("opus"),
+                              QStringLiteral("aac"), QStringLiteral("ac3"), QStringLiteral("aiff"),
+                              QStringLiteral("wma"), QStringLiteral("amr"), QStringLiteral("wv"),
+                              QStringLiteral("mka"), QStringLiteral("caf"), QStringLiteral("au")};
   for (const QString &container : audioOnly) {
     QVERIFY2(m_service->isAudioOnlyContainer(container), qPrintable(container));
   }
-  QVERIFY(m_service->isAudioOnlyContainer(QStringLiteral("MP3")));  // case insensitive
-  for (const QString &container : {QStringLiteral("mp4"), QStringLiteral("mkv"),
-                                   QStringLiteral("webm"), QStringLiteral("mov"),
-                                   QStringLiteral("avi"), QStringLiteral("ts"),
-                                   QStringLiteral("wmv"), QStringLiteral("mpg"),
-                                   QStringLiteral("mxf")}) {
+  QVERIFY(m_service->isAudioOnlyContainer(QStringLiteral("MP3"))); // case insensitive
+  for (const QString &container : {QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("webm"),
+                                   QStringLiteral("mov"), QStringLiteral("avi"), QStringLiteral("ts"),
+                                   QStringLiteral("wmv"), QStringLiteral("mpg"), QStringLiteral("mxf")}) {
     QVERIFY2(!m_service->isAudioOnlyContainer(container), qPrintable(container));
   }
 }
@@ -2286,22 +2259,20 @@ void TestFFmpegService::formatTime_formats() {
 }
 
 void TestFFmpegService::suggestOutputPath_cases() {
-  QCOMPARE(m_service->suggestOutputPath(QStringLiteral("/tmp/clip.final.mp4"),
-                                        QStringLiteral("webm"), QStringLiteral("_out")),
+  QCOMPARE(m_service->suggestOutputPath(QStringLiteral("/tmp/clip.final.mp4"), QStringLiteral("webm"),
+                                        QStringLiteral("_out")),
            QStringLiteral("/tmp/clip.final_out.webm"));
-  QCOMPARE(m_service->suggestOutputPath(QStringLiteral("/tmp/clip.mp4"),
-                                        QStringLiteral(".mkv"), QStringLiteral("_preview")),
-           QStringLiteral("/tmp/clip_preview.mkv"));
-  QCOMPARE(m_service->suggestOutputPath(QStringLiteral("/tmp/clip.mp4"),
-                                        QStringLiteral("gif"), QString()),
+  QCOMPARE(
+      m_service->suggestOutputPath(QStringLiteral("/tmp/clip.mp4"), QStringLiteral(".mkv"), QStringLiteral("_preview")),
+      QStringLiteral("/tmp/clip_preview.mkv"));
+  QCOMPARE(m_service->suggestOutputPath(QStringLiteral("/tmp/clip.mp4"), QStringLiteral("gif"), QString()),
            QStringLiteral("/tmp/clip.gif"));
   QVERIFY(m_service->suggestOutputPath(QString(), QStringLiteral("mp4")).isEmpty());
 }
 
 void TestFFmpegService::formatCommand_quotesSpaces() {
   const QString command = m_service->formatCommand(
-      {QStringLiteral("-i"), QStringLiteral("/tmp/a b.mp4"), QStringLiteral("-vf"),
-       QStringLiteral("scale=1:1")});
+      {QStringLiteral("-i"), QStringLiteral("/tmp/a b.mp4"), QStringLiteral("-vf"), QStringLiteral("scale=1:1")});
   QVERIFY(command.startsWith(m_service->ffmpegPath() + QLatin1Char(' ')));
 #if defined(Q_OS_WIN)
   QVERIFY2(command.contains(QStringLiteral("\"/tmp/a b.mp4\"")),
@@ -2312,8 +2283,7 @@ void TestFFmpegService::formatCommand_quotesSpaces() {
 #endif
   QVERIFY(command.contains(QStringLiteral("-vf scale=1:1")));
 
-  const QString plain = m_service->formatCommand(
-      {QStringLiteral("-i"), QStringLiteral("/tmp/a.mp4")});
+  const QString plain = m_service->formatCommand({QStringLiteral("-i"), QStringLiteral("/tmp/a.mp4")});
   QVERIFY(plain.contains(QStringLiteral("-i /tmp/a.mp4")));
   QVERIFY(!plain.contains(QStringLiteral("\"/tmp/a.mp4\"")));
   QVERIFY(!plain.contains(QStringLiteral("'/tmp/a.mp4'")));
@@ -2345,8 +2315,7 @@ void TestFFmpegService::mediaFileClassification_extensionAndProbeFallback() {
   QVERIFY(dir.isValid());
   const QString mediaCopy = dir.filePath(QStringLiteral("clip.weird"));
   QVERIFY(QFile::copy(FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), mediaCopy));
-  QVERIFY2(m_service->isMediaFile(mediaCopy),
-           "probe fallback failed for a valid media file with an unknown extension");
+  QVERIFY2(m_service->isMediaFile(mediaCopy), "probe fallback failed for a valid media file with an unknown extension");
 
   const QString imageCopy = dir.filePath(QStringLiteral("picture.weird"));
   QVERIFY(QFile::copy(FFChanTest::fixturePath(QStringLiteral("sample_image.png")), imageCopy));
@@ -2363,7 +2332,8 @@ void TestFFmpegService::staleTempFiles_cleanedOnStartup_butOwnPidPreserved() {
 
   auto touch = [](const QString &p) {
     QFile f(p);
-    if (!f.open(QIODevice::WriteOnly)) return false;
+    if (!f.open(QIODevice::WriteOnly))
+      return false;
     f.write("x");
     return true;
   };
@@ -2407,9 +2377,7 @@ void TestFFmpegService::subtitleBurn_escapesHostileFilenames() {
   int index = 0;
   for (const Case &testCase : cases) {
     const QString subtitlePath = dir.filePath(testCase.fileName);
-    QVERIFY(!writeTextFile(subtitlePath,
-                           QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nFFChan burn\n"))
-                 .isEmpty());
+    QVERIFY(!writeTextFile(subtitlePath, QStringLiteral("1\n00:00:00,000 --> 00:00:01,000\nFFChan burn\n")).isEmpty());
 
     const QString output = dir.filePath(QStringLiteral("burn_%1.mp4").arg(index++));
     QVariantMap opts = transcodeOpts(input, output);
@@ -2451,16 +2419,15 @@ void TestFFmpegService::subtitleBurn_escapesHostileFilenames() {
 
     // The whole point of the escaping is that FFmpeg actually opens the file.
     const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
-    QVERIFY2(result.ok(), qPrintable(QStringLiteral("%1 burn failed: %2")
-                                         .arg(testCase.fileName, stderrSummary(result, 3))));
+    QVERIFY2(result.ok(),
+             qPrintable(QStringLiteral("%1 burn failed: %2").arg(testCase.fileName, stderrSummary(result, 3))));
     const MediaInfo info = parseProbe(output);
     QVERIFY(info.parsed);
     QVERIFY2(!FFChanTest::probeJson(output).contains("\"codec_type\":\"subtitle\""),
              "burn-in must not create a subtitle stream");
     QVERIFY2(decodesCleanly(output), "burn-in output contains decode errors");
     if (testCase.fileName.contains(QStringLiteral("字幕"))) {
-      QVERIFY2(maxLumaAt(output, 0.4) > 100,
-               "the burned subtitle text is missing from the rendered picture");
+      QVERIFY2(maxLumaAt(output, 0.4) > 100, "the burned subtitle text is missing from the rendered picture");
     }
   }
 }
@@ -2474,12 +2441,9 @@ void TestFFmpegService::subtitleBurn_copyFallsBackToContainerCodec() {
   const QString input = dir.filePath(QStringLiteral("in.mp4"));
   QVERIFY(generateBlackClip(input, 1.0));
   const QString subtitlePath = dir.filePath(QStringLiteral("sub.srt"));
-  QVERIFY(!writeTextFile(subtitlePath,
-                         QStringLiteral("1\n00:00:00,000 --> 00:00:00,800\nCopy fallback\n"))
-               .isEmpty());
+  QVERIFY(!writeTextFile(subtitlePath, QStringLiteral("1\n00:00:00,000 --> 00:00:00,800\nCopy fallback\n")).isEmpty());
 
-  auto burnCopyArgs = [&](const QString &container, const QString &ext,
-                          const QString &audioCodec) {
+  auto burnCopyArgs = [&](const QString &container, const QString &ext, const QString &audioCodec) {
     QVariantMap opts = transcodeOpts(input, dir.filePath(QStringLiteral("out.") + ext), container);
     opts[QStringLiteral("videoCodec")] = QStringLiteral("copy");
     opts[QStringLiteral("audioCodec")] = audioCodec;
@@ -2498,19 +2462,14 @@ void TestFFmpegService::subtitleBurn_copyFallsBackToContainerCodec() {
     QString expectedVideoCodec;
   };
   const QList<Case> cases{
-      {QStringLiteral("webm"), QStringLiteral("webm"), QStringLiteral("libopus"),
-       QStringLiteral("libvpx-vp9")},
-      {QStringLiteral("ogv"), QStringLiteral("ogv"), QStringLiteral("libvorbis"),
-       QStringLiteral("libtheora")},
-      {QStringLiteral("m1v"), QStringLiteral("m1v"), QStringLiteral("none"),
-       QStringLiteral("mpeg1video")},
-      {QStringLiteral("amv"), QStringLiteral("amv"), QStringLiteral("adpcm_ima_amv"),
-       QStringLiteral("amv")},
+      {QStringLiteral("webm"), QStringLiteral("webm"), QStringLiteral("libopus"), QStringLiteral("libvpx-vp9")},
+      {QStringLiteral("ogv"), QStringLiteral("ogv"), QStringLiteral("libvorbis"), QStringLiteral("libtheora")},
+      {QStringLiteral("m1v"), QStringLiteral("m1v"), QStringLiteral("none"), QStringLiteral("mpeg1video")},
+      {QStringLiteral("amv"), QStringLiteral("amv"), QStringLiteral("adpcm_ima_amv"), QStringLiteral("amv")},
   };
   for (const Case &testCase : cases) {
     const QStringList args =
-        m_service->buildTranscodeArgs(burnCopyArgs(testCase.container, testCase.extension,
-                                                   testCase.audioCodec));
+        m_service->buildTranscodeArgs(burnCopyArgs(testCase.container, testCase.extension, testCase.audioCodec));
     const QString codec = argValue(args, QStringLiteral("-c:v"));
     QVERIFY2(codec == testCase.expectedVideoCodec,
              qPrintable(QStringLiteral("%1 + copy + burn picked %2 instead of %3")
@@ -2519,11 +2478,9 @@ void TestFFmpegService::subtitleBurn_copyFallsBackToContainerCodec() {
   }
 
   // Real WebM encode: VP9 is the only legal burn-in fallback for that muxer.
-  const QVariantMap webmOpts = burnCopyArgs(QStringLiteral("webm"), QStringLiteral("webm"),
-                                            QStringLiteral("libopus"));
+  const QVariantMap webmOpts = burnCopyArgs(QStringLiteral("webm"), QStringLiteral("webm"), QStringLiteral("libopus"));
   const QString webmOut = webmOpts.value(QStringLiteral("outputPath")).toString();
-  const auto result = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(webmOpts), 120000);
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(webmOpts), 120000);
   QVERIFY2(result.ok(), qPrintable("WebM burn-in + copy failed: " + stderrSummary(result, 3)));
   const MediaInfo info = parseProbe(webmOut);
   QVERIFY(info.parsed);
@@ -2533,9 +2490,8 @@ void TestFFmpegService::subtitleBurn_copyFallsBackToContainerCodec() {
 }
 
 void TestFFmpegService::subtitleBurnAvailability_matchesFilterProbe() {
-  const auto filters = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(),
-      {QStringLiteral("-hide_banner"), QStringLiteral("-filters")}, 30000);
+  const auto filters = FFChanTest::runProcess(FFChanTest::ffmpegBin(),
+                                              {QStringLiteral("-hide_banner"), QStringLiteral("-filters")}, 30000);
   QVERIFY(filters.ok());
   bool hasSubtitles = false;
   for (const QString &line : filters.stdoutText().split(QLatin1Char('\n'))) {
@@ -2558,13 +2514,9 @@ void TestFFmpegService::subtitleTrim_offsetsBurnAndSoftPaths() {
   QVERIFY(generateBlackClip(input, 3.0));
 
   const QString earlySrt = dir.filePath(QStringLiteral("early.srt"));
-  QVERIFY(!writeTextFile(earlySrt,
-                         QStringLiteral("1\n00:00:00,000 --> 00:00:00,800\nEARLY\n"))
-               .isEmpty());
+  QVERIFY(!writeTextFile(earlySrt, QStringLiteral("1\n00:00:00,000 --> 00:00:00,800\nEARLY\n")).isEmpty());
   const QString lateSrt = dir.filePath(QStringLiteral("late.srt"));
-  QVERIFY(!writeTextFile(lateSrt,
-                         QStringLiteral("1\n00:00:02,200 --> 00:00:02,900\nLATE\n"))
-               .isEmpty());
+  QVERIFY(!writeTextFile(lateSrt, QStringLiteral("1\n00:00:02,200 --> 00:00:02,900\nLATE\n")).isEmpty());
 
   auto burnArgs = [&](const QString &subtitle, const QString &name, double startTime) {
     QVariantMap opts = transcodeOpts(input, dir.filePath(name));
@@ -2582,30 +2534,26 @@ void TestFFmpegService::subtitleTrim_offsetsBurnAndSoftPaths() {
 
   // Late line (source 2.2 s) must land at output ~0.2 s after a -ss 2 trim.
   const QStringList lateArgs = burnArgs(lateSrt, QStringLiteral("late.mp4"), 2.0);
-  const auto lateResult =
-      FFChanTest::runProcess(FFChanTest::ffmpegBin(), lateArgs, 120000);
+  const auto lateResult = FFChanTest::runProcess(FFChanTest::ffmpegBin(), lateArgs, 120000);
   QVERIFY2(lateResult.ok(), qPrintable("trim + burn (late) failed: " + stderrSummary(lateResult, 3)));
   QVERIFY2(maxLumaAt(lateArgs.last(), 0.5) > 100,
            "trim + burn dropped a subtitle that belongs at the start of the clip");
 
   // Early line (source 0-0.8 s) is outside the trim window: nothing may render.
   const QStringList earlyArgs = burnArgs(earlySrt, QStringLiteral("early.mp4"), 2.0);
-  const auto earlyResult =
-      FFChanTest::runProcess(FFChanTest::ffmpegBin(), earlyArgs, 120000);
+  const auto earlyResult = FFChanTest::runProcess(FFChanTest::ffmpegBin(), earlyArgs, 120000);
   QVERIFY2(earlyResult.ok(), qPrintable("trim + burn (early) failed: " + stderrSummary(earlyResult, 3)));
   QCOMPARE(maxLumaAt(earlyArgs.last(), 0.5), 0);
 
   // Control: the same early line does render when the clip is not trimmed.
   const QStringList controlArgs = burnArgs(earlySrt, QStringLiteral("control.mp4"), 0.0);
-  const auto controlResult =
-      FFChanTest::runProcess(FFChanTest::ffmpegBin(), controlArgs, 120000);
+  const auto controlResult = FFChanTest::runProcess(FFChanTest::ffmpegBin(), controlArgs, 120000);
   QVERIFY2(controlResult.ok(), qPrintable("burn control failed: " + stderrSummary(controlResult, 3)));
   QVERIFY(maxLumaAt(controlArgs.last(), 0.5) > 100);
 
   // Soft subtitles: the subtitle input must be seeked by the same -ss, so the
   // late event starts at ~0.2 s instead of 2.2 s in the trimmed output.
-  QVariantMap softOpts = transcodeOpts(input, dir.filePath(QStringLiteral("soft.mkv")),
-                                       QStringLiteral("mkv"));
+  QVariantMap softOpts = transcodeOpts(input, dir.filePath(QStringLiteral("soft.mkv")), QStringLiteral("mkv"));
   softOpts[QStringLiteral("preset")] = QStringLiteral("ultrafast");
   softOpts[QStringLiteral("crf")] = 25;
   softOpts[QStringLiteral("startTime")] = 2.0;
@@ -2621,8 +2569,7 @@ void TestFFmpegService::subtitleTrim_offsetsBurnAndSoftPaths() {
   QVERIFY2(!pts.isEmpty(), "trimmed soft-subtitle output lost every subtitle packet");
   for (const QString &value : pts) {
     QVERIFY2(value.toDouble() < 1.0,
-             qPrintable(QStringLiteral("subtitle packet still uses the un-shifted timeline: %1s")
-                            .arg(value)));
+             qPrintable(QStringLiteral("subtitle packet still uses the un-shifted timeline: %1s").arg(value)));
   }
   QVERIFY2(qAbs(pts.first().toDouble() - 0.2) < 0.2,
            qPrintable(QStringLiteral("expected the 2.2 s line at ~0.2 s, got %1").arg(pts.first())));
@@ -2632,27 +2579,39 @@ void TestFFmpegService::mxf_outputForces48k() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
   const QString input = dir.filePath(QStringLiteral("src441.mp4"));
-  const auto generated = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(),
-      {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-v"),
-       QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"),
-       QStringLiteral("-i"), QStringLiteral("testsrc2=size=320x240:rate=25:duration=1"),
-       QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
-       QStringLiteral("sine=r=44100:duration=1"), QStringLiteral("-c:v"),
-       QStringLiteral("libx264"), QStringLiteral("-preset"), QStringLiteral("ultrafast"),
-       QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p"), QStringLiteral("-c:a"),
-       QStringLiteral("aac"), QStringLiteral("-ar"), QStringLiteral("44100"), input},
-      60000);
+  const auto generated = FFChanTest::runProcess(FFChanTest::ffmpegBin(),
+                                                {QStringLiteral("-y"),
+                                                 QStringLiteral("-hide_banner"),
+                                                 QStringLiteral("-v"),
+                                                 QStringLiteral("error"),
+                                                 QStringLiteral("-f"),
+                                                 QStringLiteral("lavfi"),
+                                                 QStringLiteral("-i"),
+                                                 QStringLiteral("testsrc2=size=320x240:rate=25:duration=1"),
+                                                 QStringLiteral("-f"),
+                                                 QStringLiteral("lavfi"),
+                                                 QStringLiteral("-i"),
+                                                 QStringLiteral("sine=r=44100:duration=1"),
+                                                 QStringLiteral("-c:v"),
+                                                 QStringLiteral("libx264"),
+                                                 QStringLiteral("-preset"),
+                                                 QStringLiteral("ultrafast"),
+                                                 QStringLiteral("-pix_fmt"),
+                                                 QStringLiteral("yuv420p"),
+                                                 QStringLiteral("-c:a"),
+                                                 QStringLiteral("aac"),
+                                                 QStringLiteral("-ar"),
+                                                 QStringLiteral("44100"),
+                                                 input},
+                                                60000);
   QVERIFY2(generated.ok(), "could not generate the 44.1 kHz source clip");
-  QCOMPARE(parseProbe(input).audio.value(QStringLiteral("sample_rate")).toString(),
-           QStringLiteral("44100"));
+  QCOMPARE(parseProbe(input).audio.value(QStringLiteral("sample_rate")).toString(), QStringLiteral("44100"));
 
-  QVariantMap opts = transcodeOpts(input, dir.filePath(QStringLiteral("out.mxf")),
-                                   QStringLiteral("mxf"));
+  QVariantMap opts = transcodeOpts(input, dir.filePath(QStringLiteral("out.mxf")), QStringLiteral("mxf"));
   opts[QStringLiteral("videoCodec")] = QStringLiteral("mpeg2video");
   opts[QStringLiteral("audioCodec")] = QStringLiteral("pcm_s16le");
   opts[QStringLiteral("videoBitrateKbps")] = 2000;
-  opts[QStringLiteral("sampleRate")] = 0;  // UI default: keep source rate
+  opts[QStringLiteral("sampleRate")] = 0; // UI default: keep source rate
   opts[QStringLiteral("fps")] = 25.0;
 
   const QStringList args = m_service->buildTranscodeArgs(opts);
@@ -2660,8 +2619,7 @@ void TestFFmpegService::mxf_outputForces48k() {
            "MXF output must pin the sample rate to 48 kHz");
 
   const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), args, 120000);
-  QVERIFY2(result.ok(), qPrintable("MXF transcode of a 44.1 kHz source failed: " +
-                                   stderrSummary(result, 3)));
+  QVERIFY2(result.ok(), qPrintable("MXF transcode of a 44.1 kHz source failed: " + stderrSummary(result, 3)));
   const MediaInfo info = parseProbe(opts.value(QStringLiteral("outputPath")).toString());
   QVERIFY(info.parsed);
   QCOMPARE(info.audio.value(QStringLiteral("sample_rate")).toString(), QStringLiteral("48000"));
@@ -2669,20 +2627,17 @@ void TestFFmpegService::mxf_outputForces48k() {
 
 void TestFFmpegService::mxf_codecListExcludesVc2() {
   const QStringList mxf = optionIds(m_service->compatibleVideoCodecs(QStringLiteral("mxf")));
-  QVERIFY2(!mxf.contains(QStringLiteral("vc2")),
-           "mxfenc has no VC-2 essence UL, so MXF must not offer VC-2");
+  QVERIFY2(!mxf.contains(QStringLiteral("vc2")), "mxfenc has no VC-2 essence UL, so MXF must not offer VC-2");
   // MOV/MKV keep VC-2 when the local FFmpeg actually compiled the encoder.
-  if (optionIds(m_service->compatibleVideoCodecs(QStringLiteral("mkv")))
-          .contains(QStringLiteral("vc2"))) {
-    QVERIFY(optionIds(m_service->compatibleVideoCodecs(QStringLiteral("mov")))
-                .contains(QStringLiteral("vc2")));
+  if (optionIds(m_service->compatibleVideoCodecs(QStringLiteral("mkv"))).contains(QStringLiteral("vc2"))) {
+    QVERIFY(optionIds(m_service->compatibleVideoCodecs(QStringLiteral("mov"))).contains(QStringLiteral("vc2")));
   }
 }
 
 void TestFFmpegService::dnxhr_profileFollowsPixelFormat() {
   auto profileForPixFmt = [this](const QString &pixFmt) {
-    QVariantMap opts = transcodeOpts(QStringLiteral("/tmp/ffchan-in.mp4"),
-                                     QStringLiteral("/tmp/ffchan-out.mkv"), QStringLiteral("mkv"));
+    QVariantMap opts = transcodeOpts(QStringLiteral("/tmp/ffchan-in.mp4"), QStringLiteral("/tmp/ffchan-out.mkv"),
+                                     QStringLiteral("mkv"));
     opts[QStringLiteral("videoCodec")] = QStringLiteral("dnxhd");
     opts[QStringLiteral("audioCodec")] = QStringLiteral("none");
     opts[QStringLiteral("pixFmt")] = pixFmt;
@@ -2698,17 +2653,14 @@ void TestFFmpegService::dnxhr_profileFollowsPixelFormat() {
   QVERIFY(dir.isValid());
   const QString input = dir.filePath(QStringLiteral("src.mp4"));
   QVERIFY(FFChanTest::generateTestClip(input, 320, 240, 0.6, 25));
-  QVariantMap opts = transcodeOpts(input, dir.filePath(QStringLiteral("dnx.mkv")),
-                                   QStringLiteral("mkv"));
+  QVariantMap opts = transcodeOpts(input, dir.filePath(QStringLiteral("dnx.mkv")), QStringLiteral("mkv"));
   opts[QStringLiteral("videoCodec")] = QStringLiteral("dnxhd");
   opts[QStringLiteral("audioCodec")] = QStringLiteral("none");
   opts[QStringLiteral("pixFmt")] = QStringLiteral("yuv444p10le");
-  const auto result = FFChanTest::runProcess(
-      FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts), 120000);
+  const auto result = FFChanTest::runProcess(FFChanTest::ffmpegBin(), m_service->buildTranscodeArgs(opts), 120000);
   QVERIFY2(result.ok(), qPrintable("DNxHR 444 encode failed: " + stderrSummary(result, 3)));
   const MediaInfo info = parseProbe(opts.value(QStringLiteral("outputPath")).toString());
-  QCOMPARE(info.video.value(QStringLiteral("pix_fmt")).toString(),
-           QStringLiteral("yuv444p10le"));
+  QCOMPARE(info.video.value(QStringLiteral("pix_fmt")).toString(), QStringLiteral("yuv444p10le"));
 }
 
 void TestFFmpegService::rv10_capsFrameSizeForHighBitrate() {
@@ -2717,11 +2669,10 @@ void TestFFmpegService::rv10_capsFrameSizeForHighBitrate() {
   const QString input = dir.filePath(QStringLiteral("src720.mp4"));
   QVERIFY(FFChanTest::generateTestClip(input, 1280, 720, 1.0, 25));
 
-  QVariantMap opts = transcodeOpts(input, dir.filePath(QStringLiteral("out.rm")),
-                                   QStringLiteral("rm"));
+  QVariantMap opts = transcodeOpts(input, dir.filePath(QStringLiteral("out.rm")), QStringLiteral("rm"));
   opts[QStringLiteral("videoCodec")] = QStringLiteral("rv10");
   opts[QStringLiteral("audioCodec")] = QStringLiteral("ac3");
-  opts[QStringLiteral("videoBitrateKbps")] = 4000;  // the default that used to fail
+  opts[QStringLiteral("videoBitrateKbps")] = 4000; // the default that used to fail
 
   const QStringList args = m_service->buildTranscodeArgs(opts);
   const QString vf = argValue(args, QStringLiteral("-vf"));
@@ -2735,15 +2686,13 @@ void TestFFmpegService::rv10_capsFrameSizeForHighBitrate() {
   QCOMPARE(info.video.value(QStringLiteral("codec_name")).toString(), QStringLiteral("rv10"));
   QVERIFY(info.video.value(QStringLiteral("width")).toInt() <= 960);
   QVERIFY(info.video.value(QStringLiteral("height")).toInt() <= 544);
-  QVERIFY2(decodesCleanly(opts.value(QStringLiteral("outputPath")).toString()),
-           "RV10 output contains decode errors");
+  QVERIFY2(decodesCleanly(opts.value(QStringLiteral("outputPath")).toString()), "RV10 output contains decode errors");
 }
 
 void TestFFmpegService::activeHwApi_noneDisablesHardware() {
   SettingRestorer restore(QStringLiteral("ffmpeg/hwaccel"));
   setSetting(QStringLiteral("ffmpeg/hwaccel"), QStringLiteral("none"));
-  QVERIFY2(m_service->activeHwApi().isEmpty(),
-           "hwaccel=none must disable hardware encoding, not fall back to auto");
+  QVERIFY2(m_service->activeHwApi().isEmpty(), "hwaccel=none must disable hardware encoding, not fall back to auto");
 
   setSetting(QStringLiteral("ffmpeg/hwaccel"), QStringLiteral("auto"));
   if (m_service->hwEncoders().contains(QStringLiteral("h264_vaapi"))) {
@@ -2759,14 +2708,13 @@ void TestFFmpegService::filterAvailableCodecs_emptyCacheRejectsUnprobed() {
   const QStringList video = optionIds(unprobed.compatibleVideoCodecs(QStringLiteral("mp4")));
   QVERIFY(video.contains(QStringLiteral("copy")));
   QVERIFY(video.contains(QStringLiteral("none")));
-  QVERIFY2(!video.contains(QStringLiteral("libx264")),
-           "unprobed capability cache must not allow unverified encoders");
+  QVERIFY2(!video.contains(QStringLiteral("libx264")), "unprobed capability cache must not allow unverified encoders");
   const QStringList audio = optionIds(unprobed.compatibleAudioCodecs(QStringLiteral("mp4")));
   QVERIFY(audio.contains(QStringLiteral("copy")));
   QVERIFY(audio.contains(QStringLiteral("none")));
-  QVERIFY2(!audio.contains(QStringLiteral("aac")),
-           qPrintable(QStringLiteral("unprobed audio list leaked real encoders: %1")
-                          .arg(audio.join(QLatin1Char(',')))));
+  QVERIFY2(
+      !audio.contains(QStringLiteral("aac")),
+      qPrintable(QStringLiteral("unprobed audio list leaked real encoders: %1").arg(audio.join(QLatin1Char(',')))));
 }
 
 void TestFFmpegService::refreshVersion_failureClearsCapabilityCache() {
@@ -2787,16 +2735,14 @@ void TestFFmpegService::refreshVersion_failureClearsCapabilityCache() {
   FFmpegService service;
   service.refreshVersion();
   QVERIFY2(!service.ffmpegVersion().isEmpty(), "fake ffmpeg -version was rejected");
-  QVERIFY(optionIds(service.compatibleVideoCodecs(QStringLiteral("mp4")))
-              .contains(QStringLiteral("libx264")));
+  QVERIFY(optionIds(service.compatibleVideoCodecs(QStringLiteral("mp4"))).contains(QStringLiteral("libx264")));
 
   // Break the binary and re-probe: the stale capability cache must be dropped.
   QVERIFY(!writeTextFile(marker, QStringLiteral("broken")).isEmpty());
   service.refreshVersion();
   QVERIFY2(service.ffmpegVersion().isEmpty(), "failed -version must clear the version string");
   const QStringList video = optionIds(service.compatibleVideoCodecs(QStringLiteral("mp4")));
-  QVERIFY2(!video.contains(QStringLiteral("libx264")),
-           "failed refreshVersion() must clear the cached encoder list");
+  QVERIFY2(!video.contains(QStringLiteral("libx264")), "failed refreshVersion() must clear the cached encoder list");
   QVERIFY(video.contains(QStringLiteral("copy")));
 #endif
 }
@@ -2812,8 +2758,7 @@ void TestFFmpegService::ffmpegPath_rejectsStaleCustomPath() {
   // Deleted / never-existing path -> fall back to a runnable FFmpeg.
   setSetting(QStringLiteral("ffmpeg-path"), QStringLiteral("/definitely/not/a/real/ffmpeg"));
   const QString fallback = m_service->ffmpegPath();
-  QVERIFY2(fallback != QStringLiteral("/definitely/not/a/real/ffmpeg"),
-           "a stale custom path must never be returned");
+  QVERIFY2(fallback != QStringLiteral("/definitely/not/a/real/ffmpeg"), "a stale custom path must never be returned");
   QVERIFY2(executableExists(fallback),
            qPrintable(QStringLiteral("fallback is not a runnable ffmpeg: %1").arg(fallback)));
 
@@ -2822,37 +2767,32 @@ void TestFFmpegService::ffmpegPath_rejectsStaleCustomPath() {
   QVERIFY(dir.isValid());
   const QString notExecutable = dir.filePath(QStringLiteral("not-ffmpeg"));
   QVERIFY(!writeTextFile(notExecutable, QStringLiteral("#!/bin/sh\nexit 0\n")).isEmpty());
-  QFile::setPermissions(notExecutable, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup |
-                                            QFile::ReadOther);
+  QFile::setPermissions(notExecutable, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
   setSetting(QStringLiteral("ffmpeg-path"), notExecutable);
   const QString afterNonExecutable = m_service->ffmpegPath();
-  QVERIFY2(QFileInfo(afterNonExecutable).canonicalFilePath() !=
-               QFileInfo(notExecutable).canonicalFilePath(),
+  QVERIFY2(QFileInfo(afterNonExecutable).canonicalFilePath() != QFileInfo(notExecutable).canonicalFilePath(),
            "a non-executable file must not be accepted as ffmpeg");
   QVERIFY2(executableExists(afterNonExecutable),
-           qPrintable(QStringLiteral("fallback is not a runnable ffmpeg: %1")
-                          .arg(afterNonExecutable)));
+           qPrintable(QStringLiteral("fallback is not a runnable ffmpeg: %1").arg(afterNonExecutable)));
 
   // A real, runnable FFmpeg is still accepted verbatim.
   setSetting(QStringLiteral("ffmpeg-path"), baseline);
-  QCOMPARE(QFileInfo(m_service->ffmpegPath()).canonicalFilePath(),
-           QFileInfo(baseline).canonicalFilePath());
+  QCOMPARE(QFileInfo(m_service->ffmpegPath()).canonicalFilePath(), QFileInfo(baseline).canonicalFilePath());
 }
 
 void TestFFmpegService::batchFramesPrefix_isSanitized() {
   const QString outputDir = QStringLiteral("/media/Coding/.ffchan-tmp/frames-out");
   auto patternFor = [&](const QString &prefix) {
     return m_service
-        ->buildBatchFramesArgs(QStringLiteral("/tmp/in.mp4"), outputDir, prefix,
-                               QStringLiteral("png"), 1.0, 0.0, 0.0, 0, 0,
-                               QStringLiteral("lanczos"))
+        ->buildBatchFramesArgs(QStringLiteral("/tmp/in.mp4"), outputDir, prefix, QStringLiteral("png"), 1.0, 0.0, 0.0,
+                               0, 0, QStringLiteral("lanczos"))
         .last();
   };
 
   const QString printfLike = patternFor(QStringLiteral("%02d"));
   QVERIFY2(!printfLike.contains(QStringLiteral("%02d")),
            qPrintable(QStringLiteral("`%%` leaked into the image2 template: %1").arg(printfLike)));
-  QCOMPARE(printfLike.count(QLatin1Char('%')), 1);  // only the intended %04d
+  QCOMPARE(printfLike.count(QLatin1Char('%')), 1); // only the intended %04d
   QVERIFY(printfLike.contains(QStringLiteral("%04d")));
 
   const QString traversal = patternFor(QStringLiteral("../evil"));
@@ -2883,11 +2823,10 @@ void TestFFmpegService::formatCommand_isShellSafe() {
   setSetting(QStringLiteral("ffmpeg/use-bundled"), QStringLiteral("false"));
   setSetting(QStringLiteral("ffmpeg-path"), fake);
 
-  const QStringList argv{
-      QStringLiteral("-vf"), QStringLiteral("scale=640:360:flags=lanczos"),
-      QStringLiteral("it's"), QStringLiteral("$(touch ") + marker + QLatin1Char(')'),
-      QStringLiteral("`id`"), QStringLiteral("中文 空 格.mp4"),
-      QStringLiteral("a\"b"), QStringLiteral("a;rm -rf nothing")};
+  const QStringList argv{QStringLiteral("-vf"),  QStringLiteral("scale=640:360:flags=lanczos"),
+                         QStringLiteral("it's"), QStringLiteral("$(touch ") + marker + QLatin1Char(')'),
+                         QStringLiteral("`id`"), QStringLiteral("中文 空 格.mp4"),
+                         QStringLiteral("a\"b"), QStringLiteral("a;rm -rf nothing")};
   const QString command = m_service->formatCommand(argv);
   QVERIFY2(command.contains(QStringLiteral("'it'\\''s'")),
            qPrintable(QStringLiteral("apostrophe was not POSIX-escaped: %1").arg(command)));
@@ -2896,8 +2835,7 @@ void TestFFmpegService::formatCommand_isShellSafe() {
 
   const QStringList echoed = runShellCapture(command);
   QCOMPARE(echoed, argv);
-  QVERIFY2(!QFileInfo::exists(marker),
-           "the copied command executed a command substitution instead of echoing it");
+  QVERIFY2(!QFileInfo::exists(marker), "the copied command executed a command substitution instead of echoing it");
 #endif
 }
 
@@ -2913,8 +2851,7 @@ void TestFFmpegService::appendLog_truncationKeepsUtf16Valid() {
   const QString logs = service.logs();
   // appendLog() caps the buffer at 64 Ki UTF-16 units and trims to 49152 when
   // crossed, so later appends may grow it again up to the cap.
-  QVERIFY2(logs.size() <= 65536,
-           qPrintable(QStringLiteral("log was not truncated: %1 units").arg(logs.size())));
+  QVERIFY2(logs.size() <= 65536, qPrintable(QStringLiteral("log was not truncated: %1 units").arg(logs.size())));
   QVERIFY2(logs.size() < huge.size(), "the log buffer should be much smaller than the input");
   for (int i = 0; i < logs.size(); ++i) {
     const QChar unit = logs.at(i);
@@ -2931,8 +2868,8 @@ void TestFFmpegService::appendLog_truncationKeepsUtf16Valid() {
 void TestFFmpegService::audioPreviewEngine_failedProcessReportsError() {
   AudioPreviewEngine engine;
   QSignalSpy errors(&engine, &AudioPreviewEngine::errorOccurred);
-  engine.start(QStringLiteral("/definitely/not/ffmpeg"),
-               FFChanTest::fixturePath(QStringLiteral("sample_audio.wav")), {}, 0.0, 0.5);
+  engine.start(QStringLiteral("/definitely/not/ffmpeg"), FFChanTest::fixturePath(QStringLiteral("sample_audio.wav")),
+               {}, 0.0, 0.5);
   QTRY_VERIFY_WITH_TIMEOUT(errors.count() >= 1, 5000);
   // Either no audio device or a failed process: the engine must go inactive and
   // surface a reason instead of silently idling forever.

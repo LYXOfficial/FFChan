@@ -43,19 +43,22 @@ QString fixture(const QString &name) { return FFChanTest::fixturePath(name); }
 
 QByteArray readFileBytes(const QString &path) {
   QFile f(path);
-  if (!f.open(QIODevice::ReadOnly)) return {};
+  if (!f.open(QIODevice::ReadOnly))
+    return {};
   return f.readAll();
 }
 
 QString readFileText(const QString &path) {
   QFile f(path);
-  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+  if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+    return {};
   return QString::fromUtf8(f.readAll());
 }
 
 bool writeFileBytes(const QString &path, const QByteArray &bytes) {
   QFile f(path);
-  if (!f.open(QIODevice::WriteOnly)) return false;
+  if (!f.open(QIODevice::WriteOnly))
+    return false;
   return f.write(bytes) == bytes.size();
 }
 
@@ -85,13 +88,12 @@ QStringList listFiles(const QString &dirPath, const QString &pattern) {
   return QDir(dirPath).entryList(QStringList{pattern}, QDir::Files, QDir::Name);
 }
 
-void recordFailure(const QString &message) {
-  QTest::qFail(qPrintable(message), __FILE__, __LINE__);
-}
+void recordFailure(const QString &message) { QTest::qFail(qPrintable(message), __FILE__, __LINE__); }
 
 int uniqueCount(const QStringList &list) {
   QSet<QString> unique;
-  for (const QString &item : list) unique.insert(item);
+  for (const QString &item : list)
+    unique.insert(item);
   return unique.size();
 }
 
@@ -102,33 +104,38 @@ QString shellQuoteForTest(const QString &value) {
 }
 
 // Minimal OOXML word-processing package (only the parts the native reader needs).
-QMap<QString, QByteArray> minimalDocxPackage(
-    const QByteArray &documentXml, const QMap<QString, QByteArray> &extra = {}) {
+QMap<QString, QByteArray> minimalDocxPackage(const QByteArray &documentXml,
+                                             const QMap<QString, QByteArray> &extra = {}) {
   QMap<QString, QByteArray> files;
-  files.insert(QStringLiteral("[Content_Types].xml"),
-               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-                                 "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
-                                 "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
-                                 "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
-                                 "<Default Extension=\"png\" ContentType=\"image/png\"/>"
-                                 "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
-                                 "</Types>"));
-  files.insert(QStringLiteral("_rels/.rels"),
-               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-                                 "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-                                 "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>"
-                                 "</Relationships>"));
+  files.insert(
+      QStringLiteral("[Content_Types].xml"),
+      QByteArrayLiteral(
+          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+          "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+          "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+          "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+          "<Default Extension=\"png\" ContentType=\"image/png\"/>"
+          "<Override PartName=\"/word/document.xml\" "
+          "ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+          "</Types>"));
+  files.insert(
+      QStringLiteral("_rels/.rels"),
+      QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                        "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                        "<Relationship Id=\"rId1\" "
+                        "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" "
+                        "Target=\"word/document.xml\"/>"
+                        "</Relationships>"));
   files.insert(QStringLiteral("word/document.xml"), documentXml);
-  for (auto it = extra.cbegin(); it != extra.cend(); ++it) files.insert(it.key(), it.value());
+  for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+    files.insert(it.key(), it.value());
   return files;
 }
 
 // Restores the persisted engine priority on scope exit so one test cannot leak into the next.
 class EnginePriorityGuard {
 public:
-  EnginePriorityGuard(DocumentService &svc, const QString &priority) : m_svc(svc) {
-    m_svc.setEnginePriority(priority);
-  }
+  EnginePriorityGuard(DocumentService &svc, const QString &priority) : m_svc(svc) { m_svc.setEnginePriority(priority); }
   ~EnginePriorityGuard() { m_svc.setEnginePriority(QStringLiteral("auto")); }
   EnginePriorityGuard(const EnginePriorityGuard &) = delete;
   EnginePriorityGuard &operator=(const EnginePriorityGuard &) = delete;
@@ -213,8 +220,7 @@ private:
 
 void TestDocumentService::initTestCase() {
   // Engine-priority/path tests persist YAML settings; never touch the developer's real config.
-  m_configDir = std::make_unique<QTemporaryDir>(
-      QDir::tempPath() + QStringLiteral("/ffchan_doc_test_cfg_XXXXXX"));
+  m_configDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/ffchan_doc_test_cfg_XXXXXX"));
   QVERIFY(m_configDir->isValid());
   qputenv("FFCHAN_CONFIG_DIR", m_configDir->path().toUtf8());
 
@@ -254,22 +260,18 @@ void TestDocumentService::formatLists_valid() {
   const QStringList targets = svc.allTargetFormats();
   QVERIFY(!targets.isEmpty());
   for (const QString &expected :
-       QStringList{"pdf", "docx", "odt", "rtf", "pptx", "odp", "xlsx", "ods", "md", "html",
-                   "txt", "epub", "rst", "tex", "org", "adoc", "csv", "tsv", "json", "yaml",
-                   "xml", "png", "jpg", "webp"}) {
-    QVERIFY2(targets.contains(expected),
-             qPrintable(QStringLiteral("allTargetFormats() 缺少 %1").arg(expected)));
+       QStringList{"pdf", "docx", "odt", "rtf",  "pptx", "odp", "xlsx", "ods",  "md",  "html", "txt", "epub",
+                   "rst", "tex",  "org", "adoc", "csv",  "tsv", "json", "yaml", "xml", "png",  "jpg", "webp"}) {
+    QVERIFY2(targets.contains(expected), qPrintable(QStringLiteral("allTargetFormats() 缺少 %1").arg(expected)));
   }
   QCOMPARE(uniqueCount(targets), targets.size());
 
   const QStringList inputs = svc.supportedInputExtensions();
   QVERIFY(!inputs.isEmpty());
-  for (const QString &expected :
-       QStringList{"docx", "doc", "odt", "rtf", "pptx", "ppt", "odp", "xlsx", "xls", "ods",
-                   "csv", "tsv", "pdf", "md", "markdown", "txt", "html", "htm", "epub", "rst",
-                   "tex", "org", "adoc", "json", "yaml", "yml", "xml"}) {
-    QVERIFY2(inputs.contains(expected),
-             qPrintable(QStringLiteral("supportedInputExtensions() 缺少 %1").arg(expected)));
+  for (const QString &expected : QStringList{"docx", "doc", "odt", "rtf", "pptx", "ppt",      "odp",  "xlsx", "xls",
+                                             "ods",  "csv", "tsv", "pdf", "md",   "markdown", "txt",  "html", "htm",
+                                             "epub", "rst", "tex", "org", "adoc", "json",     "yaml", "yml",  "xml"}) {
+    QVERIFY2(inputs.contains(expected), qPrintable(QStringLiteral("supportedInputExtensions() 缺少 %1").arg(expected)));
   }
   QCOMPARE(uniqueCount(inputs), inputs.size());
 }
@@ -291,48 +293,31 @@ void TestDocumentService::compatibleTargets_matrix_data() {
   QTest::addColumn<QStringList>("present");
   QTest::addColumn<QStringList>("absent");
 
-  QTest::newRow("empty") << ""
-                         << QStringList{"pdf", "csv", "png", "docx", "epub"} << QStringList{};
-  QTest::newRow("pptx")
-      << "pptx"
-      << QStringList{"pdf", "png", "jpg", "webp", "pptx", "odp", "html", "txt"}
-      << QStringList{"md", "csv", "json"};
-  QTest::newRow("xlsx")
-      << "xlsx"
-      << QStringList{"pdf", "png", "jpg", "webp", "docx", "doc", "xlsx", "ods", "csv", "tsv", "html", "json"}
-      << QStringList{"pptx"};
-  QTest::newRow("docx")
-      << "docx"
-      << QStringList{"pdf", "png", "jpg", "webp", "docx", "odt", "rtf", "html", "md", "txt",
-                     "epub", "rst", "tex"}
-      << QStringList{"csv", "json", "xlsx", "pptx"};
-  QTest::newRow("csv")
-      << "csv"
-      << QStringList{"csv", "tsv", "json", "yaml", "md", "html", "pdf", "png", "jpg", "webp",
-                     "txt", "xlsx", "ods"}
-      << QStringList{"epub", "pptx"};
-  QTest::newRow("json")
-      << "json"
-      << QStringList{"json", "yaml", "csv", "md", "html", "pdf", "png", "jpg", "webp", "txt"}
-      << QStringList{"docx", "pptx", "xlsx"};
-  QTest::newRow("md")
-      << "md"
-      << QStringList{"pdf", "png", "jpg", "webp", "html", "md", "txt", "docx", "odt", "rtf",
-                     "epub", "rst", "tex", "org", "adoc"}
-      << QStringList{"csv", "json", "xlsx"};
-  QTest::newRow("pdf")
-      << "pdf"
-      << QStringList{"png", "jpg", "webp", "docx", "odt", "html", "txt"}
-      << QStringList{"csv", "json", "xlsx"};
-  QTest::newRow("markdown-word")
-      << "markdown" << QStringList{"html", "docx", "pdf"} << QStringList{"csv", "xlsx"};
-  QTest::newRow("uppercase")
-      << "MD" << QStringList{"html", "pdf"} << QStringList{"csv"};
-  QTest::newRow("path-with-dots")
-      << "/tmp/folder.with.dots/report.md" << QStringList{"html", "pdf"}
-      << QStringList{"csv", "xlsx"};
-  QTest::newRow("unknown") << "foo"
-                           << QStringList{"pdf", "csv", "docx"} << QStringList{};
+  QTest::newRow("empty") << "" << QStringList{"pdf", "csv", "png", "docx", "epub"} << QStringList{};
+  QTest::newRow("pptx") << "pptx" << QStringList{"pdf", "png", "jpg", "webp", "pptx", "odp", "html", "txt"}
+                        << QStringList{"md", "csv", "json"};
+  QTest::newRow("xlsx") << "xlsx" << QStringList{"pdf",  "png", "jpg", "webp", "docx", "doc",
+                                                 "xlsx", "ods", "csv", "tsv",  "html", "json"}
+                        << QStringList{"pptx"};
+  QTest::newRow("docx") << "docx" << QStringList{"pdf",  "png", "jpg", "webp", "docx", "odt", "rtf",
+                                                 "html", "md",  "txt", "epub", "rst",  "tex"}
+                        << QStringList{"csv", "json", "xlsx", "pptx"};
+  QTest::newRow("csv") << "csv" << QStringList{"csv", "tsv", "json", "yaml", "md",   "html", "pdf",
+                                               "png", "jpg", "webp", "txt",  "xlsx", "ods"}
+                       << QStringList{"epub", "pptx"};
+  QTest::newRow("json") << "json"
+                        << QStringList{"json", "yaml", "csv", "md", "html", "pdf", "png", "jpg", "webp", "txt"}
+                        << QStringList{"docx", "pptx", "xlsx"};
+  QTest::newRow("md") << "md" << QStringList{"pdf", "png", "jpg",  "webp", "html", "md",  "txt", "docx",
+                                             "odt", "rtf", "epub", "rst",  "tex",  "org", "adoc"}
+                      << QStringList{"csv", "json", "xlsx"};
+  QTest::newRow("pdf") << "pdf" << QStringList{"png", "jpg", "webp", "docx", "odt", "html", "txt"}
+                       << QStringList{"csv", "json", "xlsx"};
+  QTest::newRow("markdown-word") << "markdown" << QStringList{"html", "docx", "pdf"} << QStringList{"csv", "xlsx"};
+  QTest::newRow("uppercase") << "MD" << QStringList{"html", "pdf"} << QStringList{"csv"};
+  QTest::newRow("path-with-dots") << "/tmp/folder.with.dots/report.md" << QStringList{"html", "pdf"}
+                                  << QStringList{"csv", "xlsx"};
+  QTest::newRow("unknown") << "foo" << QStringList{"pdf", "csv", "docx"} << QStringList{};
 }
 
 void TestDocumentService::compatibleTargets_matrix() {
@@ -344,12 +329,10 @@ void TestDocumentService::compatibleTargets_matrix() {
   const QStringList targets = svc.compatibleTargets(input);
   QVERIFY2(!targets.isEmpty(), qPrintable(QStringLiteral("compatibleTargets(%1) 为空").arg(input)));
   for (const QString &ext : present) {
-    QVERIFY2(targets.contains(ext),
-             qPrintable(QStringLiteral("compatibleTargets(%1) 缺少 %2").arg(input, ext)));
+    QVERIFY2(targets.contains(ext), qPrintable(QStringLiteral("compatibleTargets(%1) 缺少 %2").arg(input, ext)));
   }
   for (const QString &ext : absent) {
-    QVERIFY2(!targets.contains(ext),
-             qPrintable(QStringLiteral("compatibleTargets(%1) 不应包含 %2").arg(input, ext)));
+    QVERIFY2(!targets.contains(ext), qPrintable(QStringLiteral("compatibleTargets(%1) 不应包含 %2").arg(input, ext)));
   }
 }
 
@@ -370,9 +353,9 @@ void TestDocumentService::compatibleTargets_advertisesNativeTargets() {
   QFETCH(QString, targetExt);
   DocumentService svc;
   const QStringList targets = svc.compatibleTargets(inputExt);
-  QVERIFY2(targets.contains(targetExt),
-           qPrintable(QStringLiteral(".%1 -> .%2 有原生实现，但 compatibleTargets() 未列出 %2")
-                          .arg(inputExt, targetExt)));
+  QVERIFY2(
+      targets.contains(targetExt),
+      qPrintable(QStringLiteral(".%1 -> .%2 有原生实现，但 compatibleTargets() 未列出 %2").arg(inputExt, targetExt)));
 }
 
 void TestDocumentService::compatibleTargets_invariants() {
@@ -382,13 +365,11 @@ void TestDocumentService::compatibleTargets_invariants() {
   inputs << QStringLiteral("pdf") << QStringLiteral("markdown") << QStringLiteral("unknown-ext");
   for (const QString &input : inputs) {
     const QStringList targets = svc.compatibleTargets(input);
-    QVERIFY2(!targets.isEmpty(),
-             qPrintable(QStringLiteral("compatibleTargets(%1) 为空").arg(input)));
+    QVERIFY2(!targets.isEmpty(), qPrintable(QStringLiteral("compatibleTargets(%1) 为空").arg(input)));
     QCOMPARE(uniqueCount(targets), targets.size());
     for (const QString &target : targets) {
       QVERIFY2(all.contains(target),
-               qPrintable(QStringLiteral("compatibleTargets(%1) 返回了未定义的 %2")
-                              .arg(input, target)));
+               qPrintable(QStringLiteral("compatibleTargets(%1) 返回了未定义的 %2").arg(input, target)));
     }
   }
 }
@@ -399,12 +380,9 @@ void TestDocumentService::suggestOutputPath() {
   DocumentService svc;
 
   const QString md = dir.filePath(QStringLiteral("report.md"));
-  QCOMPARE(svc.suggestOutputPath(md, QStringLiteral("png")),
-           dir.filePath(QStringLiteral("report_out.png")));
-  QCOMPARE(svc.suggestOutputPath(md, QStringLiteral(".JPG")),
-           dir.filePath(QStringLiteral("report_out.JPG")));
-  QCOMPARE(svc.suggestOutputPath(dir.filePath(QStringLiteral("archive.tar.gz")),
-                                 QStringLiteral("md")),
+  QCOMPARE(svc.suggestOutputPath(md, QStringLiteral("png")), dir.filePath(QStringLiteral("report_out.png")));
+  QCOMPARE(svc.suggestOutputPath(md, QStringLiteral(".JPG")), dir.filePath(QStringLiteral("report_out.JPG")));
+  QCOMPARE(svc.suggestOutputPath(dir.filePath(QStringLiteral("archive.tar.gz")), QStringLiteral("md")),
            dir.filePath(QStringLiteral("archive.tar_out.md")));
   QCOMPARE(svc.suggestOutputPath(dir.filePath(QStringLiteral("noext")), QStringLiteral("pdf")),
            dir.filePath(QStringLiteral("noext_out.pdf")));
@@ -611,9 +589,7 @@ void TestDocumentService::native_csv() {
   const QString yaml = readFileText(convert(QStringLiteral("csv.yaml")));
   QVERIFY(yaml.contains(QStringLiteral("FFChan")));
   const QString yamlBackJson = dir.filePath(QStringLiteral("csv_yaml_back.json"));
-  QVERIFY(svc.convertDocument(dir.filePath(QStringLiteral("csv.yaml")), yamlBackJson)
-              .value("ok")
-              .toBool());
+  QVERIFY(svc.convertDocument(dir.filePath(QStringLiteral("csv.yaml")), yamlBackJson).value("ok").toBool());
   QVERIFY(QJsonDocument::fromJson(readFileBytes(yamlBackJson)).isArray());
 
   const QString xlsx = convert(QStringLiteral("csv.xlsx"));
@@ -679,16 +655,16 @@ void TestDocumentService::native_jsonYaml() {
   QVERIFY(dir.isValid());
 
   const QString json = dir.filePath(QStringLiteral("data.json"));
-  const QByteArray jsonBytes = QByteArrayLiteral(
-      "[{\"name\":\"alpha\",\"value\":\"1\"},{\"name\":\"beta\",\"value\":\"2\"}]");
+  const QByteArray jsonBytes =
+      QByteArrayLiteral("[{\"name\":\"alpha\",\"value\":\"1\"},{\"name\":\"beta\",\"value\":\"2\"}]");
   QVERIFY(writeFileBytes(json, jsonBytes));
 
   auto convert = [&](const QString &in, const QString &outName) -> QString {
     const QString out = dir.filePath(outName);
     const QVariantMap res = svc.convertDocument(in, out);
     if (!res.value("ok").toBool()) {
-      recordFailure(QStringLiteral("%1 -> %2 失败: %3")
-                        .arg(QFileInfo(in).fileName(), outName, res.value("message").toString()));
+      recordFailure(
+          QStringLiteral("%1 -> %2 失败: %3").arg(QFileInfo(in).fileName(), outName, res.value("message").toString()));
       return out;
     }
     if (QFileInfo(out).size() <= 0)
@@ -741,8 +717,7 @@ void TestDocumentService::native_jsonYaml() {
   // Malformed JSON must fail cleanly with a message (never crash).
   const QString badJson = dir.filePath(QStringLiteral("bad.json"));
   QVERIFY(writeFileBytes(badJson, QByteArrayLiteral("{ not valid json ")));
-  const QVariantMap badRes =
-      svc.convertDocument(badJson, dir.filePath(QStringLiteral("bad.yaml")));
+  const QVariantMap badRes = svc.convertDocument(badJson, dir.filePath(QStringLiteral("bad.yaml")));
   QVERIFY(!badRes.value("ok").toBool());
   QVERIFY(!badRes.value("message").toString().isEmpty());
   if (!svc.hasLibreOffice()) {
@@ -760,13 +735,13 @@ void TestDocumentService::native_docxRoundTrip() {
   // service's own docx writer).
   const QString docx = dir.filePath(QStringLiteral("zipmini.docx"));
   QMap<QString, QByteArray> entries;
-  entries["word/document.xml"] = QByteArrayLiteral(
-      "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
-      "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
-      "<w:body>"
-      "<w:p><w:r><w:t>Hello from ZipMini</w:t></w:r></w:p>"
-      "<w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p>"
-      "</w:body></w:document>");
+  entries["word/document.xml"] =
+      QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                        "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+                        "<w:body>"
+                        "<w:p><w:r><w:t>Hello from ZipMini</w:t></w:r></w:p>"
+                        "<w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p>"
+                        "</w:body></w:document>");
   QVERIFY2(ZipMini::writeAllEntries(docx, entries), "ZipMini 生成最小 docx 失败");
 
   const QString txt = dir.filePath(QStringLiteral("zipmini.txt"));
@@ -790,8 +765,7 @@ void TestDocumentService::native_docxRoundTrip() {
   // Corrupt docx: must fail (only when no external engine can rescue it).
   const QString corrupt = dir.filePath(QStringLiteral("corrupt.docx"));
   QVERIFY(writeFileBytes(corrupt, QByteArrayLiteral("not a zip at all")));
-  const QVariantMap corruptRes =
-      svc.convertDocument(corrupt, dir.filePath(QStringLiteral("corrupt.html")));
+  const QVariantMap corruptRes = svc.convertDocument(corrupt, dir.filePath(QStringLiteral("corrupt.html")));
   if (!svc.hasLibreOffice() && !svc.hasPandoc()) {
     QVERIFY(!corruptRes.value("ok").toBool());
     QVERIFY(!corruptRes.value("message").toString().isEmpty());
@@ -857,8 +831,7 @@ void TestDocumentService::pdf_pipeline() {
 
   // --- PDF -> per-page images --------------------------------------------
   const QString pageOut = dir.filePath(QStringLiteral("pages.png"));
-  const QVariantMap pageRes =
-      svc.convertDocument(pdf, pageOut, QVariantMap{{"dpi", 72}, {"stitchLongImage", false}});
+  const QVariantMap pageRes = svc.convertDocument(pdf, pageOut, QVariantMap{{"dpi", 72}, {"stitchLongImage", false}});
   QVERIFY2(pageRes.value("ok").toBool(), qPrintable(pageRes.value("message").toString()));
   QCOMPARE(pageRes.value("engine").toString(), QStringLiteral("PDF Render"));
   QVERIFY(pageRes.value("message").toString().startsWith(QStringLiteral("已按页导出为图片")));
@@ -875,8 +848,7 @@ void TestDocumentService::pdf_pipeline() {
 
   // --- PDF -> stitched long image ---------------------------------------
   const QString longOut = dir.filePath(QStringLiteral("long.png"));
-  const QVariantMap longRes =
-      svc.convertDocument(pdf, longOut, QVariantMap{{"dpi", 72}, {"stitchLongImage", true}});
+  const QVariantMap longRes = svc.convertDocument(pdf, longOut, QVariantMap{{"dpi", 72}, {"stitchLongImage", true}});
   QVERIFY2(longRes.value("ok").toBool(), qPrintable(longRes.value("message").toString()));
   QVERIFY(longRes.value("message").toString().startsWith(QStringLiteral("已导出为长图")));
   const QImage stitched = readImageFile(longOut);
@@ -887,8 +859,7 @@ void TestDocumentService::pdf_pipeline() {
 
   // --- PDF -> JPG stitched ----------------------------------------------
   const QString jpgOut = dir.filePath(QStringLiteral("long.jpg"));
-  const QVariantMap jpgRes =
-      svc.convertDocument(pdf, jpgOut, QVariantMap{{"dpi", 72}, {"stitchLongImage", true}});
+  const QVariantMap jpgRes = svc.convertDocument(pdf, jpgOut, QVariantMap{{"dpi", 72}, {"stitchLongImage", true}});
   QVERIFY2(jpgRes.value("ok").toBool(), qPrintable(jpgRes.value("message").toString()));
   const QImage jpgImg = readImageFile(jpgOut);
   QVERIFY(!jpgImg.isNull());
@@ -898,8 +869,7 @@ void TestDocumentService::pdf_pipeline() {
 
   // --- Document -> image (non-PDF input goes through a temp PDF) ----------
   const QString mdPng = dir.filePath(QStringLiteral("from_md.png"));
-  const QVariantMap mdRes =
-      svc.convertDocument(fixture("sample.md"), mdPng, QVariantMap{{"dpi", 72}});
+  const QVariantMap mdRes = svc.convertDocument(fixture("sample.md"), mdPng, QVariantMap{{"dpi", 72}});
   QVERIFY2(mdRes.value("ok").toBool(), qPrintable(mdRes.value("message").toString()));
   QVERIFY2(mdRes.value("engine").toString().contains(QStringLiteral("Render")),
            qPrintable(mdRes.value("engine").toString()));
@@ -915,8 +885,7 @@ void TestDocumentService::pdf_pipeline() {
   // Word-content check is done on newline-stripped text: the dedicated test
   // below records the per-glyph line-break defect separately.
   QVERIFY2(withoutLineBreaks(pdfTxtRaw).contains(QStringLiteral("FFChan")),
-           qPrintable(QStringLiteral("PDF 文本提取结果不含原文内容: %1")
-                          .arg(pdfTxtRaw.left(160))));
+           qPrintable(QStringLiteral("PDF 文本提取结果不含原文内容: %1").arg(pdfTxtRaw.left(160))));
 
   const QString pdfMd = dir.filePath(QStringLiteral("pdf.md"));
   QVERIFY(svc.convertDocument(pdf, pdfMd).value("ok").toBool());
@@ -965,19 +934,18 @@ void TestDocumentService::pdf_textExtractionKeepsWordsTogether() {
   const QStringList lines = raw.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
   int singleCharLines = 0;
   for (const QString &line : lines) {
-    if (line.trimmed().size() <= 1) ++singleCharLines;
+    if (line.trimmed().size() <= 1)
+      ++singleCharLines;
   }
   QVERIFY2(singleCharLines * 2 < lines.size(),
            qPrintable(QStringLiteral("pdf -> txt 提取结果被拆成逐字符行：%1 行中有 %2 行只含单个字符"
                                      "（开头=%3）")
                           .arg(lines.size())
                           .arg(singleCharLines)
-                          .arg(QString(raw.left(120)).replace(QLatin1Char('\n'),
-                                                             QStringLiteral("\\n")))));
+                          .arg(QString(raw.left(120)).replace(QLatin1Char('\n'), QStringLiteral("\\n")))));
   QVERIFY2(raw.left(1000).contains(QStringLiteral("FFChan")),
            qPrintable(QStringLiteral("pdf -> txt 首页内容被拆散: %1")
-                          .arg(QString(raw.left(160)).replace(QLatin1Char('\n'),
-                                                             QStringLiteral("\\n")))));
+                          .arg(QString(raw.left(160)).replace(QLatin1Char('\n'), QStringLiteral("\\n")))));
 #else
   QSKIP("未链接 Qt6::Pdf，PDF 文本提取不可测");
 #endif
@@ -1009,8 +977,8 @@ void TestDocumentService::failure_paths() {
 
   // Missing input.
   {
-    const QVariantMap res = svc.convertDocument(
-        dir.filePath(QStringLiteral("missing.md")), dir.filePath(QStringLiteral("out.html")));
+    const QVariantMap res =
+        svc.convertDocument(dir.filePath(QStringLiteral("missing.md")), dir.filePath(QStringLiteral("out.html")));
     QVERIFY(!res.value("ok").toBool());
     QCOMPARE(res.value("message").toString(), QStringLiteral("输入文档不存在"));
   }
@@ -1029,16 +997,14 @@ void TestDocumentService::failure_paths() {
 
   // Unsupported target extension.
   {
-    const QVariantMap res = svc.convertDocument(fixture("sample.md"),
-                                                dir.filePath(QStringLiteral("out.xyz")));
+    const QVariantMap res = svc.convertDocument(fixture("sample.md"), dir.filePath(QStringLiteral("out.xyz")));
     QVERIFY(!res.value("ok").toBool());
     QVERIFY(!res.value("message").toString().isEmpty());
   }
 
   // Unsupported input/target pair that no native path handles.
   {
-    const QVariantMap res = svc.convertDocument(fixture("sample.md"),
-                                                dir.filePath(QStringLiteral("out.csv")));
+    const QVariantMap res = svc.convertDocument(fixture("sample.md"), dir.filePath(QStringLiteral("out.csv")));
     if (!svc.hasLibreOffice() && !svc.hasPandoc()) {
       QVERIFY(!res.value("ok").toBool());
       QVERIFY(!res.value("message").toString().isEmpty());
@@ -1058,9 +1024,8 @@ void TestDocumentService::failure_paths() {
 
   // Missing input for an image target also reports a clean failure.
   {
-    const QVariantMap res = svc.convertDocument(
-        dir.filePath(QStringLiteral("missing.csv")), dir.filePath(QStringLiteral("out.png")),
-        QVariantMap{{"dpi", 72}});
+    const QVariantMap res = svc.convertDocument(dir.filePath(QStringLiteral("missing.csv")),
+                                                dir.filePath(QStringLiteral("out.png")), QVariantMap{{"dpi", 72}});
     QVERIFY(!res.value("ok").toBool());
     QVERIFY(!res.value("message").toString().isEmpty());
   }
@@ -1099,7 +1064,9 @@ void TestDocumentService::txtConversion_stripsFormatSyntax() {
   // Markdown: frontmatter, headings, bold, links, inline HTML, and embedded LaTeX math
   const QString mdTxt = convertToTxt(
       QStringLiteral("doc.md"),
-      QByteArrayLiteral("---\ntitle: Demo\n---\n# Heading\nHello **bold** and [link](https://example.com) <span>tag</span>\nFormula: $E = mc^2$ and $$\\frac{a}{b} + \\sqrt{x}$$ and \\(\\alpha \\to \\beta\\)\nPrice: \\$100\n"));
+      QByteArrayLiteral(
+          "---\ntitle: Demo\n---\n# Heading\nHello **bold** and [link](https://example.com) <span>tag</span>\nFormula: "
+          "$E = mc^2$ and $$\\frac{a}{b} + \\sqrt{x}$$ and \\(\\alpha \\to \\beta\\)\nPrice: \\$100\n"));
   QVERIFY(mdTxt.contains(QStringLiteral("Heading")));
   QVERIFY(mdTxt.contains(QStringLiteral("bold")));
   QVERIFY(mdTxt.contains(QStringLiteral("E = mc^2")));
@@ -1113,57 +1080,54 @@ void TestDocumentService::txtConversion_stripsFormatSyntax() {
 
   // XML / JSON / YAML keep their structured format when exported to txt
   const QString xmlTxt = convertToTxt(
-      QStringLiteral("doc.xml"),
-      QByteArrayLiteral("<?xml version=\"1.0\"?><root><item id=\"1\">Alpha</item></root>"));
+      QStringLiteral("doc.xml"), QByteArrayLiteral("<?xml version=\"1.0\"?><root><item id=\"1\">Alpha</item></root>"));
   QVERIFY(xmlTxt.contains(QStringLiteral("<item id=\"1\">Alpha</item>")));
 
   // RTF: control words & fonttbl stripped
-  const QString rtfTxt = convertToTxt(
-      QStringLiteral("doc.rtf"),
-      QByteArrayLiteral("{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}Hello \\b World\\b0\\par Second line}"));
+  const QString rtfTxt =
+      convertToTxt(QStringLiteral("doc.rtf"),
+                   QByteArrayLiteral("{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}Hello \\b World\\b0\\par Second line}"));
   QVERIFY(rtfTxt.contains(QStringLiteral("Hello World")));
   QVERIFY(rtfTxt.contains(QStringLiteral("Second line")));
   QVERIFY(!rtfTxt.contains(QStringLiteral("\\rtf1")));
   QVERIFY(!rtfTxt.contains(QStringLiteral("Arial")));
 
   // LaTeX: commands and comments stripped
-  const QString texTxt = convertToTxt(
-      QStringLiteral("doc.tex"),
-      QByteArrayLiteral("\\documentclass{article}\n\\begin{document}\n% hidden comment\n\\section{Intro}\nHello \\textbf{LaTeX}.\n\\end{document}\n"));
+  const QString texTxt =
+      convertToTxt(QStringLiteral("doc.tex"),
+                   QByteArrayLiteral("\\documentclass{article}\n\\begin{document}\n% hidden "
+                                     "comment\n\\section{Intro}\nHello \\textbf{LaTeX}.\n\\end{document}\n"));
   QVERIFY(texTxt.contains(QStringLiteral("Intro")));
   QVERIFY(texTxt.contains(QStringLiteral("Hello LaTeX.")));
   QVERIFY(!texTxt.contains(QStringLiteral("\\textbf")));
   QVERIFY(!texTxt.contains(QStringLiteral("hidden comment")));
 
   // Org / AsciiDoc / reStructuredText
-  const QString orgTxt = convertToTxt(
-      QStringLiteral("doc.org"),
-      QByteArrayLiteral("#+TITLE: OrgDoc\n* Section\nVisit [[https://example.com][FFChan]] *now*.\n"));
+  const QString orgTxt =
+      convertToTxt(QStringLiteral("doc.org"),
+                   QByteArrayLiteral("#+TITLE: OrgDoc\n* Section\nVisit [[https://example.com][FFChan]] *now*.\n"));
   QVERIFY(orgTxt.contains(QStringLiteral("Section")));
   QVERIFY(orgTxt.contains(QStringLiteral("FFChan")));
   QVERIFY(!orgTxt.contains(QStringLiteral("#+TITLE")));
   QVERIFY(!orgTxt.contains(QStringLiteral("[[")));
 
-  const QString adocTxt = convertToTxt(
-      QStringLiteral("doc.adoc"),
-      QByteArrayLiteral("// comment\n:author: Demo\n== Title\nHello *AsciiDoc*.\n"));
+  const QString adocTxt = convertToTxt(QStringLiteral("doc.adoc"),
+                                       QByteArrayLiteral("// comment\n:author: Demo\n== Title\nHello *AsciiDoc*.\n"));
   QVERIFY(adocTxt.contains(QStringLiteral("Title")));
   QVERIFY(adocTxt.contains(QStringLiteral("AsciiDoc")));
   QVERIFY(!adocTxt.contains(QStringLiteral("==")));
   QVERIFY(!adocTxt.contains(QStringLiteral(":author:")));
 
-  const QString rstTxt = convertToTxt(
-      QStringLiteral("doc.rst"),
-      QByteArrayLiteral("Heading\n=======\nHello **reST** and ``code``.\n"));
+  const QString rstTxt =
+      convertToTxt(QStringLiteral("doc.rst"), QByteArrayLiteral("Heading\n=======\nHello **reST** and ``code``.\n"));
   QVERIFY(rstTxt.contains(QStringLiteral("Heading")));
   QVERIFY(rstTxt.contains(QStringLiteral("reST")));
   QVERIFY(!rstTxt.contains(QStringLiteral("=======")));
   QVERIFY(!rstTxt.contains(QStringLiteral("``")));
 
   // JSON keeps structured formatting
-  const QString jsonTxt = convertToTxt(
-      QStringLiteral("doc.json"),
-      QByteArrayLiteral("{\"name\":\"FFChan\",\"version\":2}"));
+  const QString jsonTxt =
+      convertToTxt(QStringLiteral("doc.json"), QByteArrayLiteral("{\"name\":\"FFChan\",\"version\":2}"));
   QVERIFY(jsonTxt.contains(QStringLiteral("\"name\": \"FFChan\"")));
   QVERIFY(jsonTxt.contains(QLatin1Char('{')));
 
@@ -1173,10 +1137,11 @@ void TestDocumentService::txtConversion_stripsFormatSyntax() {
   epubFiles["mimetype"] = "application/epub+zip";
   epubFiles["META-INF/container.xml"] =
       "<?xml version=\"1.0\"?><container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">"
-      "<rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>";
-  epubFiles["OEBPS/content.opf"] =
-      "<?xml version=\"1.0\"?><package><manifest><item id=\"ch1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>"
-      "<spine><itemref idref=\"ch1\"/></spine></package>";
+      "<rootfiles><rootfile full-path=\"OEBPS/content.opf\" "
+      "media-type=\"application/oebps-package+xml\"/></rootfiles></container>";
+  epubFiles["OEBPS/content.opf"] = "<?xml version=\"1.0\"?><package><manifest><item id=\"ch1\" href=\"ch1.xhtml\" "
+                                   "media-type=\"application/xhtml+xml\"/></manifest>"
+                                   "<spine><itemref idref=\"ch1\"/></spine></package>";
   epubFiles["OEBPS/ch1.xhtml"] =
       "<?xml version=\"1.0\"?><html><body><h1>Chapter One</h1><p>Hello <b>EPUB</b> world.</p></body></html>";
   QVERIFY(ZipMini::writeAllEntries(epubPath, epubFiles));
@@ -1269,7 +1234,6 @@ void TestDocumentService::inspectInstallOptions_exposesOfficeFields() {
   QVERIFY(opts.contains(QStringLiteral("pywpsrpcCmd")));
 }
 
-
 void TestDocumentService::xlsx_columnBoundsAreSaturated() {
   DocumentService svc;
   QTemporaryDir dir;
@@ -1297,7 +1261,7 @@ void TestDocumentService::xlsx_columnBoundsAreSaturated() {
   const QVariantList tableRows = preview.value("tableRows").toList();
   QVERIFY(!tableRows.isEmpty());
   const QStringList firstRow = tableRows.first().toStringList();
-  QCOMPARE(firstRow.value(0), QStringLiteral("正常列"));  // must not be overwritten
+  QCOMPARE(firstRow.value(0), QStringLiteral("正常列")); // must not be overwritten
 
   const QString csv = dir.filePath(QStringLiteral("badcol.csv"));
   const QVariantMap res = svc.convertDocument(xlsx, csv);
@@ -1323,12 +1287,17 @@ void TestDocumentService::xlsx_multiSheetPreserved() {
                                  "<sheet name=\"销售数据\" sheetId=\"1\" r:id=\"rId1\"/>"
                                  "<sheet name=\"库存清单\" sheetId=\"2\" r:id=\"rId2\"/>"
                                  "</sheets></workbook>"));
-  files.insert(QStringLiteral("xl/_rels/workbook.xml.rels"),
-               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-                                 "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-                                 "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>"
-                                 "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet2.xml\"/>"
-                                 "</Relationships>"));
+  files.insert(
+      QStringLiteral("xl/_rels/workbook.xml.rels"),
+      QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                        "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                        "<Relationship Id=\"rId1\" "
+                        "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" "
+                        "Target=\"worksheets/sheet1.xml\"/>"
+                        "<Relationship Id=\"rId2\" "
+                        "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" "
+                        "Target=\"worksheets/sheet2.xml\"/>"
+                        "</Relationships>"));
   files.insert(QStringLiteral("xl/worksheets/sheet1.xml"),
                QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
                                  "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
@@ -1405,7 +1374,8 @@ void TestDocumentService::docx_prefixedAttributes() {
   const QByteArray relsXml =
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
       "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
-      "<Relationship Id=\"rId5\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image1.png\"/>"
+      "<Relationship Id=\"rId5\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" "
+      "Target=\"media/image1.png\"/>"
       "</Relationships>";
 
   auto makeDocument = [](bool prefixed) -> QByteArray {
@@ -1420,8 +1390,9 @@ void TestDocumentService::docx_prefixedAttributes() {
            QByteArrayLiteral("=\"center\"/></w:pPr><w:r><w:rPr><w:color ") + valAttr +
            QByteArrayLiteral("=\"C00000\"/><w:b/></w:rPr><w:t>中文标题</w:t></w:r></w:p>"
                              "<w:p><w:r><w:drawing><a:blip ") +
-           embedAttr + QByteArrayLiteral("=\"rId5\"/></w:drawing></w:r></w:p>"
-                                         "</w:body></w:document>");
+           embedAttr +
+           QByteArrayLiteral("=\"rId5\"/></w:drawing></w:r></w:p>"
+                             "</w:body></w:document>");
   };
 
   EnginePriorityGuard guard(svc, QStringLiteral("native"));
@@ -1451,10 +1422,9 @@ void TestDocumentService::rtf_gbkCodepage() {
   QVERIFY(dir.isValid());
 
   // \ansicpg936 + GBK bytes: "你好，世界" = C4E3 BAC3 A3AC CAC0 BDE7
-  const QByteArray gbkRtf =
-      QByteArrayLiteral("{\\rtf1\\ansi\\ansicpg936\\deff0{\\fonttbl{\\f0 SimSun;}}"
-                        "\\viewkind4\\pard\\f0\\fs22 \\'c4\\'e3\\'ba\\'c3\\'a3\\'ac"
-                        "\\'ca\\'c0\\'bd\\'e7}");
+  const QByteArray gbkRtf = QByteArrayLiteral("{\\rtf1\\ansi\\ansicpg936\\deff0{\\fonttbl{\\f0 SimSun;}}"
+                                              "\\viewkind4\\pard\\f0\\fs22 \\'c4\\'e3\\'ba\\'c3\\'a3\\'ac"
+                                              "\\'ca\\'c0\\'bd\\'e7}");
   const QString rtf = dir.filePath(QStringLiteral("gbk.rtf"));
   QVERIFY(writeFileBytes(rtf, gbkRtf));
 
@@ -1467,8 +1437,7 @@ void TestDocumentService::rtf_gbkCodepage() {
   const QString txt = dir.filePath(QStringLiteral("gbk.txt"));
   const QVariantMap txtRes = svc.convertDocument(rtf, txt);
   QVERIFY2(txtRes.value("ok").toBool(), qPrintable(txtRes.value("message").toString()));
-  QVERIFY2(readFileText(txt).contains(QStringLiteral("你好，世界")),
-           qPrintable(readFileText(txt)));
+  QVERIFY2(readFileText(txt).contains(QStringLiteral("你好，世界")), qPrintable(readFileText(txt)));
 
   const QString html = dir.filePath(QStringLiteral("gbk.html"));
   QVERIFY(svc.convertDocument(rtf, html).value("ok").toBool());
@@ -1478,8 +1447,7 @@ void TestDocumentService::rtf_gbkCodepage() {
   QVERIFY(svc.convertDocument(rtf, docx).value("ok").toBool());
   const QString back = dir.filePath(QStringLiteral("gbk_back.txt"));
   QVERIFY(svc.convertDocument(docx, back).value("ok").toBool());
-  QVERIFY2(readFileText(back).contains(QStringLiteral("你好，世界")),
-           qPrintable(readFileText(back)));
+  QVERIFY2(readFileText(back).contains(QStringLiteral("你好，世界")), qPrintable(readFileText(back)));
 }
 
 void TestDocumentService::markdownToText_keepsCodeVerbatim() {
@@ -1487,15 +1455,14 @@ void TestDocumentService::markdownToText_keepsCodeVerbatim() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
 
-  const QByteArray md = QByteArrayLiteral(
-      "# 标题\n\n"
-      "```cpp\n"
-      "for (int i = 0; i < 10; ++i) { std::cout << i; }\n"
-      "auto s = \"<span>keep</span>\";\n"
-      "```\n\n"
-      "Inline `a < b` 代码，普通 <span>tag</span> 应被移除。\n\n"
-      "## 结尾\n\n"
-      "最后一段文字，不能因为代码里的尖括号而丢失。\n");
+  const QByteArray md = QByteArrayLiteral("# 标题\n\n"
+                                          "```cpp\n"
+                                          "for (int i = 0; i < 10; ++i) { std::cout << i; }\n"
+                                          "auto s = \"<span>keep</span>\";\n"
+                                          "```\n\n"
+                                          "Inline `a < b` 代码，普通 <span>tag</span> 应被移除。\n\n"
+                                          "## 结尾\n\n"
+                                          "最后一段文字，不能因为代码里的尖括号而丢失。\n");
   const QString in = dir.filePath(QStringLiteral("code.md"));
   QVERIFY(writeFileBytes(in, md));
 
@@ -1504,8 +1471,7 @@ void TestDocumentService::markdownToText_keepsCodeVerbatim() {
   const QVariantMap res = svc.convertDocument(in, out);
   QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("message").toString()));
   const QString text = readFileText(out);
-  QVERIFY2(text.contains(QStringLiteral("for (int i = 0; i < 10; ++i) { std::cout << i; }")),
-           qPrintable(text));
+  QVERIFY2(text.contains(QStringLiteral("for (int i = 0; i < 10; ++i) { std::cout << i; }")), qPrintable(text));
   QVERIFY2(text.contains(QStringLiteral("auto s = \"<span>keep</span>\";")), qPrintable(text));
   QVERIFY2(text.contains(QStringLiteral("a < b")), qPrintable(text));
   QVERIFY2(text.contains(QStringLiteral("最后一段文字")), qPrintable(text));
@@ -1535,8 +1501,7 @@ void TestDocumentService::atomicOutput_preservesTargetAndReportsWriteFailure() {
   // Unwritable output directory must report a write error, not "unsupported format".
   const QString blocker = dir.filePath(QStringLiteral("blocked"));
   QVERIFY(writeFileBytes(blocker, QByteArrayLiteral("x")));
-  const QVariantMap writeFail =
-      svc.convertDocument(fixture("sample.txt"), blocker + QStringLiteral("/out.html"));
+  const QVariantMap writeFail = svc.convertDocument(fixture("sample.txt"), blocker + QStringLiteral("/out.html"));
   QVERIFY(!writeFail.value("ok").toBool());
   QVERIFY(!writeFail.value("message").toString().isEmpty());
   QVERIFY2(!writeFail.value("message").toString().contains(QStringLiteral("暂不支持")),
@@ -1589,15 +1554,14 @@ void TestDocumentService::epubHtmlIsSanitized() {
                QByteArrayLiteral("<?xml version=\"1.0\"?><package><manifest>"
                                  "<item id=\"ch1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/>"
                                  "</manifest><spine><itemref idref=\"ch1\"/></spine></package>"));
-  files.insert(QStringLiteral("OEBPS/ch1.xhtml"),
-               QByteArrayLiteral("<?xml version=\"1.0\"?><html><body>"
-                                 "<script>alert('x')</script>"
-                                 "<p>Chapter One</p>"
-                                 "<img src=\"x\" onerror=\"alert('y')\"/>"
-                                 "<iframe src=\"https://example.com\"></iframe>"
-                                 "<a href=\"javascript:alert('z')\">link</a>"
-                                 "<svg onload=\"alert('w')\"></svg>"
-                                 "</body></html>"));
+  files.insert(QStringLiteral("OEBPS/ch1.xhtml"), QByteArrayLiteral("<?xml version=\"1.0\"?><html><body>"
+                                                                    "<script>alert('x')</script>"
+                                                                    "<p>Chapter One</p>"
+                                                                    "<img src=\"x\" onerror=\"alert('y')\"/>"
+                                                                    "<iframe src=\"https://example.com\"></iframe>"
+                                                                    "<a href=\"javascript:alert('z')\">link</a>"
+                                                                    "<svg onload=\"alert('w')\"></svg>"
+                                                                    "</body></html>"));
   const QString epub = dir.filePath(QStringLiteral("evil.epub"));
   QVERIFY(ZipMini::writeAllEntries(epub, files));
 
@@ -1616,7 +1580,8 @@ void TestDocumentService::epubHtmlIsSanitized() {
 
 void TestDocumentService::pandocLandsMedia() {
   DocumentService svc;
-  if (!svc.hasPandoc()) QSKIP("Pandoc 未安装，跳过外部资源落地测试");
+  if (!svc.hasPandoc())
+    QSKIP("Pandoc 未安装，跳过外部资源落地测试");
 
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
@@ -1636,7 +1601,8 @@ void TestDocumentService::pandocLandsMedia() {
   QVERIFY(ZipMini::readAllEntries(docx, entries));
   bool hasMedia = false;
   for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
-    if (it.key().startsWith(QStringLiteral("word/media/"))) hasMedia = true;
+    if (it.key().startsWith(QStringLiteral("word/media/")))
+      hasMedia = true;
   }
   QVERIFY2(hasMedia, "md -> docx 的图片没有落入 word/media");
 
@@ -1652,7 +1618,8 @@ void TestDocumentService::pandocLandsMedia() {
 
 void TestDocumentService::libreOfficeUsesIsolatedProfile() {
   DocumentService svc;
-  if (!svc.hasLibreOffice()) QSKIP("LibreOffice 未安装，跳过隔离 profile 测试");
+  if (!svc.hasLibreOffice())
+    QSKIP("LibreOffice 未安装，跳过隔离 profile 测试");
 
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
@@ -1664,27 +1631,25 @@ void TestDocumentService::libreOfficeUsesIsolatedProfile() {
 
   const QString argsLog = dir.filePath(QStringLiteral("lo_args.log"));
   const QString fakeLo = dir.filePath(QStringLiteral("fake-soffice"));
-  const QString script = QStringLiteral(
-                             "#!/bin/sh\n"
-                             "for a in \"$@\"; do printf '%s\\n' \"$a\"; done >> %1\n"
-                             "printf '%s\\n' '---' >> %1\n"
-                             "outdir=\"\"; fmt=\"\"; input=\"\"\n"
-                             "while [ $# -gt 0 ]; do\n"
-                             "  case \"$1\" in\n"
-                             "    --outdir) outdir=\"$2\"; shift 2;;\n"
-                             "    --convert-to) fmt=\"$2\"; shift 2;;\n"
-                             "    --headless|--norestore|--nolockcheck|--nofirststartwizard) shift;;\n"
-                             "    -env:*|--infilter=*) shift;;\n"
-                             "    *) input=\"$1\"; shift;;\n"
-                             "  esac\n"
-                             "done\n"
-                             "base=$(basename \"$input\"); base=${base%.*}\n"
-                             "cp -f %2 \"$outdir/$base.$fmt\"\n")
+  const QString script = QStringLiteral("#!/bin/sh\n"
+                                        "for a in \"$@\"; do printf '%s\\n' \"$a\"; done >> %1\n"
+                                        "printf '%s\\n' '---' >> %1\n"
+                                        "outdir=\"\"; fmt=\"\"; input=\"\"\n"
+                                        "while [ $# -gt 0 ]; do\n"
+                                        "  case \"$1\" in\n"
+                                        "    --outdir) outdir=\"$2\"; shift 2;;\n"
+                                        "    --convert-to) fmt=\"$2\"; shift 2;;\n"
+                                        "    --headless|--norestore|--nolockcheck|--nofirststartwizard) shift;;\n"
+                                        "    -env:*|--infilter=*) shift;;\n"
+                                        "    *) input=\"$1\"; shift;;\n"
+                                        "  esac\n"
+                                        "done\n"
+                                        "base=$(basename \"$input\"); base=${base%.*}\n"
+                                        "cp -f %2 \"$outdir/$base.$fmt\"\n")
                              .arg(shellQuoteForTest(argsLog), shellQuoteForTest(validPdf));
   QVERIFY(writeFileBytes(fakeLo, script.toUtf8()));
-  QVERIFY(QFile::setPermissions(fakeLo, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner |
-                                             QFile::ReadGroup | QFile::ReadOther |
-                                             QFile::ExeGroup | QFile::ExeOther));
+  QVERIFY(QFile::setPermissions(fakeLo, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup |
+                                            QFile::ReadOther | QFile::ExeGroup | QFile::ExeOther));
 
   const QString docx = dir.filePath(QStringLiteral("input.docx"));
   QVERIFY(svc.convertDocument(fixture("sample.md"), docx).value("ok").toBool());
@@ -1702,7 +1667,7 @@ void TestDocumentService::libreOfficeUsesIsolatedProfile() {
   const QString pdf2 = dir.filePath(QStringLiteral("out2.pdf"));
   QVERIFY(svc.convertDocument(docx, pdf2).value("ok").toBool());
 
-  svc.setManualEnginePath(QStringLiteral("libreoffice"), QString());  // restore system engine
+  svc.setManualEnginePath(QStringLiteral("libreoffice"), QString()); // restore system engine
 
   const QString log = readFileText(argsLog);
   QVERIFY2(log.contains(QStringLiteral("-env:UserInstallation=file://")), qPrintable(log));
@@ -1714,7 +1679,8 @@ void TestDocumentService::libreOfficeUsesIsolatedProfile() {
   const QStringList lines = log.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
   QStringList profiles;
   for (const QString &line : lines) {
-    if (line.contains(QStringLiteral("-env:UserInstallation=file://"))) profiles << line;
+    if (line.contains(QStringLiteral("-env:UserInstallation=file://")))
+      profiles << line;
   }
   QCOMPARE(profiles.size(), 2);
   QVERIFY2(profiles.at(0) != profiles.at(1), "LibreOffice 两次调用复用了同一个 profile");
@@ -1749,15 +1715,16 @@ void TestDocumentService::missingEngineFor_pdfFidelityHint() {
 
 void TestDocumentService::pdfPreviewUsesSessionTempDir() {
   DocumentService svc;
-  if (!svc.hasPdfRender()) QSKIP("环境不支持 PDF 渲染");
+  if (!svc.hasPdfRender())
+    QSKIP("环境不支持 PDF 渲染");
 
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
   const QString pdf = dir.filePath(QStringLiteral("preview.pdf"));
   QVERIFY(svc.convertDocument(fixture("sample.md"), pdf).value("ok").toBool());
 
-  const QStringList staleBefore = QDir(QDir::tempPath()).entryList(
-      QStringList{QStringLiteral("ffchan_pdf_preview_*.png")}, QDir::Files);
+  const QStringList staleBefore =
+      QDir(QDir::tempPath()).entryList(QStringList{QStringLiteral("ffchan_pdf_preview_*.png")}, QDir::Files);
   const QVariantMap preview = svc.previewDocument(pdf, 0);
   QCOMPARE(preview.value("mode").toString(), QStringLiteral("image"));
   const QString url = preview.value("imageUrl").toString();
@@ -1767,8 +1734,8 @@ void TestDocumentService::pdfPreviewUsesSessionTempDir() {
   QVERIFY2(path.contains(QStringLiteral("ffchan_docprev_")),
            qPrintable(QStringLiteral("预览位图应写入会话临时目录: %1").arg(path)));
   // The legacy /tmp/ffchan_pdf_preview_*.png litter must no longer be created.
-  const QStringList staleAfter = QDir(QDir::tempPath()).entryList(
-      QStringList{QStringLiteral("ffchan_pdf_preview_*.png")}, QDir::Files);
+  const QStringList staleAfter =
+      QDir(QDir::tempPath()).entryList(QStringList{QStringLiteral("ffchan_pdf_preview_*.png")}, QDir::Files);
   QCOMPARE(staleAfter.size(), staleBefore.size());
 }
 

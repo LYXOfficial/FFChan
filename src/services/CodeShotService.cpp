@@ -91,36 +91,26 @@ struct ThemeDef {
 
 const QVector<ThemeDef> &themeDefs() {
   static const QVector<ThemeDef> defs = {
-      {"one-dark", "One Dark", true, "#282c34", "#30343e", "#21252b",
-       "#abb2bf", "#5c6370", "#c678dd", "#98c379", "#d19a66", "#61afef",
-       "#e5c07b", "#d19a66", "#4b5263", "#61afef"},
-      {"dracula", "Dracula", true, "#282a36", "#303342", "#21222c",
-       "#f8f8f2", "#6272a4", "#ff79c6", "#f1fa8c", "#bd93f9", "#50fa7b",
-       "#8be9fd", "#ffb86c", "#44475a", "#bd93f9"},
-      {"monokai", "Monokai", true, "#272822", "#2f3028", "#1e1f1c",
-       "#f8f8f2", "#75715e", "#f92672", "#e6db74", "#ae81ff", "#a6e22e",
-       "#66d9ef", "#fd971f", "#49483e", "#a6e22e"},
-      {"github-dark", "GitHub Dark", true, "#0d1117", "#161b22", "#010409",
-       "#c9d1d9", "#8b949e", "#ff7b72", "#a5d6ff", "#79c0ff", "#d2a8ff",
-       "#ffa657", "#ffa657", "#484f58", "#58a6ff"},
-      {"github-light", "GitHub Light", false, "#ffffff", "#f6f8fa", "#eaeef2",
-       "#24292f", "#6e7781", "#cf222e", "#0a3069", "#0550ae", "#8250df",
-       "#953800", "#116329", "#8c959f", "#0969da"},
-      {"nord", "Nord", true, "#2e3440", "#353c4a", "#272c36",
-       "#d8dee9", "#616e88", "#81a1c1", "#a3be8c", "#b48ead", "#88c0d0",
-       "#8fbcbb", "#d08770", "#4c566a", "#88c0d0"},
-      {"solarized-dark", "Solarized Dark", true, "#002b36", "#073642", "#00212b",
-       "#839496", "#586e75", "#859900", "#2aa198", "#d33682", "#268bd2",
-       "#b58900", "#cb4b16", "#073642", "#268bd2"},
-      {"solarized-light", "Solarized Light", false, "#fdf6e3", "#eee8d5", "#eee8d5",
-       "#657b83", "#93a1a1", "#859900", "#2aa198", "#d33682", "#268bd2",
-       "#b58900", "#cb4b16", "#93a1a1", "#268bd2"},
-      {"tokyo-night", "Tokyo Night", true, "#1a1b26", "#202233", "#16161e",
-       "#c0caf5", "#565f89", "#bb9af7", "#9ece6a", "#ff9e64", "#7aa2f7",
-       "#2ac3de", "#e0af68", "#3b4261", "#7aa2f7"},
-      {"catppuccin-mocha", "Catppuccin Mocha", true, "#1e1e2e", "#252537", "#181825",
-       "#cdd6f4", "#6c7086", "#cba6f7", "#a6e3a1", "#fab387", "#89b4fa",
-       "#f9e2af", "#f38ba8", "#45475a", "#89b4fa"},
+      {"one-dark", "One Dark", true, "#282c34", "#30343e", "#21252b", "#abb2bf", "#5c6370", "#c678dd", "#98c379",
+       "#d19a66", "#61afef", "#e5c07b", "#d19a66", "#4b5263", "#61afef"},
+      {"dracula", "Dracula", true, "#282a36", "#303342", "#21222c", "#f8f8f2", "#6272a4", "#ff79c6", "#f1fa8c",
+       "#bd93f9", "#50fa7b", "#8be9fd", "#ffb86c", "#44475a", "#bd93f9"},
+      {"monokai", "Monokai", true, "#272822", "#2f3028", "#1e1f1c", "#f8f8f2", "#75715e", "#f92672", "#e6db74",
+       "#ae81ff", "#a6e22e", "#66d9ef", "#fd971f", "#49483e", "#a6e22e"},
+      {"github-dark", "GitHub Dark", true, "#0d1117", "#161b22", "#010409", "#c9d1d9", "#8b949e", "#ff7b72", "#a5d6ff",
+       "#79c0ff", "#d2a8ff", "#ffa657", "#ffa657", "#484f58", "#58a6ff"},
+      {"github-light", "GitHub Light", false, "#ffffff", "#f6f8fa", "#eaeef2", "#24292f", "#6e7781", "#cf222e",
+       "#0a3069", "#0550ae", "#8250df", "#953800", "#116329", "#8c959f", "#0969da"},
+      {"nord", "Nord", true, "#2e3440", "#353c4a", "#272c36", "#d8dee9", "#616e88", "#81a1c1", "#a3be8c", "#b48ead",
+       "#88c0d0", "#8fbcbb", "#d08770", "#4c566a", "#88c0d0"},
+      {"solarized-dark", "Solarized Dark", true, "#002b36", "#073642", "#00212b", "#839496", "#586e75", "#859900",
+       "#2aa198", "#d33682", "#268bd2", "#b58900", "#cb4b16", "#073642", "#268bd2"},
+      {"solarized-light", "Solarized Light", false, "#fdf6e3", "#eee8d5", "#eee8d5", "#657b83", "#93a1a1", "#859900",
+       "#2aa198", "#d33682", "#268bd2", "#b58900", "#cb4b16", "#93a1a1", "#268bd2"},
+      {"tokyo-night", "Tokyo Night", true, "#1a1b26", "#202233", "#16161e", "#c0caf5", "#565f89", "#bb9af7", "#9ece6a",
+       "#ff9e64", "#7aa2f7", "#2ac3de", "#e0af68", "#3b4261", "#7aa2f7"},
+      {"catppuccin-mocha", "Catppuccin Mocha", true, "#1e1e2e", "#252537", "#181825", "#cdd6f4", "#6c7086", "#cba6f7",
+       "#a6e3a1", "#fab387", "#89b4fa", "#f9e2af", "#f38ba8", "#45475a", "#89b4fa"},
   };
   return defs;
 }
@@ -151,7 +141,8 @@ const QVector<Theme> &allThemes() {
   static const QVector<Theme> themes = [] {
     QVector<Theme> out;
     out.reserve(themeDefs().size());
-    for (const ThemeDef &def : themeDefs()) out.append(makeTheme(def));
+    for (const ThemeDef &def : themeDefs())
+      out.append(makeTheme(def));
     return out;
   }();
   return themes;
@@ -160,7 +151,8 @@ const QVector<Theme> &allThemes() {
 const Theme &themeById(const QString &id) {
   const QVector<Theme> &themes = allThemes();
   for (const Theme &theme : themes) {
-    if (theme.id == id) return theme;
+    if (theme.id == id)
+      return theme;
   }
   return themes.first();
 }
@@ -193,12 +185,10 @@ struct LangDef {
   bool makefileTargets = false;
 };
 
-QStringList words(const char *text) {
-  return QString::fromLatin1(text).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-}
+QStringList words(const char *text) { return QString::fromLatin1(text).split(QLatin1Char(' '), Qt::SkipEmptyParts); }
 
-LangDef baseLang(const char *id, const char *name, const char *keywords,
-                 const char *types = "", const char *constants = "") {
+LangDef baseLang(const char *id, const char *name, const char *keywords, const char *types = "",
+                 const char *constants = "") {
   LangDef lang;
   lang.id = QString::fromLatin1(id);
   lang.name = QString::fromLatin1(name);
@@ -216,50 +206,47 @@ QVector<LangDef> buildLanguages() {
   QVector<LangDef> out;
 
   {
-    LangDef l = baseLang(
-        "cpp", "C++",
-        "alignas alignof asm auto break case catch class compl concept const "
-        "consteval constexpr constinit const_cast continue co_await co_return "
-        "co_yield decltype default delete do dynamic_cast else enum explicit "
-        "export extern for friend goto if inline mutable namespace new noexcept "
-        "not operator or override private protected public register "
-        "reinterpret_cast requires return sizeof static static_assert "
-        "static_cast struct switch template this thread_local throw try "
-        "typedef typeid typename union using virtual volatile while",
-        "bool char char8_t char16_t char32_t double float int long short signed "
-        "unsigned void wchar_t size_t ptrdiff_t int8_t int16_t int32_t int64_t "
-        "uint8_t uint16_t uint32_t uint64_t std string vector map unordered_map "
-        "set unique_ptr shared_ptr optional variant QString QColor QImage "
-        "QPainter QList QVector QVariant QObject qreal",
-        "true false nullptr NULL");
+    LangDef l = baseLang("cpp", "C++",
+                         "alignas alignof asm auto break case catch class compl concept const "
+                         "consteval constexpr constinit const_cast continue co_await co_return "
+                         "co_yield decltype default delete do dynamic_cast else enum explicit "
+                         "export extern for friend goto if inline mutable namespace new noexcept "
+                         "not operator or override private protected public register "
+                         "reinterpret_cast requires return sizeof static static_assert "
+                         "static_cast struct switch template this thread_local throw try "
+                         "typedef typeid typename union using virtual volatile while",
+                         "bool char char8_t char16_t char32_t double float int long short signed "
+                         "unsigned void wchar_t size_t ptrdiff_t int8_t int16_t int32_t int64_t "
+                         "uint8_t uint16_t uint32_t uint64_t std string vector map unordered_map "
+                         "set unique_ptr shared_ptr optional variant QString QColor QImage "
+                         "QPainter QList QVector QVariant QObject qreal",
+                         "true false nullptr NULL");
     l.hashPreproc = true;
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "c", "C",
-        "auto break case const continue default do else enum extern for goto "
-        "if inline register restrict return sizeof static struct switch "
-        "typedef union volatile while",
-        "bool char double float int long short signed unsigned void size_t "
-        "ptrdiff_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t "
-        "uint64_t FILE",
-        "true false NULL");
+    LangDef l = baseLang("c", "C",
+                         "auto break case const continue default do else enum extern for goto "
+                         "if inline register restrict return sizeof static struct switch "
+                         "typedef union volatile while",
+                         "bool char double float int long short signed unsigned void size_t "
+                         "ptrdiff_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t "
+                         "uint64_t FILE",
+                         "true false NULL");
     l.hashPreproc = true;
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "python", "Python",
-        "and as assert async await break class continue def del elif else "
-        "except finally for from global if import in is lambda nonlocal not or "
-        "pass raise return try while with yield match case",
-        "bool bytes complex dict float frozenset int list object range set str "
-        "tuple type enumerate len map filter zip open print isinstance super "
-        "self cls",
-        "True False None");
+    LangDef l = baseLang("python", "Python",
+                         "and as assert async await break class continue def del elif else "
+                         "except finally for from global if import in is lambda nonlocal not or "
+                         "pass raise return try while with yield match case",
+                         "bool bytes complex dict float frozenset int list object range set str "
+                         "tuple type enumerate len map filter zip open print isinstance super "
+                         "self cls",
+                         "True False None");
     l.lineComment = QStringLiteral("#");
     l.blockStart.clear();
     l.blockEnd.clear();
@@ -268,153 +255,140 @@ QVector<LangDef> buildLanguages() {
   }
 
   {
-    LangDef l = baseLang(
-        "javascript", "JavaScript",
-        "async await break case catch class const continue debugger default "
-        "delete do else export extends finally for from function get if import "
-        "in instanceof let new of return set static super switch this throw try "
-        "typeof var void while with yield",
-        "Array Boolean Date Error Function JSON Map Math Number Object Promise "
-        "Proxy Reflect RegExp Set String Symbol WeakMap WeakSet console document "
-        "window",
-        "true false null undefined NaN Infinity");
+    LangDef l = baseLang("javascript", "JavaScript",
+                         "async await break case catch class const continue debugger default "
+                         "delete do else export extends finally for from function get if import "
+                         "in instanceof let new of return set static super switch this throw try "
+                         "typeof var void while with yield",
+                         "Array Boolean Date Error Function JSON Map Math Number Object Promise "
+                         "Proxy Reflect RegExp Set String Symbol WeakMap WeakSet console document "
+                         "window",
+                         "true false null undefined NaN Infinity");
     l.quotes = {QStringLiteral("\""), QStringLiteral("'"), QStringLiteral("`")};
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "typescript", "TypeScript",
-        "abstract any as asserts async await break case catch class const "
-        "constructor continue declare default delete do else enum export "
-        "extends finally for from function get if implements import in infer "
-        "instanceof interface is keyof let module namespace never new of "
-        "override private protected public readonly require return satisfies set "
-        "static super switch this throw try type typeof undefined unique unknown "
-        "var void while with yield",
-        "Array Boolean Date Error Function JSON Map Math Number Object Promise "
-        "Record Set String Symbol Tuple console document window",
-        "true false null undefined NaN Infinity");
+    LangDef l = baseLang("typescript", "TypeScript",
+                         "abstract any as asserts async await break case catch class const "
+                         "constructor continue declare default delete do else enum export "
+                         "extends finally for from function get if implements import in infer "
+                         "instanceof interface is keyof let module namespace never new of "
+                         "override private protected public readonly require return satisfies set "
+                         "static super switch this throw try type typeof undefined unique unknown "
+                         "var void while with yield",
+                         "Array Boolean Date Error Function JSON Map Math Number Object Promise "
+                         "Record Set String Symbol Tuple console document window",
+                         "true false null undefined NaN Infinity");
     l.quotes = {QStringLiteral("\""), QStringLiteral("'"), QStringLiteral("`")};
     l.atDecorator = true;
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "java", "Java",
-        "abstract assert break case catch class const continue default do else "
-        "enum extends final finally for goto if implements import instanceof "
-        "interface native new package private protected public record return "
-        "sealed static strictfp super switch synchronized this throw throws "
-        "transient try var volatile while yield permits",
-        "boolean byte char double float int long short void String Object List "
-        "Map Set Integer Double Boolean Long",
-        "true false null");
+    LangDef l = baseLang("java", "Java",
+                         "abstract assert break case catch class const continue default do else "
+                         "enum extends final finally for goto if implements import instanceof "
+                         "interface native new package private protected public record return "
+                         "sealed static strictfp super switch synchronized this throw throws "
+                         "transient try var volatile while yield permits",
+                         "boolean byte char double float int long short void String Object List "
+                         "Map Set Integer Double Boolean Long",
+                         "true false null");
     l.atDecorator = true;
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "csharp", "C#",
-        "abstract as base break case catch checked class const continue default "
-        "delegate do else enum event explicit extern finally fixed for foreach "
-        "goto if implicit in interface internal is lock namespace new operator "
-        "out override params private protected public readonly ref return sealed "
-        "sizeof stackalloc static struct switch this throw try typeof unchecked "
-        "unsafe using virtual volatile while async await dynamic get init record "
-        "set",
-        "bool byte char decimal double float int long object sbyte short string "
-        "uint ulong ushort void var Task List Dictionary IEnumerable",
-        "true false null");
+    LangDef l = baseLang("csharp", "C#",
+                         "abstract as base break case catch checked class const continue default "
+                         "delegate do else enum event explicit extern finally fixed for foreach "
+                         "goto if implicit in interface internal is lock namespace new operator "
+                         "out override params private protected public readonly ref return sealed "
+                         "sizeof stackalloc static struct switch this throw try typeof unchecked "
+                         "unsafe using virtual volatile while async await dynamic get init record "
+                         "set",
+                         "bool byte char decimal double float int long object sbyte short string "
+                         "uint ulong ushort void var Task List Dictionary IEnumerable",
+                         "true false null");
     l.hashPreproc = true;
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "go", "Go",
-        "break case chan const continue default defer else fallthrough for func "
-        "go goto if import interface map package range return select struct "
-        "switch type var",
-        "bool byte complex64 complex128 error float32 float64 int int8 int16 "
-        "int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr any",
-        "true false nil iota");
+    LangDef l = baseLang("go", "Go",
+                         "break case chan const continue default defer else fallthrough for func "
+                         "go goto if import interface map package range return select struct "
+                         "switch type var",
+                         "bool byte complex64 complex128 error float32 float64 int int8 int16 "
+                         "int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr any",
+                         "true false nil iota");
     l.quotes = {QStringLiteral("\""), QStringLiteral("'"), QStringLiteral("`")};
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "rust", "Rust",
-        "as async await break const continue crate dyn else enum extern fn for "
-        "if impl in let loop match mod move mut pub ref return self Self static "
-        "struct super trait type unsafe use where while",
-        "bool char f32 f64 i8 i16 i32 i64 i128 isize str String u8 u16 u32 u64 "
-        "u128 usize Vec Option Result Box Rc Arc",
-        "true false None Some Ok Err");
+    LangDef l = baseLang("rust", "Rust",
+                         "as async await break const continue crate dyn else enum extern fn for "
+                         "if impl in let loop match mod move mut pub ref return self Self static "
+                         "struct super trait type unsafe use where while",
+                         "bool char f32 f64 i8 i16 i32 i64 i128 isize str String u8 u16 u32 u64 "
+                         "u128 usize Vec Option Result Box Rc Arc",
+                         "true false None Some Ok Err");
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "kotlin", "Kotlin",
-        "as break class continue do else false for fun if in interface is null "
-        "object package return super this throw true try typealias typeof val "
-        "var when while by catch constructor delegate dynamic field file finally "
-        "get import init param property receiver set setparam where actual "
-        "abstract annotation companion const crossinline data enum expect "
-        "external final infix inline inner internal lateinit noinline open "
-        "operator out override private protected public reified sealed suspend "
-        "tailrec vararg",
-        "Any Boolean Byte Char Double Float Int Long Nothing Short String Unit "
-        "List Map Set",
-        "");
+    LangDef l = baseLang("kotlin", "Kotlin",
+                         "as break class continue do else false for fun if in interface is null "
+                         "object package return super this throw true try typealias typeof val "
+                         "var when while by catch constructor delegate dynamic field file finally "
+                         "get import init param property receiver set setparam where actual "
+                         "abstract annotation companion const crossinline data enum expect "
+                         "external final infix inline inner internal lateinit noinline open "
+                         "operator out override private protected public reified sealed suspend "
+                         "tailrec vararg",
+                         "Any Boolean Byte Char Double Float Int Long Nothing Short String Unit "
+                         "List Map Set",
+                         "");
     l.atDecorator = true;
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "swift", "Swift",
-        "associatedtype class deinit enum extension fileprivate func import init "
-        "inout internal let open operator private protocol public rethrows static "
-        "struct subscript typealias var break case continue default defer do else "
-        "fallthrough for guard if in repeat return switch where while as Any "
-        "catch false is nil super self Self throw throws true try",
-        "Bool Double Float Int String Array Dictionary Set Optional Result",
-        "");
+    LangDef l = baseLang("swift", "Swift",
+                         "associatedtype class deinit enum extension fileprivate func import init "
+                         "inout internal let open operator private protocol public rethrows static "
+                         "struct subscript typealias var break case continue default defer do else "
+                         "fallthrough for guard if in repeat return switch where while as Any "
+                         "catch false is nil super self Self throw throws true try",
+                         "Bool Double Float Int String Array Dictionary Set Optional Result", "");
     l.atDecorator = true;
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "php", "PHP",
-        "abstract and array as break callable case catch class clone const "
-        "continue declare default do echo else elseif empty enddeclare endfor "
-        "endforeach endif endswitch endwhile eval exit extends final finally fn "
-        "for foreach function global goto if implements include include_once "
-        "instanceof insteadof interface isset list match namespace new or print "
-        "private protected public readonly require require_once return static "
-        "switch throw trait try unset use var while xor yield",
-        "bool int float string array object mixed void",
-        "true false null");
+    LangDef l = baseLang("php", "PHP",
+                         "abstract and array as break callable case catch class clone const "
+                         "continue declare default do echo else elseif empty enddeclare endfor "
+                         "endforeach endif endswitch endwhile eval exit extends final finally fn "
+                         "for foreach function global goto if implements include include_once "
+                         "instanceof insteadof interface isset list match namespace new or print "
+                         "private protected public readonly require require_once return static "
+                         "switch throw trait try unset use var while xor yield",
+                         "bool int float string array object mixed void", "true false null");
     l.lineComment = QStringLiteral("//");
     l.dollarVars = true;
     out.append(l);
   }
 
   {
-    LangDef l = baseLang(
-        "ruby", "Ruby",
-        "alias and begin break case class def defined do else elsif end ensure "
-        "false for if in module next nil not or redo rescue retry return self "
-        "super then true undef unless until when while yield require "
-        "attr_accessor attr_reader attr_writer",
-        "Array Hash String Integer Float Symbol Proc Range Struct",
-        "");
+    LangDef l = baseLang("ruby", "Ruby",
+                         "alias and begin break case class def defined do else elsif end ensure "
+                         "false for if in module next nil not or redo rescue retry return self "
+                         "super then true undef unless until when while yield require "
+                         "attr_accessor attr_reader attr_writer",
+                         "Array Hash String Integer Float Symbol Proc Range Struct", "");
     l.lineComment = QStringLiteral("#");
     l.blockStart.clear();
     l.blockEnd.clear();
@@ -442,12 +416,10 @@ QVector<LangDef> buildLanguages() {
   }
 
   {
-    LangDef l = baseLang(
-        "css", "CSS",
-        "media import supports keyframes font-face charset namespace page layer "
-        "container",
-        "px em rem vh vw percent fr",
-        "none auto inherit initial unset");
+    LangDef l = baseLang("css", "CSS",
+                         "media import supports keyframes font-face charset namespace page layer "
+                         "container",
+                         "px em rem vh vw percent fr", "none auto inherit initial unset");
     // SCSS/SASS/LESS share the CSS lexer and additionally support // comments,
     // $variables and @mixin/@include directives.
     l.lineComment = QStringLiteral("//");
@@ -480,13 +452,11 @@ QVector<LangDef> buildLanguages() {
   }
 
   {
-    LangDef l = baseLang(
-        "shell", "Shell",
-        "if then else elif fi case esac for while until do done in function "
-        "select time coproc break continue return exit export local readonly "
-        "declare typeset unset shift source alias echo printf read cd pwd test",
-        "",
-        "true false");
+    LangDef l = baseLang("shell", "Shell",
+                         "if then else elif fi case esac for while until do done in function "
+                         "select time coproc break continue return exit export local readonly "
+                         "declare typeset unset shift source alias echo printf read cd pwd test",
+                         "", "true false");
     l.lineComment = QStringLiteral("#");
     l.blockStart.clear();
     l.blockEnd.clear();
@@ -495,16 +465,15 @@ QVector<LangDef> buildLanguages() {
   }
 
   {
-    LangDef l = baseLang(
-        "sql", "SQL",
-        "select from where insert into values update set delete create table "
-        "alter drop index view join inner left right full outer on group by "
-        "order having limit offset union all distinct as and or not null is like "
-        "between exists in case when then else end primary key foreign references "
-        "default constraint unique",
-        "int integer varchar text char date datetime timestamp boolean numeric "
-        "decimal float double serial bigint",
-        "null true false");
+    LangDef l = baseLang("sql", "SQL",
+                         "select from where insert into values update set delete create table "
+                         "alter drop index view join inner left right full outer on group by "
+                         "order having limit offset union all distinct as and or not null is like "
+                         "between exists in case when then else end primary key foreign references "
+                         "default constraint unique",
+                         "int integer varchar text char date datetime timestamp boolean numeric "
+                         "decimal float double serial bigint",
+                         "null true false");
     l.lineComment = QStringLiteral("--");
     l.blockStart = QStringLiteral("/*");
     l.blockEnd = QStringLiteral("*/");
@@ -537,17 +506,16 @@ QVector<LangDef> buildLanguages() {
 
   {
     // CMake: # comments, case-insensitive commands, ${VAR} variables.
-    LangDef l = baseLang(
-        "cmake", "CMake",
-        "if elseif else endif foreach endforeach while endwhile function "
-        "endfunction macro endmacro return include set unset list string "
-        "message option project cmake_minimum_required cmake_policy "
-        "add_executable add_library add_custom_target add_custom_command "
-        "add_subdirectory target_link_libraries target_include_directories "
-        "target_compile_definitions target_compile_options "
-        "target_compile_features target_sources install find_package "
-        "find_library find_path find_program file configure_file "
-        "set_target_properties get_filename_component math");
+    LangDef l = baseLang("cmake", "CMake",
+                         "if elseif else endif foreach endforeach while endwhile function "
+                         "endfunction macro endmacro return include set unset list string "
+                         "message option project cmake_minimum_required cmake_policy "
+                         "add_executable add_library add_custom_target add_custom_command "
+                         "add_subdirectory target_link_libraries target_include_directories "
+                         "target_compile_definitions target_compile_options "
+                         "target_compile_features target_sources install find_package "
+                         "find_library find_path find_program file configure_file "
+                         "set_target_properties get_filename_component math");
     l.lineComment = QStringLiteral("#");
     l.blockStart.clear();
     l.blockEnd.clear();
@@ -558,11 +526,10 @@ QVector<LangDef> buildLanguages() {
 
   {
     // Dockerfile: # comments, instruction keywords and $VARIABLES.
-    LangDef l = baseLang(
-        "dockerfile", "Dockerfile",
-        "from run cmd label maintainer expose env add copy entrypoint volume "
-        "user workdir arg onbuild stopsignal healthcheck shell as",
-        "", "true false");
+    LangDef l = baseLang("dockerfile", "Dockerfile",
+                         "from run cmd label maintainer expose env add copy entrypoint volume "
+                         "user workdir arg onbuild stopsignal healthcheck shell as",
+                         "", "true false");
     l.lineComment = QStringLiteral("#");
     l.blockStart.clear();
     l.blockEnd.clear();
@@ -585,10 +552,9 @@ QVector<LangDef> buildLanguages() {
 
   {
     // Makefile: # comments, targets before ':' and $(VAR)/$@ references.
-    LangDef l = baseLang(
-        "makefile", "Makefile",
-        "ifeq ifneq ifdef ifndef else endif include -include export unexport "
-        "define endef vpath override");
+    LangDef l = baseLang("makefile", "Makefile",
+                         "ifeq ifneq ifdef ifndef else endif include -include export unexport "
+                         "define endef vpath override");
     l.lineComment = QStringLiteral("#");
     l.blockStart.clear();
     l.blockEnd.clear();
@@ -599,13 +565,12 @@ QVector<LangDef> buildLanguages() {
 
   {
     // PowerShell: # comments, <# #> blocks, case-insensitive keywords and $vars.
-    LangDef l = baseLang(
-        "powershell", "PowerShell",
-        "begin break catch class continue data define do dynamicparam else "
-        "elseif end exit filter finally for foreach from function hidden if in "
-        "param process return switch throw trap try until using var while "
-        "workflow",
-        "string int bool array hashtable psobject", "true false null");
+    LangDef l = baseLang("powershell", "PowerShell",
+                         "begin break catch class continue data define do dynamicparam else "
+                         "elseif end exit filter finally for foreach from function hidden if in "
+                         "param process return switch throw trap try until using var while "
+                         "workflow",
+                         "string int bool array hashtable psobject", "true false null");
     l.lineComment = QStringLiteral("#");
     l.blockStart = QStringLiteral("<#");
     l.blockEnd = QStringLiteral("#>");
@@ -634,26 +599,25 @@ const QVector<LangDef> &allLanguages() {
 const LangDef &languageById(const QString &id) {
   const QVector<LangDef> &languages = allLanguages();
   for (const LangDef &lang : languages) {
-    if (lang.id == id) return lang;
+    if (lang.id == id)
+      return lang;
   }
   for (const LangDef &lang : languages) {
-    if (lang.id == QStringLiteral("plain")) return lang;
+    if (lang.id == QStringLiteral("plain"))
+      return lang;
   }
   return languages.first();
 }
 
 bool startsWith(const QString &text, int pos, const QString &token) {
-  if (token.isEmpty() || pos < 0 || pos + token.size() > text.size()) return false;
+  if (token.isEmpty() || pos < 0 || pos + token.size() > text.size())
+    return false;
   return text.mid(pos, token.size()) == token;
 }
 
-bool isIdentStart(QChar c) {
-  return c.isLetter() || c == QLatin1Char('_') || c == QLatin1Char('$');
-}
+bool isIdentStart(QChar c) { return c.isLetter() || c == QLatin1Char('_') || c == QLatin1Char('$'); }
 
-bool isIdentPart(QChar c) {
-  return c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('$');
-}
+bool isIdentPart(QChar c) { return c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('$'); }
 
 bool isHexDigit(QChar c) {
   return c.isDigit() || (c >= QLatin1Char('a') && c <= QLatin1Char('f')) ||
@@ -665,9 +629,9 @@ bool listContains(const QStringList &list, const QString &word, bool caseInsensi
 }
 
 void appendSpan(QVector<Span> &spans, int start, int length, Role role) {
-  if (length <= 0) return;
-  if (!spans.isEmpty() && spans.last().role == role &&
-      spans.last().start + spans.last().length == start) {
+  if (length <= 0)
+    return;
+  if (!spans.isEmpty() && spans.last().role == role && spans.last().start + spans.last().length == start) {
     spans.last().length += length;
     return;
   }
@@ -688,7 +652,8 @@ void lexMarkupLine(const QString &line, LexState &state, QVector<Span> &spans) {
   int i = 0;
   int textStart = 0;
   auto flushText = [&](int end) {
-    if (end > textStart) appendSpan(spans, textStart, end - textStart, Role::Text);
+    if (end > textStart)
+      appendSpan(spans, textStart, end - textStart, Role::Text);
   };
 
   while (i < n) {
@@ -725,11 +690,13 @@ void lexMarkupLine(const QString &line, LexState &state, QVector<Span> &spans) {
     if (line.at(i) == QLatin1Char('<')) {
       flushText(i);
       int j = i + 1;
-      if (j < n && line.at(j) == QLatin1Char('/')) ++j;
+      if (j < n && line.at(j) == QLatin1Char('/'))
+        ++j;
 
       if (j < n && (line.at(j) == QLatin1Char('!') || line.at(j) == QLatin1Char('?'))) {
         int end = line.indexOf(QLatin1Char('>'), j);
-        if (end < 0) end = n - 1;
+        if (end < 0)
+          end = n - 1;
         appendSpan(spans, i, end + 1 - i, Role::Comment);
         i = end + 1;
         textStart = i;
@@ -739,15 +706,16 @@ void lexMarkupLine(const QString &line, LexState &state, QVector<Span> &spans) {
       const int nameStart = j;
       while (j < n) {
         const QChar c = line.at(j);
-        if (c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('-') ||
-            c == QLatin1Char(':') || c == QLatin1Char('.')) {
+        if (c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('-') || c == QLatin1Char(':') ||
+            c == QLatin1Char('.')) {
           ++j;
         } else {
           break;
         }
       }
       appendSpan(spans, i, nameStart - i, Role::Text);
-      if (j > nameStart) appendSpan(spans, nameStart, j - nameStart, Role::Keyword);
+      if (j > nameStart)
+        appendSpan(spans, nameStart, j - nameStart, Role::Keyword);
 
       while (j < n) {
         const QChar c = line.at(j);
@@ -779,14 +747,13 @@ void lexMarkupLine(const QString &line, LexState &state, QVector<Span> &spans) {
           j = end;
           continue;
         }
-        if (c.isLetter() || c == QLatin1Char('_') || c == QLatin1Char(':') ||
-            c == QLatin1Char('@') || c == QLatin1Char('-')) {
+        if (c.isLetter() || c == QLatin1Char('_') || c == QLatin1Char(':') || c == QLatin1Char('@') ||
+            c == QLatin1Char('-')) {
           int end = j + 1;
           while (end < n) {
             const QChar part = line.at(end);
-            if (part.isLetterOrNumber() || part == QLatin1Char('_') ||
-                part == QLatin1Char(':') || part == QLatin1Char('@') ||
-                part == QLatin1Char('-')) {
+            if (part.isLetterOrNumber() || part == QLatin1Char('_') || part == QLatin1Char(':') ||
+                part == QLatin1Char('@') || part == QLatin1Char('-')) {
               ++end;
             } else {
               break;
@@ -825,16 +792,17 @@ void lexMarkupLine(const QString &line, LexState &state, QVector<Span> &spans) {
 void lexMarkdownLine(const QString &line, LexState &state, QVector<Span> &spans) {
   const int n = line.size();
   int first = 0;
-  while (first < n && line.at(first).isSpace()) ++first;
+  while (first < n && line.at(first).isSpace())
+    ++first;
   const QString trimmed = line.mid(first);
 
   if (state.inMarkdownFence) {
     appendSpan(spans, 0, n, Role::String);
-    if (trimmed.startsWith(QStringLiteral("```"))) state.inMarkdownFence = false;
+    if (trimmed.startsWith(QStringLiteral("```")))
+      state.inMarkdownFence = false;
     return;
   }
-  if (trimmed.startsWith(QStringLiteral("```")) ||
-      trimmed.startsWith(QStringLiteral("~~~"))) {
+  if (trimmed.startsWith(QStringLiteral("```")) || trimmed.startsWith(QStringLiteral("~~~"))) {
     appendSpan(spans, 0, n, Role::String);
     state.inMarkdownFence = true;
     return;
@@ -848,9 +816,12 @@ void lexMarkdownLine(const QString &line, LexState &state, QVector<Span> &spans)
     int eq = 0;
     int dash = 0;
     for (const QChar c : trimmed) {
-      if (c == QLatin1Char('=')) ++eq;
-      else if (c == QLatin1Char('-')) ++dash;
-      else break;
+      if (c == QLatin1Char('='))
+        ++eq;
+      else if (c == QLatin1Char('-'))
+        ++dash;
+      else
+        break;
     }
     if (eq >= 3 && eq == trimmed.size()) {
       appendSpan(spans, 0, n, Role::Keyword);
@@ -867,28 +838,30 @@ void lexMarkdownLine(const QString &line, LexState &state, QVector<Span> &spans)
   }
 
   int marker = 0;
-  if (trimmed.startsWith(QStringLiteral("- ")) ||
-      trimmed.startsWith(QStringLiteral("* ")) ||
+  if (trimmed.startsWith(QStringLiteral("- ")) || trimmed.startsWith(QStringLiteral("* ")) ||
       trimmed.startsWith(QStringLiteral("+ "))) {
     marker = 2;
   } else {
     int digits = 0;
-    while (digits < trimmed.size() && trimmed.at(digits).isDigit()) ++digits;
-    if (digits > 0 && digits + 1 < trimmed.size() &&
-        trimmed.at(digits) == QLatin1Char('.') &&
+    while (digits < trimmed.size() && trimmed.at(digits).isDigit())
+      ++digits;
+    if (digits > 0 && digits + 1 < trimmed.size() && trimmed.at(digits) == QLatin1Char('.') &&
         trimmed.at(digits + 1) == QLatin1Char(' ')) {
       marker = digits + 2;
     }
   }
-  if (marker > 0) appendSpan(spans, first, marker, Role::Keyword);
+  if (marker > 0)
+    appendSpan(spans, first, marker, Role::Keyword);
 
   int i = first + marker;
-  if (i > 0) appendSpan(spans, 0, i, Role::Text);
+  if (i > 0)
+    appendSpan(spans, 0, i, Role::Text);
   while (i < n) {
     const QChar c = line.at(i);
     if (c == QLatin1Char('`')) {
       int end = line.indexOf(QLatin1Char('`'), i + 1);
-      if (end < 0) end = n - 1;
+      if (end < 0)
+        end = n - 1;
       appendSpan(spans, i, end + 1 - i, Role::String);
       i = end + 1;
       continue;
@@ -928,8 +901,7 @@ void lexMarkdownLine(const QString &line, LexState &state, QVector<Span> &spans)
   }
 }
 
-void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
-                QVector<Span> &spans) {
+void lexCssLine(const QString &line, const LangDef &lang, LexState &state, QVector<Span> &spans) {
   const int n = line.size();
   int i = 0;
 
@@ -1003,12 +975,12 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (c == QLatin1Char('@')) {
       int j = i + 1;
-      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-')))
+        ++j;
       if (j > i + 1) {
         const QString word = line.mid(i + 1, j - i - 1);
         appendSpan(spans, i, j - i,
-                   listContains(lang.keywords, word, lang.caseInsensitive) ? Role::Keyword
-                                                                           : Role::Function);
+                   listContains(lang.keywords, word, lang.caseInsensitive) ? Role::Keyword : Role::Function);
         i = j;
         continue;
       }
@@ -1020,7 +992,8 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
         const int end = line.indexOf(QLatin1Char('}'), j + 1);
         j = end > 0 ? end + 1 : n;
       } else {
-        while (j < n && isIdentPart(line.at(j))) ++j;
+        while (j < n && isIdentPart(line.at(j)))
+          ++j;
       }
       if (j > i + 1) {
         appendSpan(spans, i, j - i, Role::Type);
@@ -1031,7 +1004,8 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (startsWith(line, i, QStringLiteral("--"))) {
       int j = i + 2;
-      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-')))
+        ++j;
       appendSpan(spans, i, j - i, Role::Type);
       i = j;
       continue;
@@ -1039,7 +1013,8 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (c == QLatin1Char('#')) {
       int j = i + 1;
-      while (j < n && isHexDigit(line.at(j))) ++j;
+      while (j < n && isHexDigit(line.at(j)))
+        ++j;
       const int hexLength = j - i - 1;
       if ((hexLength == 3 || hexLength == 4 || hexLength == 6 || hexLength == 8) &&
           (j >= n || !isIdentPart(line.at(j)))) {
@@ -1047,7 +1022,8 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
         i = j;
         continue;
       }
-      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-')))
+        ++j;
       if (j > i + 1) {
         appendSpan(spans, i, j - i, Role::Function); // #id selector
         i = j;
@@ -1057,9 +1033,11 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (c == QLatin1Char('!')) {
       int j = i + 1;
-      while (j < n && line.at(j).isSpace()) ++j;
+      while (j < n && line.at(j).isSpace())
+        ++j;
       int k = j;
-      while (k < n && isIdentPart(line.at(k))) ++k;
+      while (k < n && isIdentPart(line.at(k)))
+        ++k;
       if (k > j) {
         appendSpan(spans, i, k - i, Role::Keyword); // !important
         i = k;
@@ -1067,11 +1045,12 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
       }
     }
 
-    if (c.isDigit() ||
-        (c == QLatin1Char('.') && i + 1 < n && line.at(i + 1).isDigit())) {
+    if (c.isDigit() || (c == QLatin1Char('.') && i + 1 < n && line.at(i + 1).isDigit())) {
       int j = i;
-      while (j < n && (line.at(j).isDigit() || line.at(j) == QLatin1Char('.'))) ++j;
-      while (j < n && (line.at(j).isLetter() || line.at(j) == QLatin1Char('%'))) ++j;
+      while (j < n && (line.at(j).isDigit() || line.at(j) == QLatin1Char('.')))
+        ++j;
+      while (j < n && (line.at(j).isLetter() || line.at(j) == QLatin1Char('%')))
+        ++j;
       appendSpan(spans, i, j - i, Role::Number);
       i = j;
       continue;
@@ -1079,7 +1058,8 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (c == QLatin1Char('.')) {
       int j = i + 1;
-      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-')))
+        ++j;
       if (j > i + 1) {
         appendSpan(spans, i, j - i, Role::Function); // .class selector
         i = j;
@@ -1089,8 +1069,10 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (c == QLatin1Char(':')) {
       int j = i + 1;
-      if (j < n && line.at(j) == QLatin1Char(':')) ++j;
-      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      if (j < n && line.at(j) == QLatin1Char(':'))
+        ++j;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-')))
+        ++j;
       if (j > i + 1) {
         appendSpan(spans, i, j - i, Role::Keyword); // :hover / ::after
         i = j;
@@ -1100,11 +1082,13 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (c == QLatin1Char('-') && i + 1 < n && line.at(i + 1).isLetter()) {
       int j = i + 1;
-      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-')))
+        ++j;
       const QString word = line.mid(i, j - i);
       Role role = Role::Text;
       int k = j;
-      while (k < n && line.at(k).isSpace()) ++k;
+      while (k < n && line.at(k).isSpace())
+        ++k;
       if (state.cssInBlock && k < n && line.at(k) == QLatin1Char(':'))
         role = Role::Type; // -webkit-* property
       else if (k < n && line.at(k) == QLatin1Char('('))
@@ -1118,7 +1102,8 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (isIdentStart(c)) {
       int j = i + 1;
-      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-')))
+        ++j;
       const QString word = line.mid(i, j - i);
       Role role = Role::Text;
       if (listContains(lang.keywords, word, lang.caseInsensitive)) {
@@ -1127,7 +1112,8 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
         role = Role::Number;
       } else {
         int k = j;
-        while (k < n && line.at(k).isSpace()) ++k;
+        while (k < n && line.at(k).isSpace())
+          ++k;
         const bool followedByColon = k < n && line.at(k) == QLatin1Char(':');
         const bool followedByParen = k < n && line.at(k) == QLatin1Char('(');
         if (state.cssInBlock) {
@@ -1152,13 +1138,13 @@ void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
   }
 }
 
-void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
-                    QVector<Span> &spans) {
+void lexGenericLine(const QString &line, const LangDef &lang, LexState &state, QVector<Span> &spans) {
   const int n = line.size();
   int i = 0;
 
   int first = 0;
-  while (first < n && line.at(first).isSpace()) ++first;
+  while (first < n && line.at(first).isSpace())
+    ++first;
 
   if (lang.iniSections && first < n && line.at(first) == QLatin1Char('[')) {
     const int close = line.indexOf(QLatin1Char(']'), first + 1);
@@ -1172,11 +1158,13 @@ void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
 
   if (lang.hashPreproc && first < n && line.at(first) == QLatin1Char('#')) {
     int j = first + 1;
-    while (j < n && (line.at(j).isLetterOrNumber() || line.at(j) == QLatin1Char('_'))) ++j;
+    while (j < n && (line.at(j).isLetterOrNumber() || line.at(j) == QLatin1Char('_')))
+      ++j;
     appendSpan(spans, first, j - first, Role::Preprocessor);
     i = j;
     int includeStart = j;
-    while (includeStart < n && line.at(includeStart).isSpace()) ++includeStart;
+    while (includeStart < n && line.at(includeStart).isSpace())
+      ++includeStart;
     if (includeStart < n && line.at(includeStart) == QLatin1Char('<')) {
       const int end = line.indexOf(QLatin1Char('>'), includeStart + 1);
       if (end > 0) {
@@ -1276,8 +1264,10 @@ void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
       Role role = Role::String;
       if (closed && lang.jsonKeys) {
         int k = j;
-        while (k < n && line.at(k).isSpace()) ++k;
-        if (k < n && line.at(k) == QLatin1Char(':')) role = Role::Type;
+        while (k < n && line.at(k).isSpace())
+          ++k;
+        if (k < n && line.at(k) == QLatin1Char(':'))
+          role = Role::Type;
       }
       appendSpan(spans, i, j - i, role);
       i = j;
@@ -1295,7 +1285,8 @@ void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
       } else if (j < n && QStringLiteral("@<^?*+%").contains(line.at(j))) {
         ++j; // Makefile automatic variables ($@, $<, $^ ...)
       } else {
-        while (j < n && isIdentPart(line.at(j))) ++j;
+        while (j < n && isIdentPart(line.at(j)))
+          ++j;
       }
       appendSpan(spans, i, j - i, Role::Type);
       i = j;
@@ -1304,33 +1295,36 @@ void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (lang.atDecorator && line.at(i) == QLatin1Char('@')) {
       int j = i + 1;
-      while (j < n && isIdentPart(line.at(j))) ++j;
+      while (j < n && isIdentPart(line.at(j)))
+        ++j;
       if (j > i + 1) {
         const QString word = line.mid(i + 1, j - i - 1);
         appendSpan(spans, i, j - i,
-                   listContains(lang.keywords, word, lang.caseInsensitive)
-                       ? Role::Keyword
-                       : Role::Function);
+                   listContains(lang.keywords, word, lang.caseInsensitive) ? Role::Keyword : Role::Function);
         i = j;
         continue;
       }
     }
 
-    if (line.at(i).isDigit() ||
-        (line.at(i) == QLatin1Char('.') && i + 1 < n && line.at(i + 1).isDigit())) {
+    if (line.at(i).isDigit() || (line.at(i) == QLatin1Char('.') && i + 1 < n && line.at(i + 1).isDigit())) {
       int j = i;
       if (line.mid(i, 2).compare(QStringLiteral("0x"), Qt::CaseInsensitive) == 0) {
         j = i + 2;
-        while (j < n && isHexDigit(line.at(j))) ++j;
+        while (j < n && isHexDigit(line.at(j)))
+          ++j;
       } else {
-        while (j < n && (line.at(j).isDigit() || line.at(j) == QLatin1Char('.'))) ++j;
+        while (j < n && (line.at(j).isDigit() || line.at(j) == QLatin1Char('.')))
+          ++j;
         if (j < n && (line.at(j) == QLatin1Char('e') || line.at(j) == QLatin1Char('E'))) {
           ++j;
-          if (j < n && (line.at(j) == QLatin1Char('+') || line.at(j) == QLatin1Char('-'))) ++j;
-          while (j < n && line.at(j).isDigit()) ++j;
+          if (j < n && (line.at(j) == QLatin1Char('+') || line.at(j) == QLatin1Char('-')))
+            ++j;
+          while (j < n && line.at(j).isDigit())
+            ++j;
         }
       }
-      while (j < n && QStringLiteral("fFuUlLdD").contains(line.at(j))) ++j;
+      while (j < n && QStringLiteral("fFuUlLdD").contains(line.at(j)))
+        ++j;
       appendSpan(spans, i, j - i, Role::Number);
       i = j;
       continue;
@@ -1338,7 +1332,8 @@ void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
 
     if (isIdentStart(line.at(i))) {
       int j = i + 1;
-      while (j < n && isIdentPart(line.at(j))) ++j;
+      while (j < n && isIdentPart(line.at(j)))
+        ++j;
       const QString word = line.mid(i, j - i);
       Role role = Role::Text;
       if (listContains(lang.keywords, word, lang.caseInsensitive)) {
@@ -1349,13 +1344,13 @@ void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
         role = Role::Type;
       } else {
         int k = j;
-        while (k < n && line.at(k).isSpace()) ++k;
+        while (k < n && line.at(k).isSpace())
+          ++k;
         const bool followedByParen = k < n && line.at(k) == QLatin1Char('(');
         const bool followedByColon = k < n && line.at(k) == QLatin1Char(':');
         const bool followedByEquals = k < n && line.at(k) == QLatin1Char('=');
-        if ((lang.yamlKeys && followedByColon && first == i) ||
-            (lang.tomlKeys && followedByEquals) || (lang.iniKeys && followedByEquals) ||
-            (lang.cssProps && followedByColon)) {
+        if ((lang.yamlKeys && followedByColon && first == i) || (lang.tomlKeys && followedByEquals) ||
+            (lang.iniKeys && followedByEquals) || (lang.cssProps && followedByColon)) {
           role = Role::Type;
         } else if (lang.makefileTargets && followedByColon && first == i) {
           role = Role::Keyword;
@@ -1374,7 +1369,8 @@ void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
 }
 
 QString expandTabs(const QString &line, int tabSize) {
-  if (!line.contains(QLatin1Char('\t'))) return line;
+  if (!line.contains(QLatin1Char('\t')))
+    return line;
   QString out;
   out.reserve(line.size() + tabSize);
   int column = 0;
@@ -1428,8 +1424,10 @@ PreparedText prepareText(const QString &code, const LangDef &lang, int tabSize) 
   normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
 
   QStringList raw = normalized.split(QLatin1Char('\n'));
-  if (raw.size() > 1 && raw.last().isEmpty()) raw.removeLast();
-  if (raw.isEmpty()) raw.append(QString());
+  if (raw.size() > 1 && raw.last().isEmpty())
+    raw.removeLast();
+  if (raw.isEmpty())
+    raw.append(QString());
 
   LexState state;
   prepared.lines.reserve(raw.size());
@@ -1494,9 +1492,9 @@ ParsedOptions parseOptions(const QVariantMap &options) {
   parsed.lineNumbers = options.value(QStringLiteral("lineNumbers"), true).toBool();
   parsed.highlight = options.value(QStringLiteral("highlight"), true).toBool();
 
-  if (parsed.fontFamily.isEmpty()) parsed.fontFamily = QString();
-  if (parsed.frameId != QStringLiteral("plain") &&
-      parsed.frameId != QStringLiteral("rounded") &&
+  if (parsed.fontFamily.isEmpty())
+    parsed.fontFamily = QString();
+  if (parsed.frameId != QStringLiteral("plain") && parsed.frameId != QStringLiteral("rounded") &&
       parsed.frameId != QStringLiteral("window")) {
     parsed.frameId = QStringLiteral("window");
   }
@@ -1520,17 +1518,18 @@ QString pickDefaultFontFamily() {
   const QStringList families = QFontDatabase::families();
   for (const QString &candidate : preferred) {
     for (const QString &family : families) {
-      if (family.compare(candidate, Qt::CaseInsensitive) == 0) return family;
+      if (family.compare(candidate, Qt::CaseInsensitive) == 0)
+        return family;
     }
   }
   QString fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
-  if (!fixed.isEmpty()) return fixed;
+  if (!fixed.isEmpty())
+    return fixed;
   return families.isEmpty() ? QStringLiteral("monospace") : families.first();
 }
 
 QFont makeFont(const ParsedOptions &options) {
-  QFont font(options.fontFamily.isEmpty() ? pickDefaultFontFamily()
-                                          : options.fontFamily);
+  QFont font(options.fontFamily.isEmpty() ? pickDefaultFontFamily() : options.fontFamily);
   font.setPixelSize(options.fontSize);
   font.setStyleHint(QFont::Monospace, QFont::PreferAntialias);
   font.setStyleStrategy(QFont::PreferAntialias);
@@ -1559,8 +1558,7 @@ QColor roleColor(Role role, const Theme &theme) {
   }
 }
 
-double measureLine(const QString &line, const QVector<Span> &spans,
-                   const QFontMetricsF &metrics) {
+double measureLine(const QString &line, const QVector<Span> &spans, const QFontMetricsF &metrics) {
   double width = 0.0;
   for (const Span &span : spans) {
     width += metrics.horizontalAdvance(line.mid(span.start, span.length));
@@ -1596,27 +1594,21 @@ LayoutPlan buildPlan(const QVariantMap &rawOptions) {
   plan.spaceWidth = qMax(1.0, metrics.horizontalAdvance(QStringLiteral(" ")));
   plan.lineHeight = qMax(1.0, metrics.height() * 1.38);
   for (int i = 0; i < plan.text.lines.size(); ++i) {
-    plan.maxLineWidth =
-        qMax(plan.maxLineWidth, measureLine(plan.text.lines.at(i), plan.text.spans.at(i), metrics));
+    plan.maxLineWidth = qMax(plan.maxLineWidth, measureLine(plan.text.lines.at(i), plan.text.spans.at(i), metrics));
   }
 
   const int lineCount = qMax(1, plan.text.lines.size());
-  plan.maxNumberWidth =
-      plan.options.lineNumbers ? metrics.horizontalAdvance(QString::number(lineCount)) : 0.0;
-  plan.gutterWidth =
-      plan.options.lineNumbers ? plan.maxNumberWidth + 2.0 * plan.spaceWidth : 0.0;
-  plan.titleHeight =
-      plan.options.frameId == QStringLiteral("window")
-          ? qMax(32.0, static_cast<double>(plan.options.fontSize) * 2.25)
-          : 0.0;
+  plan.maxNumberWidth = plan.options.lineNumbers ? metrics.horizontalAdvance(QString::number(lineCount)) : 0.0;
+  plan.gutterWidth = plan.options.lineNumbers ? plan.maxNumberWidth + 2.0 * plan.spaceWidth : 0.0;
+  plan.titleHeight = plan.options.frameId == QStringLiteral("window")
+                         ? qMax(32.0, static_cast<double>(plan.options.fontSize) * 2.25)
+                         : 0.0;
   plan.outer = plan.options.frameId == QStringLiteral("plain")
                    ? 0.0
                    : qMax(12.0, static_cast<double>(plan.options.padding) * 0.5);
 
-  const double width = 2.0 * plan.outer + 2.0 * plan.options.padding +
-                       plan.gutterWidth + plan.maxLineWidth;
-  const double height = 2.0 * plan.outer + 2.0 * plan.options.padding +
-                        plan.titleHeight + plan.lineHeight * lineCount;
+  const double width = 2.0 * plan.outer + 2.0 * plan.options.padding + plan.gutterWidth + plan.maxLineWidth;
+  const double height = 2.0 * plan.outer + 2.0 * plan.options.padding + plan.titleHeight + plan.lineHeight * lineCount;
   plan.baseSize = QSize(qMax(1, qCeil(width)), qMax(1, qCeil(height)));
   return plan;
 }
@@ -1625,8 +1617,10 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
   const double baseWidth = qMax(1.0, static_cast<double>(plan.baseSize.width()));
   const double baseHeight = qMax(1.0, static_cast<double>(plan.baseSize.height()));
   auto addWarning = [warning](const QString &message) {
-    if (!warning || message.isEmpty()) return;
-    if (!warning->isEmpty()) *warning += QLatin1Char(' ');
+    if (!warning || message.isEmpty())
+      return;
+    if (!warning->isEmpty())
+      *warning += QLatin1Char(' ');
     *warning += message;
   };
 
@@ -1644,8 +1638,7 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
     // content at a readable minimum instead and let the canvas grow, then clamp
     // the absolute long edge / pixel budget below.
     const double minReadableScale =
-        qMin(1.0, static_cast<double>(kMinReadableFontPx) /
-                      qMax(1.0, static_cast<double>(plan.options.fontSize)));
+        qMin(1.0, static_cast<double>(kMinReadableFontPx) / qMax(1.0, static_cast<double>(plan.options.fontSize)));
     scale = qMin(1.0, qMax(maxScale, minReadableScale));
     if (scale > maxScale + 0.0001) {
       addWarning(QStringLiteral("代码较长：自动画布已保持可读字号，画布超过 5120 px。"));
@@ -1659,8 +1652,7 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
       scale *= factor;
       canvasWidth = qMax(1, static_cast<int>(canvasWidth * factor));
       canvasHeight = qMax(1, static_cast<int>(canvasHeight * factor));
-      addWarning(QStringLiteral("内容过长：画布长边已限制为 %1 px，文字可能偏小。")
-                     .arg(kMaxAutoCanvasLongEdge));
+      addWarning(QStringLiteral("内容过长：画布长边已限制为 %1 px，文字可能偏小。").arg(kMaxAutoCanvasLongEdge));
     }
   } else {
     // Explicit canvas dimensions stay authoritative (including the documented
@@ -1683,21 +1675,20 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
   }
 
   if (static_cast<double>(canvasWidth) * canvasHeight > kMaxCanvasPixels) {
-    const double factor = std::sqrt(static_cast<double>(kMaxCanvasPixels) /
-                                    (static_cast<double>(canvasWidth) * canvasHeight));
+    const double factor =
+        std::sqrt(static_cast<double>(kMaxCanvasPixels) / (static_cast<double>(canvasWidth) * canvasHeight));
     canvasWidth = qMax(1, static_cast<int>(canvasWidth * factor));
     canvasHeight = qMax(1, static_cast<int>(canvasHeight * factor));
     scale *= factor;
-    addWarning(QStringLiteral("内容过长：画布已缩小到 %1 万像素上限，文字可能偏小。")
-                   .arg(kMaxCanvasPixels / 10000));
+    addWarning(QStringLiteral("内容过长：画布已缩小到 %1 万像素上限，文字可能偏小。").arg(kMaxCanvasPixels / 10000));
   }
 
-  if (contentScale) *contentScale = scale;
+  if (contentScale)
+    *contentScale = scale;
   return QSize(canvasWidth, canvasHeight);
 }
 
-QImage paintNatural(const ParsedOptions &options, const Theme &theme,
-                    const PreparedText &text) {
+QImage paintNatural(const ParsedOptions &options, const Theme &theme, const PreparedText &text) {
   const QFont font = makeFont(options);
   const QFontMetricsF metrics(font);
   const double spaceWidth = qMax(1.0, metrics.horizontalAdvance(QStringLiteral(" ")));
@@ -1706,26 +1697,18 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme,
 
   double maxLineWidth = 0.0;
   for (int i = 0; i < text.lines.size(); ++i) {
-    maxLineWidth =
-        qMax(maxLineWidth, measureLine(text.lines.at(i), text.spans.at(i), metrics));
+    maxLineWidth = qMax(maxLineWidth, measureLine(text.lines.at(i), text.spans.at(i), metrics));
   }
 
-  const double maxNumberWidth =
-      options.lineNumbers ? metrics.horizontalAdvance(QString::number(lineCount)) : 0.0;
-  const double gutterWidth =
-      options.lineNumbers ? maxNumberWidth + 2.0 * spaceWidth : 0.0;
+  const double maxNumberWidth = options.lineNumbers ? metrics.horizontalAdvance(QString::number(lineCount)) : 0.0;
+  const double gutterWidth = options.lineNumbers ? maxNumberWidth + 2.0 * spaceWidth : 0.0;
   const double titleHeight =
-      options.frameId == QStringLiteral("window")
-          ? qMax(32.0, static_cast<double>(options.fontSize) * 2.25)
-          : 0.0;
-  const double outer = options.frameId == QStringLiteral("plain")
-                           ? 0.0
-                           : qMax(12.0, static_cast<double>(options.padding) * 0.5);
+      options.frameId == QStringLiteral("window") ? qMax(32.0, static_cast<double>(options.fontSize) * 2.25) : 0.0;
+  const double outer =
+      options.frameId == QStringLiteral("plain") ? 0.0 : qMax(12.0, static_cast<double>(options.padding) * 0.5);
 
-  const int cardWidth =
-      qMax(1, qCeil(2.0 * options.padding + gutterWidth + maxLineWidth));
-  const int cardHeight = qMax(
-      1, qCeil(2.0 * options.padding + titleHeight + lineHeight * lineCount));
+  const int cardWidth = qMax(1, qCeil(2.0 * options.padding + gutterWidth + maxLineWidth));
+  const int cardHeight = qMax(1, qCeil(2.0 * options.padding + titleHeight + lineHeight * lineCount));
   const int imageWidth = qMax(1, qCeil(cardWidth + 2.0 * outer));
   const int imageHeight = qMax(1, qCeil(cardHeight + 2.0 * outer));
 
@@ -1738,9 +1721,8 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme,
   painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
   const QRectF card(outer, outer, cardWidth, cardHeight);
-  const double radius = options.frameId == QStringLiteral("plain")
-                            ? 0.0
-                            : qMax(6.0, static_cast<double>(options.fontSize) * 0.9);
+  const double radius =
+      options.frameId == QStringLiteral("plain") ? 0.0 : qMax(6.0, static_cast<double>(options.fontSize) * 0.9);
   QPainterPath cardPath;
   if (radius > 0.0) {
     cardPath.addRoundedRect(card, radius, radius);
@@ -1768,8 +1750,7 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme,
     accentGradient.setColorAt(0.0, accent);
     accent.setAlpha(0);
     accentGradient.setColorAt(1.0, accent);
-    painter.fillRect(QRectF(card.x(), card.y(), card.width(),
-                            qMax(1.5, static_cast<double>(options.fontSize) * 0.10)),
+    painter.fillRect(QRectF(card.x(), card.y(), card.width(), qMax(1.5, static_cast<double>(options.fontSize) * 0.10)),
                      accentGradient);
     painter.restore();
   }
@@ -1782,10 +1763,8 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme,
 
     const double dotRadius = qMax(3.0, titleHeight * 0.17);
     const double dotY = card.y() + titleHeight / 2.0;
-    double dotX = card.x() + qMax(static_cast<double>(options.padding) * 0.8,
-                                  dotRadius * 2.0);
-    const QColor dots[3] = {QColor(QStringLiteral("#ff5f56")),
-                            QColor(QStringLiteral("#ffbd2e")),
+    double dotX = card.x() + qMax(static_cast<double>(options.padding) * 0.8, dotRadius * 2.0);
+    const QColor dots[3] = {QColor(QStringLiteral("#ff5f56")), QColor(QStringLiteral("#ffbd2e")),
                             QColor(QStringLiteral("#27c93f"))};
     painter.setPen(Qt::NoPen);
     for (int i = 0; i < 3; ++i) {
@@ -1801,18 +1780,14 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme,
     painter.setPen(theme.comment);
     const QFontMetricsF titleMetrics(titleFont);
     const double titleLeft = dotX + dotRadius * 1.6;
-    const double titleRight =
-        card.right() - qMax(static_cast<double>(options.padding) * 0.6, dotRadius * 2.0);
+    const double titleRight = card.right() - qMax(static_cast<double>(options.padding) * 0.6, dotRadius * 2.0);
     const double available = qMax(10.0, titleRight - titleLeft);
-    const QString title = titleMetrics.elidedText(
-        options.title.isEmpty() ? QStringLiteral("code") : options.title,
-        Qt::ElideRight, available);
-    painter.drawText(QRectF(titleLeft, card.y(), available, titleHeight),
-                     Qt::AlignCenter, title);
+    const QString title = titleMetrics.elidedText(options.title.isEmpty() ? QStringLiteral("code") : options.title,
+                                                  Qt::ElideRight, available);
+    painter.drawText(QRectF(titleLeft, card.y(), available, titleHeight), Qt::AlignCenter, title);
 
     painter.setPen(QPen(theme.border, 1.0));
-    painter.drawLine(QPointF(card.x(), card.y() + titleHeight),
-                     QPointF(card.right(), card.y() + titleHeight));
+    painter.drawLine(QPointF(card.x(), card.y() + titleHeight), QPointF(card.right(), card.y() + titleHeight));
     painter.restore();
   }
 
@@ -1826,13 +1801,11 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme,
   painter.setFont(font);
 
   for (int i = 0; i < lineCount; ++i) {
-    const double baseline =
-        contentY + i * lineHeight + (lineHeight - metrics.height()) / 2.0 + metrics.ascent();
+    const double baseline = contentY + i * lineHeight + (lineHeight - metrics.height()) / 2.0 + metrics.ascent();
 
     if (options.lineNumbers) {
       const QString number = QString::number(i + 1);
-      const double numberX =
-          contentX + maxNumberWidth - metrics.horizontalAdvance(number);
+      const double numberX = contentX + maxNumberWidth - metrics.horizontalAdvance(number);
       painter.setPen(theme.lineNumber);
       painter.drawText(QPointF(numberX, baseline), number);
     }
@@ -1851,8 +1824,7 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme,
   if (options.lineNumbers) {
     painter.setPen(QPen(theme.border, 1.0));
     const double separatorX = contentX + maxNumberWidth + spaceWidth * 0.9;
-    painter.drawLine(QPointF(separatorX, contentY),
-                     QPointF(separatorX, contentY + codeHeight));
+    painter.drawLine(QPointF(separatorX, contentY), QPointF(separatorX, contentY + codeHeight));
   }
 
   painter.restore();
@@ -1866,47 +1838,46 @@ QImage paintPlan(const LayoutPlan &plan, const QSize &canvasSize, double content
   scaled.padding = qMax(2, qRound(static_cast<double>(plan.options.padding) * contentScale));
 
   const QImage content = paintNatural(scaled, plan.theme, plan.text);
-  if (content.isNull()) return QImage();
+  if (content.isNull())
+    return QImage();
 
   QImage output(canvasSize, QImage::Format_ARGB32_Premultiplied);
-  output.fill(plan.options.frameId == QStringLiteral("plain") ? plan.theme.background
-                                                             : plan.theme.canvas);
+  output.fill(plan.options.frameId == QStringLiteral("plain") ? plan.theme.background : plan.theme.canvas);
 
   QPainter painter(&output);
   painter.setRenderHint(QPainter::Antialiasing, true);
   painter.setRenderHint(QPainter::TextAntialiasing, true);
   painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-  const double fit =
-      qMin(1.0, qMin(static_cast<double>(canvasSize.width()) / qMax(1, content.width()),
-                     static_cast<double>(canvasSize.height()) / qMax(1, content.height())));
+  const double fit = qMin(1.0, qMin(static_cast<double>(canvasSize.width()) / qMax(1, content.width()),
+                                    static_cast<double>(canvasSize.height()) / qMax(1, content.height())));
   const double targetWidth = content.width() * fit;
   const double targetHeight = content.height() * fit;
-  const QRectF target((canvasSize.width() - targetWidth) / 2.0,
-                      (canvasSize.height() - targetHeight) / 2.0, targetWidth,
+  const QRectF target((canvasSize.width() - targetWidth) / 2.0, (canvasSize.height() - targetHeight) / 2.0, targetWidth,
                       targetHeight);
   painter.drawImage(target, content);
   painter.end();
   return output;
 }
 
-QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension,
-                              QSize *logicalOut, QSize *naturalOut,
+QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension, QSize *logicalOut, QSize *naturalOut,
                               QString *warningOut = nullptr) {
   const LayoutPlan plan = buildPlan(options);
-  if (naturalOut) *naturalOut = plan.baseSize;
+  if (naturalOut)
+    *naturalOut = plan.baseSize;
   double contentScale = 1.0;
   QString warning;
   QSize canvas = logicalCanvasSize(plan, &contentScale, &warning);
-  if (logicalOut) *logicalOut = canvas;
-  if (warningOut) *warningOut = std::move(warning);
+  if (logicalOut)
+    *logicalOut = canvas;
+  if (warningOut)
+    *warningOut = std::move(warning);
 
   if (maxDimension > 0) {
     const int longest = qMax(canvas.width(), canvas.height());
     if (longest > maxDimension) {
       const double factor = static_cast<double>(maxDimension) / longest;
-      canvas = QSize(qMax(1, qRound(canvas.width() * factor)),
-                     qMax(1, qRound(canvas.height() * factor)));
+      canvas = QSize(qMax(1, qRound(canvas.width() * factor)), qMax(1, qRound(canvas.height() * factor)));
       contentScale *= factor;
     }
   }
@@ -1974,17 +1945,15 @@ QStringList CodeShotService::fontFamilies() const {
   return families;
 }
 
-QString CodeShotService::defaultFontFamily() const {
-  return pickDefaultFontFamily();
-}
+QString CodeShotService::defaultFontFamily() const { return pickDefaultFontFamily(); }
 
 void CodeShotService::updatePreview(const QVariantMap &options) {
   QSize logical;
   QSize natural;
   QString warning;
-  const QImage preview =
-      renderWithPreviewLimit(options, kMaxPreviewDimension, &logical, &natural, &warning);
-  if (preview.isNull()) return;
+  const QImage preview = renderWithPreviewLimit(options, kMaxPreviewDimension, &logical, &natural, &warning);
+  if (preview.isNull())
+    return;
 
   m_outputWidth = logical.width();
   m_outputHeight = logical.height();
@@ -2002,7 +1971,8 @@ bool CodeShotService::exportImage(const QVariantMap &options, const QString &pat
     setStatus(QStringLiteral("No output path was selected."));
     return false;
   }
-  if (QFileInfo(target).suffix().isEmpty()) target += QStringLiteral(".png");
+  if (QFileInfo(target).suffix().isEmpty())
+    target += QStringLiteral(".png");
 
   const QImage image = renderImage(options);
   if (image.isNull()) {
@@ -2047,9 +2017,11 @@ QString CodeShotService::languageForPath(const QString &path) const {
       {QStringLiteral(".env"), QStringLiteral("ini")},
   };
   const auto byName = byFileName.constFind(fileName);
-  if (byName != byFileName.constEnd()) return byName.value();
+  if (byName != byFileName.constEnd())
+    return byName.value();
   // Dockerfile.dev / Dockerfile.prod style names.
-  if (fileName.startsWith(QStringLiteral("dockerfile."))) return QStringLiteral("dockerfile");
+  if (fileName.startsWith(QStringLiteral("dockerfile.")))
+    return QStringLiteral("dockerfile");
 
   const QString suffix = info.suffix().toLower();
   static const QHash<QString, QString> bySuffix = {
@@ -2154,12 +2126,12 @@ QVariantMap CodeShotService::readCodeFile(const QString &path) const {
   return result;
 }
 
-QString CodeShotService::highlightHtml(const QString &code, const QString &languageId,
-                                       const QString &themeId, bool highlight,
-                                       int tabSize) const {
+QString CodeShotService::highlightHtml(const QString &code, const QString &languageId, const QString &themeId,
+                                       bool highlight, int tabSize) const {
   // The editor overlay is a convenience, not a document viewer. Skip very large
   // files so typing stays responsive; the plain TextArea remains usable.
-  if (code.size() > 300000) return QString();
+  if (code.size() > 300000)
+    return QString();
 
   const Theme &theme = themeById(themeId);
   const LangDef &language = languageById(languageId);
@@ -2181,29 +2153,30 @@ QString CodeShotService::highlightHtml(const QString &code, const QString &langu
   return lines.join(QStringLiteral("<br/>"));
 }
 
-void CodeShotService::clearStatus() {
-  setStatus(QString());
-}
+void CodeShotService::clearStatus() { setStatus(QString()); }
 
 QImage CodeShotService::renderImage(const QVariantMap &options) const {
   return renderWithPreviewLimit(options, 0, nullptr, nullptr);
 }
 
-QImage CodeShotPreviewProvider::requestImage(const QString &id, QSize *size,
-                                             const QSize &requestedSize) {
+QImage CodeShotPreviewProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {
   Q_UNUSED(id);
-  if (!m_service) return QImage();
+  if (!m_service)
+    return QImage();
   QImage image = m_service->previewImage();
-  if (image.isNull()) return QImage();
+  if (image.isNull())
+    return QImage();
   if (requestedSize.isValid() && !requestedSize.isEmpty()) {
     image = image.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
   }
-  if (size) *size = image.size();
+  if (size)
+    *size = image.size();
   return image;
 }
 
 void CodeShotService::setStatus(const QString &message) {
-  if (m_lastMessage == message) return;
+  if (m_lastMessage == message)
+    return;
   m_lastMessage = message;
   emit statusChanged();
 }

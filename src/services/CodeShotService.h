@@ -49,9 +49,8 @@ public:
 
   // Live editor highlighting. Returns rich text (one <span> per token), or an
   // empty string when the document is too large for the inline overlay.
-  Q_INVOKABLE QString highlightHtml(const QString &code, const QString &languageId,
-                                    const QString &themeId, bool highlight = true,
-                                    int tabSize = 4) const;
+  Q_INVOKABLE QString highlightHtml(const QString &code, const QString &languageId, const QString &themeId,
+                                    bool highlight = true, int tabSize = 4) const;
 
   // Local code file helpers used by the "Open Code File" button.
   Q_INVOKABLE QString languageForPath(const QString &path) const;
@@ -92,8 +91,7 @@ public:
   explicit CodeShotPreviewProvider(CodeShotService *service)
       : QQuickImageProvider(QQuickImageProvider::Image), m_service(service) {}
 
-  QImage requestImage(const QString &id, QSize *size,
-                      const QSize &requestedSize) override;
+  QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override;
 
 private:
   CodeShotService *m_service = nullptr;

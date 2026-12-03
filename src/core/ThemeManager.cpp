@@ -10,9 +10,7 @@ namespace FFChan {
 
 namespace {
 
-double relativeLuminance(const QColor &c) {
-  return (0.299 * c.redF()) + (0.587 * c.greenF()) + (0.114 * c.blueF());
-}
+double relativeLuminance(const QColor &c) { return (0.299 * c.redF()) + (0.587 * c.greenF()) + (0.114 * c.blueF()); }
 
 } // namespace
 
@@ -22,60 +20,41 @@ ThemeManager::ThemeManager(QObject *parent) : QObject(parent) {
 }
 
 void ThemeManager::setColor(const QColor &c) {
-  if (!c.isValid() || c == m_color) return;
+  if (!c.isValid() || c == m_color)
+    return;
   m_color = c;
   emit colorChanged(m_color);
   applyTheme();
 }
 
 void ThemeManager::setMode(const QString &m) {
-  const QString normalized =
-      (m == "light" || m == "dark" || m == "auto") ? m : QStringLiteral("auto");
-  if (normalized == m_mode) return;
+  const QString normalized = (m == "light" || m == "dark" || m == "auto") ? m : QStringLiteral("auto");
+  if (normalized == m_mode)
+    return;
   m_mode = normalized;
   emit modeChanged(m_mode);
   applyTheme();
 }
 
-QColor ThemeManager::canvasColor() const {
-  return m_dark ? QColor("#16171C") : QColor("#F6F7FB");
-}
+QColor ThemeManager::canvasColor() const { return m_dark ? QColor("#16171C") : QColor("#F6F7FB"); }
 
-QColor ThemeManager::sidebarColor() const {
-  return m_dark ? QColor("#1D1F26") : QColor("#EFF1F7");
-}
+QColor ThemeManager::sidebarColor() const { return m_dark ? QColor("#1D1F26") : QColor("#EFF1F7"); }
 
-QColor ThemeManager::sidebarHoverColor() const {
-  return m_dark ? QColor("#272A35") : QColor("#E4E8F2");
-}
+QColor ThemeManager::sidebarHoverColor() const { return m_dark ? QColor("#272A35") : QColor("#E4E8F2"); }
 
-QColor ThemeManager::surfaceColor() const {
-  return m_dark ? QColor("#22252F") : QColor("#FFFFFF");
-}
+QColor ThemeManager::surfaceColor() const { return m_dark ? QColor("#22252F") : QColor("#FFFFFF"); }
 
-QColor ThemeManager::surfaceHoverColor() const {
-  return m_dark ? QColor("#2B2F3C") : QColor("#F1F4FA");
-}
+QColor ThemeManager::surfaceHoverColor() const { return m_dark ? QColor("#2B2F3C") : QColor("#F1F4FA"); }
 
-QColor ThemeManager::inputColor() const {
-  return m_dark ? QColor("#1B1D25") : QColor("#FAFBFD");
-}
+QColor ThemeManager::inputColor() const { return m_dark ? QColor("#1B1D25") : QColor("#FAFBFD"); }
 
-QColor ThemeManager::subtleColor() const {
-  return m_dark ? QColor("#292D39") : QColor("#EAEEF6");
-}
+QColor ThemeManager::subtleColor() const { return m_dark ? QColor("#292D39") : QColor("#EAEEF6"); }
 
-QColor ThemeManager::borderColor() const {
-  return m_dark ? QColor("#343848") : QColor("#DCE1EC");
-}
+QColor ThemeManager::borderColor() const { return m_dark ? QColor("#343848") : QColor("#DCE1EC"); }
 
-QColor ThemeManager::textColor() const {
-  return m_dark ? QColor("#F1F3F8") : QColor("#1A1D26");
-}
+QColor ThemeManager::textColor() const { return m_dark ? QColor("#F1F3F8") : QColor("#1A1D26"); }
 
-QColor ThemeManager::mutedTextColor() const {
-  return m_dark ? QColor("#969FB3") : QColor("#60687B");
-}
+QColor ThemeManager::mutedTextColor() const { return m_dark ? QColor("#969FB3") : QColor("#60687B"); }
 
 QColor ThemeManager::accentTextColor() const {
   // Guarantee crisp contrast for text/icons on soft tinted surfaces
@@ -115,8 +94,10 @@ QString ThemeManager::hexNoHash(const QColor &c) const {
 }
 
 QString ThemeManager::nextMode() const {
-  if (m_mode == "auto") return QStringLiteral("light");
-  if (m_mode == "light") return QStringLiteral("dark");
+  if (m_mode == "auto")
+    return QStringLiteral("light");
+  if (m_mode == "light")
+    return QStringLiteral("dark");
   return QStringLiteral("auto");
 }
 
@@ -124,8 +105,10 @@ bool ThemeManager::detectSystemDark() const {
   if (QGuiApplication::instance()) {
     if (QStyleHints *hints = QGuiApplication::styleHints()) {
       const Qt::ColorScheme scheme = hints->colorScheme();
-      if (scheme == Qt::ColorScheme::Dark) return true;
-      if (scheme == Qt::ColorScheme::Light) return false;
+      if (scheme == Qt::ColorScheme::Dark)
+        return true;
+      if (scheme == Qt::ColorScheme::Light)
+        return false;
     }
   }
   // colorScheme unknown (no portal / platform theme): DE-specific fallbacks, then palette heuristic
@@ -133,14 +116,18 @@ bool ThemeManager::detectSystemDark() const {
 }
 
 bool ThemeManager::resolveEffectiveDark() const {
-  if (m_mode == "dark") return true;
-  if (m_mode == "light") return false;
+  if (m_mode == "dark")
+    return true;
+  if (m_mode == "light")
+    return false;
 
   if (QGuiApplication::instance()) {
     if (QStyleHints *hints = QGuiApplication::styleHints()) {
       const Qt::ColorScheme scheme = hints->colorScheme();
-      if (scheme == Qt::ColorScheme::Dark) return true;
-      if (scheme == Qt::ColorScheme::Light) return false;
+      if (scheme == Qt::ColorScheme::Dark)
+        return true;
+      if (scheme == Qt::ColorScheme::Light)
+        return false;
     }
   }
   return m_systemDark;
@@ -206,24 +193,25 @@ void ThemeManager::applyPalette(bool dark) const {
 }
 
 void ThemeManager::applyTheme() {
-  if (!QGuiApplication::instance()) return;
-  if (m_applying) return;
+  if (!QGuiApplication::instance())
+    return;
+  if (m_applying)
+    return;
   m_applying = true;
 
   QStyleHints *hints = QGuiApplication::styleHints();
   if (hints && !m_listeningToSystemScheme) {
     m_listeningToSystemScheme = true;
-    QObject::connect(hints, &QStyleHints::colorSchemeChanged, this,
-                     [this](Qt::ColorScheme scheme) {
-                       if (scheme == Qt::ColorScheme::Dark) {
-                         m_systemDark = true;
-                       } else if (scheme == Qt::ColorScheme::Light) {
-                         m_systemDark = false;
-                       }
-                       if (m_mode == "auto" && !m_applying) {
-                         applyTheme();
-                       }
-                     });
+    QObject::connect(hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme scheme) {
+      if (scheme == Qt::ColorScheme::Dark) {
+        m_systemDark = true;
+      } else if (scheme == Qt::ColorScheme::Light) {
+        m_systemDark = false;
+      }
+      if (m_mode == "auto" && !m_applying) {
+        applyTheme();
+      }
+    });
   }
 
   if (hints) {
@@ -234,8 +222,10 @@ void ThemeManager::applyTheme() {
     } else {
       hints->unsetColorScheme();
       const Qt::ColorScheme osScheme = hints->colorScheme();
-      if (osScheme == Qt::ColorScheme::Dark) m_systemDark = true;
-      else if (osScheme == Qt::ColorScheme::Light) m_systemDark = false;
+      if (osScheme == Qt::ColorScheme::Dark)
+        m_systemDark = true;
+      else if (osScheme == Qt::ColorScheme::Light)
+        m_systemDark = false;
     }
   }
 

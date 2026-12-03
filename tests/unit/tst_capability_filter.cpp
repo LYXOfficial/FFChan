@@ -30,29 +30,28 @@ namespace {
 
 QStringList optionIds(const QVariantList &options) {
   QStringList ids;
-  for (const QVariant &option : options) ids << option.toMap().value(QStringLiteral("id")).toString();
+  for (const QVariant &option : options)
+    ids << option.toMap().value(QStringLiteral("id")).toString();
   return ids;
 }
 
 QStringList fakeEncoderLines(const QStringList &names) {
   QStringList lines;
   for (const QString &name : names) {
-    const bool audio = name == QStringLiteral("aac") || name == QStringLiteral("libmp3lame") ||
-                       name == QStringLiteral("libopus") || name == QStringLiteral("flac") ||
-                       name == QStringLiteral("alac") || name == QStringLiteral("ac3") ||
-                       name == QStringLiteral("eac3") || name == QStringLiteral("pcm_s16le") ||
-                       name == QStringLiteral("pcm_u8") || name == QStringLiteral("adpcm_ms") ||
-                       name == QStringLiteral("wmav1") || name == QStringLiteral("wmav2") ||
-                       name == QStringLiteral("nellymoser") || name == QStringLiteral("libgsm") ||
-                       name == QStringLiteral("real_144") ||
-                       name == QStringLiteral("adpcm_ima_amv") ||
-                       name == QStringLiteral("libopencore_amrnb");
+    const bool audio =
+        name == QStringLiteral("aac") || name == QStringLiteral("libmp3lame") || name == QStringLiteral("libopus") ||
+        name == QStringLiteral("flac") || name == QStringLiteral("alac") || name == QStringLiteral("ac3") ||
+        name == QStringLiteral("eac3") || name == QStringLiteral("pcm_s16le") || name == QStringLiteral("pcm_u8") ||
+        name == QStringLiteral("adpcm_ms") || name == QStringLiteral("wmav1") || name == QStringLiteral("wmav2") ||
+        name == QStringLiteral("nellymoser") || name == QStringLiteral("libgsm") ||
+        name == QStringLiteral("real_144") || name == QStringLiteral("adpcm_ima_amv") ||
+        name == QStringLiteral("libopencore_amrnb");
     lines << QStringLiteral(" %1..... %2").arg(audio ? QStringLiteral("A") : QStringLiteral("V"), name);
   }
   return lines;
 }
 
-}  // namespace
+} // namespace
 
 class TestCapabilityFilter : public QObject {
   Q_OBJECT
@@ -67,8 +66,8 @@ private slots:
   void apvOutputHiddenWhenEncoderMissing();
 
 private:
-  QString writeFakeFfmpeg(const QString &name, const QStringList &encoders,
-                          const QStringList &decoders, bool apvProbeOk);
+  QString writeFakeFfmpeg(const QString &name, const QStringList &encoders, const QStringList &decoders,
+                          bool apvProbeOk);
   std::unique_ptr<FFmpegService> serviceWithFake(const QString &scriptPath);
 
   std::unique_ptr<QTemporaryDir> m_settingsDir;
@@ -155,12 +154,12 @@ exit 1
   script.replace(QStringLiteral("__APV_EXIT__"), apvProbeOk ? QStringLiteral("0") : QStringLiteral("1"));
 
   QFile file(path);
-  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return QString();
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+    return QString();
   file.write(script.toUtf8());
   file.close();
-  QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner |
-                                    QFile::ReadGroup | QFile::ExeGroup | QFile::ReadOther |
-                                    QFile::ExeOther);
+  QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner | QFile::ReadGroup |
+                                  QFile::ExeGroup | QFile::ReadOther | QFile::ExeOther);
   return path;
 }
 
@@ -172,16 +171,14 @@ std::unique_ptr<FFmpegService> TestCapabilityFilter::serviceWithFake(const QStri
 }
 
 void TestCapabilityFilter::missingEncodersAreHiddenEverywhere() {
-  const QString fake = writeFakeFfmpeg(
-      QStringLiteral("ffmpeg-no-retro.sh"),
-      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("libx265"),
-                        QStringLiteral("mpeg4"), QStringLiteral("ffv1"),
-                        QStringLiteral("prores_ks"), QStringLiteral("aac"),
-                        QStringLiteral("libmp3lame"), QStringLiteral("pcm_s16le"),
-                        QStringLiteral("pcm_u8"), QStringLiteral("adpcm_ms"),
-                        QStringLiteral("wmav1"), QStringLiteral("wmav2"),
-                        QStringLiteral("nellymoser")}),
-      {QStringLiteral("h264"), QStringLiteral("hevc")}, true);
+  const QString fake =
+      writeFakeFfmpeg(QStringLiteral("ffmpeg-no-retro.sh"),
+                      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("libx265"), QStringLiteral("mpeg4"),
+                                        QStringLiteral("ffv1"), QStringLiteral("prores_ks"), QStringLiteral("aac"),
+                                        QStringLiteral("libmp3lame"), QStringLiteral("pcm_s16le"),
+                                        QStringLiteral("pcm_u8"), QStringLiteral("adpcm_ms"), QStringLiteral("wmav1"),
+                                        QStringLiteral("wmav2"), QStringLiteral("nellymoser")}),
+                      {QStringLiteral("h264"), QStringLiteral("hevc")}, true);
   QVERIFY2(!fake.isEmpty(), "failed to write the fake ffmpeg script");
 
   auto service = serviceWithFake(fake);
@@ -209,27 +206,24 @@ void TestCapabilityFilter::missingEncodersAreHiddenEverywhere() {
 }
 
 void TestCapabilityFilter::amrContainerDisappearsWithoutEncoder() {
-  const QString fake = writeFakeFfmpeg(
-      QStringLiteral("ffmpeg-no-amr.sh"),
-      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac"),
-                        QStringLiteral("libmp3lame"), QStringLiteral("pcm_s16le")}),
-      {QStringLiteral("h264")}, true);
+  const QString fake = writeFakeFfmpeg(QStringLiteral("ffmpeg-no-amr.sh"),
+                                       fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac"),
+                                                         QStringLiteral("libmp3lame"), QStringLiteral("pcm_s16le")}),
+                                       {QStringLiteral("h264")}, true);
   QVERIFY2(!fake.isEmpty(), "failed to write the fake ffmpeg script");
   auto service = serviceWithFake(fake);
 
   const QStringList containers = service->availableContainers();
   QVERIFY2(!containers.contains(QStringLiteral("amr")),
            "AMR output container must be hidden when libopencore_amrnb is missing");
-  const QStringList threeGpAudio =
-      optionIds(service->compatibleAudioCodecs(QStringLiteral("3gp")));
+  const QStringList threeGpAudio = optionIds(service->compatibleAudioCodecs(QStringLiteral("3gp")));
   QVERIFY(!threeGpAudio.contains(QStringLiteral("libopencore_amrnb")));
   QVERIFY(threeGpAudio.contains(QStringLiteral("aac")));
 
   // A build that does compile it must keep both the option and the container.
   const QString fakeWithAmr = writeFakeFfmpeg(
       QStringLiteral("ffmpeg-with-amr.sh"),
-      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac"),
-                        QStringLiteral("libopencore_amrnb")}),
+      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac"), QStringLiteral("libopencore_amrnb")}),
       {QStringLiteral("h264")}, true);
   auto amrService = serviceWithFake(fakeWithAmr);
   QVERIFY(amrService->availableContainers().contains(QStringLiteral("amr")));
@@ -241,8 +235,7 @@ void TestCapabilityFilter::apvOutputRequiresWorkingProbe() {
   // Decoder + encoder + a *successful* apv_vulkan probe.
   const QString fakeOk = writeFakeFfmpeg(
       QStringLiteral("ffmpeg-apv-ok.sh"),
-      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac"),
-                        QStringLiteral("apv_vulkan")}),
+      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac"), QStringLiteral("apv_vulkan")}),
       {QStringLiteral("h264"), QStringLiteral("apv")}, true);
   QVERIFY2(!fakeOk.isEmpty(), "failed to write the fake ffmpeg script");
   auto okService = serviceWithFake(fakeOk);
@@ -250,41 +243,33 @@ void TestCapabilityFilter::apvOutputRequiresWorkingProbe() {
   const QStringList containers = okService->availableContainers();
   QVERIFY2(containers.contains(QStringLiteral("apv")),
            "APV raw container must appear when apv_vulkan probes successfully");
-  QVERIFY(optionIds(okService->compatibleVideoCodecs(QStringLiteral("apv")))
-              .contains(QStringLiteral("apv_vulkan")));
-  for (const QString &container :
-       {QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov")}) {
-    QVERIFY2(optionIds(okService->compatibleVideoCodecs(container))
-                 .contains(QStringLiteral("apv_vulkan")),
+  QVERIFY(optionIds(okService->compatibleVideoCodecs(QStringLiteral("apv"))).contains(QStringLiteral("apv_vulkan")));
+  for (const QString &container : {QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov")}) {
+    QVERIFY2(optionIds(okService->compatibleVideoCodecs(container)).contains(QStringLiteral("apv_vulkan")),
              qPrintable(container));
   }
 
   // Same build, but the empty encode probe fails: no APV anywhere.
   const QString fakeFail = writeFakeFfmpeg(
       QStringLiteral("ffmpeg-apv-fail.sh"),
-      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac"),
-                        QStringLiteral("apv_vulkan")}),
+      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac"), QStringLiteral("apv_vulkan")}),
       {QStringLiteral("h264"), QStringLiteral("apv")}, false);
   auto failService = serviceWithFake(fakeFail);
   QVERIFY2(!failService->availableContainers().contains(QStringLiteral("apv")),
            "APV container must be hidden when the apv_vulkan probe fails");
-  QVERIFY(!optionIds(failService->compatibleVideoCodecs(QStringLiteral("mkv")))
-               .contains(QStringLiteral("apv_vulkan")));
+  QVERIFY(!optionIds(failService->compatibleVideoCodecs(QStringLiteral("mkv"))).contains(QStringLiteral("apv_vulkan")));
 }
 
 void TestCapabilityFilter::apvOutputHiddenWhenEncoderMissing() {
-  const QString fake = writeFakeFfmpeg(
-      QStringLiteral("ffmpeg-no-apv.sh"),
-      fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac")}),
-      {QStringLiteral("h264"), QStringLiteral("apv")}, true);
+  const QString fake = writeFakeFfmpeg(QStringLiteral("ffmpeg-no-apv.sh"),
+                                       fakeEncoderLines({QStringLiteral("libx264"), QStringLiteral("aac")}),
+                                       {QStringLiteral("h264"), QStringLiteral("apv")}, true);
   QVERIFY2(!fake.isEmpty(), "failed to write the fake ffmpeg script");
   auto service = serviceWithFake(fake);
 
   QVERIFY(!service->availableContainers().contains(QStringLiteral("apv")));
-  for (const QString &container :
-       {QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov")}) {
-    QVERIFY2(!optionIds(service->compatibleVideoCodecs(container))
-                  .contains(QStringLiteral("apv_vulkan")),
+  for (const QString &container : {QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov")}) {
+    QVERIFY2(!optionIds(service->compatibleVideoCodecs(container)).contains(QStringLiteral("apv_vulkan")),
              qPrintable(container));
   }
 }
