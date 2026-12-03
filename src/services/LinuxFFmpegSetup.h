@@ -31,6 +31,7 @@ public:
 
   Q_INVOKABLE QVariantMap inspectEnvironment(const QString &currentFFmpegPath = QString()) const;
   Q_INVOKABLE bool startPackageInstall();
+  Q_INVOKABLE bool startBinaryInstall(bool useChinaMirror = false);
   Q_INVOKABLE void cancelInstall();
   Q_INVOKABLE bool openInstallInTerminal();
   Q_INVOKABLE void copyToClipboard(const QString &text) const;

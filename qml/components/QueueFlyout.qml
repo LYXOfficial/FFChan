@@ -167,6 +167,10 @@ Popup {
                         property real rowProgress: modelData.progress
                         property string rowStats: ""
                         property string rowEta: ""
+                        // Cached "this task has a log" flag: probing a 1-char log
+                        // tail is cheap, but doing it for every row on every stderr
+                        // chunk is not, so it is polled at a low frequency instead.
+                        property bool rowHasLog: false
                         radius: 11
                         color: theme.subtleColor
                         border.width: 1
@@ -184,6 +188,15 @@ Popup {
                                 rowStats = taskQueue.taskStats(modelData.id)
                                 rowEta = taskQueue.taskEta(modelData.id)
                             }
+                        }
+
+                        // Poll only until the first log chunk arrives, then stop.
+                        Timer {
+                            interval: 700
+                            repeat: true
+                            triggeredOnStart: true
+                            running: flyout.opened && !rowHasLog
+                            onTriggered: rowHasLog = taskQueue.taskLogTail(modelData.id, 1).length > 0
                         }
 
                         ColumnLayout {
@@ -208,37 +221,31 @@ Popup {
                                     Layout.fillWidth: true
                                     spacing: 1
                                     // Only the name stem is middle-elided; ".wav" and
-                                    // "→ MP4" stay fully readable at every width.
-                                    Row {
+                                    // "→ MP4" stay fully readable at every width with zero slack.
+                                    Item {
+                                        id: titleWrap
                                         Layout.fillWidth: true
+                                        implicitHeight: taskTitleLabel.implicitHeight
                                         readonly property var parts: flyout.titleParts(modelData.title)
                                         TextMetrics {
+                                            id: taskTailMetrics
+                                            font: taskTitleLabel.font
+                                            text: titleWrap.parts.ext + titleWrap.parts.tail
+                                        }
+                                        TextMetrics {
                                             id: taskStemMetrics
-                                            font: taskStemLabel.font
-                                            text: taskStemLabel.text
-                                        }
-                                        Label {
-                                            id: taskStemLabel
-                                            text: parent.parts.stem
-                                            width: Math.min(implicitWidth,
-                                                            Math.max(0, parent.width - taskExtLabel.width - taskTailLabel.width))
+                                            font: taskTitleLabel.font
+                                            text: titleWrap.parts.stem
                                             elide: Text.ElideMiddle
-                                            // When elided, keep the rendered text flush with the
-                                            // extension instead of leaving the elide slack in between.
-                                            horizontalAlignment: taskStemMetrics.advanceWidth > width
-                                                                 ? Text.AlignRight : Text.AlignLeft
-                                            color: theme.textColor
-                                            font.pixelSize: 12; font.weight: Font.DemiBold
+                                            elideWidth: Math.max(0, titleWrap.width - taskTailMetrics.advanceWidth)
                                         }
                                         Label {
-                                            id: taskExtLabel
-                                            text: parent.parts.ext
-                                            color: theme.textColor
-                                            font.pixelSize: 12; font.weight: Font.DemiBold
-                                        }
-                                        Label {
-                                            id: taskTailLabel
-                                            text: parent.parts.tail
+                                            id: taskTitleLabel
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            text: taskStemMetrics.elidedText + titleWrap.parts.ext + titleWrap.parts.tail
+                                            elide: Text.ElideRight
+                                            horizontalAlignment: Text.AlignLeft
                                             color: theme.textColor
                                             font.pixelSize: 12; font.weight: Font.DemiBold
                                         }
@@ -267,8 +274,11 @@ Popup {
                                 }
 
                                 // Pause / Resume
+                                // C++ decides whether pausing/cancelling this task is
+                                // actually supported (running image/document jobs are not).
                                 PillButton {
-                                    visible: modelData.status === "running" || modelData.status === "queued"
+                                    visible: (modelData.status === "queued" || modelData.status === "running") &&
+                                             taskQueue.canPause(modelData.id)
                                     iconName: "pause"
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: taskQueue.pauseTask(modelData.id)
@@ -282,7 +292,7 @@ Popup {
 
                                 // Instant Cancel
                                 PillButton {
-                                    visible: modelData.status === "running" || modelData.status === "queued" || modelData.status === "paused" || modelData.status === "conflict"
+                                    visible: modelData.status.length > 0 && taskQueue.canCancel(modelData.id)
                                     iconName: "stop"
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: taskQueue.cancelTask(modelData.id)
@@ -290,14 +300,14 @@ Popup {
 
                                 // Log Toggle (persists stably across progress updates!)
                                 PillButton {
-                                    visible: (taskQueue.logRevision >= 0) && taskQueue.taskLog(modelData.id).length > 0
+                                    visible: rowHasLog
                                     iconName: "terminal"
                                     active: flyout.isLogExpanded(modelData.id)
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: flyout.toggleLog(modelData.id)
                                 }
 
-                                // Open & Reveal on completion
+                                // Open (single-file only) & Reveal on completion
                                 PillButton {
                                     visible: modelData.status === "completed" && sysfetch.pathExists(modelData.outputPath)
                                     iconName: "external-link-alt"
@@ -305,24 +315,29 @@ Popup {
                                     onClicked: sysfetch.openInDefaultApp(modelData.outputPath)
                                 }
                                 PillButton {
-                                    visible: modelData.status === "completed" && sysfetch.pathExists(modelData.outputPath)
+                                    visible: modelData.status === "completed" && sysfetch.resolveOutputPath(modelData.outputPath).length > 0
                                     iconName: "folder-open"
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: sysfetch.revealInFileManager(modelData.outputPath)
                                 }
 
-                                // Retry interrupted / cancelled / failed task
+                                // Rerun completed / interrupted / cancelled / failed task (when source file still exists)
                                 PillButton {
-                                    visible: modelData.status === "cancelled" || modelData.status === "failed"
+                                    visible: (modelData.status === "completed" || modelData.status === "cancelled" || modelData.status === "failed")
+                                             && (modelData.inputPath.length === 0 || sysfetch.pathExists(modelData.inputPath))
                                     iconName: "redo"
-                                    text: (i18n.locale, i18n.tr("queue.rerun"))
+                                    text: modelData.status === "completed" ? "" : (i18n.locale, i18n.tr("queue.rerun"))
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: taskQueue.rerunTask(modelData.id)
                                 }
 
-                                // Delete output file (with confirmation)
+                                // Delete output file(s) (with confirmation)
                                 PillButton {
-                                    visible: modelData.status === "completed" && sysfetch.pathExists(modelData.outputPath)
+                                    // Batch frame tasks output a directory; deleting it
+                                    // wholesale would drop unrelated files, so it is hidden.
+                                    visible: modelData.status === "completed" &&
+                                             !taskQueue.outputIsDirectory(modelData.id) &&
+                                             sysfetch.resolveOutputPath(modelData.outputPath).length > 0
                                     iconName: "trash"
                                     verticalPadding: 4; horizontalPadding: 8
                                     onClicked: {
@@ -399,10 +414,18 @@ Popup {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 110
                                 clip: true
+                                onVisibleChanged: {
+                                    if (visible) logArea.logText = taskQueue.taskLogTail(modelData.id, 8192)
+                                }
 
                                 TextArea {
+                                    id: logArea
+                                    objectName: "queueLogView"
                                     readOnly: true
-                                    text: (taskQueue.logRevision >= 0) ? taskQueue.taskLog(modelData.id) : ""
+                                    // Refreshed at 4 Hz only while this log is
+                                    // expanded and the flyout is open.
+                                    property string logText: ""
+                                    text: logText
                                     color: theme.textColor
                                     font.family: "monospace"
                                     font.pixelSize: 10
@@ -411,6 +434,24 @@ Popup {
                                         radius: 7
                                         color: theme.inputColor
                                         border.width: 1; border.color: theme.borderColor
+                                    }
+
+                                    TextContextMenuArea {
+                                        editor: logArea
+                                        contextMenu: logMenu
+                                    }
+
+                                    AppContextMenu {
+                                        id: logMenu
+                                        objectName: "queueLogContextMenu"
+                                        editor: logArea
+                                    }
+
+                                    Timer {
+                                        interval: 250
+                                        repeat: true
+                                        running: flyout.opened && flyout.isLogExpanded(modelData.id)
+                                        onTriggered: logArea.logText = taskQueue.taskLogTail(modelData.id, 8192)
                                     }
                                 }
                             }

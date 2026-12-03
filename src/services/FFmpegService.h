@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QProcess>
 #include <QString>
@@ -29,6 +30,7 @@ class FFmpegService : public QObject {
   Q_PROPERTY(bool liveMixActive READ liveMixActive NOTIFY liveMixActiveChanged)
   Q_PROPERTY(bool compatProxyBusy READ compatProxyBusy NOTIFY compatProxyBusyChanged)
   Q_PROPERTY(double compatProxyProgress READ compatProxyProgress NOTIFY compatProxyProgressChanged)
+  Q_PROPERTY(bool subtitleBurnAvailable READ subtitleBurnAvailable NOTIFY hwEncodersChanged)
   Q_PROPERTY(QString logs READ logs NOTIFY logsChanged)
   Q_PROPERTY(bool bundledFfmpegAvailable READ bundledFfmpegAvailable CONSTANT)
   Q_PROPERTY(QString bundledFfmpegPath READ bundledFfmpegPath CONSTANT)
@@ -48,6 +50,8 @@ public:
   bool liveMixActive() const;
   bool compatProxyBusy() const { return m_compatProxyBusy; }
   double compatProxyProgress() const { return m_compatProxyProgress; }
+  // True when the local FFmpeg build ships the libass-backed `subtitles` filter.
+  bool subtitleBurnAvailable() const { return m_subtitlesFilterAvailable; }
   QString logs() const { return m_logs; }
 
   // Bundled FFmpeg shipped next to the executable (e.g. <app>/ffmpeg/ffmpeg.exe).
@@ -83,6 +87,11 @@ public:
   Q_INVOKABLE QVariantMap probeMedia(const QString &filePath) const;
   Q_INVOKABLE QStringList availableContainers() const;
   Q_INVOKABLE bool isAudioOnlyContainer(const QString &container) const;
+  Q_INVOKABLE bool softSubtitleSupported(const QString &container) const;
+  Q_INVOKABLE bool isUncommonContainer(const QString &container) const;
+  Q_INVOKABLE bool writeSubtitleSidecar(const QString &outputPath,
+                                        const QString &subtitlePath,
+                                        const QString &language = QString()) const;
   Q_INVOKABLE QVariantList compatibleVideoCodecs(const QString &container) const;
   Q_INVOKABLE QVariantList compatibleAudioCodecs(const QString &container) const;
   Q_INVOKABLE QVariantList encoderPresets(const QString &videoCodec) const;
@@ -148,6 +157,8 @@ signals:
   void previewReady(const QString &filePath, bool success, const QString &error);
   void compatProxyPosterReady(const QString &imagePath);
   void compatProxyReady(const QString &proxyPath, bool success, const QString &error);
+  // Forwarded from AudioPreviewEngine so the live-mix failure is never silent.
+  void liveMixError(const QString &message);
 
 private slots:
   void onReadyReadStandardOutput();
@@ -164,6 +175,16 @@ private:
   void cleanupStaleTempFiles();
   QStringList buildVideoFilters(const QVariantMap &opts, bool forPreview, bool appendVaapiUpload) const;
   QStringList buildAudioFilters(const QVariantMap &opts, bool forPreview) const;
+  // Validates a user-configured ffmpeg path (exists, executable, `-version`
+  // succeeds) with a path+mtime cached probe; returns an empty string when the
+  // binary is unusable so ffmpegPath() can fall back to bundled/PATH.
+  QString validatedConfiguredFfmpeg() const;
+  // Burn-in needs a real on-disk path that survives the filtergraph parser.
+  // Names with an apostrophe (or control characters) cannot be escaped
+  // reliably, so they are copied to a neutral temp path that is reused for the
+  // lifetime of the service.
+  QString stageBurnSubtitle(const QString &subtitlePath) const;
+  void clearCapabilityCache();
 
   QProcess *m_process = nullptr;
   QProcess *m_previewProc = nullptr;
@@ -188,7 +209,15 @@ private:
   QSet<QString> m_availableEncoders;
   bool m_apvInputAvailable = false;
   bool m_apvOutputAvailable = false;
+  bool m_subtitlesFilterAvailable = false;
+  // buildTranscodeArgs() is const but may need to stage a safe subtitle copy.
+  mutable QHash<QString, QString> m_burnSubtitleCopies;
+  mutable int m_subtitleCopySeq = 0;
+  mutable QString m_configuredFfmpegProbeKey;
+  mutable bool m_configuredFfmpegProbeOk = false;
   QStringList m_tempFiles;
+  QString m_proxyStderrBuf;
+  QString m_previewStderrBuf;
   int m_previewSeq = 0;
   QString m_logs;
   QString m_stdoutBuffer;

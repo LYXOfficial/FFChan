@@ -1,7 +1,11 @@
 #pragma once
 
+#include <QAudio>
+#include <QAudioDevice>
+#include <QAudioFormat>
 #include <QAudioSink>
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QIODevice>
 #include <QObject>
 #include <QProcess>
@@ -46,15 +50,28 @@ private slots:
 private:
   void setActive(bool active);
   void cleanupResources();
+  // Picks a format the device actually accepts.  Int16/48 kHz stereo is tried
+  // first, but PipeWire/WASAPI may advertise F32/Int32 as preferred; forcing
+  // Int16 after the fallback used to produce an unsupported format and a silent
+  // QAudioSink::start() failure.
+  bool configureFormat(const QAudioDevice &device, QAudioFormat *format) const;
+  void handleSinkStateChanged(QAudio::State state);
+  void fail(const QString &message);
 
   QProcess *m_proc = nullptr;
   QAudioSink *m_sink = nullptr;
   QIODevice *m_sinkIo = nullptr;
   QTimer m_pumpTimer;
   QByteArray m_pendingPcm;
+  QAudioFormat m_format;
+  QElapsedTimer m_stallTimer;
+  qint64 m_writtenTotal = 0;
+  qint64 m_lastWritten = 0;
+  int m_stallMs = 0;
   double m_volume = 0.8;
   bool m_active = false;
   bool m_eofReached = false;
+  bool m_stopping = false;
 };
 
 } // namespace FFChan

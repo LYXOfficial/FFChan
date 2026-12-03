@@ -1,0 +1,12 @@
+# Canonical C++ formatting for FFChan.
+# Keep this in sync with the style used by tools/lint/run_lint.py (lint_format).
+# The tree is not yet fully formatted; run `clang-format -i <file>` on files you touch
+# instead of reformatting the whole repository in a functional commit.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 2
+TabWidth: 2
+ColumnLimit: 120
+SortIncludes: false
+...

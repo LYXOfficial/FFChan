@@ -9,6 +9,7 @@ Item {
     signal openMedia(string path, string presetId)
     signal openImage(string path, string targetExt)
     signal openDocument(string path)
+    signal openFiles(var paths)
     signal openSettings()
 
     function routeFile(localPath) {
@@ -87,12 +88,20 @@ Item {
                         }
                     }
 
-                    PillButton {
-                        visible: ffmpeg.ffmpegVersion.length === 0
-                        primary: true
-                        iconName: "cog"
-                        text: (i18n.locale, i18n.tr("home.configureNow"))
-                        onClicked: homePage.openSettings()
+                    RowLayout {
+                        spacing: 8
+                        PillButton {
+                            visible: ffmpeg.ffmpegVersion.length === 0
+                            primary: true
+                            iconName: "cog"
+                            text: (i18n.locale, i18n.tr("home.configureNow"))
+                            onClicked: homePage.openSettings()
+                        }
+                        PillButton {
+                            iconName: "magic"
+                            text: (i18n.locale, i18n.tr("docs.installEngines"))
+                            onClicked: homeDocWizard.openWizard()
+                        }
                     }
                 }
             }
@@ -122,7 +131,12 @@ Item {
                     anchors.fill: parent
                     onDropped: (drop) => {
                         if (drop.hasUrls && drop.urls.length > 0) {
-                            homePage.routeFile(sysfetch.urlToLocalPath(drop.urls[0]))
+                            let paths = []
+                            for (let i = 0; i < drop.urls.length; i++) {
+                                const p = sysfetch.urlToLocalPath(drop.urls[i])
+                                if (p && p.length > 0) paths.push(p)
+                            }
+                            if (paths.length > 0) homePage.openFiles(paths)
                         }
                     }
                 }
@@ -130,11 +144,11 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        const chosen = sysfetch.openFile(
-                            "All Supported (*.mp4 *.mkv *.mov *.avi *.webm *.mp3 *.flac *.wav *.png *.jpg *.jpeg *.webp *.avif *.gif *.docx *.pptx *.xlsx *.pdf *.csv *.md *.txt *.json *.yaml);;All Files (*)",
+                        const chosen = sysfetch.openFiles(
+                            "All Supported (*.mp4 *.mkv *.mov *.avi *.webm *.mp3 *.mp2 *.m3u *.m3u8 *.flac *.wav *.png *.jpg *.jpeg *.webp *.avif *.gif *.docx *.pptx *.xlsx *.pdf *.csv *.md *.txt *.json *.yaml);;All Files (*)",
                             (i18n.locale, i18n.tr("home.smartDropTitle"))
                         )
-                        homePage.routeFile(chosen)
+                        if (chosen && chosen.length > 0) homePage.openFiles(chosen)
                     }
                 }
 
@@ -198,5 +212,9 @@ Item {
 
             Item { Layout.preferredHeight: 16 }
         }
+    }
+
+    DocEngineWizardDialog {
+        id: homeDocWizard
     }
 }

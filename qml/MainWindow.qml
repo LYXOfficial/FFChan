@@ -11,45 +11,131 @@ ApplicationWindow {
     property int currentTab: 0
 
     function selectTab(index) {
-        if (index >= 0 && index < 5) {
+        if (index >= 0 && index < 6) {
             currentTab = index
         }
     }
 
+    // Dropped-file behavior, configurable in Settings (defaults: replace + clear + confirm).
+    function dropBehavior() { return settings.get("open/behavior", "replace") }
+    function dropClearParams() { return settings.get("open/clear-params", "true") === "true" }
+    function dropConfirmClear() { return settings.get("open/confirm-clear", "true") === "true" }
+
     function routeDroppedFile(localPath) {
         if (!localPath || localPath.length === 0) return
+        const isMedia = ffmpeg.isMediaFile(localPath)
+        const isImage = ffmpeg.isImageFile(localPath)
+        const isDoc = ffmpeg.isDocumentFile(localPath)
+        const append = dropBehavior() === "append"
+        const keepParams = !dropClearParams()
+
         // Keep dual-purpose media/image files (e.g. GIF) in Media workbench when dropped there
-        if (currentTab === 1 && ffmpeg.isMediaFile(localPath)) {
-            openInConvert(localPath, "")
+        if (currentTab === 1 && isMedia) {
+            if (append && convertPage.inputPath.length > 0) convertPage.loadInputFiles([localPath], true)
+            else confirmThenLoad("media", function() { openInConvert(localPath, "", keepParams, true) })
             return
         }
-        if (ffmpeg.isImageFile(localPath)) {
-            openInPictures(localPath, "")
-        } else if (ffmpeg.isDocumentFile(localPath)) {
-            openInDocuments(localPath)
-        } else if (ffmpeg.isMediaFile(localPath)) {
-            openInConvert(localPath, "")
+        if (isImage) {
+            if (currentTab === 2 && append && picturesPage.inputPath.length > 0) picturesPage.loadInputFiles([localPath], true)
+            else confirmThenLoad("image", function() { openInPictures(localPath, "", keepParams, true) })
+        } else if (isDoc) {
+            if (currentTab === 4 && append && docsPage.inputPath.length > 0) docsPage.loadInputFiles([localPath], true)
+            else confirmThenLoad("document", function() { openInDocuments(localPath, keepParams) })
+        } else if (isMedia) {
+            if (currentTab === 1 && append && convertPage.inputPath.length > 0) convertPage.loadInputFiles([localPath], true)
+            else confirmThenLoad("media", function() { openInConvert(localPath, "", keepParams, true) })
         } else {
-            // Fallback to current studio or media
-            openInConvert(localPath, "")
+            confirmThenLoad("media", function() { openInConvert(localPath, "", keepParams, true) })
         }
     }
 
-    function openInConvert(filePath, presetId) {
+    // Confirm before replacing a loaded file when parameters will be cleared.
+    function confirmThenLoad(kind, loadCallback) {
+        const pageHasFile = (kind === "media" && convertPage.inputPath.length > 0)
+                          || (kind === "image" && picturesPage.inputPath.length > 0)
+                          || (kind === "document" && docsPage.inputPath.length > 0)
+        if (!pageHasFile || !dropClearParams() || !dropConfirmClear()) {
+            loadCallback()
+            return
+        }
+        globalConfirm.ask(
+            (i18n.locale, i18n.tr("confirm.dropReplaceTitle")),
+            (i18n.locale, i18n.tr("confirm.dropReplaceBody")),
+            (i18n.locale, i18n.tr("confirm.dropReplaceAction")),
+            loadCallback
+        )
+    }
+
+    function routeDroppedFiles(paths) {
+        if (!paths || paths.length === 0) return
+        const append = dropBehavior() === "append"
+        if (paths.length === 1) {
+            routeDroppedFile(paths[0])
+            return
+        }
+        let mediaFiles = []
+        let imageFiles = []
+        let docFiles = []
+        for (let i = 0; i < paths.length; i++) {
+            const p = paths[i]
+            if (!p || p.length === 0) continue
+            if (currentTab === 1 && ffmpeg.isMediaFile(p)) {
+                mediaFiles.push(p)
+            } else if (ffmpeg.isImageFile(p)) {
+                imageFiles.push(p)
+            } else if (ffmpeg.isDocumentFile(p)) {
+                docFiles.push(p)
+            } else if (ffmpeg.isMediaFile(p)) {
+                mediaFiles.push(p)
+            }
+        }
+        let target = ""
+        let load = null
+        if (currentTab === 1 && mediaFiles.length > 0) {
+            target = "media"
+            load = () => convertPage.loadInputFiles(mediaFiles, append)
+        } else if (currentTab === 2 && imageFiles.length > 0) {
+            target = "image"
+            load = () => picturesPage.loadInputFiles(imageFiles, append)
+        } else if (currentTab === 4 && docFiles.length > 0) {
+            target = "document"
+            load = () => docsPage.loadInputFiles(docFiles, append)
+        } else if (mediaFiles.length >= imageFiles.length && mediaFiles.length >= docFiles.length && mediaFiles.length > 0) {
+            target = "media"
+            load = () => { currentTab = 1; convertPage.loadInputFiles(mediaFiles, append) }
+        } else if (imageFiles.length >= docFiles.length && imageFiles.length > 0) {
+            target = "image"
+            load = () => { currentTab = 2; picturesPage.loadInputFiles(imageFiles, append) }
+        } else if (docFiles.length > 0) {
+            target = "document"
+            load = () => { currentTab = 4; docsPage.loadInputFiles(docFiles, append) }
+        }
+        if (!load) return
+        if (append) {
+            load()
+        } else {
+            const savedTarget = target
+            confirmThenLoad(savedTarget, load)
+        }
+    }
+
+    function openInConvert(filePath, presetId, preserveParams, skipConfirm) {
         currentTab = 1
         if (presetId && presetId.length > 0) convertPage.applyPreset(presetId)
-        if (filePath && filePath.length > 0) convertPage.requestLoadInputFile(filePath)
+        if (filePath && filePath.length > 0)
+            convertPage.requestLoadInputFile(filePath, preserveParams === true, skipConfirm === true)
     }
 
-    function openInPictures(filePath, targetExt) {
+    function openInPictures(filePath, targetExt, preserveParams, skipConfirm) {
         currentTab = 2
         if (targetExt && targetExt.length > 0) picturesPage.selectFormat(targetExt)
-        if (filePath && filePath.length > 0) picturesPage.requestLoadInputFile(filePath)
+        if (filePath && filePath.length > 0)
+            picturesPage.requestLoadInputFile(filePath, preserveParams === true, skipConfirm === true)
     }
 
-    function openInDocuments(filePath) {
-        currentTab = 3
-        if (filePath && filePath.length > 0) docsPage.loadInputFile(filePath)
+    function openInDocuments(filePath, preserveParams) {
+        currentTab = 4
+        if (filePath && filePath.length > 0) docsPage.loadInputFile(filePath, preserveParams === true)
     }
 
     Connections {
@@ -155,6 +241,7 @@ ApplicationWindow {
                         { titleKey: "app.tab.home", icon: "home" },
                         { titleKey: "app.tab.convert", icon: "film" },
                         { titleKey: "app.tab.pictures", icon: "image" },
+                        { titleKey: "app.tab.codeShot", icon: "code" },
                         { titleKey: "app.tab.documents", icon: "file-alt" },
                         { titleKey: "app.tab.settings", icon: "cog" }
                     ]
@@ -208,6 +295,16 @@ ApplicationWindow {
                                 elide: Text.ElideRight
                             }
                         }
+
+                        activeFocusOnTab: true
+                        border.width: navItem.activeFocus ? 1 : 0
+                        border.color: theme.accentTextColor
+                        Accessible.role: Accessible.Button
+                        Accessible.name: (i18n.locale, i18n.tr(modelData.titleKey))
+                        Accessible.onPressAction: mainWindow.selectTab(index)
+                        Keys.onSpacePressed: (event) => { mainWindow.selectTab(index); event.accepted = true }
+                        Keys.onReturnPressed: (event) => { mainWindow.selectTab(index); event.accepted = true }
+                        Keys.onEnterPressed: (event) => { mainWindow.selectTab(index); event.accepted = true }
 
                         HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: mainWindow.selectTab(index) }
@@ -284,7 +381,7 @@ ApplicationWindow {
                     }
 
                     HoverHandler { id: footerHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: mainWindow.selectTab(4) }
+                    TapHandler { onTapped: mainWindow.selectTab(5) }
                 }
             }
         }
@@ -306,7 +403,8 @@ ApplicationWindow {
                     onOpenMedia: (path, presetId) => mainWindow.openInConvert(path, presetId)
                     onOpenImage: (path, targetExt) => mainWindow.openInPictures(path, targetExt)
                     onOpenDocument: (path) => mainWindow.openInDocuments(path)
-                    onOpenSettings: mainWindow.selectTab(4)
+                    onOpenFiles: (paths) => mainWindow.routeDroppedFiles(paths)
+                    onOpenSettings: mainWindow.selectTab(5)
                 }
             }
 
@@ -335,8 +433,8 @@ ApplicationWindow {
             AnimatedTabContainer {
                 anchors.fill: parent
                 active: mainWindow.currentTab === 3
-                DocumentsPage {
-                    id: docsPage
+                CodeShotPage {
+                    id: codeShotPage
                     anchors.fill: parent
                 }
             }
@@ -344,6 +442,17 @@ ApplicationWindow {
             AnimatedTabContainer {
                 anchors.fill: parent
                 active: mainWindow.currentTab === 4
+                DocumentsPage {
+                    id: docsPage
+                    anchors.fill: parent
+                    confirmDialog: globalConfirm
+                    onOpenSettings: mainWindow.selectTab(5)
+                }
+            }
+
+            AnimatedTabContainer {
+                anchors.fill: parent
+                active: mainWindow.currentTab === 5
                 SettingsPage {
                     id: settingsPage
                     anchors.fill: parent
@@ -470,7 +579,12 @@ ApplicationWindow {
         z: 100
         onDropped: (drop) => {
             if (drop.hasUrls && drop.urls.length > 0) {
-                mainWindow.routeDroppedFile(sysfetch.urlToLocalPath(drop.urls[0]))
+                let paths = []
+                for (let i = 0; i < drop.urls.length; i++) {
+                    const p = sysfetch.urlToLocalPath(drop.urls[i])
+                    if (p && p.length > 0) paths.push(p)
+                }
+                mainWindow.routeDroppedFiles(paths)
             }
         }
     }

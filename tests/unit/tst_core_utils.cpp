@@ -22,14 +22,20 @@ private slots:
   void initTestCase();
   void settings_loadYaml_readsKnownKeys();
   void settings_loadYaml_sanitizesThemeMode();
+  void settings_loadYaml_nonAsciiPath();
+  void settings_loadYaml_normalizesBooleansAndClampsConcurrency();
   void settings_saveYaml_roundTrip();
+  void settings_saveYaml_isAtomicAndTagged();
+  void settings_recognizesOwnLegacyFiles();
   void settings_loadYaml_missingFileFails();
+  void settings_globalYamlIsAuthoritative();
   void translator_loadsBothLocales();
   void translator_unknownKeyFallsBackToKey();
   void translator_emitsSignalsOnChange();
   void zipMini_roundTrip();
   void zipMini_rejectsGarbage();
   void sysfetch_pathHelpers();
+  void sysfetch_deleteFileRefusesDirectory();
 };
 
 void TestCoreUtils::initTestCase() {
@@ -82,6 +88,150 @@ void TestCoreUtils::settings_loadYaml_sanitizesThemeMode() {
   SettingsManager mgr;
   QVERIFY(mgr.loadYaml(path, qs));
   QCOMPARE(qs.value("theme/mode").toString(), QStringLiteral("auto"));
+}
+
+void TestCoreUtils::settings_loadYaml_nonAsciiPath() {
+  // Regression for the Windows narrow-char YAML::LoadFile path: reading via
+  // QFile + YAML::Load must work for a non-ASCII directory name.
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString subdir = dir.filePath(QStringLiteral("配置目录_中文"));
+  QVERIFY(QDir().mkpath(subdir));
+  const QString path = QDir(subdir).filePath(QStringLiteral("ffchan_config.yaml"));
+  QFile f(path);
+  QVERIFY(f.open(QIODevice::WriteOnly));
+  f.write("language: zh_CN\ntheme:\n  color: \"#112233\"\n");
+  f.close();
+
+  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsManager mgr;
+  QVERIFY(mgr.loadYaml(path, qs));
+  QCOMPARE(qs.value("language").toString(), QStringLiteral("zh_CN"));
+  QCOMPARE(qs.value("theme/color").toString(), QStringLiteral("#112233"));
+}
+
+void TestCoreUtils::settings_loadYaml_normalizesBooleansAndClampsConcurrency() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath("booleans.yaml");
+  QFile f(path);
+  QVERIFY(f.open(QIODevice::WriteOnly));
+  f.write(R"(history:
+  enabled: True
+overwrite:
+  warn: YES
+open:
+  clear-params: 0
+  confirm-clear: off
+queue:
+  concurrency: "99"
+)");
+  f.close();
+
+  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsManager mgr;
+  QVERIFY(mgr.loadYaml(path, qs));
+  // Canonical "true"/"false" so QML's `=== "true"` checks keep working.
+  QCOMPARE(qs.value("history/enabled").toString(), QStringLiteral("true"));
+  QCOMPARE(qs.value("overwrite/warn").toString(), QStringLiteral("true"));
+  QCOMPARE(qs.value("open/clear-params").toString(), QStringLiteral("false"));
+  QCOMPARE(qs.value("open/confirm-clear").toString(), QStringLiteral("false"));
+  QCOMPARE(qs.value("queue/concurrency").toString(), QStringLiteral("8"));
+}
+
+void TestCoreUtils::settings_saveYaml_isAtomicAndTagged() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  QSettings src(dir.filePath("src.ini"), QSettings::IniFormat);
+  src.setValue("language", "en");
+  src.setValue("queue/concurrency", "3");
+
+  const QString yamlPath = dir.filePath("out.yaml");
+  SettingsManager mgr;
+  QVERIFY(mgr.saveYaml(yamlPath, src));
+  QFile f(yamlPath);
+  QVERIFY(f.open(QIODevice::ReadOnly));
+  const QByteArray data = f.readAll();
+  f.close();
+  // Ownership marker lets AppPaths tell FFChan configs from foreign ones.
+  QVERIFY(data.contains("app: FFChan"));
+  // QSaveFile must not leave a temporary sibling behind.
+  const QStringList leftovers = QDir(dir.path()).entryList(QStringList() << "*.yaml.*",
+                                                           QDir::Files | QDir::Hidden);
+  QVERIFY2(leftovers.isEmpty(), qPrintable(leftovers.join(',')));
+}
+
+void TestCoreUtils::settings_recognizesOwnLegacyFiles() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  const QString ownConfig = dir.filePath("own.yaml");
+  QFile own(ownConfig);
+  QVERIFY(own.open(QIODevice::WriteOnly));
+  own.write("queue:\n  concurrency: 3\n");
+  own.close();
+  QVERIFY(isLegacyFFChanConfig(ownConfig));
+
+  const QString foreignConfig = dir.filePath("foreign.yaml");
+  QFile foreign(foreignConfig);
+  QVERIFY(foreign.open(QIODevice::WriteOnly));
+  foreign.write("server:\n  port: 8080\n");
+  foreign.close();
+  QVERIFY(!isLegacyFFChanConfig(foreignConfig));
+
+  const QString ownHistory = dir.filePath("own_history.json");
+  QFile history(ownHistory);
+  QVERIFY(history.open(QIODevice::WriteOnly));
+  history.write("{\"tasks\": []}");
+  history.close();
+  QVERIFY(isLegacyFFChanHistory(ownHistory));
+
+  const QString foreignHistory = dir.filePath("foreign_history.json");
+  QFile foreignH(foreignHistory);
+  QVERIFY(foreignH.open(QIODevice::WriteOnly));
+  foreignH.write("{\"unrelated\": true}");
+  foreignH.close();
+  QVERIFY(!isLegacyFFChanHistory(foreignHistory));
+}
+
+void TestCoreUtils::settings_globalYamlIsAuthoritative() {
+  // Must stay the only test that initializes the global settings singleton.
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  // Simulate a stale QSettings backend left over from an older run/machine.
+  QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, dir.path());
+  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+  {
+    QSettings stale;
+    stale.setValue("history/enabled", "true");
+    stale.setValue("output/name-replace", "STALE");
+    stale.sync();
+  }
+
+  const QString configPath = dir.filePath("ffchan_config.yaml");
+  {
+    QFile f(configPath);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("language: en\ntheme:\n  mode: light\n");
+  }
+
+  initializeSettings(configPath);
+
+  // YAML is authoritative: values absent from ffchan_config.yaml must fall back
+  // to defaults instead of resurrecting the stale QSettings values.
+  QCOMPARE(getSetting("history/enabled", "false"), QStringLiteral("false"));
+  QCOMPARE(getSetting("output/name-replace", "default"), QStringLiteral("default"));
+  QVERIFY(!getSettingBool("history/enabled", false));
+
+  // Bad values are clamped/normalized on write and read.
+  setSetting("history/enabled", "YES");
+  QCOMPARE(getSetting("history/enabled"), QStringLiteral("true"));
+  QVERIFY(getSettingBool("history/enabled", false));
+  setSetting("queue/concurrency", "999");
+  QCOMPARE(getSetting("queue/concurrency"), QStringLiteral("8"));
+  QCOMPARE(getSettingInt("queue/concurrency", 2, 1, 8), 8);
+  QCOMPARE(getSettingInt("queue/concurrency", 2, 1, 4), 4);
 }
 
 void TestCoreUtils::settings_saveYaml_roundTrip() {
@@ -206,6 +356,34 @@ void TestCoreUtils::sysfetch_pathHelpers() {
 
   QCOMPARE(sys.urlToLocalPath(QUrl::fromLocalFile(path)), norm(path));
   QCOMPARE(norm(sys.localPathToUrl(path).toLocalFile()), norm(path));
+}
+
+void TestCoreUtils::sysfetch_deleteFileRefusesDirectory() {
+  Sysfetch sys;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString subdir = dir.filePath(QStringLiteral("user-folder"));
+  QVERIFY(QDir().mkpath(subdir));
+  const QString userFile = QDir(subdir).filePath(QStringLiteral("keep-me.txt"));
+  QFile f(userFile);
+  QVERIFY(f.open(QIODevice::WriteOnly));
+  f.write("user data");
+  f.close();
+
+  // A directory output (batch frames, or any folder the user picked) must never
+  // be moved to the recycle bin as a whole.
+  QVERIFY(!sys.deleteFile(subdir));
+  QVERIFY(QFileInfo(subdir).isDir());
+  QVERIFY(QFileInfo::exists(userFile));
+
+  // Regular files still delete normally.
+  const QString regular = dir.filePath(QStringLiteral("regular.txt"));
+  QFile rf(regular);
+  QVERIFY(rf.open(QIODevice::WriteOnly));
+  rf.write("x");
+  rf.close();
+  QVERIFY(sys.deleteFile(regular));
+  QVERIFY(!QFileInfo::exists(regular));
 }
 
 QTEST_MAIN(TestCoreUtils)

@@ -1,4 +1,5 @@
 #include "services/LinuxFFmpegSetup.h"
+#include "core/AppPaths.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -6,6 +7,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QTextStream>
 #include <QVariantList>
 
@@ -299,7 +301,14 @@ QVariantMap LinuxFFmpegSetup::inspectEnvironment(const QString &currentFFmpegPat
       buildPkexecInstallCommand(distro.packageManager, prog, args) &&
       (prog != QLatin1String("pkexec") || hasPkexec);
 
+  const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
+  const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
+
   out.insert(QStringLiteral("supported"), true);
+  out.insert(QStringLiteral("arch"), isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"));
+  out.insert(QStringLiteral("diskEst"), QStringLiteral("~80–120 MB"));
+  out.insert(QStringLiteral("portableDir"), AppPaths::dataDirectory());
+  out.insert(QStringLiteral("canBinaryInstall"), true);
   out.insert(QStringLiteral("distroName"), distro.prettyName);
   out.insert(QStringLiteral("distroId"), distro.id);
   out.insert(QStringLiteral("packageManager"), distro.packageManager);
@@ -402,6 +411,73 @@ bool LinuxFFmpegSetup::startPackageInstall() {
   return true;
 #else
   return false;
+#endif
+}
+
+bool LinuxFFmpegSetup::startBinaryInstall(bool useChinaMirror) {
+#if !defined(Q_OS_LINUX)
+  Q_UNUSED(useChinaMirror);
+  return false;
+#else
+  if (m_installing) return false;
+  const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
+  const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
+  const QString archPart = isArm64 ? QStringLiteral("linuxarm64") : QStringLiteral("linux64");
+  const QString originUrl =
+      QStringLiteral("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-%1-gpl.tar.xz")
+          .arg(archPart);
+  const QString url = useChinaMirror ? (QStringLiteral("https://gh-proxy.com/") + originUrl) : originUrl;
+  const QString targetDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("ffmpeg"));
+
+  const QString script = QStringLiteral(
+                             "set -e\n"
+                             "mkdir -p '%1'\n"
+                             "TMP_ARC=\"%1/ffmpeg.tar.xz\"\n"
+                             "echo 'Downloading %2 ...'\n"
+                             "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar '%2' -o \"$TMP_ARC\"; "
+                             "else wget -O \"$TMP_ARC\" '%2'; fi\n"
+                             "echo 'Extracting ffmpeg & ffprobe to %1 ...'\n"
+                             "tar -xJf \"$TMP_ARC\" -C '%1' --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'\n"
+                             "rm -f \"$TMP_ARC\"\n"
+                             "chmod +x '%1/ffmpeg' '%1/ffprobe'\n"
+                             "echo 'Done.'\n")
+                             .arg(targetDir, url);
+
+  clearLog();
+  m_cancelRequested = false;
+  setInstalling(true);
+  setInstallStatus(QStringLiteral("running"));
+  appendLog(QStringLiteral("$ Portable FFmpeg binary (%1%2) -> %3\n")
+                .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"),
+                     useChinaMirror ? QStringLiteral(", CN mirror") : QString(),
+                     targetDir));
+
+  m_installProc = new QProcess(this);
+  m_installProc->setProcessChannelMode(QProcess::MergedChannels);
+  connect(m_installProc, &QProcess::readyReadStandardOutput, this, [this]() {
+    if (m_installProc) appendLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
+  });
+  connect(m_installProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+          this, [this](int exitCode, QProcess::ExitStatus exitStatus) {
+            if (m_installProc) {
+              appendLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
+              m_installProc->deleteLater();
+              m_installProc = nullptr;
+            }
+            setInstalling(false);
+            if (m_cancelRequested) {
+              setInstallStatus(QStringLiteral("cancelled"));
+              emit installFinished(false, QStringLiteral("已取消安装"));
+            } else if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+              setInstallStatus(QStringLiteral("success"));
+              emit installFinished(true, QStringLiteral("便携 FFmpeg 解压安装完成"));
+            } else {
+              setInstallStatus(QStringLiteral("failed"));
+              emit installFinished(false, QStringLiteral("便携包下载或解压失败"));
+            }
+          });
+  m_installProc->start(QStringLiteral("/bin/sh"), QStringList() << QStringLiteral("-c") << script);
+  return true;
 #endif
 }
 

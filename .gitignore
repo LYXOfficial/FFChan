@@ -14,4 +14,8 @@ ffchan_history.json
 # Test screenshots are local artifacts, not repository content
 .agents/screenshots/
 .agents/screenshots-round2/
+.agents/round3/screenshots/
 aqtinstall.log
+
+# Local GUI test / tooling artifacts
+xvfb.pid

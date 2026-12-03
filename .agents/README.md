@@ -16,6 +16,24 @@
 11. `.agents/MANUAL_ROUND2.md` / `.agents/FEAT_ROUND2.md` — 第二轮人工/自动化独立报告。
 12. `.agents/BUILD_PACKAGING_NOTES.md` — Windows nightly CMake 4 / Linux 便携包 libyaml-cpp 故障与修复记录。
 13. `.agents/IMPLEMENTATION_LOG.md` — 本轮构建、发布、版本、FFmpeg 内置、APV/AMR 能力过滤的实现总览。
+14. `.agents/RETRO_EXTREME_REPORT.md` — 复古编码器极限/能力过滤/UI 追加测试报告（ctest 16/16、lint 7/7、4 个真实导出缺陷 + 1 个 UI 规格展示问题）。
+15. `.agents/CODEC_SUPPORT_REPORT.md` — MP2 / RMVB / H.263 / Speex / DTS / MPEG-1 Part 2 / M3U-M3U8(HLS) 追加与文档化记录，含 ENOSPC(/tmp) 事故与 `TMPDIR` 规避说明。
+16. 根目录 `CODEC.md` — 全部容器、编码器、像素格式、兜底规则、HLS 分片参数/字幕矩阵与输入识别的权威文档。
+17. `.agents/HLS_SUBTITLE_PLAN.md` — HLS 分片参数、软字幕、烧录字幕（字体/字号/语言）、sidecar 与 HLS WebVTT 的探测结果。
+17. `.agents/CODESHOT_REPORT.md` — 代码截图工坊：独立页面、22 语言/10 配色/3 边框、编辑器实时高亮、比例锁定与自动缩放、预览灯箱、导出与本地文件打开；含测试结果与截图索引。
+
+## Round-3（2026-12-03，最终树 `a2826674`，只读全链路）
+
+18. **[`round3/HANDOFF.md`](round3/HANDOFF.md) — 交接单（先读这份）**：待修复（P0/P1/P2/P3）+ 待用户决定 + 测试/CI 修复 + 历史报告标记结果，已去重浓缩。
+19. [`round3/codec.md`](round3/codec.md) — 编解码/容器/HLS/约束/门控真实出片矩阵；`media.md` 28 条逐条状态。
+20. [`round3/subtitles.md`](round3/subtitles.md) — 字幕烧录效果截图、软/烧录/sidecar/HLS 实测、S-01…S-08 与用户字幕改造项。
+21. [`round3/ui-ux.md`](round3/ui-ux.md) — 六页 × 主题/语言/分辨率、Wizard、队列、编码约束反馈、拖入清空参数；UI3-01…07。
+22. [`round3/docs.md`](round3/docs.md) — 办公文档 69 产物全链路、DOC3-01…09、D1–D30 状态、D1 实机崩溃证据。
+23. [`round3/docs-engines.md`](round3/docs-engines.md) — 多引擎 170 次真实转换、保真度对比、DOCE3-01…18、引擎优先级。
+24. [`round3/features.md`](round3/features.md) — CodeShot/批量/右键菜单/单实例/并行队列；FEAT3-01…11；CSS 高亮逐项。
+25. [`round3/lead-findings.md`](round3/lead-findings.md) — Lead 复核：ZipMini P0、LO 超时/孤儿、docx 表格结尾根因、测试漂移、拖入清空参数。
+26. `.agents/round3/screenshots/{subtitles,ui,docs,docs-engines,features}/` — Round-3 截图（约 130 张）。
+
 
 ## 重要前提
 

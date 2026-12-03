@@ -46,7 +46,11 @@ private slots:
   void readOnlyAppDirFallsBackToCwd();
   void readOnlyCandidatesFallBackToUserDir();
   void dataDirectoryMigratesLegacyFiles();
+  void dataDirectoryKeepsForeignLegacyFilesUntouched();
+  void dataDirectoryIgnoresDirectoryNamedLikeConfig();
+  void readOnlyConfigDirFallsBackToWritableCandidate();
   void dataDirectoryHonoursEnvOverride();
+  void dataDirectoryNormalizesRelativeEnvOverride();
   void appImageDirectoryReadsEnv();
 };
 
@@ -78,7 +82,9 @@ void TestAppPaths::legacyConfigInCwdIsFound() {
   const QString cwd = root.filePath(QStringLiteral("cwd"));
   QVERIFY(QDir().mkpath(appDir));
   QVERIFY(QDir().mkpath(cwd));
-  QVERIFY(writeFile(QDir(cwd).filePath(QStringLiteral("config.yaml"))));
+  // Only a legacy file that really looks like an FFChan config is migrated.
+  QVERIFY(writeFile(QDir(cwd).filePath(QStringLiteral("config.yaml")),
+                    "ffmpeg-path: /usr/bin/ffmpeg\nlanguage: en\n"));
 
   QCOMPARE(AppPaths::resolveDataDirectory(QString(), appDir, cwd,
                                           root.filePath(QStringLiteral("user"))),
@@ -156,8 +162,9 @@ void TestAppPaths::readOnlyCandidatesFallBackToUserDir() {
 void TestAppPaths::dataDirectoryMigratesLegacyFiles() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
-  QVERIFY(writeFile(dir.filePath(QStringLiteral("config.yaml")), "language: en\n"));
-  QVERIFY(writeFile(dir.filePath(QStringLiteral("history.json")), "{}"));
+  QVERIFY(writeFile(dir.filePath(QStringLiteral("config.yaml")),
+                    "theme:\n  mode: dark\nlanguage: en\n"));
+  QVERIFY(writeFile(dir.filePath(QStringLiteral("history.json")), "{\"tasks\": []}"));
   qputenv("FFCHAN_CONFIG_DIR", dir.path().toLocal8Bit());
   AppPaths::resetForTests();
 
@@ -173,6 +180,58 @@ void TestAppPaths::dataDirectoryMigratesLegacyFiles() {
            QDir(dir.path()).filePath(QStringLiteral("ffchan_history.json")));
 }
 
+void TestAppPaths::dataDirectoryKeepsForeignLegacyFilesUntouched() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  // A config.yaml belonging to another tool (and a junk history.json) must not
+  // be renamed or treated as FFChan's portable config.
+  QVERIFY(writeFile(dir.filePath(QStringLiteral("config.yaml")),
+                    "server:\n  port: 8080\n"));
+  QVERIFY(writeFile(dir.filePath(QStringLiteral("history.json")), "{\"unrelated\": true}"));
+  qputenv("FFCHAN_CONFIG_DIR", dir.path().toLocal8Bit());
+  AppPaths::resetForTests();
+
+  QCOMPARE(AppPaths::dataDirectory(), QDir::cleanPath(dir.path()));
+  QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("config.yaml"))));
+  QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("history.json"))));
+  QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("ffchan_config.yaml"))));
+}
+
+void TestAppPaths::dataDirectoryIgnoresDirectoryNamedLikeConfig() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  // A *directory* named ffchan_config.yaml is not a portable config file; it
+  // must not stop legacy/portable resolution.
+  QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("ffchan_config.yaml"))));
+  qputenv("FFCHAN_CONFIG_DIR", dir.path().toLocal8Bit());
+  AppPaths::resetForTests();
+
+  QCOMPARE(AppPaths::dataDirectory(), QDir::cleanPath(dir.path()));
+  QVERIFY(QFileInfo(dir.filePath(QStringLiteral("ffchan_config.yaml"))).isDir());
+}
+
+void TestAppPaths::readOnlyConfigDirFallsBackToWritableCandidate() {
+#if defined(Q_OS_UNIX)
+  if (::geteuid() == 0) QSKIP("permission checks are bypassed for root");
+#endif
+  QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const QString appDir = root.filePath(QStringLiteral("app"));
+  const QString cwd = root.filePath(QStringLiteral("cwd"));
+  QVERIFY(QDir().mkpath(appDir));
+  QVERIFY(QDir().mkpath(cwd));
+  QVERIFY(writeFile(QDir(appDir).filePath(QStringLiteral("ffchan_config.yaml")),
+                    "language: en\n"));
+  QVERIFY(makeReadOnly(appDir));
+
+  const QString resolved = AppPaths::resolveDataDirectory(
+      QString(), appDir, cwd, root.filePath(QStringLiteral("user")));
+  QVERIFY(makeWritable(appDir));
+  // The config directory is read-only, so saving there can never work: pick the
+  // next writable candidate instead of silently failing on every write.
+  QCOMPARE(resolved, QDir::cleanPath(cwd));
+}
+
 void TestAppPaths::dataDirectoryHonoursEnvOverride() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
@@ -184,6 +243,22 @@ void TestAppPaths::dataDirectoryHonoursEnvOverride() {
   QVERIFY(QFileInfo(nested).isDir());
   QCOMPARE(AppPaths::configFilePath(),
            QDir(nested).filePath(QStringLiteral("ffchan_config.yaml")));
+}
+
+void TestAppPaths::dataDirectoryNormalizesRelativeEnvOverride() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString previousCwd = QDir::currentPath();
+  QVERIFY(QDir::setCurrent(dir.path()));
+  qputenv("FFCHAN_CONFIG_DIR", "portable/config");
+  AppPaths::resetForTests();
+
+  const QString dataDir = AppPaths::dataDirectory();
+  QVERIFY2(QDir::isAbsolutePath(dataDir), qPrintable(dataDir));
+  QCOMPARE(QDir::cleanPath(dataDir), QDir::cleanPath(QDir(dir.path()).filePath("portable/config")));
+  QVERIFY(QFileInfo(dataDir).isDir());
+
+  QVERIFY(QDir::setCurrent(previousCwd));
 }
 
 void TestAppPaths::appImageDirectoryReadsEnv() {

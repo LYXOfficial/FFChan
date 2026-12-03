@@ -1,0 +1,2211 @@
+#include "services/CodeShotService.h"
+
+#include <QClipboard>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFontDatabase>
+#include <QFontMetricsF>
+#include <QGuiApplication>
+#include <QHash>
+#include <QLinearGradient>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPen>
+#include <QStringList>
+#include <QtMath>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace FFChan {
+
+namespace {
+
+constexpr int kMaxCanvasDimension = 5120;
+constexpr int kMaxCanvasPixels = 32000000;
+constexpr int kMaxPreviewDimension = 1600;
+// A long file must not be auto-scaled below a legible code font. 9 px is the
+// smallest size that still reads at 100% zoom in exported screenshots.
+constexpr int kMinReadableFontPx = 9;
+// Absolute long-edge guard for the auto canvas (PNG/QImage can technically go
+// higher, but 65535 keeps the encoded file usable by common viewers).
+constexpr int kMaxAutoCanvasLongEdge = 65535;
+
+enum class Role {
+  Text,
+  Comment,
+  Keyword,
+  String,
+  Number,
+  Function,
+  Type,
+  Preprocessor,
+};
+
+struct Span {
+  int start = 0;
+  int length = 0;
+  Role role = Role::Text;
+};
+
+struct Theme {
+  QString id;
+  QString name;
+  bool dark = true;
+  QColor background;
+  QColor background2;
+  QColor canvas;
+  QColor foreground;
+  QColor comment;
+  QColor keyword;
+  QColor string;
+  QColor number;
+  QColor function;
+  QColor type;
+  QColor preprocessor;
+  QColor lineNumber;
+  QColor accent;
+  QColor border;
+};
+
+struct ThemeDef {
+  const char *id;
+  const char *name;
+  bool dark;
+  const char *background;
+  const char *background2;
+  const char *canvas;
+  const char *foreground;
+  const char *comment;
+  const char *keyword;
+  const char *string;
+  const char *number;
+  const char *function;
+  const char *type;
+  const char *preprocessor;
+  const char *lineNumber;
+  const char *accent;
+};
+
+const QVector<ThemeDef> &themeDefs() {
+  static const QVector<ThemeDef> defs = {
+      {"one-dark", "One Dark", true, "#282c34", "#30343e", "#21252b",
+       "#abb2bf", "#5c6370", "#c678dd", "#98c379", "#d19a66", "#61afef",
+       "#e5c07b", "#d19a66", "#4b5263", "#61afef"},
+      {"dracula", "Dracula", true, "#282a36", "#303342", "#21222c",
+       "#f8f8f2", "#6272a4", "#ff79c6", "#f1fa8c", "#bd93f9", "#50fa7b",
+       "#8be9fd", "#ffb86c", "#44475a", "#bd93f9"},
+      {"monokai", "Monokai", true, "#272822", "#2f3028", "#1e1f1c",
+       "#f8f8f2", "#75715e", "#f92672", "#e6db74", "#ae81ff", "#a6e22e",
+       "#66d9ef", "#fd971f", "#49483e", "#a6e22e"},
+      {"github-dark", "GitHub Dark", true, "#0d1117", "#161b22", "#010409",
+       "#c9d1d9", "#8b949e", "#ff7b72", "#a5d6ff", "#79c0ff", "#d2a8ff",
+       "#ffa657", "#ffa657", "#484f58", "#58a6ff"},
+      {"github-light", "GitHub Light", false, "#ffffff", "#f6f8fa", "#eaeef2",
+       "#24292f", "#6e7781", "#cf222e", "#0a3069", "#0550ae", "#8250df",
+       "#953800", "#116329", "#8c959f", "#0969da"},
+      {"nord", "Nord", true, "#2e3440", "#353c4a", "#272c36",
+       "#d8dee9", "#616e88", "#81a1c1", "#a3be8c", "#b48ead", "#88c0d0",
+       "#8fbcbb", "#d08770", "#4c566a", "#88c0d0"},
+      {"solarized-dark", "Solarized Dark", true, "#002b36", "#073642", "#00212b",
+       "#839496", "#586e75", "#859900", "#2aa198", "#d33682", "#268bd2",
+       "#b58900", "#cb4b16", "#073642", "#268bd2"},
+      {"solarized-light", "Solarized Light", false, "#fdf6e3", "#eee8d5", "#eee8d5",
+       "#657b83", "#93a1a1", "#859900", "#2aa198", "#d33682", "#268bd2",
+       "#b58900", "#cb4b16", "#93a1a1", "#268bd2"},
+      {"tokyo-night", "Tokyo Night", true, "#1a1b26", "#202233", "#16161e",
+       "#c0caf5", "#565f89", "#bb9af7", "#9ece6a", "#ff9e64", "#7aa2f7",
+       "#2ac3de", "#e0af68", "#3b4261", "#7aa2f7"},
+      {"catppuccin-mocha", "Catppuccin Mocha", true, "#1e1e2e", "#252537", "#181825",
+       "#cdd6f4", "#6c7086", "#cba6f7", "#a6e3a1", "#fab387", "#89b4fa",
+       "#f9e2af", "#f38ba8", "#45475a", "#89b4fa"},
+  };
+  return defs;
+}
+
+Theme makeTheme(const ThemeDef &def) {
+  Theme theme;
+  theme.id = QString::fromLatin1(def.id);
+  theme.name = QString::fromLatin1(def.name);
+  theme.dark = def.dark;
+  theme.background = QColor(QString::fromLatin1(def.background));
+  theme.background2 = QColor(QString::fromLatin1(def.background2));
+  theme.canvas = QColor(QString::fromLatin1(def.canvas));
+  theme.foreground = QColor(QString::fromLatin1(def.foreground));
+  theme.comment = QColor(QString::fromLatin1(def.comment));
+  theme.keyword = QColor(QString::fromLatin1(def.keyword));
+  theme.string = QColor(QString::fromLatin1(def.string));
+  theme.number = QColor(QString::fromLatin1(def.number));
+  theme.function = QColor(QString::fromLatin1(def.function));
+  theme.type = QColor(QString::fromLatin1(def.type));
+  theme.preprocessor = QColor(QString::fromLatin1(def.preprocessor));
+  theme.lineNumber = QColor(QString::fromLatin1(def.lineNumber));
+  theme.accent = QColor(QString::fromLatin1(def.accent));
+  theme.border = def.dark ? QColor(255, 255, 255, 38) : QColor(0, 0, 0, 30);
+  return theme;
+}
+
+const QVector<Theme> &allThemes() {
+  static const QVector<Theme> themes = [] {
+    QVector<Theme> out;
+    out.reserve(themeDefs().size());
+    for (const ThemeDef &def : themeDefs()) out.append(makeTheme(def));
+    return out;
+  }();
+  return themes;
+}
+
+const Theme &themeById(const QString &id) {
+  const QVector<Theme> &themes = allThemes();
+  for (const Theme &theme : themes) {
+    if (theme.id == id) return theme;
+  }
+  return themes.first();
+}
+
+struct LangDef {
+  QString id;
+  QString name;
+  QStringList keywords;
+  QStringList types;
+  QStringList constants;
+  QString lineComment;
+  QString altLineComment;
+  QString blockStart;
+  QString blockEnd;
+  QStringList quotes;
+  bool hashPreproc = false;
+  bool atDecorator = false;
+  bool jsonKeys = false;
+  bool cssProps = false;
+  bool yamlKeys = false;
+  bool dollarVars = false;
+  bool caseInsensitive = false;
+  bool tripleQuotes = false;
+  bool markup = false;
+  bool markdown = false;
+  bool css = false;
+  bool tomlKeys = false;
+  bool iniKeys = false;
+  bool iniSections = false;
+  bool makefileTargets = false;
+};
+
+QStringList words(const char *text) {
+  return QString::fromLatin1(text).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+LangDef baseLang(const char *id, const char *name, const char *keywords,
+                 const char *types = "", const char *constants = "") {
+  LangDef lang;
+  lang.id = QString::fromLatin1(id);
+  lang.name = QString::fromLatin1(name);
+  lang.keywords = words(keywords);
+  lang.types = words(types);
+  lang.constants = words(constants);
+  lang.lineComment = QStringLiteral("//");
+  lang.blockStart = QStringLiteral("/*");
+  lang.blockEnd = QStringLiteral("*/");
+  lang.quotes = {QStringLiteral("\""), QStringLiteral("'")};
+  return lang;
+}
+
+QVector<LangDef> buildLanguages() {
+  QVector<LangDef> out;
+
+  {
+    LangDef l = baseLang(
+        "cpp", "C++",
+        "alignas alignof asm auto break case catch class compl concept const "
+        "consteval constexpr constinit const_cast continue co_await co_return "
+        "co_yield decltype default delete do dynamic_cast else enum explicit "
+        "export extern for friend goto if inline mutable namespace new noexcept "
+        "not operator or override private protected public register "
+        "reinterpret_cast requires return sizeof static static_assert "
+        "static_cast struct switch template this thread_local throw try "
+        "typedef typeid typename union using virtual volatile while",
+        "bool char char8_t char16_t char32_t double float int long short signed "
+        "unsigned void wchar_t size_t ptrdiff_t int8_t int16_t int32_t int64_t "
+        "uint8_t uint16_t uint32_t uint64_t std string vector map unordered_map "
+        "set unique_ptr shared_ptr optional variant QString QColor QImage "
+        "QPainter QList QVector QVariant QObject qreal",
+        "true false nullptr NULL");
+    l.hashPreproc = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "c", "C",
+        "auto break case const continue default do else enum extern for goto "
+        "if inline register restrict return sizeof static struct switch "
+        "typedef union volatile while",
+        "bool char double float int long short signed unsigned void size_t "
+        "ptrdiff_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t "
+        "uint64_t FILE",
+        "true false NULL");
+    l.hashPreproc = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "python", "Python",
+        "and as assert async await break class continue def del elif else "
+        "except finally for from global if import in is lambda nonlocal not or "
+        "pass raise return try while with yield match case",
+        "bool bytes complex dict float frozenset int list object range set str "
+        "tuple type enumerate len map filter zip open print isinstance super "
+        "self cls",
+        "True False None");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.tripleQuotes = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "javascript", "JavaScript",
+        "async await break case catch class const continue debugger default "
+        "delete do else export extends finally for from function get if import "
+        "in instanceof let new of return set static super switch this throw try "
+        "typeof var void while with yield",
+        "Array Boolean Date Error Function JSON Map Math Number Object Promise "
+        "Proxy Reflect RegExp Set String Symbol WeakMap WeakSet console document "
+        "window",
+        "true false null undefined NaN Infinity");
+    l.quotes = {QStringLiteral("\""), QStringLiteral("'"), QStringLiteral("`")};
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "typescript", "TypeScript",
+        "abstract any as asserts async await break case catch class const "
+        "constructor continue declare default delete do else enum export "
+        "extends finally for from function get if implements import in infer "
+        "instanceof interface is keyof let module namespace never new of "
+        "override private protected public readonly require return satisfies set "
+        "static super switch this throw try type typeof undefined unique unknown "
+        "var void while with yield",
+        "Array Boolean Date Error Function JSON Map Math Number Object Promise "
+        "Record Set String Symbol Tuple console document window",
+        "true false null undefined NaN Infinity");
+    l.quotes = {QStringLiteral("\""), QStringLiteral("'"), QStringLiteral("`")};
+    l.atDecorator = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "java", "Java",
+        "abstract assert break case catch class const continue default do else "
+        "enum extends final finally for goto if implements import instanceof "
+        "interface native new package private protected public record return "
+        "sealed static strictfp super switch synchronized this throw throws "
+        "transient try var volatile while yield permits",
+        "boolean byte char double float int long short void String Object List "
+        "Map Set Integer Double Boolean Long",
+        "true false null");
+    l.atDecorator = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "csharp", "C#",
+        "abstract as base break case catch checked class const continue default "
+        "delegate do else enum event explicit extern finally fixed for foreach "
+        "goto if implicit in interface internal is lock namespace new operator "
+        "out override params private protected public readonly ref return sealed "
+        "sizeof stackalloc static struct switch this throw try typeof unchecked "
+        "unsafe using virtual volatile while async await dynamic get init record "
+        "set",
+        "bool byte char decimal double float int long object sbyte short string "
+        "uint ulong ushort void var Task List Dictionary IEnumerable",
+        "true false null");
+    l.hashPreproc = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "go", "Go",
+        "break case chan const continue default defer else fallthrough for func "
+        "go goto if import interface map package range return select struct "
+        "switch type var",
+        "bool byte complex64 complex128 error float32 float64 int int8 int16 "
+        "int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr any",
+        "true false nil iota");
+    l.quotes = {QStringLiteral("\""), QStringLiteral("'"), QStringLiteral("`")};
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "rust", "Rust",
+        "as async await break const continue crate dyn else enum extern fn for "
+        "if impl in let loop match mod move mut pub ref return self Self static "
+        "struct super trait type unsafe use where while",
+        "bool char f32 f64 i8 i16 i32 i64 i128 isize str String u8 u16 u32 u64 "
+        "u128 usize Vec Option Result Box Rc Arc",
+        "true false None Some Ok Err");
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "kotlin", "Kotlin",
+        "as break class continue do else false for fun if in interface is null "
+        "object package return super this throw true try typealias typeof val "
+        "var when while by catch constructor delegate dynamic field file finally "
+        "get import init param property receiver set setparam where actual "
+        "abstract annotation companion const crossinline data enum expect "
+        "external final infix inline inner internal lateinit noinline open "
+        "operator out override private protected public reified sealed suspend "
+        "tailrec vararg",
+        "Any Boolean Byte Char Double Float Int Long Nothing Short String Unit "
+        "List Map Set",
+        "");
+    l.atDecorator = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "swift", "Swift",
+        "associatedtype class deinit enum extension fileprivate func import init "
+        "inout internal let open operator private protocol public rethrows static "
+        "struct subscript typealias var break case continue default defer do else "
+        "fallthrough for guard if in repeat return switch where while as Any "
+        "catch false is nil super self Self throw throws true try",
+        "Bool Double Float Int String Array Dictionary Set Optional Result",
+        "");
+    l.atDecorator = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "php", "PHP",
+        "abstract and array as break callable case catch class clone const "
+        "continue declare default do echo else elseif empty enddeclare endfor "
+        "endforeach endif endswitch endwhile eval exit extends final finally fn "
+        "for foreach function global goto if implements include include_once "
+        "instanceof insteadof interface isset list match namespace new or print "
+        "private protected public readonly require require_once return static "
+        "switch throw trait try unset use var while xor yield",
+        "bool int float string array object mixed void",
+        "true false null");
+    l.lineComment = QStringLiteral("//");
+    l.dollarVars = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "ruby", "Ruby",
+        "alias and begin break case class def defined do else elsif end ensure "
+        "false for if in module next nil not or redo rescue retry return self "
+        "super then true undef unless until when while yield require "
+        "attr_accessor attr_reader attr_writer",
+        "Array Hash String Integer Float Symbol Proc Range Struct",
+        "");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang("html", "HTML", "", "", "");
+    l.lineComment.clear();
+    l.blockStart = QStringLiteral("<!--");
+    l.blockEnd = QStringLiteral("-->");
+    l.quotes = {QStringLiteral("\""), QStringLiteral("'")};
+    l.markup = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang("xml", "XML", "", "", "");
+    l.lineComment.clear();
+    l.blockStart = QStringLiteral("<!--");
+    l.blockEnd = QStringLiteral("-->");
+    l.quotes = {QStringLiteral("\""), QStringLiteral("'")};
+    l.markup = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "css", "CSS",
+        "media import supports keyframes font-face charset namespace page layer "
+        "container",
+        "px em rem vh vw percent fr",
+        "none auto inherit initial unset");
+    // SCSS/SASS/LESS share the CSS lexer and additionally support // comments,
+    // $variables and @mixin/@include directives.
+    l.lineComment = QStringLiteral("//");
+    l.blockStart = QStringLiteral("/*");
+    l.blockEnd = QStringLiteral("*/");
+    l.atDecorator = true;
+    l.cssProps = true;
+    l.css = true;
+    l.dollarVars = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang("json", "JSON", "", "", "true false null");
+    l.lineComment.clear();
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.quotes = {QStringLiteral("\"")};
+    l.jsonKeys = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang("yaml", "YAML", "", "", "true false null yes no on off");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.yamlKeys = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "shell", "Shell",
+        "if then else elif fi case esac for while until do done in function "
+        "select time coproc break continue return exit export local readonly "
+        "declare typeset unset shift source alias echo printf read cd pwd test",
+        "",
+        "true false");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.dollarVars = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang(
+        "sql", "SQL",
+        "select from where insert into values update set delete create table "
+        "alter drop index view join inner left right full outer on group by "
+        "order having limit offset union all distinct as and or not null is like "
+        "between exists in case when then else end primary key foreign references "
+        "default constraint unique",
+        "int integer varchar text char date datetime timestamp boolean numeric "
+        "decimal float double serial bigint",
+        "null true false");
+    l.lineComment = QStringLiteral("--");
+    l.blockStart = QStringLiteral("/*");
+    l.blockEnd = QStringLiteral("*/");
+    l.quotes = {QStringLiteral("'"), QStringLiteral("\"")};
+    l.caseInsensitive = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang("markdown", "Markdown", "", "", "");
+    l.lineComment.clear();
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.markdown = true;
+    out.append(l);
+  }
+
+  {
+    // TOML: # comments, [table] headers, key = value pairs and multi-line
+    // basic/literal strings.
+    LangDef l = baseLang("toml", "TOML", "", "", "true false");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.tripleQuotes = true;
+    l.tomlKeys = true;
+    l.iniSections = true; // [table] headers share the INI section syntax
+    out.append(l);
+  }
+
+  {
+    // CMake: # comments, case-insensitive commands, ${VAR} variables.
+    LangDef l = baseLang(
+        "cmake", "CMake",
+        "if elseif else endif foreach endforeach while endwhile function "
+        "endfunction macro endmacro return include set unset list string "
+        "message option project cmake_minimum_required cmake_policy "
+        "add_executable add_library add_custom_target add_custom_command "
+        "add_subdirectory target_link_libraries target_include_directories "
+        "target_compile_definitions target_compile_options "
+        "target_compile_features target_sources install find_package "
+        "find_library find_path find_program file configure_file "
+        "set_target_properties get_filename_component math");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.dollarVars = true;
+    l.caseInsensitive = true;
+    out.append(l);
+  }
+
+  {
+    // Dockerfile: # comments, instruction keywords and $VARIABLES.
+    LangDef l = baseLang(
+        "dockerfile", "Dockerfile",
+        "from run cmd label maintainer expose env add copy entrypoint volume "
+        "user workdir arg onbuild stopsignal healthcheck shell as",
+        "", "true false");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.dollarVars = true;
+    l.caseInsensitive = true;
+    out.append(l);
+  }
+
+  {
+    // INI/CFG/ENV: '#' and ';' comments, [sections] and key = value pairs.
+    LangDef l = baseLang("ini", "INI", "", "", "true false yes no on off");
+    l.lineComment = QStringLiteral("#");
+    l.altLineComment = QStringLiteral(";");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.iniKeys = true;
+    l.iniSections = true;
+    out.append(l);
+  }
+
+  {
+    // Makefile: # comments, targets before ':' and $(VAR)/$@ references.
+    LangDef l = baseLang(
+        "makefile", "Makefile",
+        "ifeq ifneq ifdef ifndef else endif include -include export unexport "
+        "define endef vpath override");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.dollarVars = true;
+    l.makefileTargets = true;
+    out.append(l);
+  }
+
+  {
+    // PowerShell: # comments, <# #> blocks, case-insensitive keywords and $vars.
+    LangDef l = baseLang(
+        "powershell", "PowerShell",
+        "begin break catch class continue data define do dynamicparam else "
+        "elseif end exit filter finally for foreach from function hidden if in "
+        "param process return switch throw trap try until using var while "
+        "workflow",
+        "string int bool array hashtable psobject", "true false null");
+    l.lineComment = QStringLiteral("#");
+    l.blockStart = QStringLiteral("<#");
+    l.blockEnd = QStringLiteral("#>");
+    l.dollarVars = true;
+    l.caseInsensitive = true;
+    out.append(l);
+  }
+
+  {
+    LangDef l = baseLang("plain", "Plain Text", "", "", "");
+    l.lineComment.clear();
+    l.blockStart.clear();
+    l.blockEnd.clear();
+    l.quotes.clear();
+    out.append(l);
+  }
+
+  return out;
+}
+
+const QVector<LangDef> &allLanguages() {
+  static const QVector<LangDef> languages = buildLanguages();
+  return languages;
+}
+
+const LangDef &languageById(const QString &id) {
+  const QVector<LangDef> &languages = allLanguages();
+  for (const LangDef &lang : languages) {
+    if (lang.id == id) return lang;
+  }
+  for (const LangDef &lang : languages) {
+    if (lang.id == QStringLiteral("plain")) return lang;
+  }
+  return languages.first();
+}
+
+bool startsWith(const QString &text, int pos, const QString &token) {
+  if (token.isEmpty() || pos < 0 || pos + token.size() > text.size()) return false;
+  return text.mid(pos, token.size()) == token;
+}
+
+bool isIdentStart(QChar c) {
+  return c.isLetter() || c == QLatin1Char('_') || c == QLatin1Char('$');
+}
+
+bool isIdentPart(QChar c) {
+  return c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('$');
+}
+
+bool isHexDigit(QChar c) {
+  return c.isDigit() || (c >= QLatin1Char('a') && c <= QLatin1Char('f')) ||
+         (c >= QLatin1Char('A') && c <= QLatin1Char('F'));
+}
+
+bool listContains(const QStringList &list, const QString &word, bool caseInsensitive) {
+  return list.contains(word, caseInsensitive ? Qt::CaseInsensitive : Qt::CaseSensitive);
+}
+
+void appendSpan(QVector<Span> &spans, int start, int length, Role role) {
+  if (length <= 0) return;
+  if (!spans.isEmpty() && spans.last().role == role &&
+      spans.last().start + spans.last().length == start) {
+    spans.last().length += length;
+    return;
+  }
+  spans.append(Span{start, length, role});
+}
+
+struct LexState {
+  bool inBlockComment = false;
+  QString blockEnd;
+  bool inTripleString = false;
+  QChar tripleQuote;
+  bool inMarkdownFence = false;
+  bool cssInBlock = false;
+};
+
+void lexMarkupLine(const QString &line, LexState &state, QVector<Span> &spans) {
+  const int n = line.size();
+  int i = 0;
+  int textStart = 0;
+  auto flushText = [&](int end) {
+    if (end > textStart) appendSpan(spans, textStart, end - textStart, Role::Text);
+  };
+
+  while (i < n) {
+    if (state.inBlockComment) {
+      flushText(i);
+      const int end = line.indexOf(QStringLiteral("-->"), i);
+      if (end < 0) {
+        appendSpan(spans, i, n - i, Role::Comment);
+        i = n;
+      } else {
+        appendSpan(spans, i, end + 3 - i, Role::Comment);
+        i = end + 3;
+        state.inBlockComment = false;
+      }
+      textStart = i;
+      continue;
+    }
+
+    if (startsWith(line, i, QStringLiteral("<!--"))) {
+      flushText(i);
+      const int end = line.indexOf(QStringLiteral("-->"), i + 4);
+      if (end < 0) {
+        appendSpan(spans, i, n - i, Role::Comment);
+        state.inBlockComment = true;
+        i = n;
+      } else {
+        appendSpan(spans, i, end + 3 - i, Role::Comment);
+        i = end + 3;
+      }
+      textStart = i;
+      continue;
+    }
+
+    if (line.at(i) == QLatin1Char('<')) {
+      flushText(i);
+      int j = i + 1;
+      if (j < n && line.at(j) == QLatin1Char('/')) ++j;
+
+      if (j < n && (line.at(j) == QLatin1Char('!') || line.at(j) == QLatin1Char('?'))) {
+        int end = line.indexOf(QLatin1Char('>'), j);
+        if (end < 0) end = n - 1;
+        appendSpan(spans, i, end + 1 - i, Role::Comment);
+        i = end + 1;
+        textStart = i;
+        continue;
+      }
+
+      const int nameStart = j;
+      while (j < n) {
+        const QChar c = line.at(j);
+        if (c.isLetterOrNumber() || c == QLatin1Char('_') || c == QLatin1Char('-') ||
+            c == QLatin1Char(':') || c == QLatin1Char('.')) {
+          ++j;
+        } else {
+          break;
+        }
+      }
+      appendSpan(spans, i, nameStart - i, Role::Text);
+      if (j > nameStart) appendSpan(spans, nameStart, j - nameStart, Role::Keyword);
+
+      while (j < n) {
+        const QChar c = line.at(j);
+        if (c == QLatin1Char('>')) {
+          appendSpan(spans, j, 1, Role::Text);
+          ++j;
+          break;
+        }
+        if (c.isSpace() || c == QLatin1Char('/') || c == QLatin1Char('=')) {
+          appendSpan(spans, j, 1, Role::Text);
+          ++j;
+          continue;
+        }
+        if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
+          int end = j + 1;
+          while (end < n) {
+            if (line.at(end) == QLatin1Char('\\')) {
+              end += 2;
+              continue;
+            }
+            if (line.at(end) == c) {
+              ++end;
+              break;
+            }
+            ++end;
+          }
+          end = qMin(end, n);
+          appendSpan(spans, j, end - j, Role::String);
+          j = end;
+          continue;
+        }
+        if (c.isLetter() || c == QLatin1Char('_') || c == QLatin1Char(':') ||
+            c == QLatin1Char('@') || c == QLatin1Char('-')) {
+          int end = j + 1;
+          while (end < n) {
+            const QChar part = line.at(end);
+            if (part.isLetterOrNumber() || part == QLatin1Char('_') ||
+                part == QLatin1Char(':') || part == QLatin1Char('@') ||
+                part == QLatin1Char('-')) {
+              ++end;
+            } else {
+              break;
+            }
+          }
+          appendSpan(spans, j, end - j, Role::Function);
+          j = end;
+          continue;
+        }
+        appendSpan(spans, j, 1, Role::Text);
+        ++j;
+      }
+
+      i = j;
+      textStart = i;
+      continue;
+    }
+
+    if (line.at(i) == QLatin1Char('&')) {
+      const int end = line.indexOf(QLatin1Char(';'), i + 1);
+      if (end > 0 && end - i <= 12) {
+        flushText(i);
+        appendSpan(spans, i, end + 1 - i, Role::Number);
+        i = end + 1;
+        textStart = i;
+        continue;
+      }
+    }
+
+    ++i;
+  }
+
+  flushText(n);
+}
+
+void lexMarkdownLine(const QString &line, LexState &state, QVector<Span> &spans) {
+  const int n = line.size();
+  int first = 0;
+  while (first < n && line.at(first).isSpace()) ++first;
+  const QString trimmed = line.mid(first);
+
+  if (state.inMarkdownFence) {
+    appendSpan(spans, 0, n, Role::String);
+    if (trimmed.startsWith(QStringLiteral("```"))) state.inMarkdownFence = false;
+    return;
+  }
+  if (trimmed.startsWith(QStringLiteral("```")) ||
+      trimmed.startsWith(QStringLiteral("~~~"))) {
+    appendSpan(spans, 0, n, Role::String);
+    state.inMarkdownFence = true;
+    return;
+  }
+  if (trimmed.startsWith(QLatin1Char('#'))) {
+    appendSpan(spans, 0, n, Role::Keyword);
+    return;
+  }
+  // Setext headings (=== / --- underline) and horizontal rules.
+  if (!trimmed.isEmpty()) {
+    int eq = 0;
+    int dash = 0;
+    for (const QChar c : trimmed) {
+      if (c == QLatin1Char('=')) ++eq;
+      else if (c == QLatin1Char('-')) ++dash;
+      else break;
+    }
+    if (eq >= 3 && eq == trimmed.size()) {
+      appendSpan(spans, 0, n, Role::Keyword);
+      return;
+    }
+    if (dash >= 3 && dash == trimmed.size()) {
+      appendSpan(spans, 0, n, Role::Comment);
+      return;
+    }
+  }
+  if (trimmed.startsWith(QLatin1Char('>'))) {
+    appendSpan(spans, 0, n, Role::Comment);
+    return;
+  }
+
+  int marker = 0;
+  if (trimmed.startsWith(QStringLiteral("- ")) ||
+      trimmed.startsWith(QStringLiteral("* ")) ||
+      trimmed.startsWith(QStringLiteral("+ "))) {
+    marker = 2;
+  } else {
+    int digits = 0;
+    while (digits < trimmed.size() && trimmed.at(digits).isDigit()) ++digits;
+    if (digits > 0 && digits + 1 < trimmed.size() &&
+        trimmed.at(digits) == QLatin1Char('.') &&
+        trimmed.at(digits + 1) == QLatin1Char(' ')) {
+      marker = digits + 2;
+    }
+  }
+  if (marker > 0) appendSpan(spans, first, marker, Role::Keyword);
+
+  int i = first + marker;
+  if (i > 0) appendSpan(spans, 0, i, Role::Text);
+  while (i < n) {
+    const QChar c = line.at(i);
+    if (c == QLatin1Char('`')) {
+      int end = line.indexOf(QLatin1Char('`'), i + 1);
+      if (end < 0) end = n - 1;
+      appendSpan(spans, i, end + 1 - i, Role::String);
+      i = end + 1;
+      continue;
+    }
+    if (c == QLatin1Char('[')) {
+      const int close = line.indexOf(QLatin1Char(']'), i + 1);
+      if (close > 0 && close + 1 < n && line.at(close + 1) == QLatin1Char('(')) {
+        const int end = line.indexOf(QLatin1Char(')'), close + 2);
+        if (end > 0) {
+          appendSpan(spans, i, end + 1 - i, Role::Function);
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+    if (c == QLatin1Char('*') || c == QLatin1Char('_')) {
+      const QString mark = line.mid(i, 2);
+      if (mark == QStringLiteral("**") || mark == QStringLiteral("__")) {
+        const int end = line.indexOf(mark, i + 2);
+        if (end > 0) {
+          appendSpan(spans, i, end + 2 - i, Role::Keyword);
+          i = end + 2;
+          continue;
+        }
+      }
+      // Single *emphasis* / _emphasis_ gets its own colour instead of blending
+      // into the body text.
+      const int end = line.indexOf(c, i + 1);
+      if (end > i + 1) {
+        appendSpan(spans, i, end + 1 - i, Role::Type);
+        i = end + 1;
+        continue;
+      }
+    }
+    appendSpan(spans, i, 1, Role::Text);
+    ++i;
+  }
+}
+
+void lexCssLine(const QString &line, const LangDef &lang, LexState &state,
+                QVector<Span> &spans) {
+  const int n = line.size();
+  int i = 0;
+
+  while (i < n) {
+    if (state.inBlockComment) {
+      const int end = line.indexOf(state.blockEnd, i);
+      if (end < 0) {
+        appendSpan(spans, i, n - i, Role::Comment);
+        i = n;
+      } else {
+        appendSpan(spans, i, end + state.blockEnd.size() - i, Role::Comment);
+        i = end + state.blockEnd.size();
+        state.inBlockComment = false;
+      }
+      continue;
+    }
+
+    if (!lang.blockStart.isEmpty() && startsWith(line, i, lang.blockStart)) {
+      const int end = line.indexOf(lang.blockEnd, i + lang.blockStart.size());
+      if (end < 0) {
+        appendSpan(spans, i, n - i, Role::Comment);
+        state.inBlockComment = true;
+        state.blockEnd = lang.blockEnd;
+        i = n;
+      } else {
+        appendSpan(spans, i, end + lang.blockEnd.size() - i, Role::Comment);
+        i = end + lang.blockEnd.size();
+      }
+      continue;
+    }
+
+    if (!lang.lineComment.isEmpty() && startsWith(line, i, lang.lineComment)) {
+      appendSpan(spans, i, n - i, Role::Comment);
+      break;
+    }
+
+    const QChar c = line.at(i);
+
+    if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
+      const QChar quote = c;
+      int j = i + 1;
+      while (j < n) {
+        if (line.at(j) == QLatin1Char('\\')) {
+          j += 2;
+          continue;
+        }
+        if (line.at(j) == quote) {
+          ++j;
+          break;
+        }
+        ++j;
+      }
+      j = qMin(j, n);
+      appendSpan(spans, i, j - i, Role::String);
+      i = j;
+      continue;
+    }
+
+    if (c == QLatin1Char('{')) {
+      state.cssInBlock = true;
+      appendSpan(spans, i, 1, Role::Text);
+      ++i;
+      continue;
+    }
+    if (c == QLatin1Char('}')) {
+      state.cssInBlock = false;
+      appendSpan(spans, i, 1, Role::Text);
+      ++i;
+      continue;
+    }
+
+    if (c == QLatin1Char('@')) {
+      int j = i + 1;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      if (j > i + 1) {
+        const QString word = line.mid(i + 1, j - i - 1);
+        appendSpan(spans, i, j - i,
+                   listContains(lang.keywords, word, lang.caseInsensitive) ? Role::Keyword
+                                                                           : Role::Function);
+        i = j;
+        continue;
+      }
+    }
+
+    if (c == QLatin1Char('$')) {
+      int j = i + 1;
+      if (j < n && line.at(j) == QLatin1Char('{')) {
+        const int end = line.indexOf(QLatin1Char('}'), j + 1);
+        j = end > 0 ? end + 1 : n;
+      } else {
+        while (j < n && isIdentPart(line.at(j))) ++j;
+      }
+      if (j > i + 1) {
+        appendSpan(spans, i, j - i, Role::Type);
+        i = j;
+        continue;
+      }
+    }
+
+    if (startsWith(line, i, QStringLiteral("--"))) {
+      int j = i + 2;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      appendSpan(spans, i, j - i, Role::Type);
+      i = j;
+      continue;
+    }
+
+    if (c == QLatin1Char('#')) {
+      int j = i + 1;
+      while (j < n && isHexDigit(line.at(j))) ++j;
+      const int hexLength = j - i - 1;
+      if ((hexLength == 3 || hexLength == 4 || hexLength == 6 || hexLength == 8) &&
+          (j >= n || !isIdentPart(line.at(j)))) {
+        appendSpan(spans, i, j - i, Role::Number);
+        i = j;
+        continue;
+      }
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      if (j > i + 1) {
+        appendSpan(spans, i, j - i, Role::Function); // #id selector
+        i = j;
+        continue;
+      }
+    }
+
+    if (c == QLatin1Char('!')) {
+      int j = i + 1;
+      while (j < n && line.at(j).isSpace()) ++j;
+      int k = j;
+      while (k < n && isIdentPart(line.at(k))) ++k;
+      if (k > j) {
+        appendSpan(spans, i, k - i, Role::Keyword); // !important
+        i = k;
+        continue;
+      }
+    }
+
+    if (c.isDigit() ||
+        (c == QLatin1Char('.') && i + 1 < n && line.at(i + 1).isDigit())) {
+      int j = i;
+      while (j < n && (line.at(j).isDigit() || line.at(j) == QLatin1Char('.'))) ++j;
+      while (j < n && (line.at(j).isLetter() || line.at(j) == QLatin1Char('%'))) ++j;
+      appendSpan(spans, i, j - i, Role::Number);
+      i = j;
+      continue;
+    }
+
+    if (c == QLatin1Char('.')) {
+      int j = i + 1;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      if (j > i + 1) {
+        appendSpan(spans, i, j - i, Role::Function); // .class selector
+        i = j;
+        continue;
+      }
+    }
+
+    if (c == QLatin1Char(':')) {
+      int j = i + 1;
+      if (j < n && line.at(j) == QLatin1Char(':')) ++j;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      if (j > i + 1) {
+        appendSpan(spans, i, j - i, Role::Keyword); // :hover / ::after
+        i = j;
+        continue;
+      }
+    }
+
+    if (c == QLatin1Char('-') && i + 1 < n && line.at(i + 1).isLetter()) {
+      int j = i + 1;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      const QString word = line.mid(i, j - i);
+      Role role = Role::Text;
+      int k = j;
+      while (k < n && line.at(k).isSpace()) ++k;
+      if (state.cssInBlock && k < n && line.at(k) == QLatin1Char(':'))
+        role = Role::Type; // -webkit-* property
+      else if (k < n && line.at(k) == QLatin1Char('('))
+        role = Role::Function;
+      else if (!word.isEmpty())
+        role = state.cssInBlock ? Role::Text : Role::Type;
+      appendSpan(spans, i, j - i, role);
+      i = j;
+      continue;
+    }
+
+    if (isIdentStart(c)) {
+      int j = i + 1;
+      while (j < n && (isIdentPart(line.at(j)) || line.at(j) == QLatin1Char('-'))) ++j;
+      const QString word = line.mid(i, j - i);
+      Role role = Role::Text;
+      if (listContains(lang.keywords, word, lang.caseInsensitive)) {
+        role = Role::Keyword;
+      } else if (listContains(lang.constants, word, lang.caseInsensitive)) {
+        role = Role::Number;
+      } else {
+        int k = j;
+        while (k < n && line.at(k).isSpace()) ++k;
+        const bool followedByColon = k < n && line.at(k) == QLatin1Char(':');
+        const bool followedByParen = k < n && line.at(k) == QLatin1Char('(');
+        if (state.cssInBlock) {
+          if (followedByColon) {
+            role = Role::Type; // property name
+          } else if (followedByParen) {
+            role = Role::Function;
+          }
+        } else {
+          // Outside a declaration block identifiers are element / attribute
+          // selectors (functions such as url(...) still get the function role).
+          role = followedByParen ? Role::Function : Role::Type;
+        }
+      }
+      appendSpan(spans, i, j - i, role);
+      i = j;
+      continue;
+    }
+
+    appendSpan(spans, i, 1, Role::Text);
+    ++i;
+  }
+}
+
+void lexGenericLine(const QString &line, const LangDef &lang, LexState &state,
+                    QVector<Span> &spans) {
+  const int n = line.size();
+  int i = 0;
+
+  int first = 0;
+  while (first < n && line.at(first).isSpace()) ++first;
+
+  if (lang.iniSections && first < n && line.at(first) == QLatin1Char('[')) {
+    const int close = line.indexOf(QLatin1Char(']'), first + 1);
+    if (close > first) {
+      appendSpan(spans, 0, first, Role::Text);
+      appendSpan(spans, first, close + 1 - first, Role::Keyword);
+      appendSpan(spans, close + 1, n - close - 1, Role::Text);
+      return;
+    }
+  }
+
+  if (lang.hashPreproc && first < n && line.at(first) == QLatin1Char('#')) {
+    int j = first + 1;
+    while (j < n && (line.at(j).isLetterOrNumber() || line.at(j) == QLatin1Char('_'))) ++j;
+    appendSpan(spans, first, j - first, Role::Preprocessor);
+    i = j;
+    int includeStart = j;
+    while (includeStart < n && line.at(includeStart).isSpace()) ++includeStart;
+    if (includeStart < n && line.at(includeStart) == QLatin1Char('<')) {
+      const int end = line.indexOf(QLatin1Char('>'), includeStart + 1);
+      if (end > 0) {
+        appendSpan(spans, j, includeStart - j, Role::Text);
+        appendSpan(spans, includeStart, end + 1 - includeStart, Role::String);
+        i = end + 1;
+      }
+    }
+  }
+
+  while (i < n) {
+    if (state.inTripleString) {
+      const QString triple = QString(state.tripleQuote).repeated(3);
+      const int end = line.indexOf(triple, i);
+      if (end < 0) {
+        appendSpan(spans, i, n - i, Role::String);
+        i = n;
+      } else {
+        appendSpan(spans, i, end + 3 - i, Role::String);
+        i = end + 3;
+        state.inTripleString = false;
+      }
+      continue;
+    }
+
+    if (state.inBlockComment) {
+      const int end = line.indexOf(state.blockEnd, i);
+      if (end < 0) {
+        appendSpan(spans, i, n - i, Role::Comment);
+        i = n;
+      } else {
+        appendSpan(spans, i, end + state.blockEnd.size() - i, Role::Comment);
+        i = end + state.blockEnd.size();
+        state.inBlockComment = false;
+      }
+      continue;
+    }
+
+    if ((!lang.lineComment.isEmpty() && startsWith(line, i, lang.lineComment)) ||
+        (!lang.altLineComment.isEmpty() && startsWith(line, i, lang.altLineComment))) {
+      appendSpan(spans, i, n - i, Role::Comment);
+      i = n;
+      continue;
+    }
+
+    if (!lang.blockStart.isEmpty() && startsWith(line, i, lang.blockStart)) {
+      const int end = line.indexOf(lang.blockEnd, i + lang.blockStart.size());
+      if (end < 0) {
+        appendSpan(spans, i, n - i, Role::Comment);
+        state.inBlockComment = true;
+        state.blockEnd = lang.blockEnd;
+        i = n;
+      } else {
+        appendSpan(spans, i, end + lang.blockEnd.size() - i, Role::Comment);
+        i = end + lang.blockEnd.size();
+      }
+      continue;
+    }
+
+    if (lang.tripleQuotes && i + 2 < n) {
+      const QString triple = line.mid(i, 3);
+      if (triple == QStringLiteral("\"\"\"") || triple == QStringLiteral("'''")) {
+        const QChar quote = line.at(i);
+        const QString closing = QString(quote).repeated(3);
+        const int end = line.indexOf(closing, i + 3);
+        if (end < 0) {
+          appendSpan(spans, i, n - i, Role::String);
+          state.inTripleString = true;
+          state.tripleQuote = quote;
+          i = n;
+        } else {
+          appendSpan(spans, i, end + 3 - i, Role::String);
+          i = end + 3;
+        }
+        continue;
+      }
+    }
+
+    if (!lang.quotes.isEmpty() && lang.quotes.contains(QString(line.at(i)))) {
+      const QChar quote = line.at(i);
+      const bool rawQuote = quote == QLatin1Char('`');
+      int j = i + 1;
+      bool closed = false;
+      while (j < n) {
+        if (!rawQuote && line.at(j) == QLatin1Char('\\')) {
+          j += 2;
+          continue;
+        }
+        if (line.at(j) == quote) {
+          ++j;
+          closed = true;
+          break;
+        }
+        ++j;
+      }
+      j = qMin(j, n);
+      Role role = Role::String;
+      if (closed && lang.jsonKeys) {
+        int k = j;
+        while (k < n && line.at(k).isSpace()) ++k;
+        if (k < n && line.at(k) == QLatin1Char(':')) role = Role::Type;
+      }
+      appendSpan(spans, i, j - i, role);
+      i = j;
+      continue;
+    }
+
+    if (lang.dollarVars && line.at(i) == QLatin1Char('$')) {
+      int j = i + 1;
+      if (j < n && line.at(j) == QLatin1Char('{')) {
+        const int end = line.indexOf(QLatin1Char('}'), j + 1);
+        j = end > 0 ? end + 1 : n;
+      } else if (j < n && line.at(j) == QLatin1Char('(')) {
+        const int end = line.indexOf(QLatin1Char(')'), j + 1);
+        j = end > 0 ? end + 1 : n;
+      } else if (j < n && QStringLiteral("@<^?*+%").contains(line.at(j))) {
+        ++j; // Makefile automatic variables ($@, $<, $^ ...)
+      } else {
+        while (j < n && isIdentPart(line.at(j))) ++j;
+      }
+      appendSpan(spans, i, j - i, Role::Type);
+      i = j;
+      continue;
+    }
+
+    if (lang.atDecorator && line.at(i) == QLatin1Char('@')) {
+      int j = i + 1;
+      while (j < n && isIdentPart(line.at(j))) ++j;
+      if (j > i + 1) {
+        const QString word = line.mid(i + 1, j - i - 1);
+        appendSpan(spans, i, j - i,
+                   listContains(lang.keywords, word, lang.caseInsensitive)
+                       ? Role::Keyword
+                       : Role::Function);
+        i = j;
+        continue;
+      }
+    }
+
+    if (line.at(i).isDigit() ||
+        (line.at(i) == QLatin1Char('.') && i + 1 < n && line.at(i + 1).isDigit())) {
+      int j = i;
+      if (line.mid(i, 2).compare(QStringLiteral("0x"), Qt::CaseInsensitive) == 0) {
+        j = i + 2;
+        while (j < n && isHexDigit(line.at(j))) ++j;
+      } else {
+        while (j < n && (line.at(j).isDigit() || line.at(j) == QLatin1Char('.'))) ++j;
+        if (j < n && (line.at(j) == QLatin1Char('e') || line.at(j) == QLatin1Char('E'))) {
+          ++j;
+          if (j < n && (line.at(j) == QLatin1Char('+') || line.at(j) == QLatin1Char('-'))) ++j;
+          while (j < n && line.at(j).isDigit()) ++j;
+        }
+      }
+      while (j < n && QStringLiteral("fFuUlLdD").contains(line.at(j))) ++j;
+      appendSpan(spans, i, j - i, Role::Number);
+      i = j;
+      continue;
+    }
+
+    if (isIdentStart(line.at(i))) {
+      int j = i + 1;
+      while (j < n && isIdentPart(line.at(j))) ++j;
+      const QString word = line.mid(i, j - i);
+      Role role = Role::Text;
+      if (listContains(lang.keywords, word, lang.caseInsensitive)) {
+        role = Role::Keyword;
+      } else if (listContains(lang.constants, word, lang.caseInsensitive)) {
+        role = Role::Number;
+      } else if (listContains(lang.types, word, lang.caseInsensitive)) {
+        role = Role::Type;
+      } else {
+        int k = j;
+        while (k < n && line.at(k).isSpace()) ++k;
+        const bool followedByParen = k < n && line.at(k) == QLatin1Char('(');
+        const bool followedByColon = k < n && line.at(k) == QLatin1Char(':');
+        const bool followedByEquals = k < n && line.at(k) == QLatin1Char('=');
+        if ((lang.yamlKeys && followedByColon && first == i) ||
+            (lang.tomlKeys && followedByEquals) || (lang.iniKeys && followedByEquals) ||
+            (lang.cssProps && followedByColon)) {
+          role = Role::Type;
+        } else if (lang.makefileTargets && followedByColon && first == i) {
+          role = Role::Keyword;
+        } else if (followedByParen) {
+          role = Role::Function;
+        }
+      }
+      appendSpan(spans, i, j - i, role);
+      i = j;
+      continue;
+    }
+
+    appendSpan(spans, i, 1, Role::Text);
+    ++i;
+  }
+}
+
+QString expandTabs(const QString &line, int tabSize) {
+  if (!line.contains(QLatin1Char('\t'))) return line;
+  QString out;
+  out.reserve(line.size() + tabSize);
+  int column = 0;
+  for (const QChar c : line) {
+    if (c == QLatin1Char('\t')) {
+      const int count = tabSize - (column % tabSize);
+      out.append(QString(count, QLatin1Char(' ')));
+      column += count;
+    } else {
+      out.append(c);
+      ++column;
+    }
+  }
+  return out;
+}
+
+QString escapeHtml(const QString &text) {
+  QString out;
+  out.reserve(text.size() + text.size() / 8);
+  for (const QChar c : text) {
+    switch (c.unicode()) {
+    case u'&':
+      out += QStringLiteral("&amp;");
+      break;
+    case u'<':
+      out += QStringLiteral("&lt;");
+      break;
+    case u'>':
+      out += QStringLiteral("&gt;");
+      break;
+    case u' ':
+      out += QStringLiteral("&nbsp;");
+      break;
+    default:
+      out += c;
+      break;
+    }
+  }
+  return out;
+}
+
+struct PreparedText {
+  QVector<QString> lines;
+  QVector<QVector<Span>> spans;
+};
+
+PreparedText prepareText(const QString &code, const LangDef &lang, int tabSize) {
+  PreparedText prepared;
+  QString normalized = code;
+  normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+  normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+  QStringList raw = normalized.split(QLatin1Char('\n'));
+  if (raw.size() > 1 && raw.last().isEmpty()) raw.removeLast();
+  if (raw.isEmpty()) raw.append(QString());
+
+  LexState state;
+  prepared.lines.reserve(raw.size());
+  prepared.spans.reserve(raw.size());
+  for (QString line : raw) {
+    line = expandTabs(line, tabSize);
+    QVector<Span> lineSpans;
+    if (lang.markup) {
+      lexMarkupLine(line, state, lineSpans);
+    } else if (lang.markdown) {
+      lexMarkdownLine(line, state, lineSpans);
+    } else if (lang.css) {
+      lexCssLine(line, lang, state, lineSpans);
+    } else {
+      lexGenericLine(line, lang, state, lineSpans);
+    }
+    prepared.lines.append(line);
+    prepared.spans.append(lineSpans);
+  }
+  return prepared;
+}
+
+struct ParsedOptions {
+  QString code;
+  QString languageId;
+  QString themeId;
+  QString frameId;
+  QString fontFamily;
+  QString title;
+  int fontSize = 15;
+  int padding = 28;
+  int tabSize = 4;
+  int width = 0;
+  int height = 0;
+  // Original (pre-clamp) canvas request, so the service can report when the
+  // 5120 px limit changed the user's input.
+  int requestedWidth = 0;
+  int requestedHeight = 0;
+  bool widthClamped = false;
+  bool heightClamped = false;
+  bool lineNumbers = true;
+  bool highlight = true;
+};
+
+ParsedOptions parseOptions(const QVariantMap &options) {
+  ParsedOptions parsed;
+  parsed.code = options.value(QStringLiteral("code")).toString();
+  parsed.languageId = options.value(QStringLiteral("language"), QStringLiteral("cpp")).toString();
+  parsed.themeId = options.value(QStringLiteral("theme"), QStringLiteral("one-dark")).toString();
+  parsed.frameId = options.value(QStringLiteral("frame"), QStringLiteral("window")).toString();
+  parsed.fontFamily = options.value(QStringLiteral("fontFamily")).toString().trimmed();
+  parsed.title = options.value(QStringLiteral("title")).toString();
+  parsed.fontSize = qBound(8, options.value(QStringLiteral("fontSize"), 15).toInt(), 64);
+  parsed.padding = qBound(8, options.value(QStringLiteral("padding"), 28).toInt(), 120);
+  parsed.tabSize = qBound(1, options.value(QStringLiteral("tabSize"), 4).toInt(), 12);
+  parsed.requestedWidth = qMax(0, options.value(QStringLiteral("width"), 0).toInt());
+  parsed.requestedHeight = qMax(0, options.value(QStringLiteral("height"), 0).toInt());
+  parsed.width = qMin(parsed.requestedWidth, kMaxCanvasDimension);
+  parsed.height = qMin(parsed.requestedHeight, kMaxCanvasDimension);
+  parsed.widthClamped = parsed.requestedWidth > kMaxCanvasDimension;
+  parsed.heightClamped = parsed.requestedHeight > kMaxCanvasDimension;
+  parsed.lineNumbers = options.value(QStringLiteral("lineNumbers"), true).toBool();
+  parsed.highlight = options.value(QStringLiteral("highlight"), true).toBool();
+
+  if (parsed.fontFamily.isEmpty()) parsed.fontFamily = QString();
+  if (parsed.frameId != QStringLiteral("plain") &&
+      parsed.frameId != QStringLiteral("rounded") &&
+      parsed.frameId != QStringLiteral("window")) {
+    parsed.frameId = QStringLiteral("window");
+  }
+  return parsed;
+}
+
+QString pickDefaultFontFamily() {
+  static const QStringList preferred = {
+      QStringLiteral("JetBrains Mono"),
+      QStringLiteral("JetBrainsMono Nerd Font"),
+      QStringLiteral("JetBrainsMonoNL Nerd Font"),
+      QStringLiteral("Fira Code"),
+      QStringLiteral("Source Code Pro"),
+      QStringLiteral("Cascadia Code"),
+      QStringLiteral("Consolas"),
+      QStringLiteral("DejaVu Sans Mono"),
+      QStringLiteral("Noto Sans Mono"),
+      QStringLiteral("Sarasa Mono SC"),
+      QStringLiteral("Adwaita Mono"),
+  };
+  const QStringList families = QFontDatabase::families();
+  for (const QString &candidate : preferred) {
+    for (const QString &family : families) {
+      if (family.compare(candidate, Qt::CaseInsensitive) == 0) return family;
+    }
+  }
+  QString fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+  if (!fixed.isEmpty()) return fixed;
+  return families.isEmpty() ? QStringLiteral("monospace") : families.first();
+}
+
+QFont makeFont(const ParsedOptions &options) {
+  QFont font(options.fontFamily.isEmpty() ? pickDefaultFontFamily()
+                                          : options.fontFamily);
+  font.setPixelSize(options.fontSize);
+  font.setStyleHint(QFont::Monospace, QFont::PreferAntialias);
+  font.setStyleStrategy(QFont::PreferAntialias);
+  return font;
+}
+
+QColor roleColor(Role role, const Theme &theme) {
+  switch (role) {
+  case Role::Comment:
+    return theme.comment;
+  case Role::Keyword:
+    return theme.keyword;
+  case Role::String:
+    return theme.string;
+  case Role::Number:
+    return theme.number;
+  case Role::Function:
+    return theme.function;
+  case Role::Type:
+    return theme.type;
+  case Role::Preprocessor:
+    return theme.preprocessor;
+  case Role::Text:
+  default:
+    return theme.foreground;
+  }
+}
+
+double measureLine(const QString &line, const QVector<Span> &spans,
+                   const QFontMetricsF &metrics) {
+  double width = 0.0;
+  for (const Span &span : spans) {
+    width += metrics.horizontalAdvance(line.mid(span.start, span.length));
+  }
+  return width;
+}
+
+struct LayoutPlan {
+  ParsedOptions options;
+  Theme theme;
+  LangDef language;
+  PreparedText text;
+  QFont font;
+  double lineHeight = 0.0;
+  double spaceWidth = 1.0;
+  double maxLineWidth = 0.0;
+  double maxNumberWidth = 0.0;
+  double gutterWidth = 0.0;
+  double titleHeight = 0.0;
+  double outer = 0.0;
+  QSize baseSize;
+};
+
+LayoutPlan buildPlan(const QVariantMap &rawOptions) {
+  LayoutPlan plan;
+  plan.options = parseOptions(rawOptions);
+  plan.theme = themeById(plan.options.themeId);
+  plan.language = languageById(plan.options.languageId);
+  plan.text = prepareText(plan.options.code, plan.language, plan.options.tabSize);
+  plan.font = makeFont(plan.options);
+
+  const QFontMetricsF metrics(plan.font);
+  plan.spaceWidth = qMax(1.0, metrics.horizontalAdvance(QStringLiteral(" ")));
+  plan.lineHeight = qMax(1.0, metrics.height() * 1.38);
+  for (int i = 0; i < plan.text.lines.size(); ++i) {
+    plan.maxLineWidth =
+        qMax(plan.maxLineWidth, measureLine(plan.text.lines.at(i), plan.text.spans.at(i), metrics));
+  }
+
+  const int lineCount = qMax(1, plan.text.lines.size());
+  plan.maxNumberWidth =
+      plan.options.lineNumbers ? metrics.horizontalAdvance(QString::number(lineCount)) : 0.0;
+  plan.gutterWidth =
+      plan.options.lineNumbers ? plan.maxNumberWidth + 2.0 * plan.spaceWidth : 0.0;
+  plan.titleHeight =
+      plan.options.frameId == QStringLiteral("window")
+          ? qMax(32.0, static_cast<double>(plan.options.fontSize) * 2.25)
+          : 0.0;
+  plan.outer = plan.options.frameId == QStringLiteral("plain")
+                   ? 0.0
+                   : qMax(12.0, static_cast<double>(plan.options.padding) * 0.5);
+
+  const double width = 2.0 * plan.outer + 2.0 * plan.options.padding +
+                       plan.gutterWidth + plan.maxLineWidth;
+  const double height = 2.0 * plan.outer + 2.0 * plan.options.padding +
+                        plan.titleHeight + plan.lineHeight * lineCount;
+  plan.baseSize = QSize(qMax(1, qCeil(width)), qMax(1, qCeil(height)));
+  return plan;
+}
+
+QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *warning) {
+  const double baseWidth = qMax(1.0, static_cast<double>(plan.baseSize.width()));
+  const double baseHeight = qMax(1.0, static_cast<double>(plan.baseSize.height()));
+  auto addWarning = [warning](const QString &message) {
+    if (!warning || message.isEmpty()) return;
+    if (!warning->isEmpty()) *warning += QLatin1Char(' ');
+    *warning += message;
+  };
+
+  const bool explicitWidth = plan.options.width > 0;
+  const bool explicitHeight = plan.options.height > 0;
+  const double maxScale = qMax(0.005, qMin(static_cast<double>(kMaxCanvasDimension) / baseWidth,
+                                           static_cast<double>(kMaxCanvasDimension) / baseHeight));
+  double scale = 1.0;
+  int canvasWidth = 1;
+  int canvasHeight = 1;
+
+  if (!explicitWidth && !explicitHeight) {
+    // Automatic canvas. Shrinking a long file until it fits 5120 px used to
+    // collapse the code font to ~1 px (e.g. 3200 lines -> 23x5120). Keep the
+    // content at a readable minimum instead and let the canvas grow, then clamp
+    // the absolute long edge / pixel budget below.
+    const double minReadableScale =
+        qMin(1.0, static_cast<double>(kMinReadableFontPx) /
+                      qMax(1.0, static_cast<double>(plan.options.fontSize)));
+    scale = qMin(1.0, qMax(maxScale, minReadableScale));
+    if (scale > maxScale + 0.0001) {
+      addWarning(QStringLiteral("代码较长：自动画布已保持可读字号，画布超过 5120 px。"));
+    }
+    canvasWidth = qMax(1, qRound(baseWidth * scale));
+    canvasHeight = qMax(1, qRound(baseHeight * scale));
+
+    const int longest = qMax(canvasWidth, canvasHeight);
+    if (longest > kMaxAutoCanvasLongEdge) {
+      const double factor = static_cast<double>(kMaxAutoCanvasLongEdge) / longest;
+      scale *= factor;
+      canvasWidth = qMax(1, static_cast<int>(canvasWidth * factor));
+      canvasHeight = qMax(1, static_cast<int>(canvasHeight * factor));
+      addWarning(QStringLiteral("内容过长：画布长边已限制为 %1 px，文字可能偏小。")
+                     .arg(kMaxAutoCanvasLongEdge));
+    }
+  } else {
+    // Explicit canvas dimensions stay authoritative (including the documented
+    // 5120 px cap), so 6000 is clamped exactly like before; the warning simply
+    // reports the clamp back to the UI.
+    if (plan.options.width > 0) {
+      scale = static_cast<double>(plan.options.width) / baseWidth;
+    }
+    if (plan.options.height > 0) {
+      scale = qMin(scale, static_cast<double>(plan.options.height) / baseHeight);
+    }
+    scale = qMax(0.005, qMin(scale, maxScale));
+    canvasWidth = explicitWidth ? plan.options.width : qMax(1, qRound(baseWidth * scale));
+    canvasHeight = explicitHeight ? plan.options.height : qMax(1, qRound(baseHeight * scale));
+    canvasWidth = qBound(1, canvasWidth, kMaxCanvasDimension);
+    canvasHeight = qBound(1, canvasHeight, kMaxCanvasDimension);
+    if (plan.options.widthClamped || plan.options.heightClamped) {
+      addWarning(QStringLiteral("画布单边上限为 %1 px，已自动收紧。").arg(kMaxCanvasDimension));
+    }
+  }
+
+  if (static_cast<double>(canvasWidth) * canvasHeight > kMaxCanvasPixels) {
+    const double factor = std::sqrt(static_cast<double>(kMaxCanvasPixels) /
+                                    (static_cast<double>(canvasWidth) * canvasHeight));
+    canvasWidth = qMax(1, static_cast<int>(canvasWidth * factor));
+    canvasHeight = qMax(1, static_cast<int>(canvasHeight * factor));
+    scale *= factor;
+    addWarning(QStringLiteral("内容过长：画布已缩小到 %1 万像素上限，文字可能偏小。")
+                   .arg(kMaxCanvasPixels / 10000));
+  }
+
+  if (contentScale) *contentScale = scale;
+  return QSize(canvasWidth, canvasHeight);
+}
+
+QImage paintNatural(const ParsedOptions &options, const Theme &theme,
+                    const PreparedText &text) {
+  const QFont font = makeFont(options);
+  const QFontMetricsF metrics(font);
+  const double spaceWidth = qMax(1.0, metrics.horizontalAdvance(QStringLiteral(" ")));
+  const double lineHeight = qMax(1.0, metrics.height() * 1.38);
+  const int lineCount = qMax(1, text.lines.size());
+
+  double maxLineWidth = 0.0;
+  for (int i = 0; i < text.lines.size(); ++i) {
+    maxLineWidth =
+        qMax(maxLineWidth, measureLine(text.lines.at(i), text.spans.at(i), metrics));
+  }
+
+  const double maxNumberWidth =
+      options.lineNumbers ? metrics.horizontalAdvance(QString::number(lineCount)) : 0.0;
+  const double gutterWidth =
+      options.lineNumbers ? maxNumberWidth + 2.0 * spaceWidth : 0.0;
+  const double titleHeight =
+      options.frameId == QStringLiteral("window")
+          ? qMax(32.0, static_cast<double>(options.fontSize) * 2.25)
+          : 0.0;
+  const double outer = options.frameId == QStringLiteral("plain")
+                           ? 0.0
+                           : qMax(12.0, static_cast<double>(options.padding) * 0.5);
+
+  const int cardWidth =
+      qMax(1, qCeil(2.0 * options.padding + gutterWidth + maxLineWidth));
+  const int cardHeight = qMax(
+      1, qCeil(2.0 * options.padding + titleHeight + lineHeight * lineCount));
+  const int imageWidth = qMax(1, qCeil(cardWidth + 2.0 * outer));
+  const int imageHeight = qMax(1, qCeil(cardHeight + 2.0 * outer));
+
+  QImage image(imageWidth, imageHeight, QImage::Format_ARGB32_Premultiplied);
+  image.fill(options.frameId == QStringLiteral("plain") ? theme.background : theme.canvas);
+
+  QPainter painter(&image);
+  painter.setRenderHint(QPainter::Antialiasing, true);
+  painter.setRenderHint(QPainter::TextAntialiasing, true);
+  painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+  const QRectF card(outer, outer, cardWidth, cardHeight);
+  const double radius = options.frameId == QStringLiteral("plain")
+                            ? 0.0
+                            : qMax(6.0, static_cast<double>(options.fontSize) * 0.9);
+  QPainterPath cardPath;
+  if (radius > 0.0) {
+    cardPath.addRoundedRect(card, radius, radius);
+  } else {
+    cardPath.addRect(card);
+  }
+
+  QLinearGradient backgroundGradient(card.topLeft(), card.bottomRight());
+  backgroundGradient.setColorAt(0.0, theme.background);
+  backgroundGradient.setColorAt(1.0, theme.background2);
+  painter.fillPath(cardPath, backgroundGradient);
+
+  if (options.frameId != QStringLiteral("plain")) {
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(theme.border, 1.0));
+    painter.drawPath(cardPath);
+  }
+
+  if (options.frameId == QStringLiteral("rounded")) {
+    painter.save();
+    painter.setClipPath(cardPath);
+    QLinearGradient accentGradient(card.topLeft(), card.topRight());
+    QColor accent = theme.accent;
+    accent.setAlpha(theme.dark ? 170 : 140);
+    accentGradient.setColorAt(0.0, accent);
+    accent.setAlpha(0);
+    accentGradient.setColorAt(1.0, accent);
+    painter.fillRect(QRectF(card.x(), card.y(), card.width(),
+                            qMax(1.5, static_cast<double>(options.fontSize) * 0.10)),
+                     accentGradient);
+    painter.restore();
+  }
+
+  if (options.frameId == QStringLiteral("window")) {
+    painter.save();
+    painter.setClipPath(cardPath);
+    painter.fillRect(QRectF(card.x(), card.y(), card.width(), titleHeight),
+                     theme.dark ? QColor(255, 255, 255, 14) : QColor(0, 0, 0, 8));
+
+    const double dotRadius = qMax(3.0, titleHeight * 0.17);
+    const double dotY = card.y() + titleHeight / 2.0;
+    double dotX = card.x() + qMax(static_cast<double>(options.padding) * 0.8,
+                                  dotRadius * 2.0);
+    const QColor dots[3] = {QColor(QStringLiteral("#ff5f56")),
+                            QColor(QStringLiteral("#ffbd2e")),
+                            QColor(QStringLiteral("#27c93f"))};
+    painter.setPen(Qt::NoPen);
+    for (int i = 0; i < 3; ++i) {
+      painter.setBrush(dots[i]);
+      painter.drawEllipse(QPointF(dotX, dotY), dotRadius, dotRadius);
+      dotX += dotRadius * 2.7;
+    }
+
+    QFont titleFont = font;
+    titleFont.setPixelSize(qMax(8, qRound(static_cast<double>(options.fontSize) * 0.78)));
+    titleFont.setWeight(QFont::DemiBold);
+    painter.setFont(titleFont);
+    painter.setPen(theme.comment);
+    const QFontMetricsF titleMetrics(titleFont);
+    const double titleLeft = dotX + dotRadius * 1.6;
+    const double titleRight =
+        card.right() - qMax(static_cast<double>(options.padding) * 0.6, dotRadius * 2.0);
+    const double available = qMax(10.0, titleRight - titleLeft);
+    const QString title = titleMetrics.elidedText(
+        options.title.isEmpty() ? QStringLiteral("code") : options.title,
+        Qt::ElideRight, available);
+    painter.drawText(QRectF(titleLeft, card.y(), available, titleHeight),
+                     Qt::AlignCenter, title);
+
+    painter.setPen(QPen(theme.border, 1.0));
+    painter.drawLine(QPointF(card.x(), card.y() + titleHeight),
+                     QPointF(card.right(), card.y() + titleHeight));
+    painter.restore();
+  }
+
+  const double contentX = card.x() + options.padding;
+  const double contentY = card.y() + titleHeight + options.padding;
+  const double codeX = contentX + gutterWidth;
+  const double codeHeight = lineHeight * lineCount;
+
+  painter.save();
+  painter.setClipPath(cardPath);
+  painter.setFont(font);
+
+  for (int i = 0; i < lineCount; ++i) {
+    const double baseline =
+        contentY + i * lineHeight + (lineHeight - metrics.height()) / 2.0 + metrics.ascent();
+
+    if (options.lineNumbers) {
+      const QString number = QString::number(i + 1);
+      const double numberX =
+          contentX + maxNumberWidth - metrics.horizontalAdvance(number);
+      painter.setPen(theme.lineNumber);
+      painter.drawText(QPointF(numberX, baseline), number);
+    }
+
+    double x = codeX;
+    const QString &line = text.lines.at(i);
+    const QVector<Span> &spans = text.spans.at(i);
+    for (const Span &span : spans) {
+      painter.setPen(options.highlight ? roleColor(span.role, theme) : theme.foreground);
+      const QString part = line.mid(span.start, span.length);
+      painter.drawText(QPointF(x, baseline), part);
+      x += metrics.horizontalAdvance(part);
+    }
+  }
+
+  if (options.lineNumbers) {
+    painter.setPen(QPen(theme.border, 1.0));
+    const double separatorX = contentX + maxNumberWidth + spaceWidth * 0.9;
+    painter.drawLine(QPointF(separatorX, contentY),
+                     QPointF(separatorX, contentY + codeHeight));
+  }
+
+  painter.restore();
+  painter.end();
+  return image;
+}
+
+QImage paintPlan(const LayoutPlan &plan, const QSize &canvasSize, double contentScale) {
+  ParsedOptions scaled = plan.options;
+  scaled.fontSize = qMax(1, qRound(static_cast<double>(plan.options.fontSize) * contentScale));
+  scaled.padding = qMax(2, qRound(static_cast<double>(plan.options.padding) * contentScale));
+
+  const QImage content = paintNatural(scaled, plan.theme, plan.text);
+  if (content.isNull()) return QImage();
+
+  QImage output(canvasSize, QImage::Format_ARGB32_Premultiplied);
+  output.fill(plan.options.frameId == QStringLiteral("plain") ? plan.theme.background
+                                                             : plan.theme.canvas);
+
+  QPainter painter(&output);
+  painter.setRenderHint(QPainter::Antialiasing, true);
+  painter.setRenderHint(QPainter::TextAntialiasing, true);
+  painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+  const double fit =
+      qMin(1.0, qMin(static_cast<double>(canvasSize.width()) / qMax(1, content.width()),
+                     static_cast<double>(canvasSize.height()) / qMax(1, content.height())));
+  const double targetWidth = content.width() * fit;
+  const double targetHeight = content.height() * fit;
+  const QRectF target((canvasSize.width() - targetWidth) / 2.0,
+                      (canvasSize.height() - targetHeight) / 2.0, targetWidth,
+                      targetHeight);
+  painter.drawImage(target, content);
+  painter.end();
+  return output;
+}
+
+QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension,
+                              QSize *logicalOut, QSize *naturalOut,
+                              QString *warningOut = nullptr) {
+  const LayoutPlan plan = buildPlan(options);
+  if (naturalOut) *naturalOut = plan.baseSize;
+  double contentScale = 1.0;
+  QString warning;
+  QSize canvas = logicalCanvasSize(plan, &contentScale, &warning);
+  if (logicalOut) *logicalOut = canvas;
+  if (warningOut) *warningOut = std::move(warning);
+
+  if (maxDimension > 0) {
+    const int longest = qMax(canvas.width(), canvas.height());
+    if (longest > maxDimension) {
+      const double factor = static_cast<double>(maxDimension) / longest;
+      canvas = QSize(qMax(1, qRound(canvas.width() * factor)),
+                     qMax(1, qRound(canvas.height() * factor)));
+      contentScale *= factor;
+    }
+  }
+  return paintPlan(plan, canvas, contentScale);
+}
+
+} // namespace
+
+CodeShotService::CodeShotService(QObject *parent) : QObject(parent) {}
+
+QVariantList CodeShotService::languages() const {
+  QVariantList list;
+  for (const LangDef &lang : allLanguages()) {
+    QVariantMap entry;
+    entry.insert(QStringLiteral("id"), lang.id);
+    entry.insert(QStringLiteral("name"), lang.name);
+    list.append(entry);
+  }
+  return list;
+}
+
+QVariantList CodeShotService::themes() const {
+  QVariantList list;
+  for (const Theme &theme : allThemes()) {
+    QVariantMap entry;
+    entry.insert(QStringLiteral("id"), theme.id);
+    entry.insert(QStringLiteral("name"), theme.name);
+    entry.insert(QStringLiteral("dark"), theme.dark);
+    entry.insert(QStringLiteral("background"), theme.background);
+    entry.insert(QStringLiteral("foreground"), theme.foreground);
+    entry.insert(QStringLiteral("comment"), theme.comment);
+    entry.insert(QStringLiteral("keyword"), theme.keyword);
+    entry.insert(QStringLiteral("string"), theme.string);
+    entry.insert(QStringLiteral("number"), theme.number);
+    entry.insert(QStringLiteral("function"), theme.function);
+    entry.insert(QStringLiteral("type"), theme.type);
+    entry.insert(QStringLiteral("accent"), theme.accent);
+    list.append(entry);
+  }
+  return list;
+}
+
+QVariantList CodeShotService::frames() const {
+  QVariantList list;
+  const QVector<QPair<QString, QString>> frames = {
+      {QStringLiteral("plain"), QStringLiteral("Plain")},
+      {QStringLiteral("rounded"), QStringLiteral("Rounded")},
+      {QStringLiteral("window"), QStringLiteral("Window")},
+  };
+  for (const auto &frame : frames) {
+    QVariantMap entry;
+    entry.insert(QStringLiteral("id"), frame.first);
+    entry.insert(QStringLiteral("name"), frame.second);
+    list.append(entry);
+  }
+  return list;
+}
+
+QStringList CodeShotService::fontFamilies() const {
+  QStringList families = QFontDatabase::families();
+  const QString preferred = pickDefaultFontFamily();
+  if (!preferred.isEmpty() && !families.contains(preferred)) {
+    families.prepend(preferred);
+  }
+  return families;
+}
+
+QString CodeShotService::defaultFontFamily() const {
+  return pickDefaultFontFamily();
+}
+
+void CodeShotService::updatePreview(const QVariantMap &options) {
+  QSize logical;
+  QSize natural;
+  QString warning;
+  const QImage preview =
+      renderWithPreviewLimit(options, kMaxPreviewDimension, &logical, &natural, &warning);
+  if (preview.isNull()) return;
+
+  m_outputWidth = logical.width();
+  m_outputHeight = logical.height();
+  m_naturalWidth = natural.width();
+  m_naturalHeight = natural.height();
+  m_preview = preview;
+  m_previewWarning = std::move(warning);
+  ++m_previewRevision;
+  emit previewChanged();
+}
+
+bool CodeShotService::exportImage(const QVariantMap &options, const QString &path) {
+  QString target = path.trimmed();
+  if (target.isEmpty()) {
+    setStatus(QStringLiteral("No output path was selected."));
+    return false;
+  }
+  if (QFileInfo(target).suffix().isEmpty()) target += QStringLiteral(".png");
+
+  const QImage image = renderImage(options);
+  if (image.isNull()) {
+    setStatus(QStringLiteral("The code screenshot could not be rendered."));
+    return false;
+  }
+  if (!image.save(target)) {
+    setStatus(QStringLiteral("Cannot write %1").arg(QDir::toNativeSeparators(target)));
+    return false;
+  }
+  setStatus(QString());
+  return true;
+}
+
+bool CodeShotService::copyToClipboard(const QVariantMap &options) {
+  const QImage image = renderImage(options);
+  if (image.isNull()) {
+    setStatus(QStringLiteral("The code screenshot could not be rendered."));
+    return false;
+  }
+  QClipboard *clipboard = QGuiApplication::clipboard();
+  if (!clipboard) {
+    setStatus(QStringLiteral("The system clipboard is unavailable."));
+    return false;
+  }
+  clipboard->setImage(image);
+  setStatus(QString());
+  return true;
+}
+
+QString CodeShotService::languageForPath(const QString &path) const {
+  const QFileInfo info(path);
+  const QString fileName = info.fileName().toLower();
+
+  // Files whose name (not suffix) identifies the language.
+  static const QHash<QString, QString> byFileName = {
+      {QStringLiteral("dockerfile"), QStringLiteral("dockerfile")},
+      {QStringLiteral("containerfile"), QStringLiteral("dockerfile")},
+      {QStringLiteral("cmakelists.txt"), QStringLiteral("cmake")},
+      {QStringLiteral("makefile"), QStringLiteral("makefile")},
+      {QStringLiteral("gnumakefile"), QStringLiteral("makefile")},
+      {QStringLiteral(".env"), QStringLiteral("ini")},
+  };
+  const auto byName = byFileName.constFind(fileName);
+  if (byName != byFileName.constEnd()) return byName.value();
+  // Dockerfile.dev / Dockerfile.prod style names.
+  if (fileName.startsWith(QStringLiteral("dockerfile."))) return QStringLiteral("dockerfile");
+
+  const QString suffix = info.suffix().toLower();
+  static const QHash<QString, QString> bySuffix = {
+      {QStringLiteral("c"), QStringLiteral("c")},
+      {QStringLiteral("h"), QStringLiteral("cpp")},
+      {QStringLiteral("cc"), QStringLiteral("cpp")},
+      {QStringLiteral("cpp"), QStringLiteral("cpp")},
+      {QStringLiteral("cxx"), QStringLiteral("cpp")},
+      {QStringLiteral("hpp"), QStringLiteral("cpp")},
+      {QStringLiteral("hxx"), QStringLiteral("cpp")},
+      {QStringLiteral("m"), QStringLiteral("cpp")},
+      {QStringLiteral("mm"), QStringLiteral("cpp")},
+      {QStringLiteral("py"), QStringLiteral("python")},
+      {QStringLiteral("pyw"), QStringLiteral("python")},
+      {QStringLiteral("js"), QStringLiteral("javascript")},
+      {QStringLiteral("mjs"), QStringLiteral("javascript")},
+      {QStringLiteral("cjs"), QStringLiteral("javascript")},
+      {QStringLiteral("jsx"), QStringLiteral("javascript")},
+      {QStringLiteral("dart"), QStringLiteral("javascript")},
+      {QStringLiteral("ts"), QStringLiteral("typescript")},
+      {QStringLiteral("tsx"), QStringLiteral("typescript")},
+      {QStringLiteral("java"), QStringLiteral("java")},
+      {QStringLiteral("scala"), QStringLiteral("java")},
+      {QStringLiteral("cs"), QStringLiteral("csharp")},
+      {QStringLiteral("go"), QStringLiteral("go")},
+      {QStringLiteral("rs"), QStringLiteral("rust")},
+      {QStringLiteral("kt"), QStringLiteral("kotlin")},
+      {QStringLiteral("kts"), QStringLiteral("kotlin")},
+      {QStringLiteral("swift"), QStringLiteral("swift")},
+      {QStringLiteral("php"), QStringLiteral("php")},
+      {QStringLiteral("rb"), QStringLiteral("ruby")},
+      {QStringLiteral("html"), QStringLiteral("html")},
+      {QStringLiteral("htm"), QStringLiteral("html")},
+      {QStringLiteral("vue"), QStringLiteral("html")},
+      {QStringLiteral("svelte"), QStringLiteral("html")},
+      {QStringLiteral("xml"), QStringLiteral("xml")},
+      {QStringLiteral("svg"), QStringLiteral("xml")},
+      {QStringLiteral("xaml"), QStringLiteral("xml")},
+      {QStringLiteral("css"), QStringLiteral("css")},
+      {QStringLiteral("scss"), QStringLiteral("css")},
+      {QStringLiteral("sass"), QStringLiteral("css")},
+      {QStringLiteral("less"), QStringLiteral("css")},
+      {QStringLiteral("json"), QStringLiteral("json")},
+      {QStringLiteral("toml"), QStringLiteral("toml")},
+      {QStringLiteral("yaml"), QStringLiteral("yaml")},
+      {QStringLiteral("yml"), QStringLiteral("yaml")},
+      {QStringLiteral("ini"), QStringLiteral("ini")},
+      {QStringLiteral("cfg"), QStringLiteral("ini")},
+      {QStringLiteral("conf"), QStringLiteral("ini")},
+      {QStringLiteral("env"), QStringLiteral("ini")},
+      {QStringLiteral("cmake"), QStringLiteral("cmake")},
+      {QStringLiteral("mk"), QStringLiteral("makefile")},
+      {QStringLiteral("mak"), QStringLiteral("makefile")},
+      {QStringLiteral("make"), QStringLiteral("makefile")},
+      {QStringLiteral("dockerfile"), QStringLiteral("dockerfile")},
+      {QStringLiteral("ps1"), QStringLiteral("powershell")},
+      {QStringLiteral("psm1"), QStringLiteral("powershell")},
+      {QStringLiteral("psd1"), QStringLiteral("powershell")},
+      {QStringLiteral("sh"), QStringLiteral("shell")},
+      {QStringLiteral("bash"), QStringLiteral("shell")},
+      {QStringLiteral("zsh"), QStringLiteral("shell")},
+      {QStringLiteral("fish"), QStringLiteral("shell")},
+      {QStringLiteral("sql"), QStringLiteral("sql")},
+      {QStringLiteral("md"), QStringLiteral("markdown")},
+      {QStringLiteral("markdown"), QStringLiteral("markdown")},
+  };
+  const auto it = bySuffix.constFind(suffix);
+  return it == bySuffix.constEnd() ? QStringLiteral("plain") : it.value();
+}
+
+QVariantMap CodeShotService::readCodeFile(const QString &path) const {
+  QVariantMap result;
+  result.insert(QStringLiteral("ok"), false);
+
+  const QFileInfo info(path);
+  if (path.isEmpty() || !info.exists() || !info.isFile()) {
+    result.insert(QStringLiteral("errorKey"), QStringLiteral("codeShot.openError.notFound"));
+    return result;
+  }
+  constexpr qint64 kMaxCodeFileBytes = 512 * 1024;
+  if (info.size() > kMaxCodeFileBytes) {
+    result.insert(QStringLiteral("errorKey"), QStringLiteral("codeShot.openError.tooLarge"));
+    return result;
+  }
+
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    result.insert(QStringLiteral("errorKey"), QStringLiteral("codeShot.openError.unreadable"));
+    return result;
+  }
+  const QByteArray data = file.readAll();
+  if (data.contains('\0')) {
+    result.insert(QStringLiteral("errorKey"), QStringLiteral("codeShot.openError.binary"));
+    return result;
+  }
+
+  result.insert(QStringLiteral("ok"), true);
+  result.insert(QStringLiteral("text"), QString::fromUtf8(data));
+  result.insert(QStringLiteral("language"), languageForPath(path));
+  result.insert(QStringLiteral("fileName"), info.fileName());
+  result.insert(QStringLiteral("size"), info.size());
+  return result;
+}
+
+QString CodeShotService::highlightHtml(const QString &code, const QString &languageId,
+                                       const QString &themeId, bool highlight,
+                                       int tabSize) const {
+  // The editor overlay is a convenience, not a document viewer. Skip very large
+  // files so typing stays responsive; the plain TextArea remains usable.
+  if (code.size() > 300000) return QString();
+
+  const Theme &theme = themeById(themeId);
+  const LangDef &language = languageById(languageId);
+  const PreparedText text = prepareText(code, language, qBound(1, tabSize, 12));
+
+  QStringList lines;
+  lines.reserve(text.lines.size());
+  for (int i = 0; i < text.lines.size(); ++i) {
+    const QString &line = text.lines.at(i);
+    const QVector<Span> &spans = text.spans.at(i);
+    QString html;
+    for (const Span &span : spans) {
+      const QColor color = highlight ? roleColor(span.role, theme) : theme.foreground;
+      html += QStringLiteral("<span style=\"color:%1\">%2</span>")
+                  .arg(color.name(), escapeHtml(line.mid(span.start, span.length)));
+    }
+    lines.append(html);
+  }
+  return lines.join(QStringLiteral("<br/>"));
+}
+
+void CodeShotService::clearStatus() {
+  setStatus(QString());
+}
+
+QImage CodeShotService::renderImage(const QVariantMap &options) const {
+  return renderWithPreviewLimit(options, 0, nullptr, nullptr);
+}
+
+QImage CodeShotPreviewProvider::requestImage(const QString &id, QSize *size,
+                                             const QSize &requestedSize) {
+  Q_UNUSED(id);
+  if (!m_service) return QImage();
+  QImage image = m_service->previewImage();
+  if (image.isNull()) return QImage();
+  if (requestedSize.isValid() && !requestedSize.isEmpty()) {
+    image = image.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+  }
+  if (size) *size = image.size();
+  return image;
+}
+
+void CodeShotService::setStatus(const QString &message) {
+  if (m_lastMessage == message) return;
+  m_lastMessage = message;
+  emit statusChanged();
+}
+
+} // namespace FFChan

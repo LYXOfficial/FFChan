@@ -1,7 +1,10 @@
 #include "Sysfetch.h"
+#include "app/Settings.h"
 #include "core/AppPaths.h"
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QGuiApplication>
+#include <QMutex>
 #include <QPalette>
 #include <QSettings>
 #include <QProcessEnvironment>
@@ -17,6 +20,7 @@
 #include <QRegularExpression>
 #include <QStyleHints>
 #include <QFileDialog>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QUrl>
 
@@ -302,22 +306,45 @@ bool Sysfetch::verifyFFmpeg(const QString &path) const
 {
     if (path.isEmpty()) return false;
 
-    // Prefer to check executable existence first
     QFileInfo fi(path);
-    if (!fi.exists()) return false;
+    if (!fi.exists() || !fi.isFile()) return false;
+
+    // Cache by path + size + mtime: the settings page evaluates this binding on
+    // every render and ffmpeg -version takes up to 2.5 s.
+    struct CacheEntry {
+        qint64 size = -1;
+        qint64 mtime = -1;
+        bool ok = false;
+    };
+    static QHash<QString, CacheEntry> cache;
+    static QMutex cacheMutex;
+    const QString cacheKey = fi.absoluteFilePath();
+    const qint64 size = fi.size();
+    const qint64 mtime = fi.lastModified().toMSecsSinceEpoch();
+    {
+        QMutexLocker locker(&cacheMutex);
+        const auto it = cache.constFind(cacheKey);
+        if (it != cache.constEnd() && it->size == size && it->mtime == mtime) {
+            return it->ok;
+        }
+    }
 
     QProcess p;
     // Ask ffmpeg to print its version info
     p.start(path, QStringList() << "-version");
-    if (!p.waitForStarted(500)) return false;
-    // Give ffmpeg up to 2 seconds to respond
-    if (!p.waitForFinished(2000)) return false;
-
-    QByteArray out = p.readAllStandardOutput() + p.readAllStandardError();
-    const QString s = QString::fromUtf8(out).toLower();
-    // Basic heuristic: output contains "ffmpeg" or "ffmpeg version"
-    if (s.contains("ffmpeg")) return true;
-    return false;
+    bool ok = false;
+    if (p.waitForStarted(500) && p.waitForFinished(2000)) {
+        const QByteArray out = p.readAllStandardOutput() + p.readAllStandardError();
+        const QString s = QString::fromUtf8(out).toLower();
+        // Basic heuristic: output contains "ffmpeg" or "ffmpeg version"
+        ok = s.contains("ffmpeg");
+    }
+    {
+        QMutexLocker locker(&cacheMutex);
+        if (cache.size() > 64) cache.clear();
+        cache.insert(cacheKey, CacheEntry{size, mtime, ok});
+    }
+    return ok;
 }
 
 QString Sysfetch::openFile(const QString &filter) const
@@ -336,6 +363,12 @@ QString Sysfetch::openFile(const QString &filter, const QString &title, const QS
 {
     QString start = defaultPath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation) : defaultPath;
     return QFileDialog::getOpenFileName(nullptr, title, start, filter);
+}
+
+QStringList Sysfetch::openFiles(const QString &filter, const QString &title, const QString &defaultPath) const
+{
+    QString start = defaultPath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation) : defaultPath;
+    return QFileDialog::getOpenFileNames(nullptr, title, start, filter);
 }
 
 QString Sysfetch::openFolder(const QString &filter) const
@@ -363,6 +396,13 @@ QString Sysfetch::saveFile(const QString &filter, const QString &title, const QS
 {
     QString start = defaultPath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation) : defaultPath;
     return QFileDialog::getSaveFileName(nullptr, title, start, filter);
+}
+
+QString Sysfetch::picturesDir() const
+{
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    if (dir.isEmpty()) dir = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+    return dir;
 }
 
 QString Sysfetch::getSystemThemeMode() const
@@ -467,14 +507,94 @@ QString Sysfetch::joinPath(const QString &dir, const QString &file) const
     return QDir::fromNativeSeparators(QDir(dir).filePath(file));
 }
 
+bool Sysfetch::isValidRegex(const QString &pattern) const
+{
+    if (pattern.isEmpty()) return true;
+    return QRegularExpression(pattern).isValid();
+}
+
+QString Sysfetch::formatOutputStem(const QString &baseName,
+                                   const QString &pattern,
+                                   const QString &replacement) const
+{
+    if (baseName.isEmpty()) return QStringLiteral("output");
+    const QString savedPat = getSetting("output/name-regex");
+    const QString savedRep = getSetting("output/name-replace");
+    const QString pat = !pattern.isEmpty() ? pattern : (savedPat.isEmpty() ? QStringLiteral("(.+)") : savedPat);
+    const QString rep = !pattern.isEmpty() ? replacement : (savedRep.isEmpty() ? QStringLiteral("\\1_out") : savedRep);
+
+    QString out = baseName;
+    const QRegularExpression re(pat);
+    if (re.isValid()) {
+        out.replace(re, rep);
+    } else {
+        out = baseName + QStringLiteral("_out");
+    }
+    // Strip path separators so a bad replacement never escapes the target directory
+    out.remove(QLatin1Char('/'));
+    out.remove(QLatin1Char('\\'));
+    out = out.trimmed();
+    return out.isEmpty() ? (baseName + QStringLiteral("_out")) : out;
+}
+
+QString Sysfetch::suggestOutputPath(const QString &inputPath,
+                                    const QString &extension,
+                                    const QString &outputDir) const
+{
+    if (inputPath.isEmpty()) return QString();
+    const QFileInfo fi(inputPath);
+    const QString dir = outputDir.isEmpty() ? fi.absolutePath() : outputDir;
+    const QString ext = extension.startsWith(QLatin1Char('.')) ? extension.mid(1).toLower() : extension.toLower();
+    QString stem = formatOutputStem(fi.completeBaseName());
+    QString candidate = QDir::fromNativeSeparators(QDir(dir).filePath(ext.isEmpty() ? stem : (stem + QLatin1Char('.') + ext)));
+    if (QString::compare(candidate, QDir::fromNativeSeparators(fi.absoluteFilePath()), Qt::CaseInsensitive) == 0) {
+        stem += QStringLiteral("_out");
+        candidate = QDir::fromNativeSeparators(QDir(dir).filePath(ext.isEmpty() ? stem : (stem + QLatin1Char('.') + ext)));
+    }
+    return candidate;
+}
+
 bool Sysfetch::deleteFile(const QString &path) const
 {
     if (path.isEmpty()) return false;
+    // Never move a whole directory (batch frame output, arbitrary user folder)
+    // to the recycle bin: only individual files may be deleted here.
+    const QFileInfo info(path);
+    if (info.exists() && info.isDir()) {
+        qWarning() << "Sysfetch: refusing to delete directory" << path;
+        return false;
+    }
     QFile f(path);
-    if (!f.exists()) return true;
-    // Prefer the recycle bin so deletions are recoverable.
-    if (QFile::moveToTrash(path)) return true;
-    return f.remove();
+    if (f.exists()) {
+        // Prefer the recycle bin so deletions are recoverable.
+        if (QFile::moveToTrash(path)) return true;
+        return f.remove();
+    }
+
+    // Multi-page image export (<base>_p01.<ext>, <base>_p02.<ext>, ...): delete all pages together
+    const QString ext = info.suffix();
+    if (!ext.isEmpty() && info.dir().exists()) {
+        const QString base = info.completeBaseName();
+        const QString pattern = QStringLiteral("%1_p*.%2").arg(base, ext);
+        const QStringList matches = info.dir().entryList(QStringList() << pattern, QDir::Files);
+        static const QRegularExpression pageSuffixRe(QStringLiteral("_p\\d+$"));
+        bool anyMatched = false;
+        bool allOk = true;
+        for (const QString &name : matches) {
+            const QFileInfo mi(info.dir().filePath(name));
+            const QString stem = mi.completeBaseName();
+            if (!stem.startsWith(base) || !pageSuffixRe.match(stem.mid(base.size())).hasMatch()) {
+                continue;
+            }
+            anyMatched = true;
+            const QString fp = mi.absoluteFilePath();
+            if (!QFile::moveToTrash(fp) && !QFile::remove(fp)) {
+                allOk = false;
+            }
+        }
+        if (anyMatched) return allOk;
+    }
+    return true;
 }
 
 bool Sysfetch::pathExists(const QString &path) const
@@ -482,16 +602,50 @@ bool Sysfetch::pathExists(const QString &path) const
     return !path.isEmpty() && QFileInfo::exists(path);
 }
 
+QString Sysfetch::resolveOutputPath(const QString &path) const
+{
+    if (path.isEmpty()) return QString();
+    if (QFileInfo::exists(path)) return path;
+    const QFileInfo info(path);
+    const QString ext = info.suffix();
+    if (!ext.isEmpty()) {
+        const QString page01 = info.dir().filePath(
+            QStringLiteral("%1_p01.%2").arg(info.completeBaseName(), ext));
+        if (QFileInfo::exists(page01)) return page01;
+    }
+    return QString();
+}
+
 bool Sysfetch::openInDefaultApp(const QString &path) const
 {
-    if (path.isEmpty() || !QFileInfo::exists(path)) return false;
-    return QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()));
+    const QString resolved = resolveOutputPath(path);
+    if (resolved.isEmpty()) return false;
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(resolved).absoluteFilePath()));
+}
+
+bool Sysfetch::copyToClipboard(const QString &text) const
+{
+    QClipboard *clipboard = QGuiApplication::clipboard();
+    if (!clipboard) return false;
+    clipboard->setText(text);
+    return true;
+}
+
+void Sysfetch::disableStyleTextContextMenu(QObject *editor) const
+{
+    if (!editor) return;
+    for (QObject *child : editor->children()) {
+        const QByteArray className(child->metaObject()->className());
+        if (!className.contains("QQuickContextMenu")) continue;
+        child->setProperty("menu", QVariant::fromValue<QObject *>(nullptr));
+    }
 }
 
 bool Sysfetch::revealInFileManager(const QString &path) const
 {
     if (path.isEmpty()) return false;
-    QFileInfo info(path);
+    const QString resolved = resolveOutputPath(path);
+    QFileInfo info(resolved.isEmpty() ? path : resolved);
     if (!info.exists()) {
         // Fallback: open parent directory if file doesn't exist yet
         if (info.dir().exists()) {

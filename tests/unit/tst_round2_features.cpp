@@ -1933,11 +1933,12 @@ void TestRound2Features::markdownPreviewConfiguration() {
   QVERIFY2(QFileInfo::exists(qmlPath),
            qPrintable(QStringLiteral("DocumentsPage.qml 不存在: %1").arg(qmlPath)));
   const QString qml = readFileText(qmlPath);
-  QVERIFY2(qml.contains(QStringLiteral("textFormat: TextEdit.MarkdownText")),
-           "DocumentsPage.qml 未启用 TextEdit.MarkdownText 渲染 "
-           "(qml/pages/DocumentsPage.qml:147)");
-  QVERIFY2(qml.contains(QStringLiteral("textFormat: TextEdit.PlainText")),
-           "DocumentsPage.qml 缺少纯文本预览分支 (qml/pages/DocumentsPage.qml:177)");
+  // Match the wiring symbol, not one exact formatting of the ternary binding:
+  // the preview switches between MarkdownText and PlainText at runtime.
+  QVERIFY2(qml.contains(QStringLiteral("TextEdit.MarkdownText")),
+           "DocumentsPage.qml 未启用 TextEdit.MarkdownText 渲染 (qml/pages/DocumentsPage.qml)");
+  QVERIFY2(qml.contains(QStringLiteral("TextEdit.PlainText")),
+           "DocumentsPage.qml 缺少纯文本预览分支 (qml/pages/DocumentsPage.qml)");
   QVERIFY2(qml.contains(QStringLiteral("\"md\"")) ||
                qml.contains(QStringLiteral("\"markdown\"")),
            "DocumentsPage.qml 未按 .md/.markdown 扩展名分流 "

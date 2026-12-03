@@ -6,14 +6,20 @@
 #include "support/ffchan_test.h"
 
 #include "app/Settings.h"
+#include "core/Sysfetch.h"
 #include "core/TaskQueueManager.h"
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
 #include "services/ImageService.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -43,6 +49,38 @@ QStringList slowVideoArgs(const QString &output, double seconds) {
           output};
 }
 
+QStringList fastVideoArgs(const QString &output) {
+  return {QStringLiteral("-y"),
+          QStringLiteral("-hide_banner"),
+          QStringLiteral("-v"),
+          QStringLiteral("error"),
+          QStringLiteral("-f"),
+          QStringLiteral("lavfi"),
+          QStringLiteral("-i"),
+          QStringLiteral("testsrc2=size=64x64:rate=5:duration=1"),
+          QStringLiteral("-c:v"),
+          QStringLiteral("libx264"),
+          QStringLiteral("-preset"),
+          QStringLiteral("ultrafast"),
+          output};
+}
+
+QStringList failingVideoArgs(const QString &output) {
+  return {QStringLiteral("-y"),
+          QStringLiteral("-hide_banner"),
+          QStringLiteral("-v"),
+          QStringLiteral("error"),
+          QStringLiteral("-f"),
+          QStringLiteral("lavfi"),
+          QStringLiteral("-i"),
+          QStringLiteral("testsrc2=size=64x64:rate=5:duration=1"),
+          QStringLiteral("-vf"),
+          QStringLiteral("definitely_not_a_real_filter"),
+          QStringLiteral("-c:v"),
+          QStringLiteral("libx264"),
+          output};
+}
+
 int countStatus(const QVariantList &tasks, const QString &status) {
   int count = 0;
   for (const QVariant &entry : tasks) {
@@ -63,6 +101,40 @@ int countUnfinished(const QVariantList &tasks) {
   return count;
 }
 
+QVariantMap taskById(const QVariantList &tasks, int id) {
+  for (const QVariant &entry : tasks) {
+    const QVariantMap map = entry.toMap();
+    if (map.value(QStringLiteral("id")).toInt() == id) return map;
+  }
+  return {};
+}
+
+bool waitForStatus(TaskQueueManager &queue, int id, const QString &status, int timeoutMs = 60000) {
+  QElapsedTimer timer;
+  timer.start();
+  while (timer.elapsed() < timeoutMs) {
+    if (taskById(queue.tasks(), id).value(QStringLiteral("status")).toString() == status) {
+      return true;
+    }
+    QTest::qWait(20);
+  }
+  return false;
+}
+
+QStringList tempLeftovers(const QString &dir) {
+  QStringList leftovers;
+  for (const QString &name : QDir(dir).entryList(QDir::Files | QDir::Hidden)) {
+    if (name.contains(QStringLiteral(".ffchan-tmp-"))) leftovers << name;
+  }
+  return leftovers;
+}
+
+QByteArray readAll(const QString &path) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) return {};
+  return file.readAll();
+}
+
 } // namespace
 
 class TestTaskQueue : public QObject {
@@ -74,9 +146,20 @@ private slots:
 
   void maxConcurrency_defaultsToTwo();
   void maxConcurrency_clampsToSupportedRange();
+  void maxConcurrency_isInvokableFromQml();
   void concurrency_runsAtMostConfiguredJobs();
   void concurrency_raisingLimitStartsWaitingJobs();
   void pauseResumeAndCancel_applyToSingleJob();
+  void capabilities_areFalseForAsyncTasks();
+  void outputEqualsInput_isRejected();
+  void failedRun_keepsPreexistingOutput();
+  void successfulRun_replacesPreexistingOutputAtomically();
+  void directoryOutput_isDetectedAndNeverTrashed();
+  void duplicateQueuedOutput_conflictsAndRenameStaysUnique();
+  void taskCapabilities_matchTaskState();
+  void taskLogTail_isBounded();
+  void history_corruptFileBackedUp();
+  void history_persistsCpuPriority();
 
 private:
   std::unique_ptr<QTemporaryDir> m_settingsDir;
@@ -222,6 +305,284 @@ void TestTaskQueue::pauseResumeAndCancel_applyToSingleJob() {
   QTRY_VERIFY_WITH_TIMEOUT(countStatus(m_queue->tasks(), QStringLiteral("cancelled")) == 1, 20000);
   QTRY_VERIFY_WITH_TIMEOUT(m_queue->runningCount() == 0, 20000);
   QVERIFY2(!QFileInfo::exists(output), "cancelled job left a partial output behind");
+}
+
+void TestTaskQueue::maxConcurrency_isInvokableFromQml() {
+  // SettingsPage.qml calls this as a method; without Q_INVOKABLE it throws
+  // "Property 'setMaxConcurrency' ... is not a function".
+  QVERIFY(m_queue->metaObject()->indexOfMethod("setMaxConcurrency(int)") >= 0);
+  QVERIFY(QMetaObject::invokeMethod(m_queue.get(), "setMaxConcurrency",
+                                    Q_ARG(int, 3)));
+  QCOMPARE(m_queue->maxConcurrency(), 3);
+  QVERIFY(QMetaObject::invokeMethod(m_queue.get(), "setMaxConcurrency", Q_ARG(int, 99)));
+  QCOMPARE(m_queue->maxConcurrency(), 8);
+  m_queue->setMaxConcurrency(2);
+}
+
+void TestTaskQueue::capabilities_areFalseForAsyncTasks() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(1);
+
+  QVariantMap opts;
+  opts["inputPath"] = FFChanTest::fixturePath(QStringLiteral("sample_image.png"));
+  opts["outputPath"] = outDir.filePath(QStringLiteral("async-capabilities.png"));
+  opts["format"] = QStringLiteral("png");
+
+  const int id = m_queue->enqueueImageTask(QStringLiteral("async image"),
+                                           opts.value("inputPath").toString(),
+                                           opts.value("outputPath").toString(), opts);
+  QVERIFY(id > 0);
+  QCOMPARE(m_queue->taskCategory(id), QStringLiteral("image"));
+  // The worker has been dispatched but runs on a separate thread and cannot be
+  // paused/cancelled: the queued completion has not been delivered yet, so the
+  // task must still be "running" here.
+  QCOMPARE(taskById(m_queue->tasks(), id).value(QStringLiteral("status")).toString(),
+           QStringLiteral("running"));
+  QVERIFY(!m_queue->canPause(id));
+  QVERIFY(!m_queue->canCancel(id));
+
+  QElapsedTimer timer;
+  timer.start();
+  while (timer.elapsed() < 60000 && countUnfinished(m_queue->tasks()) > 0) QTest::qWait(20);
+  QCOMPARE(countUnfinished(m_queue->tasks()), 0);
+}
+
+void TestTaskQueue::outputEqualsInput_isRejected() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+
+  const QString source = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const qint64 sizeBefore = QFileInfo(source).size();
+  const QByteArray contentBefore = readAll(source);
+
+  const int id = m_queue->enqueueFFmpegTask(QStringLiteral("self overwrite"), source, source,
+                                            fastVideoArgs(source), 4.0);
+  QVERIFY2(id > 0, "rejected task must still be visible in the queue");
+  const QVariantMap task = taskById(m_queue->tasks(), id);
+  QCOMPARE(task.value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+  QVERIFY2(task.value(QStringLiteral("message")).toString().contains(QStringLiteral("相同")),
+           qPrintable(task.value(QStringLiteral("message")).toString()));
+  // The source file must be byte-identical afterwards.
+  QCOMPARE(QFileInfo(source).size(), sizeBefore);
+  QCOMPARE(readAll(source), contentBefore);
+  QCOMPARE(tempLeftovers(QFileInfo(source).absolutePath()).size(), 0);
+}
+
+void TestTaskQueue::failedRun_keepsPreexistingOutput() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(2);
+
+  const QString output = outDir.filePath(QStringLiteral("user-owned.mp4"));
+  const QByteArray sentinel("SENTINEL: must survive a failed run");
+  {
+    QFile file(output);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(sentinel);
+  }
+
+  const int id = m_queue->enqueueFFmpegTask(
+      QStringLiteral("failing"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+      output, failingVideoArgs(output), 4.0);
+  QVERIFY(id > 0);
+  QVERIFY(waitForStatus(*m_queue, id, QStringLiteral("failed")));
+  QCOMPARE(readAll(output), sentinel);
+  QCOMPARE(tempLeftovers(outDir.path()).size(), 0);
+}
+
+void TestTaskQueue::successfulRun_replacesPreexistingOutputAtomically() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(2);
+
+  const QString output = outDir.filePath(QStringLiteral("replace-me.mp4"));
+  {
+    QFile file(output);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("old content");
+  }
+
+  const int id = m_queue->enqueueFFmpegTask(
+      QStringLiteral("success"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+      output, fastVideoArgs(output), 1.0);
+  QVERIFY(id > 0);
+  QVERIFY(waitForStatus(*m_queue, id, QStringLiteral("completed")));
+  QVERIFY(QFileInfo(output).size() > 1000);
+  QVERIFY(readAll(output) != QByteArray("old content"));
+  QCOMPARE(tempLeftovers(outDir.path()).size(), 0);
+}
+
+void TestTaskQueue::directoryOutput_isDetectedAndNeverTrashed() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(2);
+
+  const QString framesDir = outDir.filePath(QStringLiteral("frames"));
+  QVERIFY(QDir().mkpath(framesDir));
+  const QString pattern = QDir(framesDir).filePath(QStringLiteral("frame_%04d.png"));
+  const QStringList args{QStringLiteral("-y"),
+                         QStringLiteral("-hide_banner"),
+                         QStringLiteral("-v"),
+                         QStringLiteral("error"),
+                         QStringLiteral("-f"),
+                         QStringLiteral("lavfi"),
+                         QStringLiteral("-i"),
+                         QStringLiteral("testsrc2=size=64x64:rate=5:duration=1"),
+                         QStringLiteral("-frames:v"),
+                         QStringLiteral("1"),
+                         pattern};
+
+  const int id = m_queue->enqueueFFmpegTask(
+      QStringLiteral("batch frames"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+      framesDir, args, 1.0);
+  QVERIFY(id > 0);
+  QVERIFY(m_queue->outputIsDirectory(id));
+  QVERIFY(waitForStatus(*m_queue, id, QStringLiteral("completed")));
+  QVERIFY(m_queue->outputIsDirectory(id));
+  QVERIFY(QFileInfo(framesDir).isDir());
+  QVERIFY(!QDir(framesDir).entryList(QDir::Files).isEmpty());
+
+  // The queue's trash button must never move a directory (with unrelated user
+  // files) to the recycle bin.
+  Sysfetch sysfetch;
+  QVERIFY(!sysfetch.deleteFile(framesDir));
+  QVERIFY(QFileInfo(framesDir).isDir());
+  QVERIFY(!QDir(framesDir).entryList(QDir::Files).isEmpty());
+  m_queue->removeTask(id);
+}
+
+void TestTaskQueue::duplicateQueuedOutput_conflictsAndRenameStaysUnique() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(1);
+
+  const QString output = outDir.filePath(QStringLiteral("same-target.mp4"));
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  const int first = m_queue->enqueueFFmpegTask(QStringLiteral("first"), fixture, output,
+                                               slowVideoArgs(output, 8.0), 8.0);
+  QVERIFY(first > 0);
+  const int second = m_queue->enqueueFFmpegTask(QStringLiteral("second"), fixture, output,
+                                                fastVideoArgs(output), 1.0);
+  QVERIFY(second > 0);
+
+  const QVariantMap secondTask = taskById(m_queue->tasks(), second);
+  QCOMPARE(secondTask.value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
+  QVERIFY(secondTask.value(QStringLiteral("message")).toString().contains(QStringLiteral("队列")));
+
+  m_queue->resolveConflict(second, QStringLiteral("rename"));
+  const QVariantMap renamed = taskById(m_queue->tasks(), second);
+  QCOMPARE(renamed.value(QStringLiteral("status")).toString(), QStringLiteral("queued"));
+  const QString renamedPath = renamed.value(QStringLiteral("outputPath")).toString();
+  QVERIFY(!renamedPath.isEmpty());
+  QVERIFY2(renamedPath != output, "rename must pick a different path");
+  QCOMPARE(QFileInfo(renamedPath).suffix(), QStringLiteral("mp4"));
+
+  m_queue->cancelTask(first);
+  m_queue->cancelTask(second);
+  QTRY_VERIFY_WITH_TIMEOUT(m_queue->runningCount() == 0, 30000);
+}
+
+void TestTaskQueue::taskCapabilities_matchTaskState() {
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  m_queue->clearFinished();
+  m_queue->setMaxConcurrency(1);
+
+  const QString output = outDir.filePath(QStringLiteral("caps.mp4"));
+  const int id = m_queue->enqueueFFmpegTask(
+      QStringLiteral("caps"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output,
+      slowVideoArgs(output, 8.0), 8.0);
+  QVERIFY(id > 0);
+  QVERIFY(waitForStatus(*m_queue, id, QStringLiteral("running")));
+  QVERIFY(m_queue->canPause(id));
+  QVERIFY(m_queue->canCancel(id));
+  QCOMPARE(m_queue->taskCategory(id), QStringLiteral("media"));
+  QVERIFY(!m_queue->outputIsDirectory(id));
+  m_queue->cancelTask(id);
+  QTRY_VERIFY_WITH_TIMEOUT(m_queue->runningCount() == 0, 30000);
+  QCOMPARE(taskById(m_queue->tasks(), id).value(QStringLiteral("status")).toString(),
+           QStringLiteral("cancelled"));
+  QVERIFY(!m_queue->canPause(id));
+  QVERIFY(!m_queue->canCancel(id));
+}
+
+void TestTaskQueue::taskLogTail_isBounded() {
+  m_queue->clearFinished();
+  const int missing = 987654;
+  QVERIFY(m_queue->taskLogTail(missing, 10).isEmpty());
+
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  const QString output = outDir.filePath(QStringLiteral("logtail.mp4"));
+  const int id = m_queue->enqueueFFmpegTask(
+      QStringLiteral("log tail"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+      output, failingVideoArgs(output), 1.0);
+  QVERIFY(id > 0);
+  QVERIFY(waitForStatus(*m_queue, id, QStringLiteral("failed")));
+  QVERIFY(!m_queue->taskLog(id).isEmpty());
+  const QString tail = m_queue->taskLogTail(id, 16);
+  QVERIFY(tail.size() <= 16);
+  QVERIFY(m_queue->taskLogTail(id, 0).isEmpty());
+  QCOMPARE(m_queue->taskLogTail(id, 1 << 20), m_queue->taskLog(id));
+}
+
+void TestTaskQueue::history_corruptFileBackedUp() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString historyPath = dir.filePath(QStringLiteral("ffchan_history.json"));
+  {
+    QFile file(historyPath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("{ this is not json ");
+  }
+
+  TaskQueueManager queue(m_ffmpeg.get(), m_image.get(), m_doc.get());
+  queue.initHistory(historyPath, true);
+  QVERIFY(queue.tasks().isEmpty());
+
+  const QStringList entries = QDir(dir.path()).entryList(QDir::Files);
+  bool backedUp = false;
+  for (const QString &name : entries) {
+    if (name.startsWith(QStringLiteral("ffchan_history.json.bad-"))) backedUp = true;
+  }
+  QVERIFY2(backedUp, "corrupt history must be preserved as a .bad-* backup");
+  QVERIFY(!QFileInfo::exists(historyPath));
+}
+
+void TestTaskQueue::history_persistsCpuPriority() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString historyPath = dir.filePath(QStringLiteral("ffchan_history.json"));
+
+  TaskQueueManager queue(m_ffmpeg.get(), m_image.get(), m_doc.get());
+  queue.initHistory(historyPath, true);
+  queue.setMaxConcurrency(1);
+
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  const QString output = outDir.filePath(QStringLiteral("history.mp4"));
+  const int id = queue.enqueueFFmpegTask(
+      QStringLiteral("history"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output,
+      fastVideoArgs(output), 1.0, QStringLiteral("low"));
+  QVERIFY(id > 0);
+  QVERIFY(waitForStatus(queue, id, QStringLiteral("completed")));
+  QTest::qWait(700); // history save is debounced by 400 ms
+
+  QFile file(historyPath);
+  QVERIFY2(file.open(QIODevice::ReadOnly), "history file was not written");
+  const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+  QVERIFY(doc.isObject());
+  const QJsonArray tasks = doc.object().value(QStringLiteral("tasks")).toArray();
+  QCOMPARE(tasks.size(), 1);
+  QCOMPARE(tasks.at(0).toObject().value(QStringLiteral("cpuPriority")).toString(),
+           QStringLiteral("low"));
 }
 
 QTEST_MAIN(TestTaskQueue)

@@ -3,6 +3,8 @@
 #include "services/FFmpegService.h"
 #include "services/ImageService.h"
 
+#include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -12,6 +14,17 @@
 #include <QSaveFile>
 #include <QRegularExpression>
 #include <QTimer>
+
+#include <cmath>
+#include <utility>
+
+namespace {
+// History is a convenience log, not a database: bound both the number of rows
+// and the total log bytes so a long session cannot grow it without limit.
+constexpr int kMaxHistoryTasks = 200;
+constexpr int kMaxHistoryLogBytes = 2 * 1024 * 1024;
+constexpr int kMaxTaskLogBytes = 8192;
+} // namespace
 
 #if defined(Q_OS_WIN)
 #include <windows.h>
@@ -28,15 +41,27 @@ TaskQueueManager::TaskQueueManager(FFmpegService *ffmpeg,
                                    DocumentService *doc,
                                    QObject *parent)
     : QObject(parent), m_ffmpeg(ffmpeg), m_image(image), m_doc(doc) {
+  m_workerPool.setMaxThreadCount(1);
   m_saveTimer = new QTimer(this);
   m_saveTimer->setSingleShot(true);
   m_saveTimer->setInterval(400);
   connect(m_saveTimer, &QTimer::timeout, this, &TaskQueueManager::saveHistory);
   connect(this, &TaskQueueManager::tasksChanged, this, &TaskQueueManager::scheduleSaveHistory);
+
+  // Document conversion has no real progress source; keep its bar alive with a
+  // bounded "placebo" ramp instead of a dead 0% until completion.
+  m_placeboTimer = new QTimer(this);
+  m_placeboTimer->setInterval(200);
+  connect(m_placeboTimer, &QTimer::timeout, this, &TaskQueueManager::updatePlaceboProgress);
 }
 
 TaskQueueManager::~TaskQueueManager() {
-  if (m_historyEnabled) saveHistory();
+  m_shuttingDown.store(true);
+  if (m_saveTimer) m_saveTimer->stop();
+  if (m_placeboTimer) m_placeboTimer->stop();
+
+  // Terminate child processes first: otherwise a long image/document worker
+  // would keep the media processes alive while we wait for the worker pool.
   for (Job *job : m_jobs) {
     if (job && job->process) {
       QObject::disconnect(job->process, nullptr, this, nullptr);
@@ -50,6 +75,15 @@ TaskQueueManager::~TaskQueueManager() {
     delete job;
   }
   m_jobs.clear();
+
+  if (m_historyEnabled) saveHistory();
+
+  // Image/document services run inside the pool and cannot be interrupted;
+  // wait for them (logging progress) so no worker touches |this| after we die.
+  m_workerPool.clear();
+  while (!m_workerPool.waitForDone(2000)) {
+    qWarning("TaskQueueManager: still waiting for image/document worker to finish");
+  }
 }
 
 bool TaskQueueManager::setProcessSuspended(qint64 pid, bool suspend) {
@@ -87,6 +121,7 @@ void TaskQueueManager::initHistory(const QString &path, bool enabled) {
 }
 
 void TaskQueueManager::scheduleSaveHistory() {
+  if (m_loadingHistory) return; // loading history must not immediately rewrite it
   if (m_historyEnabled && m_saveTimer) m_saveTimer->start();
 }
 
@@ -103,8 +138,24 @@ void TaskQueueManager::setHistoryEnabled(bool enabled) {
 
 void TaskQueueManager::saveHistory() {
   if (!m_historyEnabled || m_historyPath.isEmpty()) return;
+
+  // Bound the number of stored rows (newest first for log budgeting) and the
+  // total log bytes so the file cannot grow without limit.
+  const int firstIndex = qMax(0, m_tasks.size() - kMaxHistoryTasks);
+  QVector<QString> logs(m_tasks.size());
+  int logBudget = kMaxHistoryLogBytes;
+  for (int i = m_tasks.size() - 1; i >= firstIndex; --i) {
+    const QString tail = tailUtf8(m_tasks[i].log, kMaxTaskLogBytes);
+    const int bytes = tail.toUtf8().size();
+    if (bytes <= logBudget) {
+      logs[i] = tail;
+      logBudget -= bytes;
+    }
+  }
+
   QJsonArray arr;
-  for (const QueueTask &t : m_tasks) {
+  for (int i = firstIndex; i < m_tasks.size(); ++i) {
+    const QueueTask &t = m_tasks[i];
     QJsonObject o;
     o["id"] = t.id;
     o["title"] = t.title;
@@ -122,8 +173,9 @@ void TaskQueueManager::saveHistory() {
     o["progress"] = st == "completed" ? 1.0 : 0.0;
     o["durationSec"] = t.durationSec;
     o["message"] = msg;
-    o["log"] = t.log.right(8192);
+    o["log"] = logs.value(i);
     o["createdAt"] = t.createdAt;
+    o["cpuPriority"] = t.cpuPriority;
     o["ffmpegArgs"] = QJsonArray::fromStringList(t.ffmpegArgs);
     o["payloadOpts"] = QJsonObject::fromVariantMap(t.payloadOpts);
     arr.append(o);
@@ -132,16 +184,64 @@ void TaskQueueManager::saveHistory() {
   root["version"] = 1;
   root["tasks"] = arr;
   QSaveFile f(m_historyPath);
-  if (!f.open(QIODevice::WriteOnly)) return;
+  if (!f.open(QIODevice::WriteOnly)) {
+    qWarning() << "TaskQueueManager: cannot open history file" << m_historyPath;
+    return;
+  }
   f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-  f.commit();
+  if (!f.commit()) {
+    qWarning() << "TaskQueueManager: failed to commit history file" << m_historyPath;
+  }
+}
+
+bool TaskQueueManager::backupCorruptHistory() {
+  if (m_historyPath.isEmpty()) return false;
+  const QString stamp =
+      QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+  const QString backup = QStringLiteral("%1.bad-%2").arg(m_historyPath, stamp);
+  if (QFile::rename(m_historyPath, backup)) {
+    qWarning() << "TaskQueueManager: corrupt history backed up to" << backup;
+    return true;
+  }
+  if (QFile::copy(m_historyPath, backup) && QFile::remove(m_historyPath)) {
+    qWarning() << "TaskQueueManager: corrupt history backed up to" << backup;
+    return true;
+  }
+  qWarning() << "TaskQueueManager: corrupt history could not be backed up" << m_historyPath;
+  return false;
 }
 
 void TaskQueueManager::loadHistory() {
+  if (m_historyPath.isEmpty()) return;
   QFile f(m_historyPath);
-  if (m_historyPath.isEmpty() || !f.open(QIODevice::ReadOnly)) return;
-  const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-  const QJsonArray arr = doc.object().value("tasks").toArray();
+  if (!f.open(QIODevice::ReadOnly)) return;
+  const QByteArray data = f.readAll();
+  f.close();
+
+  QJsonParseError parseError{};
+  const QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
+  const bool looksValid = parseError.error == QJsonParseError::NoError && doc.isObject() &&
+                          doc.object().value(QStringLiteral("tasks")).isArray();
+  if (!looksValid) {
+    // Never silently rewrite a malformed file: preserve it for recovery, then
+    // let the next save create a fresh one.
+    // Only drop the original when a recovery copy exists; otherwise leave it
+    // in place so the user can still recover it manually.
+    backupCorruptHistory();
+    return;
+  }
+
+  const QJsonArray arr = doc.object().value(QStringLiteral("tasks")).toArray();
+  const QStringList validCategories{QStringLiteral("media"), QStringLiteral("image"),
+                                    QStringLiteral("doc")};
+  const QStringList validStatuses{QStringLiteral("queued"), QStringLiteral("running"),
+                                  QStringLiteral("paused"), QStringLiteral("completed"),
+                                  QStringLiteral("failed"), QStringLiteral("cancelled"),
+                                  QStringLiteral("conflict")};
+  const QStringList validPriorities{QStringLiteral("normal"), QStringLiteral("low"),
+                                    QStringLiteral("idle")};
+
+  m_loadingHistory = true;
   for (const auto &v : arr) {
     const QJsonObject o = v.toObject();
     QueueTask t;
@@ -149,30 +249,149 @@ void TaskQueueManager::loadHistory() {
     if (t.id <= 0 || findTaskIndex(t.id) >= 0) continue;
     t.title = o["title"].toString();
     t.category = o["category"].toString();
+    if (!validCategories.contains(t.category)) {
+      t.category = QStringLiteral("media");
+      t.status = QStringLiteral("failed");
+      t.message = QStringLiteral("任务类型无效，无法重跑");
+    }
     t.inputPath = o["inputPath"].toString();
     t.outputPath = o["outputPath"].toString();
     t.status = o["status"].toString();
-    if (t.status == "queued" || t.status == "running" || t.status == "paused" || t.status == "conflict") t.status = QStringLiteral("cancelled");
+    if (!validStatuses.contains(t.status)) t.status = QStringLiteral("failed");
+    if (t.status == "queued" || t.status == "running" || t.status == "paused" ||
+        t.status == "conflict") {
+      t.status = QStringLiteral("cancelled");
+      if (t.message.isEmpty()) t.message = QStringLiteral("已中断");
+    }
     t.progress = t.status == "completed" ? 1.0 : 0.0;
     t.durationSec = o["durationSec"].toDouble();
     t.message = o["message"].toString();
     t.log = o["log"].toString();
     t.createdAt = o["createdAt"].toString();
+    t.cpuPriority = o["cpuPriority"].toString();
+    if (!validPriorities.contains(t.cpuPriority)) t.cpuPriority = QStringLiteral("normal");
     for (const auto &a : o["ffmpegArgs"].toArray()) t.ffmpegArgs << a.toString();
     t.payloadOpts = o["payloadOpts"].toObject().toVariantMap();
+    // Historical tasks never own a live temp file.
+    t.writePath.clear();
     m_tasks.append(t);
     m_nextId = qMax(m_nextId, t.id + 1);
   }
   emit tasksChanged();
+  m_loadingHistory = false;
 }
 
 void TaskQueueManager::setOverwriteWarnEnabled(bool enabled) {
+  if (m_overwriteWarnEnabled == enabled) return;
   m_overwriteWarnEnabled = enabled;
+  if (enabled) return;
+  // Turning the warning off must also unblock tasks that are only waiting on a
+  // disk-file conflict; queue-duplicate conflicts stay (two jobs writing the
+  // same path would silently clobber each other).
+  bool changed = false;
+  for (QueueTask &task : m_tasks) {
+    if (task.status != QStringLiteral("conflict")) continue;
+    if (task.conflictReason == QStringLiteral("queue")) continue;
+    task.status = QStringLiteral("queued");
+    task.conflictReason.clear();
+    task.message.clear();
+    changed = true;
+  }
+  if (changed) {
+    emit tasksChanged();
+    processNext();
+  }
 }
 
-bool TaskQueueManager::hasFileConflict(const QString &outputPath) const {
-  if (!m_overwriteWarnEnabled || outputPath.isEmpty()) return false;
-  const QFileInfo fi(outputPath);
+QString TaskQueueManager::normalizePath(const QString &path) {
+  if (path.isEmpty()) return QString();
+  const QFileInfo info(path);
+  QString normalized = info.exists() ? info.canonicalFilePath() : QString();
+  if (normalized.isEmpty()) normalized = QDir::cleanPath(info.absoluteFilePath());
+  if (normalized.isEmpty()) normalized = QDir::cleanPath(path);
+#if defined(Q_OS_WIN)
+  normalized = normalized.toLower();
+#endif
+  return normalized;
+}
+
+QString TaskQueueManager::tailUtf8(const QString &text, int maxBytes) {
+  if (maxBytes <= 0 || text.isEmpty()) return QString();
+  const QByteArray bytes = text.toUtf8();
+  if (bytes.size() <= maxBytes) return text;
+  int start = bytes.size() - maxBytes;
+  // Do not start in the middle of a multi-byte UTF-8 sequence.
+  while (start < bytes.size()) {
+    const quint8 byte = static_cast<quint8>(bytes.at(start));
+    if ((byte & 0xC0u) != 0x80u) break;
+    ++start;
+  }
+  return QString::fromUtf8(bytes.constData() + start, bytes.size() - start);
+}
+
+bool TaskQueueManager::isDirectoryOutput(const QueueTask &task) const {
+  if (task.outputPath.isEmpty()) return false;
+  if (QFileInfo(task.outputPath).isDir()) return true;
+  // Batch frame export: the queue-level "output" is a directory, while the
+  // final ffmpeg argument is the <dir>/<prefix>_%04d.<ext> pattern inside it.
+  if (task.category == QStringLiteral("media") && !task.ffmpegArgs.isEmpty() &&
+      normalizePath(task.ffmpegArgs.last()) != normalizePath(task.outputPath)) {
+    return true;
+  }
+  return false;
+}
+
+bool TaskQueueManager::isSingleFileOutput(const QueueTask &task) const {
+  if (task.category != QStringLiteral("media") || task.outputPath.isEmpty() ||
+      task.ffmpegArgs.isEmpty()) {
+    return false;
+  }
+  const QString suffix = QFileInfo(task.outputPath).suffix().toLower();
+  // HLS playlists spawn a whole directory of segment files.
+  if (suffix == QLatin1String("m3u8") || suffix == QLatin1String("m3u")) return false;
+  if (isDirectoryOutput(task)) return false;
+  return normalizePath(task.ffmpegArgs.last()) == normalizePath(task.outputPath);
+}
+
+QString TaskQueueManager::computeWritePath(const QueueTask &task) const {
+  if (!isSingleFileOutput(task)) return QString();
+  const QFileInfo info(task.outputPath);
+  const QString suffix = info.suffix();
+  QString name = QStringLiteral(".%1.ffchan-tmp-%2").arg(info.completeBaseName()).arg(task.id);
+  if (!suffix.isEmpty()) name += QLatin1Char('.') + suffix;
+  return info.dir().filePath(name);
+}
+
+void TaskQueueManager::resetOutputState(QueueTask &task) {
+  const QFileInfo info(task.outputPath);
+  task.outputExistedBefore = info.exists() && info.isFile();
+  task.outputSizeBefore = task.outputExistedBefore ? info.size() : 0;
+  task.outputMtimeBefore =
+      task.outputExistedBefore ? info.lastModified().toMSecsSinceEpoch() : 0;
+  task.writePath = computeWritePath(task);
+}
+
+void TaskQueueManager::reserveOutputPath(const QueueTask &task) {
+  if (task.outputPath.isEmpty()) return;
+  const QString key = normalizePath(task.outputPath);
+  if (key.isEmpty()) return;
+  ++m_reservedPaths[key];
+}
+
+void TaskQueueManager::releaseOutputPath(const QueueTask &task) {
+  if (task.outputPath.isEmpty()) return;
+  const QString key = normalizePath(task.outputPath);
+  auto it = m_reservedPaths.find(key);
+  if (it == m_reservedPaths.end()) return;
+  if (--it.value() <= 0) m_reservedPaths.erase(it);
+}
+
+bool TaskQueueManager::hasFileConflict(const QueueTask &task) const {
+  if (task.outputPath.isEmpty()) return false;
+  const QString key = normalizePath(task.outputPath);
+  if (m_reservedPaths.value(key, 0) > 0) return true; // another queued/running task owns it
+  if (!m_overwriteWarnEnabled) return false;
+  const QFileInfo fi(task.outputPath);
   return fi.exists() && fi.isFile();
 }
 
@@ -186,7 +405,11 @@ QString TaskQueueManager::makeUniqueOutputPath(const QString &outputPath) const 
                              ? QStringLiteral("%1 (%2)").arg(base).arg(i)
                              : QStringLiteral("%1 (%2).%3").arg(base).arg(i).arg(ext);
     const QString candidate = QDir::fromNativeSeparators(dir.filePath(name));
-    if (!QFileInfo::exists(candidate)) return candidate;
+    // Both the filesystem and the reservation table must be free: a previous
+    // rename may have picked this name for a task that has not written yet.
+    if (QFileInfo::exists(candidate)) continue;
+    if (m_reservedPaths.value(normalizePath(candidate), 0) > 0) continue;
+    return candidate;
   }
   return outputPath;
 }
@@ -198,6 +421,7 @@ void TaskQueueManager::updateTaskOutputPath(QueueTask &task, const QString &newP
   } else if (task.category == QStringLiteral("image") || task.category == QStringLiteral("doc")) {
     task.payloadOpts[QStringLiteral("outputPath")] = newPath;
   }
+  resetOutputState(task);
 }
 
 void TaskQueueManager::resolveConflict(int id, const QString &action, const QString &newPath) {
@@ -208,20 +432,37 @@ void TaskQueueManager::resolveConflict(int id, const QString &action, const QStr
 
   if (action == QStringLiteral("overwrite") || action == QStringLiteral("continue")) {
     t.status = QStringLiteral("queued");
+    t.conflictReason.clear();
     t.message.clear();
+    resetOutputState(t);
   } else if (action == QStringLiteral("rename")) {
-    updateTaskOutputPath(t, makeUniqueOutputPath(t.outputPath));
+    const QString unique = makeUniqueOutputPath(t.outputPath);
+    releaseOutputPath(t);
+    updateTaskOutputPath(t, unique);
+    reserveOutputPath(t);
     t.status = QStringLiteral("queued");
+    t.conflictReason.clear();
     t.message.clear();
   } else if (action == QStringLiteral("reselect")) {
     if (newPath.isEmpty()) return;
+    releaseOutputPath(t);
     updateTaskOutputPath(t, newPath);
-    if (hasFileConflict(newPath)) {
-      t.message = QStringLiteral("目标文件已存在");
+    // Check before reserving the new path so our own reservation is not
+    // mistaken for a conflict.
+    if (hasFileConflict(t)) {
+      t.status = QStringLiteral("conflict");
+      t.conflictReason = m_reservedPaths.value(normalizePath(t.outputPath), 0) > 0
+                             ? QStringLiteral("queue")
+                             : QStringLiteral("file");
+      t.message = t.conflictReason == QStringLiteral("queue")
+                      ? QStringLiteral("队列中已有使用同一输出路径的任务")
+                      : QStringLiteral("目标文件已存在");
     } else {
       t.status = QStringLiteral("queued");
+      t.conflictReason.clear();
       t.message.clear();
     }
+    reserveOutputPath(t);
   } else {
     return;
   }
@@ -234,15 +475,34 @@ void TaskQueueManager::rerunTask(int id) {
   const int idx = findTaskIndex(id);
   if (idx < 0) return;
   QueueTask &t = m_tasks[idx];
-  if (t.status != "failed" && t.status != "cancelled") return;
+  if (t.status != "completed" && t.status != "failed" && t.status != "cancelled") return;
+  if (!t.inputPath.isEmpty() && !QFileInfo::exists(t.inputPath)) {
+    t.message = QStringLiteral("源文件不存在，无法重跑");
+    emit tasksChanged();
+    return;
+  }
+  if (t.category == QLatin1String("image") && !t.inputPath.isEmpty()) {
+    t.payloadOpts[QStringLiteral("inputPath")] = t.inputPath;
+  }
+  // Re-snapshot the execution environment: the ffmpeg path may have changed and
+  // the output on disk is from the previous run.
+  t.ffmpegBin = m_ffmpeg ? m_ffmpeg->ffmpegPath() : QStringLiteral("ffmpeg");
   t.progress = 0.0;
   t.log.clear();
-  if (hasFileConflict(t.outputPath)) {
+  resetOutputState(t);
+  if (hasFileConflict(t)) {
     t.status = QStringLiteral("conflict");
-    t.message = QStringLiteral("目标文件已存在");
+    t.conflictReason = m_reservedPaths.value(normalizePath(t.outputPath), 0) > 0
+                           ? QStringLiteral("queue")
+                           : QStringLiteral("file");
+    t.message = t.conflictReason == QStringLiteral("queue")
+                    ? QStringLiteral("队列中已有使用同一输出路径的任务")
+                    : QStringLiteral("目标文件已存在");
   } else {
     t.status = QStringLiteral("queued");
+    t.conflictReason.clear();
     t.message.clear();
+    reserveOutputPath(t);
   }
   emit tasksChanged();
   processNext();
@@ -261,11 +521,59 @@ QVariantList TaskQueueManager::tasks() const {
     m["status"] = t.status;
     m["progress"] = t.progress;
     m["message"] = t.message;
-    m["log"] = t.log;
+    // Deliberately no "log": taskLog()/taskLogTail() provide it on demand so a
+    // tasksChanged() tick never copies every task's log buffer into QML.
     m["createdAt"] = t.createdAt;
     list << m;
   }
   return list;
+}
+
+QString TaskQueueManager::taskCategory(int id) const {
+  const int idx = findTaskIndex(id);
+  return idx >= 0 ? m_tasks[idx].category : QString();
+}
+
+bool TaskQueueManager::canPause(int id) const {
+  const QueueTask *task = nullptr;
+  const int idx = findTaskIndex(id);
+  if (idx >= 0) task = &m_tasks[idx];
+  if (!task) return false;
+  const Job *job = jobFor(id);
+  if (job) return job->process != nullptr; // image/doc workers cannot be suspended
+  return task->status == QStringLiteral("queued") ||
+         task->status == QStringLiteral("conflict");
+}
+
+bool TaskQueueManager::canCancel(int id) const {
+  const QueueTask *task = nullptr;
+  const int idx = findTaskIndex(id);
+  if (idx >= 0) task = &m_tasks[idx];
+  if (!task) return false;
+  const Job *job = jobFor(id);
+  if (job) return job->process != nullptr; // running image/doc job cannot be interrupted
+  return task->status == QStringLiteral("queued") ||
+         task->status == QStringLiteral("paused") ||
+         task->status == QStringLiteral("conflict");
+}
+
+bool TaskQueueManager::outputIsDirectory(int id) const {
+  const int idx = findTaskIndex(id);
+  return idx >= 0 && isDirectoryOutput(m_tasks[idx]);
+}
+
+QString TaskQueueManager::taskLogTail(int id, int maxChars) const {
+  if (maxChars <= 0) return QString();
+  const int idx = findTaskIndex(id);
+  if (idx < 0) return QString();
+  const QString &log = m_tasks[idx].log;
+  if (log.size() <= maxChars) return log;
+  int start = log.size() - maxChars;
+  // Never start between a UTF-16 surrogate pair.
+  if (start > 0 && log.at(start - 1).isHighSurrogate() && log.at(start).isLowSurrogate()) {
+    ++start;
+  }
+  return log.mid(start);
 }
 
 int TaskQueueManager::activeCount() const {
@@ -352,6 +660,47 @@ int TaskQueueManager::findTaskIndex(int id) const {
   return -1;
 }
 
+int TaskQueueManager::scheduleNewTask(QueueTask task) {
+  if (task.id == 0) task.id = m_nextId++;
+  if (task.createdAt.isEmpty()) {
+    task.createdAt = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
+  }
+  if (task.ffmpegBin.isEmpty()) {
+    task.ffmpegBin = m_ffmpeg ? m_ffmpeg->ffmpegPath() : QStringLiteral("ffmpeg");
+  }
+
+  // Refuse output == input up front: ffmpeg runs with -y and would otherwise
+  // truncate the source file before it can be read.
+  if (!task.inputPath.isEmpty() && !task.outputPath.isEmpty() &&
+      normalizePath(task.inputPath) == normalizePath(task.outputPath)) {
+    task.status = QStringLiteral("failed");
+    task.message = QStringLiteral("输出路径与输入文件相同，已拒绝执行");
+    task.log = task.message;
+    m_tasks.append(task);
+    emit tasksChanged();
+    emit taskEnqueued(task.id);
+    emit taskCompleted(task.id, false, QString(), task.message);
+    return task.id;
+  }
+
+  resetOutputState(task);
+  if (hasFileConflict(task)) {
+    const bool ownedByQueue = m_reservedPaths.value(normalizePath(task.outputPath), 0) > 0;
+    task.status = QStringLiteral("conflict");
+    task.conflictReason = ownedByQueue ? QStringLiteral("queue") : QStringLiteral("file");
+    task.message = ownedByQueue ? QStringLiteral("队列中已有使用同一输出路径的任务")
+                                : QStringLiteral("目标文件已存在");
+  }
+  // Reserve for every enqueued task (including conflicted ones) so a second
+  // task with the same output can be detected while nothing is on disk yet.
+  reserveOutputPath(task);
+  m_tasks.append(task);
+  emit tasksChanged();
+  emit taskEnqueued(task.id);
+  processNext();
+  return task.id;
+}
+
 int TaskQueueManager::enqueueFFmpegTask(const QString &title,
                                         const QString &inputPath,
                                         const QString &outputPath,
@@ -368,16 +717,7 @@ int TaskQueueManager::enqueueFFmpegTask(const QString &title,
   t.durationSec = durationSec;
   t.ffmpegArgs = arguments;
   t.cpuPriority = cpuPriority.isEmpty() ? QStringLiteral("normal") : cpuPriority;
-  t.createdAt = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-  if (hasFileConflict(t.outputPath)) {
-    t.status = QStringLiteral("conflict");
-    t.message = QStringLiteral("目标文件已存在");
-  }
-  m_tasks.append(t);
-  emit tasksChanged();
-  emit taskEnqueued(t.id);
-  processNext();
-  return t.id;
+  return scheduleNewTask(t);
 }
 
 int TaskQueueManager::enqueueImageTask(const QString &title,
@@ -391,16 +731,7 @@ int TaskQueueManager::enqueueImageTask(const QString &title,
   t.inputPath = inputPath;
   t.outputPath = outputPath;
   t.payloadOpts = imageOpts;
-  t.createdAt = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-  if (hasFileConflict(t.outputPath)) {
-    t.status = QStringLiteral("conflict");
-    t.message = QStringLiteral("目标文件已存在");
-  }
-  m_tasks.append(t);
-  emit tasksChanged();
-  emit taskEnqueued(t.id);
-  processNext();
-  return t.id;
+  return scheduleNewTask(t);
 }
 
 int TaskQueueManager::enqueueDocumentTask(const QString &title,
@@ -414,16 +745,7 @@ int TaskQueueManager::enqueueDocumentTask(const QString &title,
   t.inputPath = inputPath;
   t.outputPath = outputPath;
   t.payloadOpts = docOpts;
-  t.createdAt = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-  if (hasFileConflict(t.outputPath)) {
-    t.status = QStringLiteral("conflict");
-    t.message = QStringLiteral("目标文件已存在");
-  }
-  m_tasks.append(t);
-  emit tasksChanged();
-  emit taskEnqueued(t.id);
-  processNext();
-  return t.id;
+  return scheduleNewTask(t);
 }
 
 void TaskQueueManager::pauseTask(int id) {
@@ -441,7 +763,7 @@ void TaskQueueManager::pauseTask(int id) {
     }
     return;
   }
-  if (job) return; // image/document jobs run on the UI thread and cannot be suspended
+  if (job) return; // image/document workers cannot be suspended once dispatched
   if (m_tasks[idx].status == "queued") {
     m_tasks[idx].status = QStringLiteral("paused");
     m_tasks[idx].message = QStringLiteral("已暂停");
@@ -479,7 +801,14 @@ void TaskQueueManager::cancelTask(int id) {
 
   Job *job = jobFor(id);
   if (job) {
-    if (!job->process) return; // synchronous jobs cannot be interrupted
+    if (!job->process) return; // asynchronous image/document job cannot be interrupted
+    if (job->process->state() == QProcess::NotRunning) {
+      // finished() is already queued: let handleJobFinished decide. Success is
+      // checked first, so a process that completed normally is never reported
+      // as cancelled.
+      job->cancelRequested = true;
+      return;
+    }
     job->cancelRequested = true;
     // Resume first if paused so the OS delivers termination immediately
     if (job->paused) {
@@ -494,6 +823,7 @@ void TaskQueueManager::cancelTask(int id) {
       m_tasks[idx].status == "paused") {
     m_tasks[idx].status = QStringLiteral("cancelled");
     m_tasks[idx].message = QStringLiteral("已取消");
+    releaseOutputPath(m_tasks[idx]);
     emit tasksChanged();
   }
 }
@@ -501,6 +831,7 @@ void TaskQueueManager::cancelTask(int id) {
 void TaskQueueManager::removeTask(int id) {
   const int idx = findTaskIndex(id);
   if (idx < 0 || jobFor(id)) return;
+  releaseOutputPath(m_tasks[idx]);
   m_tasks.removeAt(idx);
   emit tasksChanged();
 }
@@ -509,6 +840,7 @@ void TaskQueueManager::clearFinished() {
   for (int i = m_tasks.size() - 1; i >= 0; --i) {
     const QString &st = m_tasks[i].status;
     if (st == "completed" || st == "failed" || st == "cancelled") {
+      releaseOutputPath(m_tasks[i]);
       m_tasks.removeAt(i);
     }
   }
@@ -516,27 +848,48 @@ void TaskQueueManager::clearFinished() {
 }
 
 void TaskQueueManager::processNext() {
-  // Fill the concurrency window (bounded by the user setting) with queued work.
-  while (m_jobs.size() < m_maxConcurrency) {
-    int nextIdx = -1;
-    for (int i = 0; i < m_tasks.size(); ++i) {
-      if (m_tasks[i].status == QStringLiteral("queued")) {
-        nextIdx = i;
-        break;
-      }
-    }
-    if (nextIdx < 0) break;
+  if (m_shuttingDown.load() || m_scheduling) return;
+  m_scheduling = true;
 
-    QueueTask &task = m_tasks[nextIdx];
+  // Media processes fill the user-configured concurrency window; image/document
+  // conversions are serialized on the single worker thread and must not take
+  // slots in that window (otherwise they would starve ffmpeg jobs while only
+  // one of them can actually run).
+  int mediaActive = 0;
+  int asyncActive = 0;
+  for (Job *job : m_jobs) {
+    if (!job) continue;
+    if (job->process) {
+      ++mediaActive;
+    } else {
+      ++asyncActive;
+    }
+  }
+
+  for (int i = 0; i < m_tasks.size(); ++i) {
+    if (m_tasks[i].status != QStringLiteral("queued")) continue;
+    const bool isMedia = m_tasks[i].category == QStringLiteral("media");
+    if (isMedia) {
+      if (mediaActive >= m_maxConcurrency) continue;
+      ++mediaActive;
+    } else {
+      if (asyncActive >= 1) continue;
+      ++asyncActive;
+    }
+
+    const int taskId = m_tasks[i].id;
+    QueueTask &task = m_tasks[i];
     auto *job = new Job;
-    job->taskId = task.id;
-    m_jobs.insert(task.id, job);
+    job->taskId = taskId;
+    m_jobs.insert(taskId, job);
     task.status = QStringLiteral("running");
     task.progress = 0.0;
     emit tasksChanged();
     emit runningProgressChanged();
     dispatchTask(job, task);
   }
+
+  m_scheduling = false;
 }
 
 void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
@@ -547,26 +900,86 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
 
   const int taskId = job->taskId;
   if (task.category == QStringLiteral("image")) {
-    QTimer::singleShot(15, this, [this, taskId]() {
-      Job *job = jobFor(taskId);
-      QueueTask *task = taskAt(taskId);
-      if (!job || !task) return;
-      const bool ok = m_image && m_image->exportImage(task->payloadOpts);
-      finishJob(job, ok, m_image ? m_image->lastMessage() : QString());
+    if (!m_image) {
+      finishJob(job, false, QStringLiteral("图片服务不可用"));
+      return;
+    }
+    const QVariantMap opts = task.payloadOpts;
+    const ImageService::ExportSnapshot snap = m_image->captureExportSnapshot();
+    ImageService *imgSvc = m_image;
+    m_workerPool.start([this, taskId, imgSvc, opts, snap]() {
+      if (m_shuttingDown.load()) return;
+      const QVariantMap res = imgSvc->exportImageWithSnapshot(opts, snap);
+      if (m_shuttingDown.load()) return;
+      const bool ok = res.value(QStringLiteral("ok"), false).toBool();
+      const QString msg = res.value(QStringLiteral("message")).toString();
+      const QString log = res.value(QStringLiteral("log")).toString();
+      QMetaObject::invokeMethod(
+          this,
+          [this, taskId, ok, msg, log]() {
+            if (!log.isEmpty()) {
+              const int idx = findTaskIndex(taskId);
+              if (idx >= 0) m_tasks[idx].log = log;
+            }
+            if (Job *j = jobFor(taskId)) finishJob(j, ok, msg);
+          },
+          Qt::QueuedConnection);
     });
   } else if (task.category == QStringLiteral("doc")) {
-    QTimer::singleShot(15, this, [this, taskId]() {
-      Job *job = jobFor(taskId);
-      QueueTask *task = taskAt(taskId);
-      if (!job || !task) return;
-      const QVariantMap res =
-          m_doc ? m_doc->convertDocument(task->inputPath, task->outputPath, task->payloadOpts)
-                : QVariantMap();
-      finishJob(job, res.value("ok").toBool(), res.value("message").toString());
+    if (!m_doc) {
+      finishJob(job, false, QStringLiteral("文档服务不可用"));
+      return;
+    }
+    const QString inPath = task.inputPath;
+    const QString outPath = task.outputPath;
+    const QVariantMap opts = task.payloadOpts;
+    DocumentService *docSvc = m_doc;
+    job->timer.start();
+    job->placebo = true;
+    if (!m_placeboTimer->isActive()) m_placeboTimer->start();
+    m_workerPool.start([this, taskId, docSvc, inPath, outPath, opts]() {
+      if (m_shuttingDown.load()) return;
+      const QVariantMap res = docSvc->convertDocument(inPath, outPath, opts);
+      if (m_shuttingDown.load()) return;
+      const bool ok = res.value(QStringLiteral("ok"), false).toBool();
+      const QString msg = res.value(QStringLiteral("message")).toString();
+      const QString log = res.value(QStringLiteral("log")).toString();
+      QMetaObject::invokeMethod(
+          this,
+          [this, taskId, ok, msg, log]() {
+            if (!log.isEmpty()) {
+              const int idx = findTaskIndex(taskId);
+              if (idx >= 0) m_tasks[idx].log = log;
+            }
+            if (Job *j = jobFor(taskId)) finishJob(j, ok, msg);
+          },
+          Qt::QueuedConnection);
     });
   } else {
     finishJob(job, false, QStringLiteral("未知任务类型"));
   }
+}
+
+void TaskQueueManager::updatePlaceboProgress() {
+  bool anyPlacebo = false;
+  bool changed = false;
+  for (Job *job : m_jobs) {
+    if (!job || !job->placebo) continue;
+    anyPlacebo = true;
+    const int idx = findTaskIndex(job->taskId);
+    if (idx < 0) continue;
+    QueueTask &task = m_tasks[idx];
+    if (task.status != QStringLiteral("running")) continue;
+    // Ease toward, but never reach, 20%: fast initial movement then a slow crawl.
+    const double seconds = job->timer.elapsed() / 1000.0;
+    const double placeboProgress = 0.2 * (1.0 - std::exp(-seconds / 1.6));
+    if (placeboProgress > task.progress) {
+      task.progress = qMin(placeboProgress, 0.2);
+      changed = true;
+    }
+  }
+  if (changed) emit runningProgressChanged();
+  if (!anyPlacebo) m_placeboTimer->stop();
 }
 
 void TaskQueueManager::startProcess(Job *job, QueueTask &task) {
@@ -582,6 +995,7 @@ void TaskQueueManager::startProcess(Job *job, QueueTask &task) {
   job->pausedAccumMs = 0;
   job->pauseStartMs = -1;
   job->timer.start();
+  job->stderrDecoder = std::make_unique<QStringDecoder>(QStringConverter::Utf8);
 
   job->process = new QProcess(this);
   const int taskId = job->taskId;
@@ -596,10 +1010,19 @@ void TaskQueueManager::startProcess(Job *job, QueueTask &task) {
   connect(job->process, &QProcess::errorOccurred, this,
           [this, taskId](QProcess::ProcessError error) { handleJobError(taskId, error); });
 
+  // Single-file outputs are produced into a same-directory temp file and only
+  // renamed onto the user's path after ffmpeg exits successfully. Multi-file
+  // outputs (HLS playlists/segments, batch frame directories) are written
+  // directly: renaming the playlist would break the segment references.
+  QStringList effectiveArgs = task.ffmpegArgs;
+  if (!task.writePath.isEmpty() && !effectiveArgs.isEmpty()) {
+    effectiveArgs.last() = task.writePath;
+  }
+
   QStringList execArgs;
   execArgs << QStringLiteral("-progress") << QStringLiteral("pipe:1")
            << QStringLiteral("-nostats")
-           << task.ffmpegArgs;
+           << effectiveArgs;
 
   const QString prio = task.cpuPriority;
   if (prio == QLatin1String("low") || prio == QLatin1String("idle")) {
@@ -611,8 +1034,11 @@ void TaskQueueManager::startProcess(Job *job, QueueTask &task) {
     });
   }
 
-  const QString bin = m_ffmpeg ? m_ffmpeg->ffmpegPath() : QStringLiteral("ffmpeg");
-  task.log = QStringLiteral("> %1\n").arg(m_ffmpeg ? m_ffmpeg->formatCommand(task.ffmpegArgs) : bin);
+  // Use the immutable ffmpeg path snapshot taken on the UI thread at enqueue
+  // time; workers must not read the global settings/QSettings store.
+  QString bin = task.ffmpegBin;
+  if (bin.isEmpty()) bin = m_ffmpeg ? m_ffmpeg->ffmpegPath() : QStringLiteral("ffmpeg");
+  task.log = QStringLiteral("> %1\n").arg(m_ffmpeg ? m_ffmpeg->formatCommand(effectiveArgs) : bin);
   job->process->start(bin, execArgs);
 }
 
@@ -626,27 +1052,35 @@ void TaskQueueManager::finishJob(Job *job, bool ok, const QString &message, bool
   if (idx >= 0) {
     QueueTask &task = m_tasks[idx];
     outPath = task.outputPath;
-    if (cancelled) {
-      task.status = QStringLiteral("cancelled");
-      task.message = QStringLiteral("已取消");
-      if (!outPath.isEmpty() && outPath != task.inputPath) {
-        const QFileInfo fi(outPath);
-        if (fi.exists() && fi.isFile()) QFile::remove(outPath);
+
+    // Commit the atomic temp file before declaring success. A failed commit
+    // (e.g. the temp file was not produced) downgrades the task to failed so a
+    // stale pre-existing output is never reported as this run's result.
+    if (ok && !cancelled) {
+      QString commitError;
+      if (!commitOutput(task, &commitError)) {
+        ok = false;
+        msg = std::move(commitError);
       }
-    } else if (ok) {
+    }
+
+    if (ok && !cancelled) {
       task.progress = 1.0;
       task.status = QStringLiteral("completed");
       task.message = message.isEmpty() ? QStringLiteral("处理完成") : message;
       m_lastCompletedOutput = task.outputPath;
+    } else if (cancelled) {
+      task.status = QStringLiteral("cancelled");
+      task.message = QStringLiteral("已取消");
+      cleanupRunArtifacts(task);
     } else {
       task.status = QStringLiteral("failed");
-      task.message = message.isEmpty() ? QStringLiteral("处理失败") : message;
-      if (!outPath.isEmpty() && outPath != task.inputPath) {
-        const QFileInfo fi(outPath);
-        if (fi.exists() && fi.isFile()) QFile::remove(outPath);
-      }
+      task.message = msg.isEmpty() ? QStringLiteral("处理失败") : msg;
+      cleanupRunArtifacts(task);
     }
     msg = task.message;
+    releaseOutputPath(task);
+    task.conflictReason.clear();
   }
 
   m_jobs.remove(taskId);
@@ -658,8 +1092,62 @@ void TaskQueueManager::finishJob(Job *job, bool ok, const QString &message, bool
 
   emit tasksChanged();
   emit runningProgressChanged();
-  emit taskCompleted(taskId, ok, outPath, msg);
+  emit taskCompleted(taskId, ok && !cancelled, outPath, msg);
   processNext();
+}
+
+bool TaskQueueManager::commitOutput(QueueTask &task, QString *error) {
+  // Multi-file outputs (HLS, batch frame dirs) are written in place by ffmpeg
+  // and cannot be renamed atomically.
+  if (task.writePath.isEmpty()) return true;
+
+  const QFileInfo temp(task.writePath);
+  if (!temp.exists() || !temp.isFile() || temp.size() <= 0) {
+    if (temp.exists()) QFile::remove(task.writePath);
+    task.writePath.clear();
+    if (error) *error = QStringLiteral("输出文件未生成");
+    return false;
+  }
+
+  // Replace the user's target only after the new file is complete. This is the
+  // documented "overwrite" semantics; a failure/cancel path never reaches here
+  // and therefore never deletes a pre-existing file.
+  // POSIX rename replaces atomically; Windows refuses to overwrite, so remove
+  // the old file only as a fallback and retry the rename.
+  if (!QFile::rename(task.writePath, task.outputPath)) {
+    const bool removed = QFileInfo::exists(task.outputPath) && QFile::remove(task.outputPath);
+    if (removed && QFile::rename(task.writePath, task.outputPath)) {
+      task.writePath.clear();
+      return true;
+    }
+    // Same directory, so a rename should always work; fall back to copy.
+    if (!QFile::copy(task.writePath, task.outputPath)) {
+      QFile::remove(task.writePath);
+      task.writePath.clear();
+      if (error) *error = QStringLiteral("无法写入输出文件");
+      return false;
+    }
+    QFile::remove(task.writePath);
+  }
+  task.writePath.clear();
+  return true;
+}
+
+void TaskQueueManager::cleanupRunArtifacts(QueueTask &task) {
+  // Always remove our own temp file, never the final output path.
+  if (!task.writePath.isEmpty()) {
+    if (QFileInfo(task.writePath).isFile()) QFile::remove(task.writePath);
+    task.writePath.clear();
+    return;
+  }
+  // Services that write the final path directly (image/document): only delete a
+  // file this run actually created, and never a pre-existing user file or a
+  // multi-file/directory output.
+  if (task.outputPath.isEmpty() || task.outputExistedBefore) return;
+  if (isDirectoryOutput(task)) return;
+  if (task.category == QStringLiteral("media") && !isSingleFileOutput(task)) return;
+  const QFileInfo info(task.outputPath);
+  if (info.isFile()) QFile::remove(task.outputPath);
 }
 
 void TaskQueueManager::applyProcessPriority(qint64 pid, const QString &priority) {
@@ -812,11 +1300,15 @@ void TaskQueueManager::handleJobStderr(int taskId) {
   if (!job || !job->process) return;
   QueueTask *task = taskAt(taskId);
   if (!task) return;
-  const QString chunk = QString::fromUtf8(job->process->readAllStandardError());
+  const QByteArray raw = job->process->readAllStandardError();
+  if (raw.isEmpty()) return;
+  // Decode incrementally so a multi-byte UTF-8 char split across chunks is not
+  // turned into two replacement characters.
+  const QString chunk = job->stderrDecoder ? (*job->stderrDecoder)(raw) : QString::fromUtf8(raw);
   if (!chunk.isEmpty()) {
     task->log += chunk;
-    if (task->log.size() > 49152) {
-      task->log = task->log.right(32768);
+    if (task->log.toUtf8().size() > kMaxTaskLogBytes * 2) {
+      task->log = tailUtf8(task->log, kMaxTaskLogBytes);
     }
     // Fallback: if probeMedia couldn't determine duration (common on WebM/AVI), parse FFmpeg stderr Duration: HH:MM:SS.xx
     if (task->durationSec <= 0.05) {
@@ -843,13 +1335,16 @@ void TaskQueueManager::handleJobFinished(int taskId, int exitCode,
     return;
   }
 
-  if (job->cancelRequested) {
-    finishJob(job, false, QString(), true);
+  // Success wins over a late cancel request: if ffmpeg already exited cleanly
+  // (finished() was queued before the user pressed cancel), the output is valid
+  // and must be committed, not marked cancelled/deleted.
+  if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+    finishJob(job, true, QStringLiteral("处理完成"));
     return;
   }
 
-  if (exitStatus == QProcess::NormalExit && exitCode == 0) {
-    finishJob(job, true, QStringLiteral("处理完成"));
+  if (job->cancelRequested) {
+    finishJob(job, false, QString(), true);
     return;
   }
 

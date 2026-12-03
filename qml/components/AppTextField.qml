@@ -34,4 +34,14 @@ TextField {
         Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
         Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
     }
+
+    TextContextMenuArea {
+        editor: control
+        contextMenu: controlMenu
+    }
+
+    AppContextMenu {
+        id: controlMenu
+        editor: control
+    }
 }

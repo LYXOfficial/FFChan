@@ -18,6 +18,8 @@ set(FFCHAN_CORE_SOURCES
   core/ZipMini.h
   services/AudioPreviewEngine.cpp
   services/AudioPreviewEngine.h
+  services/CodeShotService.cpp
+  services/CodeShotService.h
   services/DocumentService.cpp
   services/DocumentService.h
   services/FFmpegService.cpp
@@ -28,12 +30,34 @@ set(FFCHAN_CORE_SOURCES
   services/LinuxFFmpegSetup.h
 )
 
+# Vendored, MIT-licensed ZIP implementation (miniz 3.0.2, third_party/miniz).
+# Kept as real C sources: the lint C++ pass only inspects files under src/, and
+# compiling them as C keeps the C++ warning strictness off third-party code.
+set(FFCHAN_MINIZ_DIR "${CMAKE_SOURCE_DIR}/third_party/miniz")
+set(FFCHAN_MINIZ_SOURCES
+  "${FFCHAN_MINIZ_DIR}/miniz.c"
+  "${FFCHAN_MINIZ_DIR}/miniz_tdef.c"
+  "${FFCHAN_MINIZ_DIR}/miniz_tinfl.c"
+  "${FFCHAN_MINIZ_DIR}/miniz_zip.c"
+)
+if(FFCHAN_MSVC_LIKE)
+  set_source_files_properties(${FFCHAN_MINIZ_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "/w"
+    COMPILE_DEFINITIONS "MINIZ_NO_STDIO")
+else()
+  set_source_files_properties(${FFCHAN_MINIZ_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-w"
+    COMPILE_DEFINITIONS "MINIZ_NO_STDIO")
+endif()
+
 # Reusable static library with every application component except main().
 # The executable and every test binary link against this so tested code is
 # byte-for-byte the code that ships.
-add_library(ffchan_core STATIC ${FFCHAN_CORE_SOURCES})
+add_library(ffchan_core STATIC ${FFCHAN_CORE_SOURCES} ${FFCHAN_MINIZ_SOURCES})
 
-target_include_directories(ffchan_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ffchan_core PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${FFCHAN_MINIZ_DIR})
 
 target_link_libraries(ffchan_core PUBLIC
   Qt6::Quick

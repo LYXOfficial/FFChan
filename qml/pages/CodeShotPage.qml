@@ -1,0 +1,1231 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../components"
+
+RowLayout {
+    id: codeShotPage
+    spacing: 0
+
+    property string currentLanguageId: "cpp"
+    property string currentThemeId: "one-dark"
+    property string currentFrameId: "window"
+    property string fontFamily: codeShot.defaultFontFamily()
+    property int fontSize: 15
+    property int padding: 26
+    property bool lineNumbers: true
+    property bool highlight: true
+    property string highlightedHtml: ""
+    property string widthText: ""
+    property string heightText: ""
+    property bool aspectLocked: true
+    property string canvasDriver: "auto"
+    property string windowTitle: "main.cpp"
+    property string openedFileName: ""
+    property string statusText: ""
+    property bool statusOk: true
+    property string lastExportedPath: ""
+
+    readonly property var languageModel: codeShot.languages()
+    readonly property var themeModel: codeShot.themes()
+    readonly property var fontModel: codeShot.fontFamilies()
+    readonly property var frameModel: [
+        { id: "plain", name: (i18n.locale, i18n.tr("codeShot.frame.plain")) },
+        { id: "rounded", name: (i18n.locale, i18n.tr("codeShot.frame.rounded")) },
+        { id: "window", name: (i18n.locale, i18n.tr("codeShot.frame.window")) }
+    ]
+    readonly property var activeTheme: themeModel.length > 0
+        ? themeModel[Math.max(0, Math.min(themeBox.currentIndex, themeModel.length - 1))]
+        : ({ background: "#282c34", foreground: "#abb2bf", comment: "#5c6370",
+             keyword: "#c678dd", string: "#98c379", function: "#61afef",
+             accent: "#61afef", lineNumber: "#4b5263" })
+
+    readonly property string sampleCode: "#include <QImage>\n" +
+        "#include <QPainter>\n" +
+        "\n" +
+        "// Zero-dependency code screenshots, right inside FFChan.\n" +
+        "struct Theme {\n" +
+        "    QString name;\n" +
+        "    QColor background;\n" +
+        "};\n" +
+        "\n" +
+        "int main() {\n" +
+        "    const QList<Theme> themes = {\n" +
+        "        {\"One Dark\", QColor(\"#282c34\")},\n" +
+        "        {\"Dracula\",  QColor(\"#282a36\")},\n" +
+        "        {\"Nord\",     QColor(\"#2e3440\")}\n" +
+        "    };\n" +
+        "\n" +
+        "    for (const auto &theme : themes)\n" +
+        "        qInfo() << \"Rendering\" << theme.name;\n" +
+        "\n" +
+        "    return 0;\n" +
+        "}\n"
+
+    function indexOfId(model, id) {
+        for (let i = 0; i < model.length; ++i) {
+            if (model[i].id === id) return i
+        }
+        return 0
+    }
+
+    function idAt(model, index) {
+        if (index >= 0 && index < model.length && model[index].id !== undefined)
+            return model[index].id
+        return ""
+    }
+
+    function intOrZero(text) {
+        const parsed = parseInt(text)
+        return isNaN(parsed) ? 0 : parsed
+    }
+
+    function buildOptions() {
+        return {
+            code: editor.text,
+            language: idAt(languageModel, languageBox.currentIndex),
+            theme: idAt(themeModel, themeBox.currentIndex),
+            frame: idAt(frameModel, frameBox.currentIndex),
+            fontFamily: codeShotPage.fontFamily,
+            fontSize: codeShotPage.fontSize,
+            lineNumbers: codeShotPage.lineNumbers,
+            highlight: codeShotPage.highlight,
+            padding: codeShotPage.padding,
+            width: intOrZero(codeShotPage.widthText),
+            height: intOrZero(codeShotPage.heightText),
+            title: codeShotPage.windowTitle,
+            tabSize: codeShotPage.currentTabSize()
+        }
+    }
+
+    function currentTabSize() {
+        return tabSizeBox.currentIndex === 0 ? 2
+               : tabSizeBox.currentIndex === 1 ? 4 : 8
+    }
+
+    function refreshHighlight() {
+        codeShotPage.highlightedHtml = codeShot.highlightHtml(
+            editor.text,
+            codeShotPage.idAt(codeShotPage.languageModel, languageBox.currentIndex),
+            codeShotPage.idAt(codeShotPage.themeModel, themeBox.currentIndex),
+            codeShotPage.highlight,
+            codeShotPage.currentTabSize())
+    }
+
+    // Canvas sides are hard-clamped to 5120 px; a clamped value must be written
+    // back into the field so the UI never shows a size that is not used.
+    function clampCanvasSide(value) {
+        const parsed = intOrZero(value)
+        return Math.max(0, Math.min(5120, parsed))
+    }
+
+    function setCanvasSize(width, height) {
+        const w = width > 0 ? clampCanvasSide(width) : 0
+        const h = height > 0 ? clampCanvasSide(height) : 0
+        codeShotPage.widthText = w > 0 ? String(w) : ""
+        codeShotPage.heightText = h > 0 ? String(h) : ""
+        widthField.text = codeShotPage.widthText
+        heightField.text = codeShotPage.heightText
+        codeShotPage.canvasDriver = w > 0 ? "width" : (h > 0 ? "height" : "auto")
+        codeShotPage.requestPreview()
+    }
+
+    function setCanvasWidth(width) {
+        codeShotPage.widthText = String(clampCanvasSide(width))
+        widthField.text = codeShotPage.widthText
+        codeShotPage.canvasDriver = "width"
+        if (codeShotPage.aspectLocked) {
+            codeShotPage.syncCanvasFrom("width")
+        } else {
+            codeShotPage.heightText = ""
+            heightField.text = ""
+        }
+        codeShotPage.requestPreview()
+    }
+
+    function resetCanvasSize() {
+        codeShotPage.canvasDriver = "auto"
+        setCanvasSize(0, 0)
+    }
+
+    // Keep width/height proportional to the natural rendered card. Returns true
+    // when a field was actually rewritten (so the caller can schedule a render).
+    function syncCanvasFrom(driver) {
+        if (!codeShotPage.aspectLocked) return false
+        const naturalWidth = codeShot.naturalWidth
+        const naturalHeight = codeShot.naturalHeight
+        if (naturalWidth <= 0 || naturalHeight <= 0) return false
+
+        if (driver === "width") {
+            let width = intOrZero(codeShotPage.widthText)
+            if (width <= 0) return false
+            if (width > 5120) {
+                width = 5120
+                const clampedString = String(width)
+                if (codeShotPage.widthText !== clampedString) {
+                    codeShotPage.widthText = clampedString
+                    widthField.text = clampedString
+                }
+            }
+            let height = Math.max(1, Math.round(width * naturalHeight / naturalWidth))
+            if (height > 5120) {
+                height = 5120
+                width = Math.max(1, Math.round(5120 * naturalWidth / naturalHeight))
+                const widthString = String(width)
+                if (codeShotPage.widthText !== widthString) {
+                    codeShotPage.widthText = widthString
+                    widthField.text = widthString
+                }
+            }
+            const heightString = String(height)
+            if (codeShotPage.heightText !== heightString) {
+                codeShotPage.heightText = heightString
+                heightField.text = heightString
+                return true
+            }
+            return false
+        }
+
+        if (driver === "height") {
+            let height = intOrZero(codeShotPage.heightText)
+            if (height <= 0) return false
+            if (height > 5120) {
+                height = 5120
+                const clampedString = String(height)
+                if (codeShotPage.heightText !== clampedString) {
+                    codeShotPage.heightText = clampedString
+                    heightField.text = clampedString
+                }
+            }
+            let width = Math.max(1, Math.round(height * naturalWidth / naturalHeight))
+            if (width > 5120) {
+                width = 5120
+                height = Math.max(1, Math.round(5120 * naturalHeight / naturalWidth))
+                const heightString = String(height)
+                if (codeShotPage.heightText !== heightString) {
+                    codeShotPage.heightText = heightString
+                    heightField.text = heightString
+                }
+            }
+            const widthString = String(width)
+            if (codeShotPage.widthText !== widthString) {
+                codeShotPage.widthText = widthString
+                widthField.text = widthString
+                return true
+            }
+            return false
+        }
+        return false
+    }
+
+    function refreshCanvasRatio() {
+        if (!codeShotPage.aspectLocked) return
+        if (codeShotPage.canvasDriver === "auto") return
+        if (syncCanvasFrom(codeShotPage.canvasDriver))
+            codeShotPage.requestPreview()
+    }
+
+    function openCodeFile() {
+        const path = sysfetch.openFile((i18n.locale, i18n.tr("codeShot.codeFilter")),
+                                       (i18n.locale, i18n.tr("codeShot.openFile")))
+        if (!path || path.length === 0) return
+        const result = codeShot.readCodeFile(path)
+        if (!result.ok) {
+            showStatus(false, (i18n.locale, i18n.tr("codeShot.openFailed")) + ": "
+                             + (i18n.locale, i18n.tr(result.errorKey)))
+            return
+        }
+        editor.text = result.text
+        const languageId = result.language
+        languageBox.currentIndex = codeShotPage.indexOfId(codeShotPage.languageModel, languageId)
+        codeShotPage.currentLanguageId = languageId
+        codeShotPage.windowTitle = result.fileName
+        codeShotPage.openedFileName = result.fileName
+        codeShotPage.refreshHighlight()
+        codeShotPage.requestPreview()
+        showStatus(true, (i18n.locale, i18n.tr("codeShot.opened")) + " " + result.fileName)
+    }
+
+    function openPreviewLightbox() {
+        previewLightbox.open()
+    }
+
+    function closePreviewLightbox() {
+        previewLightbox.close()
+    }
+
+    function requestPreview() {
+        previewTimer.restart()
+    }
+
+    function renderPreviewNow() {
+        codeShot.updatePreview(buildOptions())
+    }
+
+    function showStatus(ok, text) {
+        codeShotPage.statusOk = ok
+        codeShotPage.statusText = text
+        statusTimer.restart()
+    }
+
+    function exportPng() {
+        const suggested = sysfetch.joinPath(sysfetch.picturesDir(), "code-screenshot.png")
+        let path = sysfetch.saveFile((i18n.locale, i18n.tr("codeShot.pngFilter")),
+                                     (i18n.locale, i18n.tr("codeShot.exportTitle")),
+                                     suggested)
+        if (!path || path.length === 0) return
+        if (sysfetch.fileExtension(path).length === 0) path += ".png"
+        if (codeShot.exportImage(buildOptions(), path)) {
+            codeShotPage.lastExportedPath = path
+            showStatus(true, (i18n.locale, i18n.tr("codeShot.saved")) + " · "
+                             + codeShot.previewWidth + "×" + codeShot.previewHeight)
+        } else {
+            showStatus(false, (i18n.locale, i18n.tr("codeShot.exportFailed"))
+                             + (codeShot.lastMessage.length > 0 ? ": " + codeShot.lastMessage : ""))
+        }
+    }
+
+    function copyImage() {
+        if (codeShot.copyToClipboard(buildOptions())) {
+            showStatus(true, (i18n.locale, i18n.tr("codeShot.copied")))
+        } else {
+            showStatus(false, (i18n.locale, i18n.tr("codeShot.copyFailed"))
+                             + (codeShot.lastMessage.length > 0 ? ": " + codeShot.lastMessage : ""))
+        }
+    }
+
+    Component.onCompleted: {
+        languageBox.currentIndex = indexOfId(languageModel, "cpp")
+        themeBox.currentIndex = indexOfId(themeModel, "one-dark")
+        frameBox.currentIndex = indexOfId(frameModel, "window")
+        const fontIndex = fontModel.indexOf(codeShot.defaultFontFamily())
+        fontBox.currentIndex = fontIndex >= 0 ? fontIndex : 0
+        codeShotPage.fontFamily = fontBox.currentText
+        codeShotPage.refreshHighlight()
+        Qt.callLater(codeShotPage.renderPreviewNow)
+    }
+
+    Timer {
+        id: previewTimer
+        interval: 160
+        repeat: false
+        onTriggered: codeShotPage.renderPreviewNow()
+    }
+
+    Timer {
+        id: statusTimer
+        interval: 4200
+        repeat: false
+        onTriggered: codeShotPage.statusText = ""
+    }
+
+    Timer {
+        id: highlightTimer
+        interval: 120
+        repeat: false
+        onTriggered: codeShotPage.refreshHighlight()
+    }
+
+    Connections {
+        target: codeShot
+        function onPreviewChanged() {
+            codeShotPage.refreshCanvasRatio()
+        }
+    }
+
+    FontMetrics {
+        id: editorMetrics
+        font: editor.font
+    }
+
+    // ================= LEFT: CODE EDITOR =================
+    Item {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 18
+            anchors.rightMargin: 14
+            anchors.topMargin: 18
+            anchors.bottomMargin: 16
+            spacing: 14
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+
+                    Label {
+                        text: (i18n.locale, i18n.tr("codeShot.title"))
+                        color: theme.textColor
+                        font.pixelSize: 22
+                        font.weight: Font.Bold
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: (i18n.locale, i18n.tr("codeShot.subtitle"))
+                        color: theme.mutedTextColor
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+                }
+
+                PillButton {
+                    iconName: "folder-open"
+                    text: (i18n.locale, i18n.tr("codeShot.openFile"))
+                    verticalPadding: 6
+                    horizontalPadding: 11
+                    onClicked: codeShotPage.openCodeFile()
+                }
+
+                PillButton {
+                    iconName: "undo"
+                    text: codeShotPage.width > 860
+                          ? (i18n.locale, i18n.tr("codeShot.resetSample")) : ""
+                    verticalPadding: 6
+                    horizontalPadding: 11
+                    onClicked: {
+                        editor.text = codeShotPage.sampleCode
+                        codeShotPage.openedFileName = ""
+                        codeShotPage.requestPreview()
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                radius: 14
+                color: theme.surfaceColor
+                border.width: 1
+                border.color: theme.borderColor
+                clip: true
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 0
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.margins: 12
+                        spacing: 8
+
+                        Label {
+                            text: (i18n.locale, i18n.tr("codeShot.language"))
+                            color: theme.mutedTextColor
+                            font.pixelSize: 12
+                        }
+
+                        AppComboBox {
+                            id: languageBox
+                            Layout.preferredWidth: 148
+                            model: codeShotPage.languageModel
+                            textRole: "name"
+                            onActivated: {
+                                codeShotPage.currentLanguageId = codeShotPage.idAt(codeShotPage.languageModel, currentIndex)
+                                codeShotPage.refreshHighlight()
+                                codeShotPage.requestPreview()
+                            }
+                        }
+
+                        Label {
+                            text: (i18n.locale, i18n.tr("codeShot.tabSize"))
+                            color: theme.mutedTextColor
+                            font.pixelSize: 12
+                        }
+
+                        AppComboBox {
+                            id: tabSizeBox
+                            Layout.preferredWidth: 78
+                            model: ["2", "4", "8"]
+                            currentIndex: 1
+                            onActivated: {
+                                codeShotPage.refreshHighlight()
+                                codeShotPage.requestPreview()
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Label {
+                            visible: codeShotPage.width > 900
+                            Layout.maximumWidth: 160
+                            text: codeShotPage.openedFileName.length > 0
+                                  ? codeShotPage.openedFileName
+                                  : editor.lineCount + " " + (i18n.locale, i18n.tr("codeShot.lines"))
+                                    + " · " + editor.length + " " + (i18n.locale, i18n.tr("codeShot.chars"))
+                            color: codeShotPage.openedFileName.length > 0
+                                   ? theme.accentTextColor : theme.mutedTextColor
+                            font.pixelSize: 11
+                            elide: Text.ElideMiddle
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 1
+                        color: theme.borderColor
+                    }
+
+                    ScrollView {
+                        id: editorScroll
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+
+                        background: Rectangle {
+                            color: codeShotPage.activeTheme.background || "#282c34"
+                        }
+
+                        TextArea {
+                            id: editor
+                            width: Math.max(editorScroll.availableWidth, implicitWidth)
+                            text: codeShotPage.sampleCode
+                            wrapMode: TextEdit.NoWrap
+                            selectByMouse: true
+                            persistentSelection: true
+                            padding: 16
+                            color: codeShotPage.highlightedHtml.length > 0
+                                   ? "transparent"
+                                   : (codeShotPage.activeTheme.foreground || "#abb2bf")
+                            selectionColor: Qt.rgba(0.38, 0.55, 0.95, 0.35)
+                            selectedTextColor: "transparent"
+                            placeholderText: (i18n.locale, i18n.tr("codeShot.editorHint"))
+                            placeholderTextColor: codeShotPage.activeTheme.comment || "#5c6370"
+                            font.family: codeShotPage.fontFamily
+                            font.pixelSize: 13
+                            tabStopDistance: editorMetrics.advanceWidth(" ")
+                                             * codeShotPage.currentTabSize()
+                            background: null
+                            onTextChanged: {
+                                codeShotPage.requestPreview()
+                                // Debounce the full-document lexer pass: running it
+                                // synchronously per keystroke made large files stutter.
+                                highlightTimer.restart()
+                            }
+
+                            // Token layer painted underneath the transparent text.
+                            Text {
+                                id: highlightedCode
+                                x: editor.leftPadding
+                                y: editor.topPadding
+                                width: Math.max(0, editor.width - editor.leftPadding - editor.rightPadding)
+                                text: codeShotPage.highlightedHtml
+                                textFormat: Text.RichText
+                                wrapMode: Text.NoWrap
+                                font: editor.font
+                                color: codeShotPage.activeTheme.foreground || "#abb2bf"
+                                visible: codeShotPage.highlightedHtml.length > 0
+                            }
+
+                            cursorDelegate: Rectangle {
+                                width: 1
+                                color: codeShotPage.activeTheme.foreground || "#abb2bf"
+                            }
+
+                            Keys.onTabPressed: (event) => {
+                                const position = editor.cursorPosition
+                                const spaces = " ".repeat(codeShotPage.currentTabSize())
+                                editor.insert(position, spaces)
+                                editor.cursorPosition = position + spaces.length
+                                event.accepted = true
+                            }
+
+                            TextContextMenuArea {
+                                editor: editor
+                                contextMenu: codeMenu
+                            }
+
+                            AppContextMenu {
+                                id: codeMenu
+                                editor: editor
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: theme.borderColor }
+
+    // ================= RIGHT: PREVIEW + EXPORT OPTIONS =================
+    Rectangle {
+        Layout.preferredWidth: 366
+        Layout.fillHeight: true
+        color: theme.surfaceColor
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            // Keep the inspector clear of the floating queue button.
+            Item { Layout.preferredHeight: 62 }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.bottomMargin: 10
+                spacing: 8
+
+                Label {
+                    Layout.fillWidth: true
+                    text: (i18n.locale, i18n.tr("codeShot.preview"))
+                    color: theme.textColor
+                    font.pixelSize: 15
+                    font.weight: Font.Bold
+                }
+
+                Label {
+                    text: codeShot.previewRevision > 0
+                          ? codeShot.previewWidth + " × " + codeShot.previewHeight
+                          : "—"
+                    color: theme.accentTextColor
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 216
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                radius: 12
+                color: theme.subtleColor
+                border.width: 1
+                border.color: theme.borderColor
+                clip: true
+
+                Image {
+                    id: previewImage
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    source: codeShot.previewRevision > 0
+                            ? "image://codeshot/preview?v=" + codeShot.previewRevision
+                            : ""
+                    cache: false
+                    asynchronous: false
+                    smooth: true
+                    mipmap: true
+                    fillMode: Image.PreserveAspectFit
+                }
+
+                Label {
+                    visible: codeShot.previewRevision === 0
+                    anchors.centerIn: parent
+                    text: (i18n.locale, i18n.tr("codeShot.previewHint"))
+                    color: theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: 8
+                    width: 26
+                    height: 26
+                    radius: 8
+                    color: theme.surfaceColor
+                    border.width: 1
+                    border.color: theme.borderColor
+                    opacity: previewHover.hovered ? 1.0 : 0.72
+
+                    FaIcon {
+                        anchors.centerIn: parent
+                        name: "expand-arrows-alt"
+                        size: 11
+                        color: theme.accentTextColor
+                    }
+                }
+
+                Label {
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 8
+                    visible: previewHover.hovered && codeShot.previewRevision > 0
+                    text: (i18n.locale, i18n.tr("codeShot.enlarge"))
+                    color: "#f0f0f0"
+                    font.pixelSize: 10
+                    font.weight: Font.DemiBold
+                }
+
+                HoverHandler {
+                    id: previewHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    onTapped: codeShotPage.openPreviewLightbox()
+                }
+            }
+
+            // Long files / clamped canvases report here instead of failing silently.
+            Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.topMargin: 6
+                visible: codeShot.previewWarning.length > 0
+                text: codeShot.previewWarning
+                color: "#E59400"
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
+
+            // A very tall auto canvas is intentionally kept readable, so the
+            // scaled-down preview looks like a narrow strip.
+            Label {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.topMargin: 2
+                visible: codeShotPage.widthText.length === 0
+                         && codeShotPage.heightText.length === 0
+                         && codeShot.naturalHeight > 5120
+                text: (i18n.locale, i18n.tr("codeShot.previewStripHint"))
+                color: theme.mutedTextColor
+                font.pixelSize: 10
+                wrapMode: Text.WordWrap
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                Layout.topMargin: 12
+                color: theme.borderColor
+            }
+
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                clip: true
+
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 14
+
+                    Item { Layout.preferredHeight: 2 }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 16
+                        Layout.rightMargin: 16
+                        spacing: 13
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.theme"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
+                            }
+
+                            AppComboBox {
+                                id: themeBox
+                                Layout.fillWidth: true
+                                model: codeShotPage.themeModel
+                                textRole: "name"
+                                onActivated: {
+                                    codeShotPage.currentThemeId = codeShotPage.idAt(codeShotPage.themeModel, currentIndex)
+                                    codeShotPage.refreshHighlight()
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+
+                            Row {
+                                spacing: 5
+
+                                Repeater {
+                                    model: [codeShotPage.activeTheme.background,
+                                            codeShotPage.activeTheme.keyword,
+                                            codeShotPage.activeTheme.string,
+                                            codeShotPage.activeTheme.function,
+                                            codeShotPage.activeTheme.comment]
+
+                                    Rectangle {
+                                        width: 22
+                                        height: 14
+                                        radius: 4
+                                        color: modelData
+                                        border.width: 1
+                                        border.color: theme.borderColor
+                                    }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.frame"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
+                            }
+
+                            AppComboBox {
+                                id: frameBox
+                                Layout.fillWidth: true
+                                model: codeShotPage.frameModel
+                                textRole: "name"
+                                onActivated: {
+                                    codeShotPage.currentFrameId = codeShotPage.idAt(codeShotPage.frameModel, currentIndex)
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            visible: codeShotPage.currentFrameId === "window"
+
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.windowTitle"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
+                            }
+
+                            AppTextField {
+                                Layout.fillWidth: true
+                                text: codeShotPage.windowTitle
+                                placeholderText: (i18n.locale, i18n.tr("codeShot.windowTitlePlaceholder"))
+                                onTextEdited: {
+                                    codeShotPage.windowTitle = text
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: (i18n.locale, i18n.tr("codeShot.lineNumbers"))
+                                color: theme.textColor
+                                font.pixelSize: 13
+                            }
+
+                            AppSwitch {
+                                id: lineNumbersSwitch
+                                checked: codeShotPage.lineNumbers
+                                onToggled: {
+                                    codeShotPage.lineNumbers = checked
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: (i18n.locale, i18n.tr("codeShot.highlight"))
+                                color: theme.textColor
+                                font.pixelSize: 13
+                            }
+
+                            AppSwitch {
+                                id: highlightSwitch
+                                checked: codeShotPage.highlight
+                                onToggled: {
+                                    codeShotPage.highlight = checked
+                                    codeShotPage.refreshHighlight()
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.font"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
+                            }
+
+                            AppComboBox {
+                                id: fontBox
+                                Layout.fillWidth: true
+                                model: codeShotPage.fontModel
+                                onActivated: {
+                                    codeShotPage.fontFamily = currentText
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            RowLayout {
+                                Layout.fillWidth: true
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("codeShot.fontSize"))
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
+                                }
+
+                                Label {
+                                    text: codeShotPage.fontSize + " px"
+                                    color: theme.accentTextColor
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+
+                            AppSlider {
+                                id: fontSizeSlider
+                                Layout.fillWidth: true
+                                from: 10
+                                to: 40
+                                stepSize: 1
+                                value: codeShotPage.fontSize
+                                onValueChanged: {
+                                    codeShotPage.fontSize = Math.round(value)
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            RowLayout {
+                                Layout.fillWidth: true
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("codeShot.padding"))
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
+                                }
+
+                                Label {
+                                    text: codeShotPage.padding + " px"
+                                    color: theme.accentTextColor
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+
+                            AppSlider {
+                                id: paddingSlider
+                                Layout.fillWidth: true
+                                from: 8
+                                to: 72
+                                stepSize: 1
+                                value: codeShotPage.padding
+                                onValueChanged: {
+                                    codeShotPage.padding = Math.round(value)
+                                    codeShotPage.requestPreview()
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 1
+                            Layout.topMargin: 2
+                            color: theme.borderColor
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: (i18n.locale, i18n.tr("codeShot.canvas"))
+                                color: theme.textColor
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.lockAspect"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
+                            }
+
+                            AppSwitch {
+                                id: aspectLockSwitch
+                                checked: codeShotPage.aspectLocked
+                                onToggled: {
+                                    codeShotPage.aspectLocked = checked
+                                    if (checked) {
+                                        if (codeShotPage.widthText.length > 0)
+                                            codeShotPage.canvasDriver = "width"
+                                        else if (codeShotPage.heightText.length > 0)
+                                            codeShotPage.canvasDriver = "height"
+                                        else
+                                            codeShotPage.canvasDriver = "auto"
+                                        if (codeShotPage.syncCanvasFrom(codeShotPage.canvasDriver))
+                                            codeShotPage.requestPreview()
+                                    }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Label {
+                                    text: (i18n.locale, i18n.tr("codeShot.width")) + " (px)"
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
+                                }
+
+                                AppTextField {
+                                    id: widthField
+                                    Layout.fillWidth: true
+                                    text: codeShotPage.widthText
+                                    placeholderText: (i18n.locale, i18n.tr("codeShot.auto"))
+                                    validator: IntValidator { bottom: 0; top: 5120 }
+                                    onTextEdited: {
+                                        const clamped = codeShotPage.clampCanvasSide(text)
+                                        if (text.length > 0 && String(clamped) !== text) {
+                                            widthField.text = String(clamped)
+                                        }
+                                        codeShotPage.widthText = clamped > 0 ? String(clamped) : ""
+                                        if (codeShotPage.widthText.length > 0) {
+                                            codeShotPage.canvasDriver = "width"
+                                            codeShotPage.syncCanvasFrom("width")
+                                        } else {
+                                            codeShotPage.canvasDriver = "auto"
+                                        }
+                                        codeShotPage.requestPreview()
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Label {
+                                    text: (i18n.locale, i18n.tr("codeShot.height")) + " (px)"
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
+                                }
+
+                                AppTextField {
+                                    id: heightField
+                                    Layout.fillWidth: true
+                                    text: codeShotPage.heightText
+                                    placeholderText: (i18n.locale, i18n.tr("codeShot.auto"))
+                                    validator: IntValidator { bottom: 0; top: 5120 }
+                                    onTextEdited: {
+                                        const clamped = codeShotPage.clampCanvasSide(text)
+                                        if (text.length > 0 && String(clamped) !== text) {
+                                            heightField.text = String(clamped)
+                                        }
+                                        codeShotPage.heightText = clamped > 0 ? String(clamped) : ""
+                                        if (codeShotPage.heightText.length > 0) {
+                                            codeShotPage.canvasDriver = "height"
+                                            codeShotPage.syncCanvasFrom("height")
+                                        } else {
+                                            codeShotPage.canvasDriver = "auto"
+                                        }
+                                        codeShotPage.requestPreview()
+                                    }
+                                }
+                            }
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            PillButton {
+                                text: (i18n.locale, i18n.tr("codeShot.auto"))
+                                active: codeShotPage.widthText.length === 0
+                                        && codeShotPage.heightText.length === 0
+                                horizontalPadding: 10
+                                verticalPadding: 4
+                                onClicked: codeShotPage.setCanvasSize(0, 0)
+                            }
+
+                            PillButton {
+                                text: "1280 px"
+                                horizontalPadding: 10
+                                verticalPadding: 4
+                                onClicked: codeShotPage.setCanvasWidth(1280)
+                            }
+
+                            PillButton {
+                                text: "1920 px"
+                                horizontalPadding: 10
+                                verticalPadding: 4
+                                onClicked: codeShotPage.setCanvasWidth(1920)
+                            }
+
+                            PillButton {
+                                text: "2560 px"
+                                horizontalPadding: 10
+                                verticalPadding: 4
+                                onClicked: codeShotPage.setCanvasWidth(2560)
+                            }
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: (i18n.locale, i18n.tr("codeShot.sizeHint"))
+                            color: theme.mutedTextColor
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+
+                        Item { Layout.preferredHeight: 4 }
+                    }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.margins: 14
+                spacing: 8
+
+                RowLayout {
+                    visible: codeShotPage.lastExportedPath.length > 0
+                             && sysfetch.pathExists(codeShotPage.lastExportedPath)
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    PillButton {
+                        Layout.fillWidth: true
+                        verticalPadding: 5
+                        iconName: "external-link-alt"
+                        text: (i18n.locale, i18n.tr("common.openFile"))
+                        onClicked: sysfetch.openInDefaultApp(codeShotPage.lastExportedPath)
+                    }
+
+                    PillButton {
+                        Layout.fillWidth: true
+                        verticalPadding: 5
+                        iconName: "folder-open"
+                        text: (i18n.locale, i18n.tr("common.revealFile"))
+                        onClicked: sysfetch.revealInFileManager(codeShotPage.lastExportedPath)
+                    }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: codeShotPage.statusText.length > 0
+                    text: codeShotPage.statusText
+                    color: codeShotPage.statusOk ? "#2EB872" : "#E54D42"
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    PillButton {
+                        Layout.fillWidth: true
+                        primary: true
+                        iconName: "save"
+                        text: (i18n.locale, i18n.tr("codeShot.export"))
+                        onClicked: codeShotPage.exportPng()
+                    }
+
+                    PillButton {
+                        iconName: "copy"
+                        text: (i18n.locale, i18n.tr("codeShot.copy"))
+                        onClicked: codeShotPage.copyImage()
+                    }
+                }
+            }
+        }
+    }
+
+    readonly property bool lightboxOpen: previewLightbox.opened
+
+    Popup {
+        id: previewLightbox
+        parent: Overlay.overlay
+        width: parent ? parent.width : 0
+        height: parent ? parent.height : 0
+        x: 0
+        y: 0
+        padding: 0
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+
+        background: Rectangle {
+            color: Qt.rgba(0, 0, 0, 0.84)
+        }
+
+        contentItem: Item {
+            MouseArea {
+                anchors.fill: parent
+                onClicked: previewLightbox.close()
+            }
+
+            Image {
+                anchors.fill: parent
+                anchors.margins: 38
+                source: previewImage.source
+                cache: false
+                asynchronous: false
+                smooth: true
+                mipmap: true
+                fillMode: Image.PreserveAspectFit
+
+                MouseArea {
+                    anchors.fill: parent
+                }
+            }
+
+            PillButton {
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 18
+                iconName: "times"
+                text: (i18n.locale, i18n.tr("codeShot.close"))
+                onClicked: previewLightbox.close()
+            }
+
+            Label {
+                anchors.bottom: parent.bottom
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottomMargin: 14
+                text: codeShot.previewWidth + " × " + codeShot.previewHeight + " px"
+                color: "#e8e8e8"
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
+        }
+    }
+
+}

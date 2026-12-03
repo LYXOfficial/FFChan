@@ -2,15 +2,21 @@
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QMap>
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QStringConverter>
+#include <QThreadPool>
 #include <QTimer>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
+
+#include <atomic>
+#include <memory>
 
 namespace FFChan {
 
@@ -34,6 +40,19 @@ struct QueueTask {
   QStringList ffmpegArgs;
   QString cpuPriority = QStringLiteral("normal");
   QVariantMap payloadOpts;
+
+  // Immutable per-task snapshots taken on the UI thread at enqueue time so the
+  // worker threads never touch the global settings store.
+  QString ffmpegBin;
+
+  // Output safety bookkeeping (see commitOutput()/cleanupRunArtifacts()).
+  // writePath is a same-directory temp file used for single-file outputs; it is
+  // empty for multi-file outputs (HLS playlists/segments, batch frame dirs).
+  QString writePath;
+  QString conflictReason; // "file" or "queue" while status == conflict
+  bool outputExistedBefore = false;
+  qint64 outputSizeBefore = 0;
+  qint64 outputMtimeBefore = 0;
 };
 
 class TaskQueueManager : public QObject {
@@ -67,7 +86,7 @@ public:
   int runningTaskId() const;
   int runningCount() const { return static_cast<int>(m_jobs.size()); }
   int maxConcurrency() const { return m_maxConcurrency; }
-  void setMaxConcurrency(int value);
+  Q_INVOKABLE void setMaxConcurrency(int value);
   double currentProgress() const;
   QString runningStats() const;
   QString runningEta() const;
@@ -75,11 +94,25 @@ public:
   QString currentTitle() const;
   QString lastCompletedOutput() const { return m_lastCompletedOutput; }
   Q_INVOKABLE QString taskLog(int id) const;
+  // Tail of the task log (at most |maxChars| UTF-16 units) without shipping the
+  // whole buffer to QML on every stderr chunk.
+  Q_INVOKABLE QString taskLogTail(int id, int maxChars) const;
 
   // Live per-task progress/stats for queue rows that are not the primary row.
   Q_INVOKABLE double taskProgress(int id) const;
   Q_INVOKABLE QString taskStats(int id) const;
   Q_INVOKABLE QString taskEta(int id) const;
+
+  // Per-task capability queries so QML can hide buttons that would be no-ops.
+  // Media jobs run as real child processes (pause/cancel supported); image and
+  // document jobs run on the single worker thread and cannot be interrupted
+  // once dispatched.
+  Q_INVOKABLE QString taskCategory(int id) const;
+  Q_INVOKABLE bool canPause(int id) const;
+  Q_INVOKABLE bool canCancel(int id) const;
+  // True when the task's output is a directory (batch frame export): the queue
+  // must never move such a path to the recycle bin.
+  Q_INVOKABLE bool outputIsDirectory(int id) const;
 
   Q_INVOKABLE int enqueueFFmpegTask(const QString &title,
                                     const QString &inputPath,
@@ -125,7 +158,7 @@ private:
   // One slot of the concurrency window: a task that is actively executing.
   struct Job {
     int taskId = 0;
-    QProcess *process = nullptr; // null for synchronous image/document jobs
+    QProcess *process = nullptr; // null for asynchronous image/document jobs
     bool cancelRequested = false;
     bool paused = false;
     QString stdoutBuffer;
@@ -136,8 +169,12 @@ private:
     QString lastFps;
     QString lastSpeed;
     QElapsedTimer timer;
+    bool placebo = false; // document/image worker: ease progress toward the placebo cap
     qint64 pausedAccumMs = 0;
     qint64 pauseStartMs = -1;
+    // Streaming decoder: multi-byte UTF-8 chars split across readAllStandardError
+    // chunks must not turn into U+FFFD.
+    std::unique_ptr<QStringDecoder> stderrDecoder;
   };
 
   int findTaskIndex(int id) const;
@@ -145,14 +182,30 @@ private:
   Job *jobFor(int taskId) const;
   Job *primaryJob() const;
   int primaryTaskId() const;
-  bool hasFileConflict(const QString &outputPath) const;
+
+  // --- output safety / conflict helpers -------------------------------
+  static QString normalizePath(const QString &path);
+  static QString tailUtf8(const QString &text, int maxBytes);
+  bool isDirectoryOutput(const QueueTask &task) const;
+  bool isSingleFileOutput(const QueueTask &task) const;
+  QString computeWritePath(const QueueTask &task) const;
+  void resetOutputState(QueueTask &task);
+  void reserveOutputPath(const QueueTask &task);
+  void releaseOutputPath(const QueueTask &task);
+  bool commitOutput(QueueTask &task, QString *error);
+  void cleanupRunArtifacts(QueueTask &task);
+  bool hasFileConflict(const QueueTask &task) const;
   QString makeUniqueOutputPath(const QString &outputPath) const;
   void updateTaskOutputPath(QueueTask &task, const QString &newPath);
+  int scheduleNewTask(QueueTask task);
+
   void scheduleSaveHistory();
   void saveHistory();
   void loadHistory();
+  bool backupCorruptHistory();
   void processNext();
   void dispatchTask(Job *job, QueueTask &task);
+  void updatePlaceboProgress();
   void startProcess(Job *job, QueueTask &task);
   void finishJob(Job *job, bool ok, const QString &message, bool cancelled = false);
   void handleJobStdout(int taskId);
@@ -173,10 +226,19 @@ private:
   QString m_lastCompletedOutput;
   int m_logRevision = 0;
 
+  // Reserved output paths (ref-counted) so two queued tasks can never target
+  // the same path and two "rename" resolutions never pick the same candidate.
+  QHash<QString, int> m_reservedPaths;
+  bool m_scheduling = false;
+  bool m_loadingHistory = false;
+
   QString m_historyPath;
   bool m_historyEnabled = false;
   bool m_overwriteWarnEnabled = false;
   QTimer *m_saveTimer = nullptr;
+  QTimer *m_placeboTimer = nullptr;
+  QThreadPool m_workerPool;
+  std::atomic<bool> m_shuttingDown{false};
 };
 
 } // namespace FFChan

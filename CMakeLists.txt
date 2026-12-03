@@ -22,6 +22,9 @@ if(WIN32)
   enable_language(RC)
 endif()
 
+# Vendored third-party C code (third_party/miniz) is compiled as plain C, not C++.
+enable_language(C)
+
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type (Release, MinSizeRel, Debug, RelWithDebInfo)" FORCE)
 endif()

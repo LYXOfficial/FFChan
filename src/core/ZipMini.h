@@ -1,169 +1,166 @@
 #pragma once
 
 #include <QByteArray>
-#include <QDataStream>
 #include <QFile>
+#include <QFileInfo>
 #include <QMap>
+#include <QSaveFile>
 #include <QString>
-#include <zlib.h>
+#include <QtGlobal>
+#include <cstddef>
+#include <cstring>
+#include <miniz.h>
 
 namespace FFChan {
 
 /**
- * @brief Lightweight, zero-bloat, cross-platform ZIP reader/writer backed by standard ZLIB.
- *        Enables native OOXML (.docx/.pptx/.xlsx) and ODF (.odt/.ods/.odp) parsing & writing
- *        on Linux, Windows, and macOS without requiring LibreOffice.
+ * @brief Thin ZIP facade used by the native OOXML/ODF/EPUB readers and writers.
+ *
+ * Backed by the vendored miniz 3.0.2 (MIT) archive API, always through the *memory* interface
+ * (QFile reads/writes the bytes) so non-ASCII Windows paths never go through the C stdio file
+ * API. miniz performs the low-level hardening we used to hand-roll: central-directory and local
+ * header validation, zip64 support, CRC32 verification on extraction, and the UTF-8 filename flag
+ * (general purpose bit 11) when writing.
+ *
+ * Business-level resource budgets stay here, because archive libraries cannot know how much the
+ * *application* is willing to allocate for untrusted input:
+ *  - per-entry uncompressed <= 64 MiB
+ *  - whole archive uncompressed <= 256 MiB
+ *  - entry count <= 10000
+ *  - deflate compression ratio <= 1000:1 (+ small headroom)
+ *  - on-disk archive <= 1 GiB
+ * Anything that violates a budget, fails to extract, or fails a CRC check makes readAllEntries
+ * fail closed (the output map stays empty).
+ *
+ * Writing goes through mz_zip_writer_init_heap + QSaveFile, so the target file is only replaced
+ * after the complete archive has been produced in memory.
  */
 class ZipMini {
 public:
+  // Hard budgets. Kept public so tests and callers can reason about the limits.
+  static constexpr int kMaxEntryCount = 10000;
+  static constexpr qint64 kMaxArchiveBytes = 1024LL * 1024 * 1024;       // 1 GiB on-disk zip
+  static constexpr qint64 kMaxEntryUncompressed = 64LL * 1024 * 1024;    // 64 MiB per entry
+  static constexpr qint64 kMaxTotalUncompressed = 256LL * 1024 * 1024;   // 256 MiB per archive
+  static constexpr qint64 kMaxCompressionRatio = 1000;                   // 1000:1 ceiling
+  static constexpr qint64 kCompressionRatioHeadroom = 64 * 1024;         // small-file slack
+
   static bool readAllEntries(const QString &zipPath, QMap<QString, QByteArray> &outEntries) {
+    outEntries.clear();
+
     QFile f(zipPath);
     if (!f.open(QIODevice::ReadOnly)) return false;
+    if (f.size() < 22 || f.size() > kMaxArchiveBytes) return false;
     const QByteArray raw = f.readAll();
-    const int n = raw.size();
-    if (n < 22) return false;
+    if (raw.size() < 22) return false;
 
-    auto u16 = [&](int off) -> quint16 {
-      const unsigned lo = static_cast<quint8>(raw[off]);
-      const unsigned hi = static_cast<quint8>(raw[off + 1]);
-      return static_cast<quint16>(lo | (hi << 8u));
-    };
-    auto u32 = [&](int off) -> quint32 {
-      const quint32 b0 = static_cast<quint8>(raw[off]);
-      const quint32 b1 = static_cast<quint8>(raw[off + 1]);
-      const quint32 b2 = static_cast<quint8>(raw[off + 2]);
-      const quint32 b3 = static_cast<quint8>(raw[off + 3]);
-      return b0 | (b1 << 8u) | (b2 << 16u) | (b3 << 24u);
-    };
-
-    // Locate End of Central Directory (0x06054b50)
-    int eocd = -1;
-    const int minPos = qMax(0, n - 65557);
-    for (int i = n - 22; i >= minPos; --i) {
-      if (u32(i) == 0x06054b50u) {
-        eocd = i;
-        break;
-      }
+    mz_zip_archive zip;
+    std::memset(&zip, 0, sizeof(zip));
+    if (!mz_zip_reader_init_mem(&zip, raw.constData(), static_cast<size_t>(raw.size()), 0)) {
+      return false;
     }
-    if (eocd < 0) return false;
+    struct ReaderGuard {
+      mz_zip_archive *archive;
+      ~ReaderGuard() { mz_zip_end(archive); }
+    } guard{&zip};
 
-    const quint16 entryCount = u16(eocd + 10);
-    const quint32 cdOffset = u32(eocd + 16);
-    int pos = static_cast<int>(cdOffset);
+    const mz_uint fileCount = mz_zip_reader_get_num_files(&zip);
+    if (fileCount > static_cast<mz_uint>(kMaxEntryCount)) return false;
 
-    for (int i = 0; i < entryCount && pos + 46 <= n; ++i) {
-      if (u32(pos) != 0x02014b50u) break;
-      const quint16 method = u16(pos + 10);
-      const quint32 compSize = u32(pos + 20);
-      const quint32 uncompSize = u32(pos + 24);
-      const quint16 nameLen = u16(pos + 28);
-      const quint16 extraLen = u16(pos + 30);
-      const quint16 commentLen = u16(pos + 32);
-      const quint32 localOff = u32(pos + 42);
+    qint64 totalUncompressed = 0;
+    for (mz_uint i = 0; i < fileCount; ++i) {
+      mz_zip_archive_file_stat stat;
+      if (!mz_zip_reader_file_stat(&zip, i, &stat)) return false;
+      if (stat.m_is_directory) continue;
+      const QString name = QString::fromUtf8(stat.m_filename);
+      if (name.endsWith(QLatin1Char('/'))) continue;  // directory entry without the flag
+      if (!stat.m_is_supported || stat.m_is_encrypted) return false;
 
-      if (pos + 46 + nameLen > n) break;
-      const QString name = QString::fromUtf8(raw.constData() + pos + 46, nameLen);
-      pos += 46 + nameLen + extraLen + commentLen;
-
-      if (name.endsWith('/')) continue;
-      if (static_cast<int>(localOff) + 30 > n || u32(localOff) != 0x04034b50u) continue;
-      const quint16 lNameLen = u16(localOff + 26);
-      const quint16 lExtraLen = u16(localOff + 28);
-      const int dataOff = static_cast<int>(localOff) + 30 + lNameLen + lExtraLen;
-      if (dataOff + static_cast<int>(compSize) > n) continue;
-
-      if (method == 0) {
-        outEntries.insert(name, raw.mid(dataOff, compSize));
-      } else if (method == 8) {
-        QByteArray out(static_cast<int>(uncompSize), Qt::Uninitialized);
-        z_stream zs{};
-        zs.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(raw.constData() + dataOff));
-        zs.avail_in = compSize;
-        zs.next_out = reinterpret_cast<Bytef *>(out.data());
-        zs.avail_out = uncompSize;
-        if (inflateInit2(&zs, -MAX_WBITS) == Z_OK) {
-          const int ret = inflate(&zs, Z_FINISH);
-          inflateEnd(&zs);
-          if (ret == Z_STREAM_END || ret == Z_OK) {
-            outEntries.insert(name, out);
-          }
-        }
+      const qint64 uncompSize = static_cast<qint64>(stat.m_uncomp_size);
+      const qint64 compSize = static_cast<qint64>(stat.m_comp_size);
+      if (uncompSize < 0 || compSize < 0) return false;
+      if (uncompSize > kMaxEntryUncompressed) return false;
+      totalUncompressed += uncompSize;
+      if (totalUncompressed > kMaxTotalUncompressed) return false;
+      if (stat.m_method == MZ_DEFLATED &&
+          uncompSize > kMaxCompressionRatio * qMax<qint64>(1, compSize) +
+                           kCompressionRatioHeadroom) {
+        return false;  // suspicious compression ratio (zip bomb)
       }
+
+      if (uncompSize == 0) {
+        outEntries.insert(name, QByteArray());
+        continue;
+      }
+
+      // mz_zip_reader_extract_to_heap verifies the CRC32 (and the local header) by default and
+      // allocates exactly m_uncomp_size, which we have already bounded above.
+      size_t extractedSize = 0;
+      void *heap = mz_zip_reader_extract_to_heap(&zip, i, &extractedSize, 0);
+      if (!heap) return false;
+      if (static_cast<qint64>(extractedSize) != uncompSize) {
+        mz_free(heap);
+        return false;
+      }
+      outEntries.insert(
+          name, QByteArray(static_cast<const char *>(heap), static_cast<int>(extractedSize)));
+      mz_free(heap);
     }
+
     return !outEntries.isEmpty();
   }
 
   static bool writeAllEntries(const QString &zipPath, const QMap<QString, QByteArray> &entries) {
-    QFile f(zipPath);
-    if (!f.open(QIODevice::WriteOnly)) return false;
+    mz_zip_archive zip;
+    std::memset(&zip, 0, sizeof(zip));
+    if (!mz_zip_writer_init_heap(&zip, 0, 0)) return false;
+    struct WriterGuard {
+      mz_zip_archive *archive;
+      ~WriterGuard() { mz_zip_writer_end(archive); }
+    } guard{&zip};
 
-    QDataStream out(&f);
-    out.setByteOrder(QDataStream::LittleEndian);
-
-    struct CdRec {
-      QByteArray name;
-      quint32 crc;
-      quint32 compSize;
-      quint32 uncompSize;
-      quint32 offset;
-      quint16 method;
-    };
-    QVector<CdRec> cds;
-
+    qint64 totalUncompressed = 0;
     for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
       const QByteArray nameBytes = it.key().toUtf8();
-      const QByteArray &plain = it.value();
-      const quint32 crc = static_cast<quint32>(
-          crc32(0L, reinterpret_cast<const Bytef *>(plain.constData()), static_cast<uInt>(plain.size())));
-
-      // Deflate raw stream
-      QByteArray comp;
-      quint16 method = 0;
-      uLongf destLen = compressBound(static_cast<uLong>(plain.size()));
-      comp.resize(static_cast<int>(destLen));
-      z_stream zs{};
-      if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) == Z_OK) {
-        zs.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(plain.data()));
-        zs.avail_in = static_cast<uInt>(plain.size());
-        zs.next_out = reinterpret_cast<Bytef *>(comp.data());
-        zs.avail_out = static_cast<uInt>(comp.size());
-        if (deflate(&zs, Z_FINISH) == Z_STREAM_END) {
-          comp.resize(static_cast<int>(zs.total_out));
-          method = 8;
-        }
-        deflateEnd(&zs);
+      const QByteArray &data = it.value();
+      if (nameBytes.isEmpty() || nameBytes.size() > 65535 ||
+          static_cast<qint64>(data.size()) > kMaxEntryUncompressed) {
+        return false;
       }
-      const QByteArray &payload = (method == 8) ? comp : plain;
-      const quint32 localOff = static_cast<quint32>(f.pos());
-
-      // Local File Header
-      out << quint32(0x04034b50u) << quint16(20) << quint16(0) << method
-          << quint16(0) << quint16(0) << crc
-          << quint32(payload.size()) << quint32(plain.size())
-          << quint16(nameBytes.size()) << quint16(0);
-      f.write(nameBytes);
-      f.write(payload);
-
-      cds.append({nameBytes, crc, static_cast<quint32>(payload.size()),
-                  static_cast<quint32>(plain.size()), localOff, method});
+      totalUncompressed += data.size();
+      if (totalUncompressed > kMaxTotalUncompressed) return false;
+      // miniz sets the UTF-8 name flag (bit 11) unless MZ_ZIP_FLAG_ASCII_FILENAME is passed.
+      if (!mz_zip_writer_add_mem(&zip, nameBytes.constData(), data.constData(),
+                                 static_cast<size_t>(data.size()), MZ_DEFAULT_COMPRESSION)) {
+        return false;
+      }
     }
 
-    const quint32 cdStart = static_cast<quint32>(f.pos());
-    for (const CdRec &r : cds) {
-      out << quint32(0x02014b50u) << quint16(20) << quint16(20) << quint16(0) << r.method
-          << quint16(0) << quint16(0) << r.crc << r.compSize << r.uncompSize
-          << quint16(r.name.size()) << quint16(0) << quint16(0)
-          << quint16(0) << quint16(0) << quint32(0) << r.offset;
-      f.write(r.name);
+    void *archiveBytes = nullptr;
+    size_t archiveSize = 0;
+    if (!mz_zip_writer_finalize_heap_archive(&zip, &archiveBytes, &archiveSize) ||
+        !archiveBytes || archiveSize == 0) {
+      if (archiveBytes) mz_free(archiveBytes);
+      return false;
     }
-    const quint32 cdSize = static_cast<quint32>(f.pos()) - cdStart;
+    struct ArchiveGuard {
+      void *ptr;
+      ~ArchiveGuard() {
+        if (ptr) mz_free(ptr);
+      }
+    } archiveGuard{archiveBytes};
 
-    // EOCD
-    out << quint32(0x06054b50u) << quint16(0) << quint16(0)
-        << quint16(cds.size()) << quint16(cds.size())
-        << cdSize << cdStart << quint16(0);
-    f.close();
-    return true;
+    // Persist atomically: QSaveFile writes to a temp file in the target directory and only
+    // renames it into place on commit(), so an existing target is never truncated on failure.
+    QSaveFile out(zipPath);
+    if (!out.open(QIODevice::WriteOnly)) return false;
+    const qint64 expected = static_cast<qint64>(archiveSize);
+    if (out.write(static_cast<const char *>(archiveBytes), expected) != expected) {
+      out.cancelWriting();
+      return false;
+    }
+    if (!out.commit()) return false;
+    return QFileInfo::exists(zipPath) && QFileInfo(zipPath).size() > 0;
   }
 };
 

@@ -31,6 +31,8 @@ FFChan/
 │   ├── FFMPEG_BUNDLE.md          # Windows/Linux 内置 FFmpeg 与运行时打包说明
 │   ├── linux/build-appimage.sh   # 自包含 AppImage（Qt 运行时 + FFmpeg）构建脚本
 │   └── windows/package.ps1       # Windows 便携包：windeployqt + 本地 VC 运行时 + 双 ZIP
+├── third_party/
+│   └── miniz/                    # vendored MIT ZIP/deflate（ZipMini 后端，内存 API，静态编入 ffchan_core）
 ├── qml/
 │   ├── MainWindow.qml            # 主壳、侧边栏导航、全局拖拽浮层、右上角悬浮队列按钮
 │   ├── components/
@@ -42,6 +44,7 @@ FFChan/
 │       ├── HomePage.qml          # 欢迎页、快捷拖放区与预设入口
 │       ├── ConvertPage.qml       # 媒体工作台（转码 / 抽帧 / GIF，实时 GPU 画面 + 实时混音预览）
 │       ├── PicturesPage.qml      # 图片工坊（1:1 缩放平移、并排对照、裁剪、抠图、动图多帧、ICO）
+│       ├── CodeShotPage.qml      # 代码截图工坊（字体/画布/边框/行号/配色，多语言高亮）
 │       ├── DocumentsPage.qml     # 办公文档 / PDF / Markdown 互转与逐页导图
 │       └── SettingsPage.qml      # 主题、强调色、语言、FFmpeg 路径、硬件加速 API、VA-API 设备
 └── src/
@@ -58,11 +61,12 @@ FFChan/
     │   ├── TaskQueueManager.cpp/.h  # 后台任务队列，支持暂停/继续/取消与日志（`taskQueue`）
     │   ├── ThemeManager.cpp/.h   # 浅色/深色/跟随系统主题与强调色混色（`theme`）
     │   ├── Translator.cpp/.h     # JSON 多语言加载器（`i18n`）
-    │   └── ZipMini.h             # 基于 ZLIB 的轻量 OOXML 解压/打包工具
+    │   └── ZipMini.h             # OOXML/ODF/EPUB 容器适配层（vendored miniz 后端 + 预算/原子写）
     └── services/
         ├── FFmpegService.cpp/.h  # 媒体探测、真机 GPU/硬编探测、转码参数拼接、小众格式兼容代理（`ffmpeg`）
         ├── AudioPreviewEngine.cpp/.h # 实时 FFmpeg `-re` PCM 管道直连 Qt6 `QAudioSink`
         ├── ImageService.cpp/.h   # 多帧动图编辑、区域抠图、自定义 ICO、各格式精细参数导出（`imageService`）
+        ├── CodeShotService.cpp/.h # 零依赖 QPainter 代码截图渲染 + 轻量语法高亮（`codeShot`）
         └── DocumentService.cpp/.h # 原生 ZLIB+XML+Qt6::Pdf 文档转换 + LibreOffice/Pandoc 回退（`docService`）
 ```
 
@@ -128,7 +132,7 @@ make check         # lint + test
 - **版本号**：本地默认 `v.dev`；部署/打包用 `-DFFCHAN_VERSION=vYY.MM.DD.N` 或 `make VERSION=...`；`tools/version.sh` 按 HEAD 日期和当天第 n 次提交生成，nightly 自动传入。
 - **Nightly 发布**：每次有代码更新时，以 `vYY.MM.DD.N` 为 tag 创建**正式 release**（非 prerelease、latest），release 资产文件名带版本号；Windows 提供无后缀（不带 FFmpeg）与 `_with_ffmpeg` 两种 ZIP，release 推荐后者；正文包含 commit hash 与 commit message；没有新提交则跳过；手动 Run 可勾选 `force`。
 - **CMake 开关**：`-DFFCHAN_BUILD_TESTS=ON`（测试树）、`-DFFCHAN_STRICT_WARNINGS=ON`（`-Wall -Wextra -Wpedantic`）、`-DFFCHAN_BUNDLE_YAMLCPP=ON/OFF`（默认 ON：静态构建 yaml-cpp，保证 Linux 便携包不依赖发行版 libyaml-cpp soname；OFF 用系统包）。应用代码已拆成 `ffchan_core` 静态库（除 `main.cpp` 外的全部组件），可执行文件与所有测试链接同一份代码；测试目标由 `tests/CMakeLists.txt` 的 glob 自动发现。
-- **当前基线（7d89ffa）**：第一轮 `.agents/ISSUES.md` 已全部修复，基线 10/10 测试 + lint 7/7 全绿。第二轮 `tst_round2_features` 因 `.agents/ISSUES_ROUND2.md` 中 2 个真实缺陷（反向预览、1×1 GIF）保持失败，修复后应变绿；新增 feature/回归用例请放 `tests/unit/tst_*.cpp`。
+- **当前基线（Round-4，2026-12-03）**：`.agents/review` 的 1 个 P0 + 20 个 P1、`round3/HANDOFF` 的全部 P0/P1 已修复（逐条结果见 [`.agents/FIX_ROUND4.md`](.agents/FIX_ROUND4.md)）；`make test` 20/20（含新增 `tst_zipmini`）、`make lint` 7/7。历史报告 `.agents/ISSUES.md`、`.agents/ISSUES_ROUND2.md` 条目保持已修复。新增 feature/回归用例请放 `tests/unit/tst_*.cpp`。
 - **lint 组成**（`tools/lint/run_lint.py`，详见 `.clang-tidy`）：
   - `qmllint` + `qmlformat` 解析全部 QML；`i18n` 校验 en/zh_CN 键集合、动态前缀与 QML 引用；`qml.qrc` 资源覆盖；shell `bash -n`。
   - C++：基于 `compile_commands.json` 的 `g++ -Wall -Wextra -Wpedantic -fsyntax-only` 告警 + `clang-tidy`（bugprone/clang-analyzer/performance）。`clang-format` 漂移仅报告，`--strict-format` 才阻断。
@@ -166,14 +170,41 @@ make check         # lint + test
 - AMR：缺少 `libopencore_amrnb` 时隐藏 3GP AMR 与 **整个 AMR 输出容器**，不要用 `copy` 伪造可选项。
 - APV：仅当存在 `apv` 解码器时允许 `.apv`/容器内 APV 输入；仅当 `apv_vulkan` 编码器存在且实际探测成功时开放 raw `apv` 与 MP4/MKV/MOV 的 APV 输出；命令需 `-init_hw_device vulkan` + `format=nv12,hwupload`。
 
+### 格式支持文档（`CODEC.md`）
+- 根目录 [`CODEC.md`](CODEC.md) 是格式/编码器支持的**权威矩阵**：容器、编码器、像素格式、速率控制、输入识别、兼容代理、自动兜底与已知限制都在其中。新增/删除容器或编码器时必须同步更新该文件。
+- 当前额外覆盖的格式族：MP2、RMVB、H.263、Speex、DTS、MPEG-1 Part 2（`mpeg1video` + `m1v` + MP2）、M3U/M3U8（HLS）。
+- UI 约定：默认速率控制为**目标码率**（CRF 需显式切换）；硬件编码器紧跟软件 H.264/H.265，不沉底；容器/编码器按常用度排序。非主流/复古编码器用 `makeUncommonOption()` 标记，容器用 `isUncommonContainer()` 标记，`AppComboBox`/容器选择器显示“不推荐 / Not recommended”；MP4 的 Opus/MP3/FLAC/PCM 等少见搭配也会标记。
+- HLS：`m3u8`/`m3u` 支持 `hlsTime`（1–60s）、`hlsListSize`（0–1000）、`hlsSegmentType`（MPEG-TS/fMP4）；自动 `-force_key_frames`，fMP4 init 文件名必须相对播放列表目录。
+- 字幕：已实现字幕文件输入、软字幕（MP4/MOV/MKV/WebM/HLS）、烧录（所有视频容器，字体/字号/语言可配）与 sidecar 外挂；不支持软字幕的容器自动回退烧录。容器矩阵与限制见 `.agents/HLS_SUBTITLE_PLAN.md` 与 `CODEC.md` 第 11.2 节。
+- `libjxl_anim` 不作为转码目标：FFmpeg 没有可承载动画 JPEG XL 的 muxer（MKV/MP4/MOV/NUT 拒绝、AVI 退化成 rawvideo）；静态 JPEG XL 属于图片工坊。
+- 回归用例：`tests/unit/tst_extra_formats.cpp`（RMVB/H.263/Speex/DTS/M1V/HLS）、`tst_mp2_support.cpp`、`tst_retro_extreme.cpp`、`tst_capability_filter.cpp`；UI 用例在 `tests/gui/tst_qml_smoke.cpp`。
+- 本机 `/tmp` 为 tmpfs 且会被全量 codec matrix 写满时，构建/测试请设置
+  `TMPDIR=/media/Coding/.ffchan-tmp`（位于仓库所在的 `/media` 数据盘），不要依赖 `/tmp` 的剩余空间。
+
+### ZIP / OOXML 容器解析（`ZipMini.h` + `third_party/miniz`）
+- `src/core/ZipMini.h` 只保留业务逻辑与 IO：读取 = `QFile` 读字节 → `mz_zip_reader_init_mem` → 预算校验 → `mz_zip_reader_extract_to_heap`（miniz 负责中央目录/本地头校验、zip64、CRC32、UTF-8 名）→ `mz_zip_end`；写入 = `mz_zip_writer_init_heap` + `mz_zip_writer_add_mem` + `mz_zip_writer_finalize_heap_archive` → `QSaveFile` 原子提交。
+- 硬性预算：条目 ≤10000、归档 ≤1 GiB、单条目解压 ≤64 MiB、总解压 ≤256 MiB、deflate 压缩比 ≤1000:1（+64 KiB 余量）；任何越界一律 fail closed。
+- **不要**恢复自研 inflate/deflate、直接 zlib 调用，或改用 miniz 的 `*_file` API：源文件编译时带 `MINIZ_NO_STDIO`，Windows 非 ASCII 路径必须走 `QFile` + 内存 API。
+- 升级 miniz 时整组替换 `third_party/miniz`，更新其 `README.md` 的版本记录并跑 `tst_zipmini`（畸形中央目录/坏 CRC/压缩比炸弹/非 ASCII 名往返）。
+
 ### 硬件加速（`FFmpegService.cpp`）
 - 硬件加速 API 仅在**设置页**（`SettingsPage.qml`）选择，转码页（`ConvertPage.qml`）只保留单一开关并展示实际解析到的硬编器名称。
 - 原生识别本机显卡厂商（Linux 读取 `/sys/class/drm/card*/device/vendor`，Windows 调用 DXGI `CreateDXGIFactory1` 并过滤软件渲染器，macOS 识别 Apple），并对候选硬编器做真实空编码探测（AMF/QSV/NVENC 传 `-pix_fmt nv12`，VA-API 传 `-vaapi_device` + `format=nv12,hwupload`）。不要在纯 AMD 机器上暴露 NVIDIA CUDA / NVENC。
 - Windows AMF 注意：`av1_amf` 使用 `-rc qvbr -qvbr_quality_level <crf>`，而 `h264_amf` / `hevc_amf` 使用 `-rc cqp -qp_i <crf> -qp_p <crf>`。
 
 ### 图片工坊（`PicturesPage.qml` + `ImageService.cpp`）
+
 - 通过 `QImageReader` 支持 GIF / WebP 多帧动图预览、逐帧滑块、动态多帧 / 静态单帧导出切换，以及各格式细分编码参数（GIF 调色板策略、最大颜色数、抖动算法、Bayer 强度、透明保留、循环次数；PNG 位深与压缩；WebP 无损与编码力度；JPG 色度抽样与渐进式；AVIF 速度与色深；TIFF/TGA/JP2/EXR/ICO）。
 - 抠图「标记保留」必须恢复原像素透明度 `origAlpha[idx]`（绝不能把原本透明的区域涂黑）；动图自动禁用抠图；「标记保留 / 标记删除」画笔按钮只在区域抠图选项卡下显示。
+
+### 代码截图（`CodeShotPage.qml` + `CodeShotService.cpp`）
+- 纯 Qt/QPainter 实现，不引入语法高亮库或 WebEngine：词法分析器按行扫描注释、字符串、数字、关键字、函数/类型、预处理指令，并为 HTML/XML、Markdown 提供专用模式；跨行块注释、Python 三引号与 Markdown 代码围栏状态在同一份源码内传递。
+- 内置 22 种语言、10 套配色和 3 种边框（纯色 / 圆角卡片 / 窗口标题栏）；行号、字体、字号、内边距、Tab 宽度、窗口标题都可调。
+- 画布输入框留空或填 0 表示自动；填写后作为最终画布尺寸，代码内容按比例缩放（可放大/缩小）并保持画布宽高比；锁定比例时宽高联动，解锁后可指定任意画布。单边与面积均有上限（5120 px），并提供常用宽度快捷按钮。
+- 编辑器实时高亮采用「透明 TextArea + 富文本 Text 叠加层」：TextArea 负责输入、选区与光标，`CodeShotService::highlightHtml()` 生成逐 token 的 `<span>`；普通文件同步刷新，超大文本回落为纯文本。图片的「语法高亮」开关同时作用于编辑器和导出/预览。
+- 「打开代码文件」读取本地 UTF-8 文本（≤512 KB，拒绝二进制），按扩展名自动切换语言并同步窗口标题；`CodeShotService::readCodeFile()` 返回 `ok/errorKey/text/language/fileName`。
+- 预览通过 `image://codeshot` 图像提供器返回最长边 ≤1600 px 的位图，点击预览可打开全窗口灯箱（Esc / 点击背景 / 关闭按钮退出），导出/复制时才按目标尺寸完整渲染；`codeShot.previewWidth/previewHeight` 始终报告逻辑导出尺寸。
+- 新增语言/配色只需扩展 `CodeShotService.cpp` 内的静态表；新增界面文案必须同时更新 `translations/en.json` 与 `zh_CN.json`。回归用例：`tests/unit/tst_codeshot.cpp` 与 `tests/gui/tst_qml_smoke.cpp` 的 `codeShotPage_rendersPreview` / `codeShotPage_narrowLayout`。
 
 ### 首次启动向导（`Wizard.qml`）
 - 仅在可写目录下不存在 `ffchan_config.yaml` 时由 `Loader.cpp` 加载，共 5 步：欢迎与语言 → 主题（明暗模式 + 主题色）→ FFmpeg 路径 → 硬件加速 → 完成。
@@ -194,13 +225,16 @@ make check         # lint + test
 - 历史记录默认关闭（设置页开关，`history/enabled`），单独存为 `ffchan_history.json`（与 `ffchan_config.yaml` 同目录，原子写入 `QSaveFile`，任务变化后 400 ms 防抖保存，退出时再存一次）；关闭开关会删除该文件。
 - 启动时按 `initHistory()` 读回，未完成（排队、运行中、暂停）的任务一律转为 `cancelled`（「已中断」），不自动重跑；历史只保存日志末尾 8 KB。
 - 失败 / 已取消的任务显示「重试」按钮（`rerunTask(id)`），按原参数重新排队，本次运行内的失败任务同样可用。
-- **并发执行**：设置页「并行任务数」（`queue/concurrency`，默认 2，范围 1..8）决定同时运行的 FFmpeg 任务数；`TaskQueueManager` 用 `Job` 槽位管理多个 `QProcess`，`runningTaskId` 指向最早启动的任务，其余并发行由 `QueueFlyout` 通过 `taskProgress()/taskStats()/taskEta()` 轮询刷新（不触发 `tasksChanged()` 重建委托）。图像/文档任务仍在主线程同步执行，不可暂停或取消。
+- **并发执行**：设置页「并行任务数」（`queue/concurrency`，默认 2，范围 1..8）决定同时运行的媒体（FFmpeg）任务数；`TaskQueueManager` 用 `Job` 槽位管理多个 `QProcess`，`runningTaskId` 指向最早启动的任务，其余并发行由 `QueueFlyout` 通过 `taskProgress()/taskStats()/taskEta()` 轮询刷新（不触发 `tasksChanged()` 重建委托）。图像/文档任务在 1 线程 worker 池串行执行，**不占媒体并发槽位**，因此不可暂停/取消；QML 用 `canPause(id)`/`canCancel(id)`/`taskCategory(id)` 隐藏死按钮。
+- **输出安全**：入队时记录目标「运行前状态」并拒绝 `output == input`（规范化路径、Windows 大小写不敏感）；单文件媒体输出先写同目录 `.<name>.ffchan-tmp-<id>.<ext>`，成功后再原子 rename；HLS（`.m3u8`/`.m3u`）与批量抽帧目录/模板输出仍原地写。失败/取消只清理本次产生的临时文件，**绝不删除运行前已存在的用户文件**。目录输出用 `outputIsDirectory(id)` 标记，`sysfetch.deleteFile(目录)` 拒绝整目录进回收站。
+- **日志与配置**：`tasks()` 不再包含每任务日志（避免逐 tick 全量拷贝）；日志用 `taskLog(id)` / `taskLogTail(id, maxChars)`。配置以 YAML 为唯一真源（加载前清空 QSettings），`QSaveFile` 原子写、损坏备份为 `.bad-<ts>`；历史 ≤200 行且日志有上限。
+- **单实例**：锁按 `AppPaths::dataDirectory()` 哈希隔离（不同 `FFCHAN_CONFIG_DIR` 可并行）；第二个实例经 `QLocalServer` 让已有窗口激活后退出。
 
 ### Qt 6 / QML 已知坑点
 - **QML 语法**：不要在对象绑定块后紧跟分号再写属性（如 `validator: IntValidator { ... }; onTextEdited: ...` 会直接报语法错误，应去掉 `;`）。
 - **Fluent 切页动画（`AnimatedTabContainer.qml`）**：不要对 `anchors.fill: parent` 的元素直接做 `y` 属性动画（应使用 `transform: Translate { y: ... }`）；不要同时声明式绑定 `opacity: active ? 1 : 0` 并用 `enterAnim` 驱动透明度（会导致切换前闪 1 帧）。
 - **任务队列防抽搐（`TaskQueueManager`）**：高频进度与日志更新必须发轻量的 `runningProgressChanged()` / `logRevisionChanged()`，避免频繁发 `tasksChanged()` 导致 QML `Repeater` 重建委托。
-- **右上角悬浮队列按钮避让**：右侧参数栏顶部（`PicturesPage`、`DocumentsPage`、`HomePage` 及 `ConvertPage` 顶栏）需保留顶部/右侧安全边距，防止选项卡与悬浮「队列」按钮重叠。
+- **右上角悬浮队列按钮避让**：右侧参数栏顶部（`PicturesPage`、`CodeShotPage`、`DocumentsPage`、`HomePage` 及 `ConvertPage` 顶栏）需保留顶部/右侧安全边距，防止选项卡与悬浮「队列」按钮重叠。
 
 ---
 
@@ -210,3 +244,4 @@ make check         # lint + test
 - **跨平台一致性**：所有功能、进程暂停/恢复（Unix `SIGSTOP`/`SIGCONT` 与 Windows `SuspendThread`/`ResumeThread`）、路径处理、硬编探测与着色器均须同时兼容 **Linux** 与 **Windows**（x64 & ARM64）。
 - **界面文案**：中英文标签保持简洁直接，避免在界面文案里写多余的括号解释；品牌标语为「媒体小工坊！」；FFChan 图标保持无边框展示。
 - **产物体积**：不要重新引入未使用的 `qt_add_qml_module` 动态库或多余的 QtQuick Controls 样式。
+- **交付前必须编译**：每次向用户交付功能、修复或文档改动前，都要实际执行一次用户侧构建（至少 `cmake --build build -j$(nproc)` / `make` / `ninja -C build`），确认 `build/src/FFChan` 是最新可执行产物；不能只改源码、只跑测试或只更新文档就宣告交付。交付说明中注明构建目录、构建类型（如 `MinSizeRel` / `Debug`）和离屏冒烟结果（`QT_QPA_PLATFORM=offscreen timeout 2s ./build/src/FFChan`），方便用户直接运行验证。

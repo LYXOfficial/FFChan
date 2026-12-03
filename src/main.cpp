@@ -1,9 +1,12 @@
 #include "app/Loader.h"
+#include "core/AppPaths.h"
 #include <QApplication>
+#include <QByteArray>
+#include <QDir>
 #include <QFont>
 #include <QIcon>
+#include <QLockFile>
 #include <QQuickStyle>
-#include <QByteArray>
 #include <cstdlib>
 
 int main(int argc, char *argv[]) {
@@ -26,6 +29,23 @@ int main(int argc, char *argv[]) {
 
   QFont defaultFont({"PingFang SC", "Noto Sans", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", "Arial", "Helvetica", "sans-serif"});
   app.setFont(defaultFont);
+
+  // Single-instance guard (skip in offscreen smoke tests or when explicitly overridden).
+  // The lock is scoped per data directory so portable copies with different
+  // FFCHAN_CONFIG_DIR may run side by side.
+  const bool enforceSingleInstance =
+      qEnvironmentVariable("QT_QPA_PLATFORM") != QLatin1String("offscreen") &&
+      !qEnvironmentVariableIsSet("FFCHAN_ALLOW_MULTI_INSTANCE");
+  const QString dataDir = FFChan::AppPaths::dataDirectory();
+  QLockFile instanceLock(QDir::temp().filePath(QStringLiteral("ffchan_instance_%1.lock")
+                                                   .arg(static_cast<qulonglong>(qHash(dataDir)))));
+  instanceLock.setStaleLockTime(0);
+  if (enforceSingleInstance && !instanceLock.tryLock(100)) {
+    // Raise the window of the running instance when it is reachable; otherwise
+    // fall back to the informational dialog.
+    if (FFChan::activateRunningInstance()) return 0;
+    return FFChan::runSingleInstanceDialog();
+  }
 
   return FFChan::initializeAndRunEngine();
 }

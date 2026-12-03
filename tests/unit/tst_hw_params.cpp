@@ -1058,8 +1058,11 @@ void TestHwParams::vaapiArgConstruction() {
   };
 
   // CRF mode maps to -qp; no -crf / -preset / -pix_fmt is emitted.
+  // The UI's default rate-control mode is target bitrate (see AGENTS.md), so
+  // CRF has to be requested explicitly.
   for (const QString &codec : {kSoftH264, kSoftHevc}) {
     QVariantMap base = opts(codec);
+    base[QStringLiteral("rateMode")] = QStringLiteral("crf");
     base[QStringLiteral("crf")] = 23;
     const QStringList args = argsFor(base);
     const QString hwEnc = codec == kSoftH264 ? QStringLiteral("h264_vaapi")
@@ -1137,6 +1140,10 @@ void TestHwParams::vaapiArgConstruction() {
     base[QStringLiteral("outputPath")] = QStringLiteral("out.mp4");
     base[QStringLiteral("videoCodec")] = QStringLiteral("libsvtav1");
     base[QStringLiteral("useHwAccel")] = true;
+    // Explicit CRF: the app default is target bitrate, so the assertion below
+    // has to request the rate-control mode it checks.
+    base[QStringLiteral("rateMode")] = QStringLiteral("crf");
+    base[QStringLiteral("crf")] = 23;
     const QStringList args = argsFor(base);
     QCOMPARE(argValue(args, QStringLiteral("-c:v")), QStringLiteral("libsvtav1"));
     QCOMPARE(argValue(args, QStringLiteral("-hwaccel")), QStringLiteral("vaapi"));

@@ -14,11 +14,20 @@ RowLayout {
     property int inspectorTab: 0
     property string inputPath: ""
     property string outputPath: ""
+    property bool userEditedOutputStem: false
     property string lastExportedPath: ""
+    property var batchFiles: []
+    property int batchActiveIndex: 0
+    property string batchOutputDir: ""
+    readonly property bool batchMode: batchFiles.length >= 2
+    property string batchScaleMode: "original" // "original", "percent", "maxLongEdge"
+    property int batchScalePercent: 50
+    property int batchMaxLongEdge: 1920
     property var imageMeta: ({})
     property int formatIndex: 0
     property bool compareSideBySide: false
     property bool hasUnsavedChanges: false
+    property bool commandCopied: false
 
     // Viewport Zoom (1.0 = true 1:1 pixel on screen) & Pan
     property bool autoFit: true
@@ -106,52 +115,52 @@ RowLayout {
     property string exrCompression: "zip1"
 
     readonly property var gifStatsOptions: [
-        { id: "full", label: "全局统一 · 防闪烁" },
-        { id: "diff", label: "动态差异 · 动图均衡" },
-        { id: "single", label: "逐帧独立 · 色彩最准" }
+        { id: "full", label: (i18n.locale, i18n.tr("pictures.gifStats.full")) },
+        { id: "diff", label: (i18n.locale, i18n.tr("pictures.gifStats.diff")) },
+        { id: "single", label: (i18n.locale, i18n.tr("pictures.gifStats.single")) }
     ]
     readonly property var gifDitherOptions: [
-        { id: "bayer", label: "Bayer 有序" },
-        { id: "floyd_steinberg", label: "Floyd-Steinberg 误差扩散" },
-        { id: "sierra2_4a", label: "Sierra2-4A 细腻" },
+        { id: "bayer", label: (i18n.locale, i18n.tr("pictures.gifDither.bayer")) },
+        { id: "floyd_steinberg", label: (i18n.locale, i18n.tr("pictures.gifDither.fs")) },
+        { id: "sierra2_4a", label: (i18n.locale, i18n.tr("pictures.gifDither.sierra")) },
         { id: "heckbert", label: "Heckbert" },
-        { id: "none", label: "无抖动 · 纯色像素" }
+        { id: "none", label: (i18n.locale, i18n.tr("pictures.gifDither.none")) }
     ]
     readonly property var pngColorOptions: [
-        { id: "auto", label: "自动 RGBA" },
-        { id: "rgb24", label: "24位 RGB · 去透明" },
-        { id: "indexed8", label: "8位 索引色 · 极小体积" }
+        { id: "auto", label: (i18n.locale, i18n.tr("pictures.pngColor.auto")) },
+        { id: "rgb24", label: (i18n.locale, i18n.tr("pictures.pngColor.rgb24")) },
+        { id: "indexed8", label: (i18n.locale, i18n.tr("pictures.pngColor.indexed8")) }
     ]
     readonly property var jpgSubOptions: [
-        { id: "420", label: "4:2:0 · 标准最小" },
-        { id: "422", label: "4:2:2 · 均衡" },
-        { id: "444", label: "4:4:4 · 无色度损失" }
+        { id: "420", label: (i18n.locale, i18n.tr("pictures.jpgSub.420")) },
+        { id: "422", label: (i18n.locale, i18n.tr("pictures.jpgSub.422")) },
+        { id: "444", label: (i18n.locale, i18n.tr("pictures.jpgSub.444")) }
     ]
     readonly property var tiffCompOptions: [
-        { id: "deflate", label: "Deflate · 通用无损" },
-        { id: "lzw", label: "LZW · 兼容无损" },
+        { id: "deflate", label: (i18n.locale, i18n.tr("pictures.tiff.deflate")) },
+        { id: "lzw", label: (i18n.locale, i18n.tr("pictures.tiff.lzw")) },
         { id: "packbits", label: "PackBits" },
-        { id: "raw", label: "无压缩" }
+        { id: "raw", label: (i18n.locale, i18n.tr("pictures.tiff.raw")) }
     ]
     readonly property var exrCompOptions: [
-        { id: "zip1", label: "ZIP1 · 无损" },
-        { id: "piz", label: "PIZ · 小波无损" },
+        { id: "zip1", label: (i18n.locale, i18n.tr("pictures.exr.zip1")) },
+        { id: "piz", label: (i18n.locale, i18n.tr("pictures.exr.piz")) },
         { id: "rle", label: "RLE" },
-        { id: "none", label: "无压缩" }
+        { id: "none", label: (i18n.locale, i18n.tr("pictures.exr.none")) }
     ]
 
     // ColorPicker target tag: "tint", "keyColor", "alphaFill"
     property string colorPickerTarget: ""
 
     readonly property var presetFilterList: [
-        { id: "none", label: "原图" },
-        { id: "grayscale", label: "黑白灰度" },
-        { id: "sepia", label: "复古暖褐" },
-        { id: "invert", label: "负片反色" },
-        { id: "cool", label: "胶片冷调" },
-        { id: "warm", label: "暖阳色调" },
-        { id: "vintage", label: "复古褪色" },
-        { id: "cyber", label: "赛博霓虹" }
+        { id: "none", label: (i18n.locale, i18n.tr("pictures.filterPreset.none")) },
+        { id: "grayscale", label: (i18n.locale, i18n.tr("pictures.filterPreset.grayscale")) },
+        { id: "sepia", label: (i18n.locale, i18n.tr("pictures.filterPreset.sepia")) },
+        { id: "invert", label: (i18n.locale, i18n.tr("pictures.filterPreset.invert")) },
+        { id: "cool", label: (i18n.locale, i18n.tr("pictures.filterPreset.cool")) },
+        { id: "warm", label: (i18n.locale, i18n.tr("pictures.filterPreset.warm")) },
+        { id: "vintage", label: (i18n.locale, i18n.tr("pictures.filterPreset.vintage")) },
+        { id: "cyber", label: (i18n.locale, i18n.tr("pictures.filterPreset.cyber")) }
     ]
 
     function currentFormat() {
@@ -200,6 +209,12 @@ RowLayout {
                 picturesPage.hasUnsavedChanges = false
             }
         }
+    }
+
+    Timer {
+        id: commandCopyTimer
+        interval: 1500
+        onTriggered: picturesPage.commandCopied = false
     }
 
     Timer {
@@ -280,32 +295,53 @@ RowLayout {
     onCropWChanged: if (cropEnabled) syncExportSizeToCrop()
     onCropHChanged: if (cropEnabled) syncExportSizeToCrop()
 
+    readonly property var batchDisplayItems: {
+        let items = []
+        for (let i = 0; i < batchFiles.length; i++) {
+            const p = batchFiles[i]
+            const ext = sysfetch.fileExtension(p)
+            items.push({
+                path: p,
+                name: sysfetch.fileName(p),
+                tag: (ext === "gif") ? (i18n.locale, i18n.tr("batch.tagAnim")) : "",
+                skipped: false,
+                skipReason: ""
+            })
+        }
+        return items
+    }
+
     function buildOptions() {
         return {
+            inputPath: inputPath,
             outputPath: outputPath,
             format: currentFormat(),
             quality: Math.round(qualitySlider.value),
+            scaleMode: batchMode ? (batchScaleMode === "original" ? "exact" : batchScaleMode) : "exact",
+            scalePercent: batchScalePercent,
+            maxLongEdge: batchMaxLongEdge,
             // Only resize on export if user explicitly edited output size; otherwise export exact cropped dimensions!
-            width: userEditedExportSize ? (parseInt(widthField.text) || 0) : 0,
-            height: userEditedExportSize ? (parseInt(heightField.text) || 0) : 0,
+            width: (!batchMode && userEditedExportSize) ? (parseInt(widthField.text) || 0) : 0,
+            height: (!batchMode && userEditedExportSize) ? (parseInt(heightField.text) || 0) : 0,
             scaleAlgo: selectedScaleAlgoId(),
-            cropEnabled: cropEnabled,
+            cropEnabled: batchMode ? false : cropEnabled,
             cropX: cropX,
             cropY: cropY,
             cropW: cropW,
             cropH: cropH,
-            editingCropOverlay: inspectorTab === 1 && cropEnabled,
+            editingCropOverlay: !batchMode && inspectorTab === 1 && cropEnabled,
             rotateDeg: rotateDeg,
             flipH: flipH,
             flipV: flipV,
             cornerRadius: cornerRadius,
-            mattingMode: mattingMode,
-            useRegionBox: useRegionBox,
+            mattingMode: batchMode ? "none" : mattingMode,
+            useRegionBox: batchMode ? false : useRegionBox,
+            ignoreStrokes: batchMode,
             regionX: regionX,
             regionY: regionY,
             regionW: regionW,
             regionH: regionH,
-            showPptOverlay: showPptOverlay && inspectorTab === 3,
+            showPptOverlay: !batchMode && showPptOverlay && inspectorTab === 3,
             keyColor: keyColor.toString(),
             mattingTolerance: mattingTolerance,
             mattingFeather: mattingFeather,
@@ -345,17 +381,33 @@ RowLayout {
         }
     }
 
-    function requestLoadInputFile(path) {
+    function exportCommand() {
+        if (batchMode || inputPath.length === 0 || outputPath.length === 0) return ""
+        return imageService.previewExportCommand(buildOptions())
+    }
+
+    function buildBatchOptions(srcPath, dstPath) {
+        let opts = buildOptions()
+        opts.inputPath = srcPath
+        opts.outputPath = dstPath
+        opts.exportAnimated = supportsAnimatedFormat() && exportAnimated
+        opts.selectedFrame = 0
+        opts.ignoreStrokes = true
+        return opts
+    }
+
+    function requestLoadInputFile(path, preserveParams, skipConfirm) {
         if (!path || path.length === 0) return
-        if (inputPath.length > 0 && hasUnsavedChanges && confirmDialog) {
+        if (inputPath.length > 0 && hasUnsavedChanges && confirmDialog
+                && !preserveParams && !skipConfirm) {
             confirmDialog.ask(
                 (i18n.locale, i18n.tr("confirm.discardTitle")),
                 (i18n.locale, i18n.tr("confirm.discardImageBody")),
                 (i18n.locale, i18n.tr("confirm.discardAction")),
-                function() { loadInputFile(path) }
+                function() { loadInputFile(path, preserveParams === true) }
             )
         } else {
-            loadInputFile(path)
+            loadInputFile(path, preserveParams === true)
         }
     }
 
@@ -367,22 +419,41 @@ RowLayout {
         return (b / (1024.0 * 1024.0)).toFixed(2) + " MB"
     }
 
-    function loadInputFile(path) {
+    function previewBatchItem(idx) {
+        if (idx < 0 || idx >= batchFiles.length) return
+        const path = batchFiles[idx]
+        if (imageService.loadImage(path)) {
+            batchActiveIndex = idx
+            inputPath = path
+            imageMeta = imageService.sourceInfo()
+            updateOutputSuggestion()
+            resetViewToFit()
+            Qt.callLater(resetViewToFit)
+            schedulePreview(false)
+        }
+    }
+
+    function loadInputFile(path, preserveParams) {
         if (!path || path.length === 0) return
         if (imageService.loadImage(path)) {
+            batchFiles = [path]
+            batchActiveIndex = 0
             inputPath = path
+            userEditedOutputStem = false
             imageMeta = imageService.sourceInfo()
             lastExportedPath = ""
             if (imageService.isAnimated && inspectorTab === 3) {
                 inspectorTab = 0
             }
-            resetEdits(false)
+            if (!preserveParams) resetEdits(false)
             // Target format & dimensions automatically follow imported image!
-            let ext = sysfetch.fileExtension(path)
-            if (ext === "jpeg") ext = "jpg"
-            const idx = formatModel.indexOf(ext)
-            if (idx >= 0) formatIndex = idx
-            syncExportSizeToCrop()
+            if (!preserveParams) {
+                let ext = sysfetch.fileExtension(path)
+                if (ext === "jpeg") ext = "jpg"
+                const idx = formatModel.indexOf(ext)
+                if (idx >= 0) formatIndex = idx
+                syncExportSizeToCrop()
+            }
             updateOutputSuggestion()
             resetViewToFit()
             Qt.callLater(resetViewToFit)
@@ -391,10 +462,100 @@ RowLayout {
         }
     }
 
+    function loadInputFiles(paths, append) {
+        if (!paths || paths.length === 0) return
+        let next = append ? batchFiles.slice() : []
+        let seen = ({})
+        for (let i = 0; i < next.length; i++) seen[next[i]] = true
+        for (let i = 0; i < paths.length; i++) {
+            const p = paths[i]
+            if (p && p.length > 0 && !seen[p]) {
+                seen[p] = true
+                next.push(p)
+            }
+        }
+        if (next.length === 0) return
+        if (next.length === 1) {
+            requestLoadInputFile(next[0])
+            return
+        }
+        const enteringBatch = batchFiles.length < 2
+        batchFiles = next
+        if (!append || batchActiveIndex >= next.length) batchActiveIndex = 0
+        lastExportedPath = ""
+        if (enteringBatch) {
+            cropEnabled = false
+            mattingMode = "none"
+            useRegionBox = false
+            canvasTool = "none"
+            imageService.clearStrokes()
+            if (inspectorTab === 1 || inspectorTab === 3) inspectorTab = 0
+        }
+        previewBatchItem(batchActiveIndex)
+    }
+
+    function removeBatchItem(idx) {
+        if (idx < 0 || idx >= batchFiles.length) return
+        let next = batchFiles.slice()
+        next.splice(idx, 1)
+        if (next.length === 0) {
+            clearLoadedFile()
+            return
+        }
+        if (next.length === 1) {
+            loadInputFile(next[0])
+            return
+        }
+        batchFiles = next
+        if (batchActiveIndex >= next.length) batchActiveIndex = next.length - 1
+        previewBatchItem(batchActiveIndex)
+    }
+
+    function reserveUniqueOutputPath(candidate, reserved) {
+        const key = candidate.toLowerCase()
+        if (!reserved[key]) {
+            reserved[key] = true
+            return candidate
+        }
+        const dir = sysfetch.dirPath(candidate)
+        const base = sysfetch.baseName(candidate)
+        const ext = sysfetch.fileExtension(candidate)
+        for (let n = 2; n < 10000; n++) {
+            const alt = sysfetch.joinPath(dir, base + "_" + n + (ext.length > 0 ? ("." + ext) : ""))
+            const altKey = alt.toLowerCase()
+            if (!reserved[altKey]) {
+                reserved[altKey] = true
+                return alt
+            }
+        }
+        return candidate
+    }
+
+    function computeBatchOutputPath(srcPath) {
+        return sysfetch.suggestOutputPath(srcPath, currentFormat(), batchOutputDir)
+    }
+
+    function requestClearLoadedFile() {
+        if (inputPath.length === 0) return
+        if (confirmDialog) {
+            confirmDialog.ask(
+                (i18n.locale, i18n.tr("confirm.clearTitle")),
+                (i18n.locale, i18n.tr("confirm.clearBody")),
+                (i18n.locale, i18n.tr("confirm.clearAction")),
+                function() { picturesPage.clearLoadedFile() }
+            )
+        } else {
+            clearLoadedFile()
+        }
+    }
+
     function clearLoadedFile() {
+        batchFiles = []
+        batchActiveIndex = 0
         inputPath = ""
         imageMeta = ({})
         outputPath = ""
+        userEditedOutputStem = false
         lastExportedPath = ""
         hasUnsavedChanges = false
         imageService.clearImage()
@@ -409,10 +570,33 @@ RowLayout {
         }
     }
 
+    function stripPathExt(fullPath) {
+        if (!fullPath || fullPath.length === 0) return ""
+        const ext = sysfetch.fileExtension(fullPath)
+        if (ext.length > 0 && fullPath.toLowerCase().endsWith("." + ext.toLowerCase())) {
+            return fullPath.slice(0, fullPath.length - ext.length - 1)
+        }
+        return fullPath
+    }
+
+    function applyOutputStem(stemText) {
+        const ext = currentFormat()
+        let cleaned = stemText || ""
+        if (ext.length > 0 && cleaned.toLowerCase().endsWith("." + ext.toLowerCase())) {
+            cleaned = cleaned.slice(0, cleaned.length - ext.length - 1)
+        }
+        userEditedOutputStem = cleaned.length > 0
+        outputPath = cleaned.length > 0 ? (cleaned + "." + ext) : ""
+    }
+
     function updateOutputSuggestion() {
         if (inputPath.length > 0) {
             const fmt = currentFormat()
-            outputPath = ffmpeg.suggestOutputPath(inputPath, fmt, fmt === "ico" ? "_icon" : "_edited")
+            if (userEditedOutputStem && outputPath.length > 0) {
+                outputPath = stripPathExt(outputPath) + "." + fmt
+            } else {
+                outputPath = sysfetch.suggestOutputPath(inputPath, fmt)
+            }
         }
     }
 
@@ -434,12 +618,17 @@ RowLayout {
         }
     }
 
-    function browseInput() {
-        const chosen = sysfetch.openFile(
+    function browseInput(append) {
+        const chosen = sysfetch.openFiles(
             "Images (*.png *.jpg *.jpeg *.webp *.avif *.bmp *.gif *.tiff *.tif *.tga *.ico *.ppm *.jp2 *.qoi *.hdr *.exr *.heic);;All Files (*)",
             (i18n.locale, i18n.tr("pictures.selectInput"))
         )
-        requestLoadInputFile(chosen)
+        if (!chosen || chosen.length === 0) return
+        if (append === true || chosen.length >= 2) {
+            loadInputFiles(chosen, append === true)
+        } else {
+            requestLoadInputFile(chosen[0])
+        }
     }
 
     onInspectorTabChanged: {
@@ -512,7 +701,7 @@ RowLayout {
                 visible: picturesPage.inputPath.length > 0 && !picturesPage.compareSideBySide
                 anchors.fill: parent
                 anchors.topMargin: 52
-                anchors.bottomMargin: 56
+                anchors.bottomMargin: picturesPage.batchMode ? (picturesBatchStrip.height + 20) : 56
                 clip: true
 
                 onWidthChanged: if (picturesPage.autoFit && width > 40 && height > 40) picturesPage.zoomScale = picturesPage.computeFitScale(width, height)
@@ -520,6 +709,54 @@ RowLayout {
 
                 readonly property real dispW: Math.max(1, imageService.sourceWidth * picturesPage.zoomScale)
                 readonly property real dispH: Math.max(1, imageService.sourceHeight * picturesPage.zoomScale)
+
+                // Seamless checkerboard behind the visible image area. It is drawn
+                // on the viewport (clipped to the image rect) instead of on imgStage,
+                // so the canvas backing surface stays bounded by the window even at
+                // 16x zoom instead of growing with the image dimensions.
+                Canvas {
+                    id: seamlessChecker
+                    anchors.fill: parent
+                    property bool darkMode: theme.dark
+                    property real imgX: imgStage.x
+                    property real imgY: imgStage.y
+                    property real imgW: imgStage.width
+                    property real imgH: imgStage.height
+                    onDarkModeChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+                    onImgXChanged: requestPaint()
+                    onImgYChanged: requestPaint()
+                    onImgWChanged: requestPaint()
+                    onImgHChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        const step = 12
+                        const c1 = theme.dark ? "#2A2D36" : "#FFFFFF"
+                        const c2 = theme.dark ? "#333743" : "#E8ECF4"
+                        const x0 = Math.max(0, Math.floor(imgX))
+                        const y0 = Math.max(0, Math.floor(imgY))
+                        const x1 = Math.min(width, Math.ceil(imgX + imgW))
+                        const y1 = Math.min(height, Math.ceil(imgY + imgH))
+                        ctx.clearRect(0, 0, width, height)
+                        if (x1 <= x0 || y1 <= y0) return
+                        ctx.save()
+                        ctx.beginPath()
+                        ctx.rect(x0, y0, x1 - x0, y1 - y0)
+                        ctx.clip()
+                        // Fill solid base first -> zero subpixel hairline seams at any HiDPI scale!
+                        ctx.fillStyle = c1
+                        ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+                        ctx.fillStyle = c2
+                        for (let y = y0; y < y1; y += step) {
+                            const rowOdd = Math.floor(y / step) % 2
+                            for (let x = x0 + (rowOdd ? step : 0); x < x1; x += step * 2) {
+                                ctx.fillRect(x, y, step, step)
+                            }
+                        }
+                        ctx.restore()
+                    }
+                }
 
                 // Mouse Wheel Zoom + Left-Drag Pan (when no brush/eyedropper is active)
                 MouseArea {
@@ -562,32 +799,6 @@ RowLayout {
                     height: singleViewport.dispH
                     x: (singleViewport.width - width) / 2 + picturesPage.panX
                     y: (singleViewport.height - height) / 2 + picturesPage.panY
-
-                    // Seamless Checkerboard ONLY behind the image bounds (zero gaps, soft dark/light tones!)
-                    Canvas {
-                        id: seamlessChecker
-                        anchors.fill: parent
-                        property bool darkMode: theme.dark
-                        onDarkModeChanged: requestPaint()
-                        onWidthChanged: requestPaint()
-                        onHeightChanged: requestPaint()
-                        onPaint: {
-                            const ctx = getContext("2d")
-                            const step = 12
-                            const c1 = theme.dark ? "#2A2D36" : "#FFFFFF"
-                            const c2 = theme.dark ? "#333743" : "#E8ECF4"
-                            // Fill solid base first -> zero subpixel hairline seams at any HiDPI scale!
-                            ctx.fillStyle = c1
-                            ctx.fillRect(0, 0, width, height)
-                            ctx.fillStyle = c2
-                            for (let y = 0; y < height; y += step) {
-                                const rowOdd = Math.floor(y / step) % 2
-                                for (let x = (rowOdd ? step : 0); x < width; x += step * 2) {
-                                    ctx.fillRect(x, y, step, step)
-                                }
-                            }
-                        }
-                    }
 
                     Image {
                         id: previewImg
@@ -846,7 +1057,7 @@ RowLayout {
                 visible: picturesPage.inputPath.length > 0 && picturesPage.compareSideBySide
                 anchors.fill: parent
                 anchors.topMargin: 56
-                anchors.bottomMargin: 60
+                anchors.bottomMargin: picturesPage.batchMode ? (picturesBatchStrip.height + 20) : 60
                 anchors.leftMargin: 14
                 anchors.rightMargin: 14
                 spacing: 12
@@ -948,7 +1159,7 @@ RowLayout {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.rightMargin: 12
-                anchors.bottomMargin: 60
+                anchors.bottomMargin: picturesPage.batchMode ? (picturesBatchStrip.height + 20) : 60
                 height: 36
                 width: zoomPillRow.implicitWidth + 12
                 radius: 18
@@ -976,9 +1187,9 @@ RowLayout {
                 }
             }
 
-            // Bottom Metadata Bar (with Clear + Replace)
+            // Bottom Metadata Bar (with Add + Clear + Replace, single-file mode)
             Rectangle {
-                visible: picturesPage.inputPath.length > 0
+                visible: picturesPage.inputPath.length > 0 && !picturesPage.batchMode
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
                 anchors.margins: 10
                 height: 42; radius: 12
@@ -1018,19 +1229,75 @@ RowLayout {
                     }
 
                     PillButton {
+                        iconName: "plus"
+                        text: (i18n.locale, i18n.tr("batch.addFiles"))
+                        verticalPadding: 4; horizontalPadding: 9
+                        onClicked: picturesPage.browseInput(true)
+                    }
+
+                    PillButton {
                         iconName: "times"
                         text: (i18n.locale, i18n.tr("common.clear"))
                         verticalPadding: 4; horizontalPadding: 9
-                        onClicked: picturesPage.clearLoadedFile()
+                        onClicked: picturesPage.requestClearLoadedFile()
                     }
 
                     PillButton {
                         iconName: "folder-open"
                         text: (i18n.locale, i18n.tr("common.replace"))
                         verticalPadding: 4; horizontalPadding: 9
-                        onClicked: picturesPage.browseInput()
+                        onClicked: picturesPage.browseInput(false)
                     }
                 }
+            }
+
+            // Source load warning (truncated / oversized animation, fallback decode).
+            Rectangle {
+                visible: picturesPage.inputPath.length > 0 && imageService.loadWarning.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 18
+                anchors.rightMargin: 18
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: picturesPage.batchMode
+                                      ? (parent.height - picturesBatchStrip.top + 8)
+                                      : 62
+                height: picturesLoadWarning.implicitHeight + 14
+                radius: 10
+                z: 6
+                color: Qt.rgba(0.95, 0.65, 0.15, 0.16)
+                border.width: 1
+                border.color: Qt.rgba(0.95, 0.65, 0.15, 0.45)
+
+                Label {
+                    id: picturesLoadWarning
+                    anchors.fill: parent
+                    anchors.margins: 7
+                    wrapMode: Text.WordWrap
+                    text: imageService.loadWarning
+                    color: theme.textColor
+                    font.pixelSize: 11
+                }
+            }
+
+            // Batch File Strip (shown automatically when >= 2 images are loaded)
+            BatchFileStrip {
+                id: picturesBatchStrip
+                visible: picturesPage.batchMode
+                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                anchors.margins: 12
+                items: picturesPage.batchDisplayItems
+                activeIndex: picturesPage.batchActiveIndex
+                outputDir: picturesPage.batchOutputDir
+                onSelectItem: (idx) => picturesPage.previewBatchItem(idx)
+                onRemoveItem: (idx) => picturesPage.removeBatchItem(idx)
+                onAddFilesRequested: picturesPage.browseInput(true)
+                onClearAllRequested: picturesPage.clearLoadedFile()
+                onBrowseOutputDirRequested: {
+                    const folder = sysfetch.openFolder("*", (i18n.locale, i18n.tr("batch.selectOutputDir")))
+                    if (folder && folder.length > 0) picturesPage.batchOutputDir = folder
+                }
+                onResetOutputDirRequested: picturesPage.batchOutputDir = ""
             }
         }
     }
@@ -1068,7 +1335,8 @@ RowLayout {
                         verticalPadding: 5; horizontalPadding: 9
                         iconName: modelData.icon
                         text: (i18n.locale, i18n.tr(modelData.key))
-                        enabled: !(index === 3 && imageService.isAnimated)
+                        enabled: !(index === 3 && (imageService.isAnimated || picturesPage.batchMode))
+                                 && !(index === 1 && picturesPage.batchMode)
                         active: picturesPage.inspectorTab === index
                         onClicked: picturesPage.inspectorTab = index
                     }
@@ -1216,7 +1484,7 @@ RowLayout {
                                     Layout.fillWidth: true
                                     Label { text: (i18n.locale, i18n.tr("pictures.gifMaxColors")); color: theme.mutedTextColor; font.pixelSize: 11 }
                                     Item { Layout.fillWidth: true }
-                                    Label { text: picturesPage.gifMaxColors + " 色"; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                    Label { text: picturesPage.gifMaxColors + (i18n.locale, i18n.tr("pictures.colorsSuffix")); color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
                                 }
                                 AppSlider { Layout.fillWidth: true; from: 16; to: 256; stepSize: 16; value: picturesPage.gifMaxColors; onMoved: { picturesPage.gifMaxColors = Math.round(value); picturesPage.hasUnsavedChanges = true } }
                             }
@@ -1480,7 +1748,7 @@ RowLayout {
                         }
 
                         ColumnLayout {
-                            visible: picturesPage.currentFormat() !== "ico"
+                            visible: picturesPage.currentFormat() !== "ico" && !picturesPage.batchMode
                             Layout.fillWidth: true; spacing: 8
                             RowLayout {
                                 Layout.fillWidth: true
@@ -1492,7 +1760,7 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 8
                                 AppTextField {
-                                    id: widthField; Layout.fillWidth: true; text: "0"; placeholderText: "宽"
+                                    id: widthField; Layout.fillWidth: true; text: "0"; placeholderText: (i18n.locale, i18n.tr("pictures.placeholderWidth"))
                                     validator: IntValidator { bottom: 0; top: 16384 }
                                     onTextEdited: {
                                         picturesPage.hasUnsavedChanges = true
@@ -1507,7 +1775,7 @@ RowLayout {
                                 }
                                 Label { text: "×"; color: theme.mutedTextColor }
                                 AppTextField {
-                                    id: heightField; Layout.fillWidth: true; text: "0"; placeholderText: "高"
+                                    id: heightField; Layout.fillWidth: true; text: "0"; placeholderText: (i18n.locale, i18n.tr("pictures.placeholderHeight"))
                                     validator: IntValidator { bottom: 0; top: 16384 }
                                     onTextEdited: {
                                         picturesPage.hasUnsavedChanges = true
@@ -1520,6 +1788,61 @@ RowLayout {
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Batch Resize Strategy (Original / Percentage / Max Long Edge without upscaling)
+                        ColumnLayout {
+                            visible: picturesPage.currentFormat() !== "ico" && picturesPage.batchMode
+                            Layout.fillWidth: true; spacing: 8
+                            Label { text: (i18n.locale, i18n.tr("batch.imgScaleMode")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 6
+                                PillButton {
+                                    text: (i18n.locale, i18n.tr("batch.imgScaleOriginal"))
+                                    active: picturesPage.batchScaleMode === "original"
+                                    horizontalPadding: 10; verticalPadding: 4
+                                    onClicked: picturesPage.batchScaleMode = "original"
+                                }
+                                PillButton {
+                                    text: (i18n.locale, i18n.tr("batch.imgScalePercent"))
+                                    active: picturesPage.batchScaleMode === "percent"
+                                    horizontalPadding: 10; verticalPadding: 4
+                                    onClicked: picturesPage.batchScaleMode = "percent"
+                                }
+                                PillButton {
+                                    text: (i18n.locale, i18n.tr("batch.imgScaleMaxEdge"))
+                                    active: picturesPage.batchScaleMode === "maxLongEdge"
+                                    horizontalPadding: 10; verticalPadding: 4
+                                    onClicked: picturesPage.batchScaleMode = "maxLongEdge"
+                                }
+                            }
+                            ColumnLayout {
+                                visible: picturesPage.batchScaleMode === "percent"
+                                Layout.fillWidth: true; spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: (i18n.locale, i18n.tr("batch.imgPercentLabel")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                    Item { Layout.fillWidth: true }
+                                    Label { text: picturesPage.batchScalePercent + "%"; color: theme.textColor; font.pixelSize: 11; font.weight: Font.DemiBold }
+                                }
+                                AppSlider {
+                                    Layout.fillWidth: true; from: 10; to: 200; stepSize: 5
+                                    value: picturesPage.batchScalePercent
+                                    onMoved: picturesPage.batchScalePercent = Math.round(value)
+                                }
+                            }
+                            RowLayout {
+                                visible: picturesPage.batchScaleMode === "maxLongEdge"
+                                Layout.fillWidth: true; spacing: 8
+                                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("batch.imgMaxEdgeLabel")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppTextField {
+                                    Layout.preferredWidth: 100
+                                    text: String(picturesPage.batchMaxLongEdge)
+                                    validator: IntValidator { bottom: 64; top: 16384 }
+                                    onEditingFinished: picturesPage.batchMaxLongEdge = Math.max(64, parseInt(text) || 1920)
+                                }
+                                Label { text: "px"; color: theme.mutedTextColor; font.pixelSize: 11 }
                             }
                         }
 
@@ -1558,7 +1881,7 @@ RowLayout {
                             Label { text: (i18n.locale, i18n.tr("pictures.cropRatios")); color: theme.mutedTextColor; font.pixelSize: 12 }
                             Flow {
                                 Layout.fillWidth: true; spacing: 6
-                                PillButton { text: "不裁剪"; active: !picturesPage.cropEnabled; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(0) }
+                                PillButton { text: (i18n.locale, i18n.tr("pictures.cropNone")); active: !picturesPage.cropEnabled; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(0) }
                                 PillButton { text: "1:1"; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(1.0) }
                                 PillButton { text: "16:9"; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(16.0 / 9.0) }
                                 PillButton { text: "4:3"; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(4.0 / 3.0) }
@@ -1872,43 +2195,121 @@ RowLayout {
                     Layout.fillWidth: true; spacing: 6
                     AppTextField {
                         Layout.fillWidth: true
-                        text: picturesPage.outputPath
-                        placeholderText: (i18n.locale, i18n.tr("convert.outputPlaceholder"))
-                        onTextEdited: picturesPage.outputPath = text
+                        text: picturesPage.batchMode ? picturesPage.batchOutputDir : picturesPage.stripPathExt(picturesPage.outputPath)
+                        placeholderText: picturesPage.batchMode
+                                         ? (i18n.locale, i18n.tr("batch.sameAsSource"))
+                                         : (i18n.locale, i18n.tr("convert.outputPlaceholder"))
+                        onTextEdited: {
+                            if (picturesPage.batchMode) picturesPage.batchOutputDir = text
+                            else picturesPage.applyOutputStem(text)
+                        }
+                    }
+                    Rectangle {
+                        visible: !picturesPage.batchMode
+                        radius: 8
+                        color: theme.subtleColor
+                        border.width: 1
+                        border.color: theme.borderColor
+                        implicitWidth: picExtBadge.implicitWidth + 14
+                        implicitHeight: 34
+                        Label {
+                            id: picExtBadge
+                            anchors.centerIn: parent
+                            text: "." + picturesPage.currentFormat().toLowerCase()
+                            color: theme.accentTextColor
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
                     }
                     PillButton {
                         iconName: "folder-open"; horizontalPadding: 10
                         onClicked: {
-                            const folder = sysfetch.openFolder("*", (i18n.locale, i18n.tr("convert.selectOutputDir")))
-                            if (folder && folder.length > 0 && picturesPage.inputPath.length > 0) {
-                                picturesPage.outputPath = sysfetch.joinPath(folder, sysfetch.baseName(picturesPage.inputPath) + "_edited." + picturesPage.currentFormat())
+                            const folder = sysfetch.openFolder("*", (i18n.locale, i18n.tr(picturesPage.batchMode ? "batch.selectOutputDir" : "convert.selectOutputDir")))
+                            if (folder && folder.length > 0) {
+                                if (picturesPage.batchMode) {
+                                    picturesPage.batchOutputDir = folder
+                                } else if (picturesPage.inputPath.length > 0) {
+                                    const stem = sysfetch.baseName(picturesPage.outputPath.length > 0 ? picturesPage.outputPath : picturesPage.inputPath)
+                                    picturesPage.userEditedOutputStem = true
+                                    picturesPage.outputPath = sysfetch.joinPath(folder, stem + "." + picturesPage.currentFormat())
+                                }
                             }
                         }
                     }
                 }
 
                 RowLayout {
-                    visible: picturesPage.lastExportedPath.length > 0 && sysfetch.pathExists(picturesPage.lastExportedPath)
+                    visible: !picturesPage.batchMode && picturesPage.lastExportedPath.length > 0 && sysfetch.pathExists(picturesPage.lastExportedPath)
                     Layout.fillWidth: true; spacing: 6
                     PillButton { Layout.fillWidth: true; verticalPadding: 5; iconName: "external-link-alt"; text: (i18n.locale, i18n.tr("common.openFile")); onClicked: sysfetch.openInDefaultApp(picturesPage.lastExportedPath) }
                     PillButton { Layout.fillWidth: true; verticalPadding: 5; iconName: "folder-open"; text: (i18n.locale, i18n.tr("common.revealFile")); onClicked: sysfetch.revealInFileManager(picturesPage.lastExportedPath) }
                 }
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Label {
+                        Layout.fillWidth: true
+                        text: picturesPage.exportCommand().length > 0
+                              ? picturesPage.exportCommand()
+                              : (i18n.locale, i18n.tr("pictures.commandPlaceholder"))
+                        color: theme.mutedTextColor
+                        font.family: "monospace"
+                        font.pixelSize: 11
+                        elide: Text.ElideMiddle
+                    }
+                    PillButton {
+                        visible: picturesPage.exportCommand().length > 0
+                        iconName: picturesPage.commandCopied ? "check" : "copy"
+                        text: picturesPage.commandCopied
+                              ? (i18n.locale, i18n.tr("common.copied"))
+                              : (i18n.locale, i18n.tr("common.copyCommand"))
+                        verticalPadding: 5
+                        onClicked: {
+                            sysfetch.copyToClipboard(picturesPage.exportCommand())
+                            picturesPage.commandCopied = true
+                            commandCopyTimer.restart()
+                        }
+                    }
+                }
+
                 PillButton {
                     Layout.fillWidth: true
                     primary: true
-                    enabled: picturesPage.inputPath.length > 0 && picturesPage.outputPath.length > 0
+                    enabled: picturesPage.batchMode
+                             ? picturesPage.batchFiles.length > 0
+                             : (picturesPage.inputPath.length > 0 && picturesPage.outputPath.length > 0)
                     iconName: picturesPage.currentFormat() === "ico" ? "icons" : "save"
-                    text: picturesPage.currentFormat() === "ico"
-                          ? (i18n.locale, i18n.tr("pictures.exportIco"))
-                          : (i18n.locale, i18n.tr("pictures.export"))
+                    text: picturesPage.batchMode
+                          ? ((i18n.locale, i18n.tr("batch.enqueueAll")) + " (" + picturesPage.batchFiles.length + ")")
+                          : (picturesPage.currentFormat() === "ico"
+                             ? (i18n.locale, i18n.tr("pictures.exportIco"))
+                             : (i18n.locale, i18n.tr("pictures.export")))
                     onClicked: {
-                        taskQueue.enqueueImageTask(
-                            sysfetch.fileName(picturesPage.inputPath) + " → " + picturesPage.currentFormat().toUpperCase(),
-                            picturesPage.inputPath,
-                            picturesPage.outputPath,
-                            picturesPage.buildOptions()
-                        )
+                        const fmtUpper = picturesPage.currentFormat().toUpperCase()
+                        if (picturesPage.batchMode) {
+                            let reserved = ({})
+                            for (let k = 0; k < picturesPage.batchFiles.length; k++) {
+                                reserved[picturesPage.batchFiles[k].toLowerCase()] = true
+                            }
+                            for (let i = 0; i < picturesPage.batchFiles.length; i++) {
+                                const src = picturesPage.batchFiles[i]
+                                const dst = picturesPage.reserveUniqueOutputPath(picturesPage.computeBatchOutputPath(src), reserved)
+                                taskQueue.enqueueImageTask(
+                                    sysfetch.fileName(src) + " → " + fmtUpper,
+                                    src,
+                                    dst,
+                                    picturesPage.buildBatchOptions(src, dst)
+                                )
+                            }
+                        } else {
+                            taskQueue.enqueueImageTask(
+                                sysfetch.fileName(picturesPage.inputPath) + " → " + fmtUpper,
+                                picturesPage.inputPath,
+                                picturesPage.outputPath,
+                                picturesPage.buildOptions()
+                            )
+                        }
                     }
                 }
             }

@@ -1,0 +1,152 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// Fluent-styled context menu shared by editable text fields and read-only log
+// views. Declare it next to the editor it acts on, and drive it with
+// TextContextMenuArea so right-click never falls back to the style-provided
+// native menu (which is square, oversized and unthemed).
+Menu {
+    id: menu
+
+    // TextInput / TextEdit / TextArea the actions operate on.
+    required property Item editor
+
+    // Read-only viewers (task logs, install logs) only get copy / select-all.
+    readonly property bool canEdit: editor !== null && !editor.readOnly
+
+    width: 208
+    padding: 6
+    popupType: Popup.Item
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+    enter: Transition {
+        NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 90; easing.type: Easing.OutCubic }
+    }
+    exit: Transition {
+        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 70; easing.type: Easing.InQuad }
+    }
+
+    background: Rectangle {
+        radius: 12
+        color: theme.surfaceColor
+        border.width: 1
+        border.color: theme.borderColor
+    }
+
+    component Entry: MenuItem {
+        id: entry
+
+        property string iconName: ""
+
+        // Hidden entries collapse to zero height so read-only menus stay compact.
+        implicitWidth: menu.availableWidth
+        width: menu.availableWidth
+        implicitHeight: visible ? 34 : 0
+        height: visible ? 34 : 0
+        padding: 0
+        leftPadding: 10
+        rightPadding: 10
+
+        contentItem: RowLayout {
+            spacing: 9
+
+            FaIcon {
+                name: entry.iconName
+                size: 13
+                color: entry.enabled ? theme.accentTextColor : theme.mutedTextColor
+                opacity: entry.enabled ? 1.0 : 0.55
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: entry.text
+                color: entry.enabled ? theme.textColor : theme.mutedTextColor
+                opacity: entry.enabled ? 1.0 : 0.6
+                font.pixelSize: 13
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+
+        background: Rectangle {
+            radius: 8
+            color: (entry.highlighted || entry.down) ? theme.surfaceHoverColor : "transparent"
+            border.width: entry.highlighted ? 1 : 0
+            border.color: theme.accentBorderColor
+
+            Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        }
+    }
+
+    component Separator: MenuSeparator {
+        // Hidden separators must not leave a gap behind in read-only menus.
+        implicitHeight: visible ? 9 : 0
+        height: visible ? 9 : 0
+        padding: 0
+        topPadding: 4
+        bottomPadding: 4
+
+        contentItem: Rectangle {
+            implicitWidth: 0
+            implicitHeight: 1
+            color: theme.borderColor
+        }
+    }
+
+    Entry {
+        iconName: "undo"
+        text: (i18n.locale, i18n.tr("contextMenu.undo"))
+        visible: menu.canEdit
+        enabled: menu.canEdit && menu.editor.canUndo
+        onTriggered: menu.editor.undo()
+    }
+    Entry {
+        iconName: "redo"
+        text: (i18n.locale, i18n.tr("contextMenu.redo"))
+        visible: menu.canEdit
+        enabled: menu.canEdit && menu.editor.canRedo
+        onTriggered: menu.editor.redo()
+    }
+
+    Separator { visible: menu.canEdit }
+
+    Entry {
+        iconName: "cut"
+        text: (i18n.locale, i18n.tr("contextMenu.cut"))
+        visible: menu.canEdit
+        enabled: menu.canEdit && menu.editor.selectedText.length > 0
+        onTriggered: menu.editor.cut()
+    }
+    Entry {
+        iconName: "copy"
+        text: (i18n.locale, i18n.tr("contextMenu.copy"))
+        enabled: menu.editor !== null && menu.editor.selectedText.length > 0
+        onTriggered: menu.editor.copy()
+    }
+    Entry {
+        iconName: "paste"
+        text: (i18n.locale, i18n.tr("contextMenu.paste"))
+        visible: menu.canEdit
+        enabled: menu.canEdit && menu.editor.canPaste
+        onTriggered: menu.editor.paste()
+    }
+    Entry {
+        iconName: "trash"
+        text: (i18n.locale, i18n.tr("contextMenu.delete"))
+        visible: menu.canEdit
+        enabled: menu.canEdit && menu.editor.selectedText.length > 0
+        onTriggered: menu.editor.remove(menu.editor.selectionStart, menu.editor.selectionEnd)
+    }
+
+    Separator { visible: menu.canEdit }
+
+    Entry {
+        iconName: "th-large"
+        text: (i18n.locale, i18n.tr("contextMenu.selectAll"))
+        enabled: menu.editor !== null && menu.editor.length > 0
+                       && menu.editor.selectedText.length !== menu.editor.length
+        onTriggered: menu.editor.selectAll()
+    }
+}

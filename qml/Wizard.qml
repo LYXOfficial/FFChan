@@ -264,6 +264,41 @@ ApplicationWindow {
                     }
                 }
 
+                // Optional Document Engines quick entry
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: wizDocRow.implicitHeight + 16
+                    radius: 10
+                    color: theme.subtleColor
+                    border.width: 1
+                    border.color: theme.borderColor
+
+                    RowLayout {
+                        id: wizDocRow
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: 12; anchors.rightMargin: 10
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Label { text: (i18n.locale, i18n.tr("docs.engines")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            Label {
+                                text: (docService.hasLibreOffice ? "● LibreOffice  " : "○ LibreOffice  ")
+                                      + (docService.hasPandoc ? "● Pandoc" : "○ Pandoc")
+                                color: theme.mutedTextColor
+                                font.pixelSize: 11
+                            }
+                        }
+                        PillButton {
+                            iconName: "magic"
+                            text: (i18n.locale, i18n.tr("docs.installEngines"))
+                            verticalPadding: 4; horizontalPadding: 10
+                            onClicked: wizardDocDialog.openWizard()
+                        }
+                    }
+                }
+
                 // Helpful OS install tip when not found
                 Rectangle {
                     visible: !wizardWindow.ffmpegOk
@@ -277,8 +312,8 @@ ApplicationWindow {
                         wrapMode: Text.WordWrap
                         color: theme.mutedTextColor; font.pixelSize: 11
                         text: Qt.platform.os === "windows"
-                              ? "Windows 安装提示：在终端运行 winget install Gyan.FFmpeg，或下载解压后选择 bin/ffmpeg.exe。"
-                              : "Linux 安装提示：使用包管理器安装（如 pacman -S ffmpeg / apt install ffmpeg），然后点击重新扫描。"
+                              ? (i18n.locale, i18n.tr("wizard.ffmpegPath.winHint"))
+                              : (i18n.locale, i18n.tr("wizard.ffmpegPath.linuxHint"))
                     }
                 }
 
@@ -430,5 +465,9 @@ ApplicationWindow {
                 onClicked: wizardWindow.finishWizard()
             }
         }
+    }
+
+    DocEngineWizardDialog {
+        id: wizardDocDialog
     }
 }

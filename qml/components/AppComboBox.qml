@@ -14,6 +14,14 @@ ComboBox {
     // Highlight border only when hovering or popup is open (never stays stuck lit after mouse leaves)
     readonly property bool visualHighlight: control.popup.visible || control.hovered
 
+    // Legacy/niche codecs carry `uncommon: true` in their option map; show a
+    // small "not recommended" badge in the closed field and the popup.
+    readonly property bool currentUncommon: {
+        const item = (control.currentIndex >= 0 && control.model)
+                     ? control.model[control.currentIndex] : null
+        return !!(item && item.uncommon)
+    }
+
     onActivated: control.focus = false
 
     background: Rectangle {
@@ -36,14 +44,34 @@ ComboBox {
         Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
     }
 
-    contentItem: Text {
-        leftPadding: 0
-        rightPadding: 4
-        text: control.displayText
-        font: control.font
-        color: control.enabled ? theme.textColor : theme.mutedTextColor
-        verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideRight
+    contentItem: RowLayout {
+        spacing: 6
+        Text {
+            Layout.fillWidth: true
+            text: control.displayText
+            font: control.font
+            color: control.enabled ? theme.textColor : theme.mutedTextColor
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        Rectangle {
+            visible: control.currentUncommon
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: notRecCurrent.implicitWidth + 6
+            implicitHeight: 14
+            radius: 3
+            color: theme.accentSoftColor
+            border.width: 1
+            border.color: theme.accentBorderColor
+            Text {
+                id: notRecCurrent
+                anchors.centerIn: parent
+                text: i18n.tr("common.notRecommended")
+                color: theme.accentTextColor
+                font.pixelSize: 8
+                font.weight: Font.DemiBold
+            }
+        }
     }
 
     indicator: Item {
@@ -90,14 +118,36 @@ ComboBox {
                 Behavior on opacity { NumberAnimation { duration: 120 } }
             }
 
-            Text {
+            RowLayout {
                 anchors.fill: parent
-                text: control.textRole ? (del.modelData[control.textRole] ?? "") : del.modelData
-                color: del.isSelected ? theme.accentTextColor : theme.textColor
-                font.pixelSize: 13
-                font.weight: del.isSelected ? Font.DemiBold : Font.Normal
-                elide: Text.ElideRight
-                verticalAlignment: Text.AlignVCenter
+                spacing: 6
+                Text {
+                    Layout.fillWidth: true
+                    text: control.textRole ? (del.modelData[control.textRole] ?? "") : del.modelData
+                    color: del.isSelected ? theme.accentTextColor : theme.textColor
+                    font.pixelSize: 13
+                    font.weight: del.isSelected ? Font.DemiBold : Font.Normal
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                }
+                Rectangle {
+                    visible: !!(del.modelData && del.modelData.uncommon)
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: notRecDelegate.implicitWidth + 6
+                    implicitHeight: 14
+                    radius: 3
+                    color: theme.accentSoftColor
+                    border.width: 1
+                    border.color: theme.accentBorderColor
+                    Text {
+                        id: notRecDelegate
+                        anchors.centerIn: parent
+                        text: i18n.tr("common.notRecommended")
+                        color: theme.accentTextColor
+                        font.pixelSize: 8
+                        font.weight: Font.DemiBold
+                    }
+                }
             }
         }
 

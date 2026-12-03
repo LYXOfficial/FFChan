@@ -9,10 +9,29 @@ Rectangle {
     property string iconName: ""
     property bool active: false
     property bool primary: false
+    // Marks focusable action buttons so window-level Space shortcuts can defer
+    // to the focused button instead of hijacking the key.
+    readonly property bool isActionButton: true
     property int horizontalPadding: 14
     property int verticalPadding: 7
 
     signal clicked()
+
+    // Keyboard / screen-reader reachability (Tab traversal + Space/Enter).
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.onPressAction: if (enabled) root.clicked()
+
+    Keys.onSpacePressed: (event) => {
+        if (root.enabled) { root.clicked(); event.accepted = true }
+    }
+    Keys.onReturnPressed: (event) => {
+        if (root.enabled) { root.clicked(); event.accepted = true }
+    }
+    Keys.onEnterPressed: (event) => {
+        if (root.enabled) { root.clicked(); event.accepted = true }
+    }
 
     implicitHeight: row.implicitHeight + verticalPadding * 2
     implicitWidth: row.implicitWidth + horizontalPadding * 2
@@ -36,10 +55,12 @@ Rectangle {
         return hoverHandler.hovered ? theme.surfaceHoverColor : theme.subtleColor
     }
 
-    border.width: primary ? 0 : 1
-    border.color: active
-                  ? theme.accentBorderColor
-                  : (hoverHandler.hovered ? theme.accentBorderColor : theme.borderColor)
+    border.width: (primary && !root.activeFocus) ? 0 : 1
+    border.color: root.activeFocus
+                  ? theme.accentTextColor
+                  : active
+                    ? theme.accentBorderColor
+                    : (hoverHandler.hovered ? theme.accentBorderColor : theme.borderColor)
 
     Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
     Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }

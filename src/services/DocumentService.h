@@ -1,9 +1,16 @@
 #pragma once
 
 #include <QObject>
+#include <QProcess>
+#include <QMutex>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <atomic>
+#include <memory>
+
+class QThreadPool;
+class QTemporaryDir;
 
 namespace FFChan {
 
@@ -14,25 +21,107 @@ class DocumentService : public QObject {
   Q_PROPERTY(bool hasLibreOffice READ hasLibreOffice NOTIFY enginesChanged)
   Q_PROPERTY(bool hasPandoc READ hasPandoc NOTIFY enginesChanged)
   Q_PROPERTY(bool hasPdfRender READ hasPdfRender NOTIFY enginesChanged)
+  Q_PROPERTY(bool hasOfficeCom READ hasOfficeCom NOTIFY enginesChanged)
+  Q_PROPERTY(QString officeComName READ officeComName NOTIFY enginesChanged)
+  Q_PROPERTY(bool hasWineOffice READ hasWineOffice NOTIFY enginesChanged)
+  Q_PROPERTY(QString wineOfficeName READ wineOfficeName NOTIFY enginesChanged)
+  Q_PROPERTY(QString winePrefix READ winePrefix NOTIFY enginesChanged)
+  Q_PROPERTY(bool hasLinuxWps READ hasLinuxWps NOTIFY enginesChanged)
+  Q_PROPERTY(bool hasLinuxWpsBinary READ hasLinuxWpsBinary NOTIFY enginesChanged)
+  Q_PROPERTY(QString linuxWpsPath READ linuxWpsPath NOTIFY enginesChanged)
+  Q_PROPERTY(bool hasAnyOfficeEngine READ hasAnyOfficeEngine NOTIFY enginesChanged)
+  Q_PROPERTY(bool previewLoading READ previewLoading NOTIFY previewLoadingChanged)
+  Q_PROPERTY(bool installing READ installing NOTIFY installingChanged)
+  Q_PROPERTY(QString installLog READ installLog NOTIFY installLogChanged)
+  Q_PROPERTY(QString enginePriority READ enginePriority WRITE setEnginePriority NOTIFY enginePriorityChanged)
 
 public:
   explicit DocumentService(QObject *parent = nullptr);
+  ~DocumentService() override;
 
-  QString libreOfficePath() const { return m_libreOfficePath; }
-  QString pandocPath() const { return m_pandocPath; }
-  bool hasLibreOffice() const { return !m_libreOfficePath.isEmpty(); }
-  bool hasPandoc() const { return !m_pandocPath.isEmpty(); }
+  QString libreOfficePath() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_libreOfficePath;
+  }
+  QString pandocPath() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_pandocPath;
+  }
+  bool hasLibreOffice() const {
+    QMutexLocker locker(&m_engineMutex);
+    return !m_libreOfficePath.isEmpty();
+  }
+  bool hasPandoc() const {
+    QMutexLocker locker(&m_engineMutex);
+    return !m_pandocPath.isEmpty();
+  }
   bool hasPdfRender() const;
+  bool hasOfficeCom() const {
+    QMutexLocker locker(&m_engineMutex);
+    return !m_officeComName.isEmpty();
+  }
+  QString officeComName() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_officeComName;
+  }
+  bool hasWineOffice() const {
+    QMutexLocker locker(&m_engineMutex);
+    return !m_wineOfficeName.isEmpty() && !m_wineBin.isEmpty() && !m_winePrefix.isEmpty();
+  }
+  QString wineOfficeName() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_wineOfficeName;
+  }
+  QString winePrefix() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_winePrefix;
+  }
+  bool hasLinuxWpsBinary() const {
+    QMutexLocker locker(&m_engineMutex);
+    return !m_linuxWpsPath.isEmpty();
+  }
+  bool hasLinuxWps() const {
+    QMutexLocker locker(&m_engineMutex);
+    return !m_linuxWpsPath.isEmpty() && m_hasLinuxWpsPyRpc;
+  }
+  QString linuxWpsPath() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_linuxWpsPath;
+  }
+  bool hasAnyOfficeEngine() const {
+    return hasLibreOffice() || hasOfficeCom() || hasWineOffice() || hasLinuxWps();
+  }
+  bool previewLoading() const { return m_previewLoading; }
+  bool installing() const { return m_installProc != nullptr; }
+  QString installLog() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_installLog;
+  }
+  QString enginePriority() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_enginePriority;
+  }
+  void setEnginePriority(const QString &priority);
 
   Q_INVOKABLE void detectEngines();
+  Q_INVOKABLE void setManualEnginePath(const QString &engineId, const QString &path);
+  Q_INVOKABLE QVariantMap inspectInstallOptions() const;
+  Q_INVOKABLE void installEngine(const QString &engineId, bool useChinaMirror = false);
+  Q_INVOKABLE void installBinaryEngine(const QString &engineId, bool useChinaMirror = false);
+  Q_INVOKABLE void clearInstallLog();
+  Q_INVOKABLE void copyToClipboard(const QString &text) const;
+  Q_INVOKABLE void openUrl(const QString &url) const;
+
   Q_INVOKABLE QStringList allTargetFormats() const;
   Q_INVOKABLE QStringList supportedInputExtensions() const;
   Q_INVOKABLE QStringList compatibleTargets(const QString &inputPathOrExt) const;
+  Q_INVOKABLE QString missingEngineFor(const QString &inputPathOrExt, const QString &targetExt) const;
   Q_INVOKABLE bool isImageTarget(const QString &targetExt) const;
   Q_INVOKABLE QString readTextPreview(const QString &filePath, int maxChars = 6000) const;
   Q_INVOKABLE QVariantMap previewDocument(const QString &filePath,
                                           int pageIndex = 0,
                                           int maxChars = 16000) const;
+  Q_INVOKABLE void requestRichPreview(const QString &filePath, int pageIndex = 0);
   Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &targetExt) const;
   Q_INVOKABLE QVariantMap convertDocument(const QString &inputPath,
                                           const QString &outputPath,
@@ -40,8 +129,18 @@ public:
 
 signals:
   void enginesChanged();
+  void enginePriorityChanged();
+  void previewLoadingChanged();
+  void richPreviewReady(const QString &filePath, const QVariantMap &preview);
+  void installingChanged();
+  void installLogChanged();
+  void installFinished(bool success, const QString &message);
 
 private:
+  void detectEnginesInternal(bool heavyProbe);
+  QString pandocPathSnapshot() const;
+  QString libreOfficePathSnapshot() const;
+
   bool tryNativeConvert(const QString &inPath,
                         const QString &inExt,
                         const QString &outPath,
@@ -52,18 +151,61 @@ private:
                             const QString &imgFormat,
                             int dpi,
                             bool stitchLongImage,
-                            QString &errorOut) const;
+                            QString &errorOut,
+                            int stitchCols = 1,
+                            int stitchRows = 0) const;
   bool tryPandocConvert(const QString &inPath,
                         const QString &outPath,
                         QString &errorOut) const;
   bool tryLibreOfficeConvert(const QString &inPath,
+                             const QString &inExt,
                              const QString &outPath,
                              const QString &outExt,
                              QString &errorOut) const;
+  bool tryWindowsOfficeComConvert(const QString &inPath,
+                                  const QString &inExt,
+                                  const QString &outPath,
+                                  const QString &outExt,
+                                  QString &errorOut) const;
+  bool tryWineOfficeConvert(const QString &inPath,
+                            const QString &inExt,
+                            const QString &outPath,
+                            const QString &outExt,
+                            QString &errorOut) const;
+  bool tryLinuxWpsConvert(const QString &inPath,
+                          const QString &inExt,
+                          const QString &outPath,
+                          const QString &outExt,
+                          QString &errorOut) const;
 
   QString m_libreOfficePath;
   QString m_pandocPath;
   QString m_pdftoppmPath;
+  QString m_officeComName;
+  bool m_hasWordCom = false;
+  bool m_hasExcelCom = false;
+  bool m_hasPptCom = false;
+  QString m_wineBin;
+  QString m_winePrefix;
+  QString m_wineOfficeName;
+  bool m_hasWineWord = false;
+  bool m_hasWineExcel = false;
+  bool m_hasWinePpt = false;
+  QString m_linuxWpsPath;
+  QString m_linuxWpsPython;
+  bool m_hasLinuxWpsPyRpc = false;
+  bool m_previewLoading = false;
+  std::atomic<bool> m_shuttingDown{false};
+  std::atomic<quint64> m_previewReqId{0};
+  QStringList m_previewTempPdfs;
+  QProcess *m_installProc = nullptr;
+  QString m_installLog;
+  QString m_enginePriority = QStringLiteral("auto");
+  // Guards every engine-path member: convertDocument() runs on worker threads while
+  // detectEngines() commits results on the GUI thread (review P1-2).
+  mutable QMutex m_engineMutex;
+  std::unique_ptr<QTemporaryDir> m_previewTempDir;
+  QThreadPool *m_previewPool = nullptr;
 };
 
 } // namespace FFChan

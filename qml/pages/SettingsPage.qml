@@ -372,6 +372,128 @@ ScrollView {
             }
         }
 
+        // Document Conversion Engines Card (placed directly below FFmpeg)
+        Card {
+            id: docEnginesCard
+            Layout.fillWidth: true
+            contentPadding: 18
+            contentSpacing: 12
+
+            readonly property var priorityOptions: {
+                const isWin = Qt.platform.os === "windows"
+                let list = [
+                    { id: "auto", label: (i18n.locale, i18n.tr("docs.prioAuto")) }
+                ]
+                if (isWin) {
+                    list.push({ id: "office", label: (i18n.locale, i18n.tr("docs.prioOffice")) })
+                } else {
+                    list.push({ id: "linux-wps", label: (i18n.locale, i18n.tr("docs.prioLinuxWps")) })
+                    list.push({ id: "wine-office", label: (i18n.locale, i18n.tr("docs.prioWineOffice")) })
+                }
+                list.push({ id: "libreoffice", label: (i18n.locale, i18n.tr("docs.prioLibre")) })
+                list.push({ id: "pandoc", label: (i18n.locale, i18n.tr("docs.prioPandoc")) })
+                list.push({ id: "native", label: (i18n.locale, i18n.tr("docs.prioNative")) })
+                return list
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Label {
+                    text: (i18n.locale, i18n.tr("docs.engines"))
+                    color: theme.textColor
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                }
+                Item { Layout.fillWidth: true }
+                PillButton {
+                    iconName: "sync-alt"
+                    text: (i18n.locale, i18n.tr("docs.wizardRescan"))
+                    verticalPadding: 5
+                    horizontalPadding: 10
+                    onClicked: docService.detectEngines()
+                }
+                PillButton {
+                    iconName: "magic"
+                    text: (i18n.locale, i18n.tr("docs.installEngines"))
+                    verticalPadding: 5
+                    horizontalPadding: 11
+                    onClicked: docEngineWizard.openWizard()
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 12
+
+                Label { text: "● " + (i18n.locale, i18n.tr("docs.engineBuiltin")); color: "#2EB872"; font.pixelSize: 12 }
+                Label {
+                    visible: docService.hasOfficeCom
+                    text: "● " + docService.officeComName
+                    color: "#2EB872"
+                    font.pixelSize: 12
+                }
+                Label {
+                    visible: docService.hasWineOffice
+                    text: "● " + docService.wineOfficeName
+                    color: "#2EB872"
+                    font.pixelSize: 12
+                }
+                Label {
+                    visible: docService.hasLinuxWps || docService.hasLinuxWpsBinary
+                    text: docService.hasLinuxWps ? "● Linux WPS" : "○ Linux WPS (pywpsrpc)"
+                    color: docService.hasLinuxWps ? "#2EB872" : theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+                Label {
+                    text: (docService.hasPdfRender ? "● " : "○ ")
+                          + (i18n.locale, i18n.tr("docs.enginePdfRender"))
+                    color: docService.hasPdfRender ? "#2EB872" : theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+                Label {
+                    text: docService.hasPandoc ? "● Pandoc" : "○ Pandoc"
+                    color: docService.hasPandoc ? "#2EB872" : theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+                Label {
+                    text: "LibreOffice" + (docService.hasLibreOffice
+                                           ? ""
+                                           : " " + (i18n.locale, i18n.tr("docs.engineOptional")))
+                    color: docService.hasLibreOffice ? "#2EB872" : theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Label {
+                    text: (i18n.locale, i18n.tr("docs.enginePriority"))
+                    color: theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+                Item { Layout.fillWidth: true }
+                AppComboBox {
+                    Layout.preferredWidth: 230
+                    model: docEnginesCard.priorityOptions
+                    textRole: "label"
+                    currentIndex: {
+                        const p = docService.enginePriority
+                        for (let i = 0; i < docEnginesCard.priorityOptions.length; i++) {
+                            if (docEnginesCard.priorityOptions[i].id === p) return i
+                        }
+                        return 0
+                    }
+                    onActivated: (idx) => {
+                        if (idx >= 0 && idx < docEnginesCard.priorityOptions.length) {
+                            docService.enginePriority = docEnginesCard.priorityOptions[idx].id
+                        }
+                    }
+                }
+            }
+        }
+
         // Hardware Acceleration Card (Only shows APIs & encoders actually verified on this GPU!)
         Card {
             Layout.fillWidth: true
@@ -515,17 +637,175 @@ ScrollView {
                 AppComboBox {
                     id: concurrencyBox
                     Layout.preferredWidth: 120
-                    model: ["1", "2", "3", "4", "5", "6"]
+                    model: ["1", "2", "3", "4", "5", "6", "7", "8"]
                     Component.onCompleted: {
                         const saved = parseInt(settings.get("queue/concurrency", "2"))
-                        const n = isNaN(saved) ? 2 : Math.max(1, Math.min(6, saved))
+                        const n = isNaN(saved) ? 2 : Math.max(1, Math.min(8, saved))
                         currentIndex = n - 1
                     }
                     onActivated: (idx) => {
                         settings.set("queue/concurrency", String(idx + 1))
+                        // Q_INVOKABLE (clamps 1..8) and re-dispatches queued jobs
+                        // immediately instead of only updating the stored value.
                         taskQueue.setMaxConcurrency(idx + 1)
                     }
                 }
+            }
+        }
+
+        // Dropped-file behavior (replace vs append + parameter clearing)
+        Card {
+            id: dropCard
+            Layout.fillWidth: true
+            contentPadding: 18
+            contentSpacing: 12
+
+            property string behavior: settings.get("open/behavior", "replace")
+            property bool clearParams: settings.get("open/clear-params", "true") === "true"
+            readonly property bool replaceMode: behavior !== "append"
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: (i18n.locale, i18n.tr("settings.dropBehaviorTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.dropBehaviorDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                }
+                AppComboBox {
+                    Layout.preferredWidth: 150
+                    model: [(i18n.locale, i18n.tr("settings.dropBehaviorReplace")),
+                            (i18n.locale, i18n.tr("settings.dropBehaviorAppend"))]
+                    currentIndex: dropCard.replaceMode ? 0 : 1
+                    onActivated: (idx) => {
+                        dropCard.behavior = idx === 0 ? "replace" : "append"
+                        settings.set("open/behavior", dropCard.behavior)
+                    }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor; visible: dropCard.replaceMode }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                visible: dropCard.replaceMode
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: (i18n.locale, i18n.tr("settings.dropClearParamsTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.dropClearParamsDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                }
+                AppSwitch {
+                    checked: dropCard.clearParams
+                    onToggled: {
+                        dropCard.clearParams = checked
+                        settings.set("open/clear-params", checked ? "true" : "false")
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                visible: dropCard.replaceMode && dropCard.clearParams
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: (i18n.locale, i18n.tr("settings.dropConfirmTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.dropConfirmDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                }
+                AppSwitch {
+                    checked: settings.get("open/confirm-clear", "true") === "true"
+                    onToggled: settings.set("open/confirm-clear", checked ? "true" : "false")
+                }
+            }
+        }
+
+        // Default Output Naming Rule Card (Regex pattern + replacement, shared across single & batch)
+        Card {
+            id: namingCard
+            Layout.fillWidth: true
+            contentPadding: 18
+            contentSpacing: 10
+
+            property string namePattern: settings.get("output/name-regex", "(.+)")
+            property string nameReplace: settings.get("output/name-replace", "\\1_out")
+            readonly property bool patternValid: sysfetch.isValidRegex(namePattern)
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Label { text: (i18n.locale, i18n.tr("settings.namingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.namingDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                }
+                PillButton {
+                    iconName: "undo"
+                    text: (i18n.locale, i18n.tr("common.reset"))
+                    verticalPadding: 4; horizontalPadding: 9
+                    onClicked: {
+                        namingCard.namePattern = "(.+)"
+                        namingCard.nameReplace = "\\1_out"
+                        // TextField text is a binding until the user edits it, so
+                        // reset must push the defaults back into both fields.
+                        namePatternField.text = "(.+)"
+                        nameReplaceField.text = "\\1_out"
+                        settings.set("output/name-regex", "(.+)")
+                        settings.set("output/name-replace", "\\1_out")
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Label { text: (i18n.locale, i18n.tr("settings.namingPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    AppTextField {
+                        id: namePatternField
+                        Layout.fillWidth: true
+                        text: namingCard.namePattern
+                        placeholderText: "(.+)"
+                        onTextEdited: {
+                            namingCard.namePattern = text
+                            if (sysfetch.isValidRegex(text)) settings.set("output/name-regex", text)
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Label { text: (i18n.locale, i18n.tr("settings.namingReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                    AppTextField {
+                        id: nameReplaceField
+                        Layout.fillWidth: true
+                        text: namingCard.nameReplace
+                        placeholderText: "\\1_out"
+                        onTextEdited: {
+                            namingCard.nameReplace = text
+                            settings.set("output/name-replace", text)
+                        }
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                text: namingCard.patternValid
+                      ? ((i18n.locale, i18n.tr("settings.namingPreview")) + ": sample_01 → "
+                         + sysfetch.formatOutputStem("sample_01", namingCard.namePattern, namingCard.nameReplace) + ".mp4")
+                      : (i18n.locale, i18n.tr("settings.namingInvalid"))
+                color: namingCard.patternValid ? theme.accentTextColor : "#E54D42"
+                font.pixelSize: 11
+                elide: Text.ElideRight
             }
         }
 
@@ -581,5 +861,9 @@ ScrollView {
         }
 
         Item { Layout.preferredHeight: 16 }
+    }
+
+    DocEngineWizardDialog {
+        id: docEngineWizard
     }
 }

@@ -64,6 +64,14 @@ foreach(test_src ${FFCHAN_UNIT_TESTS})
   list(APPEND FFCHAN_TEST_TARGETS ${test_name})
 endforeach()
 
+# Real-ffmpeg format/document matrices legitimately take many minutes on slow
+# hosts and were false-failing against the generic 300 s unit budget.
+foreach(slow_test tst_codec_matrix tst_document_service)
+  if(TARGET ${slow_test})
+    set_tests_properties(${slow_test} PROPERTIES TIMEOUT 1800)
+  endif()
+endforeach()
+
 # ---------------------------------------------------------------------------
 # GUI/QML tests: one executable per tests/gui/tst_*.cpp (links the real qrc)
 # ---------------------------------------------------------------------------

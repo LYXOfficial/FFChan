@@ -33,6 +33,9 @@ class ImageService : public QObject {
   Q_PROPERTY(int strokeCount READ strokeCount NOTIFY strokesChanged)
   Q_PROPERTY(QString lastMessage READ lastMessage NOTIFY statusChanged)
   Q_PROPERTY(bool lastSuccess READ lastSuccess NOTIFY statusChanged)
+  // Non-fatal notice for the last successful load (e.g. an animation that was
+  // truncated by the frame memory budget). Empty when nothing is wrong.
+  Q_PROPERTY(QString loadWarning READ loadWarning NOTIFY sourceChanged)
 
 public:
   explicit ImageService(QObject *parent = nullptr);
@@ -48,8 +51,13 @@ public:
   int strokeCount() const { return m_strokes.size(); }
   QString lastMessage() const { return m_lastMessage; }
   bool lastSuccess() const { return m_lastSuccess; }
+  QString loadWarning() const { return m_loadWarning; }
 
   Q_INVOKABLE QStringList availableFormats() const;
+
+  // FFmpeg command that the current export options would run. Empty when the
+  // chosen format is encoded natively by Qt (no external command exists).
+  Q_INVOKABLE QString previewExportCommand(const QVariantMap &opts) const;
   Q_INVOKABLE QVariantMap sourceInfo() const;
   Q_INVOKABLE bool loadImage(const QString &filePath);
   Q_INVOKABLE void clearImage();
@@ -66,6 +74,17 @@ public:
 
   Q_INVOKABLE bool exportImage(const QVariantMap &opts);
 
+  struct ExportSnapshot {
+    QString sourcePath;
+    QImage sourceImage;
+    QVector<QImage> animFrames;
+    QVector<int> animDelaysMs;
+    int animIndex = 0;
+    QVector<MattingStroke> strokes;
+  };
+  ExportSnapshot captureExportSnapshot() const;
+  QVariantMap exportImageWithSnapshot(const QVariantMap &opts, const ExportSnapshot &snap) const;
+
   QImage currentPreview(bool original = false) const;
 
 signals:
@@ -77,10 +96,23 @@ signals:
   void statusChanged();
 
 private:
-  QImage processImage(const QImage &src, const QVariantMap &opts, bool forPreview) const;
+  bool decodeImageFile(const QString &filePath,
+                       QImage &outStatic,
+                       QVector<QImage> &outAnimFrames,
+                       QVector<int> &outAnimDelays,
+                       QVector<QImage> *outPreviewFrames = nullptr,
+                       QString *outError = nullptr,
+                       bool *outFramesTruncated = nullptr,
+                       int *outTotalFrameCount = nullptr) const;
+  QImage processImage(const QImage &src,
+                      const QVariantMap &opts,
+                      bool forPreview,
+                      const QVector<MattingStroke> *strokesOverride = nullptr) const;
   QImage applyCrop(const QImage &src, const QVariantMap &opts) const;
   QImage applyTransform(const QImage &src, double rotateDeg, bool flipH, bool flipV, bool fast) const;
-  QImage applyMatting(const QImage &src, const QVariantMap &opts) const;
+  QImage applyMatting(const QImage &src,
+                      const QVariantMap &opts,
+                      const QVector<MattingStroke> *strokesOverride = nullptr) const;
   QImage applyColorAdjust(const QImage &src,
                           int brightness,
                           int contrast,
@@ -97,7 +129,8 @@ private:
   bool writeIcoFile(const QImage &baseImage,
                     const QString &outputPath,
                     const QList<int> &sizes,
-                    const QString &algo) const;
+                    const QString &algo,
+                    QString *outError = nullptr) const;
 
   QString m_sourcePath;
   QImage m_sourceImage;
@@ -110,11 +143,14 @@ private:
   QVector<int> m_animDelaysMs;
   int m_animIndex = 0;
   bool m_animPlaying = false;
+  int m_animTotalFrameCount = 0;
+  bool m_animFramesTruncated = false;
   QVariantMap m_lastPreviewOpts;
   QTimer m_animTimer;
   QVector<MattingStroke> m_strokes;
   int m_previewRevision = 0;
   QString m_lastMessage;
+  QString m_loadWarning;
   bool m_lastSuccess = true;
 };
 

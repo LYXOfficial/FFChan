@@ -12,6 +12,7 @@ Popup {
     property string selectedVaapiDevice: "/dev/dri/renderD128"
     property string selectedHwApi: "auto"
     property string copiedTag: ""
+    property bool useChinaMirror: i18n.locale === "zh_CN"
 
     signal applied(string ffmpegPath)
 
@@ -406,6 +407,30 @@ Popup {
                             font.pixelSize: 11
                         }
 
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Label {
+                                text: (i18n.locale, i18n.tr("ffmpeg.wizardDiskEst"))
+                                      + " · " + String(wizardDialog.envInfo.arch || "x64").toUpperCase()
+                                color: theme.mutedTextColor
+                                font.pixelSize: 11
+                            }
+                            Item { Layout.fillWidth: true }
+                            Label {
+                                text: (i18n.locale, i18n.tr("docs.wizardChinaMirror"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 11
+                                opacity: wizardDialog.envInfo.canDirectInstall !== true ? 1.0 : 0.4
+                            }
+                            AppSwitch {
+                                enabled: wizardDialog.envInfo.canDirectInstall !== true
+                                opacity: enabled ? 1.0 : 0.4
+                                checked: wizardDialog.useChinaMirror
+                                onToggled: wizardDialog.useChinaMirror = checked
+                            }
+                        }
+
                         Flow {
                             Layout.fillWidth: true
                             spacing: 8
@@ -421,6 +446,17 @@ Popup {
                                 verticalPadding: 5
                                 horizontalPadding: 12
                                 onClicked: linuxFFmpegSetup.startPackageInstall()
+                            }
+
+                            PillButton {
+                                primary: wizardDialog.envInfo.canDirectInstall !== true
+                                visible: wizardDialog.envInfo.canBinaryInstall === true
+                                enabled: !linuxFFmpegSetup.installing
+                                iconName: "archive"
+                                text: (i18n.locale, i18n.tr("ffmpeg.wizardBinaryInstall"))
+                                verticalPadding: 5
+                                horizontalPadding: 12
+                                onClicked: linuxFFmpegSetup.startBinaryInstall(wizardDialog.useChinaMirror)
                             }
 
                             PillButton {
@@ -470,6 +506,8 @@ Popup {
                                 anchors.margins: 6
                                 clip: true
                                 TextArea {
+                                    id: installLogArea
+                                    objectName: "linuxInstallLogView"
                                     readOnly: true
                                     text: linuxFFmpegSetup.installLog
                                     color: theme.mutedTextColor
@@ -478,6 +516,16 @@ Popup {
                                     wrapMode: TextEdit.WrapAnywhere
                                     background: null
                                     padding: 2
+
+                                    TextContextMenuArea {
+                                        editor: installLogArea
+                                        contextMenu: installLogMenu
+                                    }
+
+                                    AppContextMenu {
+                                        id: installLogMenu
+                                        editor: installLogArea
+                                    }
                                 }
                             }
                         }

@@ -235,11 +235,13 @@ private slots:
   void loadImage_rejectsNonImage();
   void loadImage_missingFile_failsWithStatus();
   void loadImage_corruptFile_fails();
+  void loadImage_rejectsOversizedDeclaredSource();
 
   // Animation
   void loadImage_animatedGif();
   void loadImage_animatedWebp();
-  void loadImage_failedReloadResetsAnimationState();
+  void loadImage_failedReloadKeepsPreviousState();
+  void loadImage_animFrameBudgetTruncates();
 
   // Preview pipeline
   void preview_crop();
@@ -250,6 +252,7 @@ private slots:
   void preview_roundedCorners();
   void preview_strokeState();
   void preview_invalidOptionsDoNotCrash();
+  void preview_blurSlidingWindowMatchesReference();
 
   // Matting (regression: original alpha must survive)
   void matting_keepsTransparentPixelsTransparent();
@@ -257,6 +260,7 @@ private slots:
   void matting_keepStrokeNeverTouchesTransparentPixels();
   void matting_regionBoxRemovesOutsideOnly();
   void matting_exportKeepsAlpha();
+  void matting_strokeProcessesFullResolutionBBox();
 
   // Color picker + preview provider
   void pickColor_bounds();
@@ -296,6 +300,10 @@ private slots:
 
   // Export: failures
   void export_failures();
+  void export_atomicTempWriteLeavesNoPartials();
+  void export_preservesTargetOnFailure();
+  void export_rejectsAbsurdTargetDimensions();
+  void export_batchExternalInputAndScaleModes();
 };
 
 void TestImageService::initTestCase() {
@@ -446,11 +454,16 @@ void TestImageService::loadImage_animatedWebp() {
   svc.setAnimPlaying(false);
 }
 
-void TestImageService::loadImage_failedReloadResetsAnimationState() {
+void TestImageService::loadImage_failedReloadKeepsPreviousState() {
   ImageService svc;
   QVERIFY(svc.loadImage(fixture("sample_anim.gif")));
   QVERIFY(svc.animPlaying());
   const QString oldSource = svc.sourcePath();
+  const int oldFrames = svc.frameCount();
+  const int oldWidth = svc.sourceWidth();
+  const int oldHeight = svc.sourceHeight();
+  const QImage oldPreview = svc.currentPreview(false);
+  QVERIFY(!oldPreview.isNull());
 
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
@@ -462,11 +475,17 @@ void TestImageService::loadImage_failedReloadResetsAnimationState() {
 
   QVERIFY(!svc.loadImage(bad));
   QVERIFY(!svc.lastSuccess());
-  // The previous animation frames were dropped, so reporting "playing" is a lie.
-  QVERIFY2(!svc.animPlaying(),
-           "加载失败后 animPlaying 仍为 true（旧动图帧已被清空，状态自相矛盾）");
-  // The last successfully loaded image is still kept; record that expectation.
+  QVERIFY(!svc.lastMessage().isEmpty());
+  // A failed load is atomic: the previously loaded image (including its
+  // animation) stays fully intact so QML state can never become inconsistent.
   QCOMPARE(svc.sourcePath(), oldSource);
+  QCOMPARE(svc.frameCount(), oldFrames);
+  QVERIFY(svc.isAnimated());
+  QVERIFY2(svc.animPlaying(), "失败的重新加载不得停掉仍然有效的旧动图");
+  QCOMPARE(svc.sourceWidth(), oldWidth);
+  QCOMPARE(svc.sourceHeight(), oldHeight);
+  QVERIFY(!svc.currentPreview(false).isNull());
+  QCOMPARE(svc.currentPreview(false).size(), oldPreview.size());
 }
 
 void TestImageService::preview_crop() {
@@ -1621,6 +1640,377 @@ void TestImageService::export_failures() {
   QVERIFY2(svc.exportImage(QVariantMap{{"outputPath", unicodeOut}, {"format", "png"}}),
            qPrintable(svc.lastMessage()));
   QVERIFY(QFileInfo(unicodeOut).size() > 0);
+}
+
+void TestImageService::export_batchExternalInputAndScaleModes() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  ImageService svc;
+  // Load one image into preview state, then export a DIFFERENT image via inputPath.
+  QVERIFY(svc.loadImage(fixture("sample_image.png")));
+  const QString origPreviewPath = svc.sourcePath();
+
+  const QString externalSrc = fixture("sample_image_large.png");
+  const QImage extRaw(externalSrc);
+  QVERIFY(!extRaw.isNull());
+
+  // 1. maxLongEdge shrinks large image proportionally without touching preview state
+  const QString outEdge = dir.filePath(QStringLiteral("batch_edge.png"));
+  QVERIFY2(svc.exportImage(QVariantMap{
+               {"inputPath", externalSrc},
+               {"outputPath", outEdge},
+               {"format", "png"},
+               {"scaleMode", "maxLongEdge"},
+               {"maxLongEdge", 200},
+           }),
+           qPrintable(svc.lastMessage()));
+  const QImage edgeImg(outEdge);
+  QVERIFY(!edgeImg.isNull());
+  QCOMPARE(qMax(edgeImg.width(), edgeImg.height()), 200);
+  QCOMPARE(svc.sourcePath(), origPreviewPath);
+
+  // 2. maxLongEdge must NOT upscale an image smaller than the limit
+  const QString outNoUp = dir.filePath(QStringLiteral("batch_noup.png"));
+  QVERIFY2(svc.exportImage(QVariantMap{
+               {"inputPath", fixture("sample_image.png")},
+               {"outputPath", outNoUp},
+               {"format", "png"},
+               {"scaleMode", "maxLongEdge"},
+               {"maxLongEdge", 4000},
+           }),
+           qPrintable(svc.lastMessage()));
+  const QImage noUpImg(outNoUp);
+  QCOMPARE(noUpImg.width(), svc.sourceWidth());
+  QCOMPARE(noUpImg.height(), svc.sourceHeight());
+
+  // 3. percent scaling works independently on external input
+  const QString outPct = dir.filePath(QStringLiteral("batch_pct.png"));
+  QVERIFY2(svc.exportImage(QVariantMap{
+               {"inputPath", externalSrc},
+               {"outputPath", outPct},
+               {"format", "png"},
+               {"scaleMode", "percent"},
+               {"scalePercent", 50},
+           }),
+           qPrintable(svc.lastMessage()));
+  const QImage pctImg(outPct);
+  QCOMPARE(pctImg.width(), qRound(extRaw.width() * 0.5));
+  QCOMPARE(pctImg.height(), qRound(extRaw.height() * 0.5));
+}
+
+void TestImageService::loadImage_rejectsOversizedDeclaredSource() {
+  // Shrink the per-image pixel budget so the guard can be exercised with the
+  // ordinary 640x480 fixture instead of a multi-hundred-MB image.
+  const QByteArray savedBudget = qgetenv("FFCHAN_MAX_SOURCE_PIXELS");
+  qputenv("FFCHAN_MAX_SOURCE_PIXELS", "1000");
+  ImageService svc;
+  const bool loaded = svc.loadImage(fixture("sample_image.png"));
+  if (savedBudget.isEmpty()) {
+    qunsetenv("FFCHAN_MAX_SOURCE_PIXELS");
+  } else {
+    qputenv("FFCHAN_MAX_SOURCE_PIXELS", savedBudget);
+  }
+
+  QVERIFY2(!loaded, "超过像素预算的图片不应加载成功");
+  QVERIFY(!svc.lastSuccess());
+  QVERIFY2(svc.lastMessage().contains(QStringLiteral("过大")),
+           qPrintable(svc.lastMessage()));
+  QVERIFY(svc.currentPreview(false).isNull());
+  QVERIFY(svc.sourcePath().isEmpty());
+}
+
+void TestImageService::loadImage_animFrameBudgetTruncates() {
+  if (!ffmpegHasEncoder(QStringLiteral("gif"))) QSKIP("FFmpeg 缺少 GIF 编码器");
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("long_anim.gif"));
+  const auto generated = FFChanTest::runProcess(
+      FFChanTest::ffmpegBin(),
+      {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"),
+       QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"),
+       QStringLiteral("-i"), QStringLiteral("testsrc2=size=320x240:rate=10:duration=4"),
+       QStringLiteral("-loop"), QStringLiteral("0"), path});
+  if (!generated.ok() || QFileInfo(path).size() == 0) QSKIP("无法生成动图 fixture");
+
+  // Test hook: shrink the retained-frame budget to 1 MB so the 40-frame source
+  // is truncated after ~3 frames instead of reserving half a gigabyte.
+  const QByteArray savedBudget = qgetenv("FFCHAN_ANIM_FRAME_BUDGET_MB");
+  qputenv("FFCHAN_ANIM_FRAME_BUDGET_MB", "1");
+  ImageService svc;
+  const bool loaded = svc.loadImage(path);
+  if (savedBudget.isEmpty()) {
+    qunsetenv("FFCHAN_ANIM_FRAME_BUDGET_MB");
+  } else {
+    qputenv("FFCHAN_ANIM_FRAME_BUDGET_MB", savedBudget);
+  }
+  QVERIFY2(loaded, qPrintable(svc.lastMessage()));
+
+  QVERIFY(svc.isAnimated());
+  QVERIFY2(svc.frameCount() >= 1 && svc.frameCount() <= 4,
+           qPrintable(QStringLiteral("1 MB 预算下加载了 %1 帧").arg(svc.frameCount())));
+  QVERIFY2(!svc.loadWarning().isEmpty(), "截断动图没有给出警告");
+  QVERIFY2(svc.lastMessage().contains(QStringLiteral("仅加载")),
+           qPrintable(svc.lastMessage()));
+
+  const QVariantMap info = svc.sourceInfo();
+  QCOMPARE(info.value(QStringLiteral("framesTruncated")).toBool(), true);
+  QCOMPARE(info.value(QStringLiteral("loadedFrameCount")).toInt(), svc.frameCount());
+  QVERIFY2(info.value(QStringLiteral("sourceFrameCount")).toInt() > svc.frameCount(),
+           "总帧数信息丢失");
+  svc.setAnimPlaying(false);
+}
+
+void TestImageService::preview_blurSlidingWindowMatchesReference() {
+  const int w = 37;
+  const int h = 29;
+  QImage src(w, h, QImage::Format_ARGB32);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      src.setPixel(x, y, qRgba((x * 7 + y * 3) % 256, (x * 5 + y * 11) % 256,
+                               (x * 13 + y * 2) % 256, 255 - ((x + y) * 3) % 160));
+    }
+  }
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("blur_src.png"));
+  QVERIFY(writeImageFile(path, src));
+
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+  // Use the decoded source (not the pre-save buffer) so platform PNG decoders
+  // cannot introduce a false mismatch.
+  const QImage source = svc.currentPreview(true);
+  QCOMPARE(source.size(), QSize(w, h));
+  const int radius = 5;
+  svc.updatePreview(QVariantMap{{QStringLiteral("blurRadius"), radius}});
+  const QImage got = svc.currentPreview(false);
+  QCOMPARE(got.size(), QSize(w, h));
+
+  // Naive reference reproducing the previous separable implementation (1D
+  // running sums are replaced by explicit inner loops, including its integer
+  // rounding between the horizontal and vertical pass).
+  QImage horizontal(w, h, QImage::Format_ARGB32);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      qint64 sr = 0, sg = 0, sb = 0, sa = 0, cnt = 0;
+      for (int i = qMax(0, x - radius); i <= qMin(w - 1, x + radius); ++i) {
+        const QRgb px = source.pixel(i, y);
+        sr += qRed(px);
+        sg += qGreen(px);
+        sb += qBlue(px);
+        sa += qAlpha(px);
+        ++cnt;
+      }
+      horizontal.setPixel(x, y, qRgba(sr / cnt, sg / cnt, sb / cnt, sa / cnt));
+    }
+  }
+  QImage reference(w, h, QImage::Format_ARGB32);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      qint64 sr = 0, sg = 0, sb = 0, sa = 0, cnt = 0;
+      for (int j = qMax(0, y - radius); j <= qMin(h - 1, y + radius); ++j) {
+        const QRgb px = horizontal.pixel(x, j);
+        sr += qRed(px);
+        sg += qGreen(px);
+        sb += qBlue(px);
+        sa += qAlpha(px);
+        ++cnt;
+      }
+      reference.setPixel(x, y, qRgba(sr / cnt, sg / cnt, sb / cnt, sa / cnt));
+    }
+  }
+  int mismatches = 0;
+  QStringList mismatchList;
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      if (got.pixel(x, y) != reference.pixel(x, y)) {
+        ++mismatches;
+        if (mismatchList.size() < 12) {
+          mismatchList << QStringLiteral("(%1,%2) got=%3 ref=%4")
+                              .arg(x)
+                              .arg(y)
+                              .arg(got.pixel(x, y), 0, 16)
+                              .arg(reference.pixel(x, y), 0, 16);
+        }
+      }
+    }
+  }
+  const QString firstMismatch =
+      QStringLiteral("%1 mismatches: %2").arg(mismatches).arg(mismatchList.join(QStringLiteral(" | ")));
+  QVERIFY2(mismatches == 0, qPrintable(firstMismatch));
+}
+
+void TestImageService::matting_strokeProcessesFullResolutionBBox() {
+  const QSize size(1200, 900);
+  QImage src(size, QImage::Format_ARGB32);
+  src.fill(Qt::transparent);
+  {
+    QPainter painter(&src);
+    painter.fillRect(QRect(400, 300, 400, 300), QColor(0, 0, 255, 255));
+  }
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("matte_big.png"));
+  QVERIFY(writeImageFile(path, src));
+
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+  QVariantMap opts;
+  opts[QStringLiteral("mattingMode")] = QStringLiteral("global");
+  opts[QStringLiteral("keyColor")] = QStringLiteral("#0000ff");
+  opts[QStringLiteral("mattingTolerance")] = 100;
+  opts[QStringLiteral("mattingFeather")] = 0;
+  svc.updatePreview(opts);
+  QCOMPARE(qAlpha(svc.currentPreview(false).pixel(600, 450)), 0);
+
+  // A single small Keep dab at full resolution exercises the per-stroke bbox
+  // path; the export must only restore alpha inside that bbox.
+  svc.beginStroke(true, 600.0 / size.width(), 450.0 / size.height(), 0.01);
+  QVariantMap exportOpts = opts;
+  exportOpts[QStringLiteral("outputPath")] = dir.filePath(QStringLiteral("matte_big_out.png"));
+  exportOpts[QStringLiteral("format")] = QStringLiteral("png");
+  QElapsedTimer timer;
+  timer.start();
+  QVERIFY2(svc.exportImage(exportOpts), qPrintable(svc.lastMessage()));
+  const QImage out(exportOpts.value(QStringLiteral("outputPath")).toString());
+  QVERIFY(!out.isNull());
+  QCOMPARE(out.size(), size);
+  QCOMPARE(qAlpha(out.pixel(600, 450)), 255);
+  QCOMPARE(qAlpha(out.pixel(100, 100)), 0);
+  QCOMPARE(qAlpha(out.pixel(900, 700)), 0);
+  QVERIFY2(timer.elapsed() < 30000, "大图单笔画抠图耗时过长");
+}
+
+void TestImageService::export_atomicTempWriteLeavesNoPartials() {
+  ImageService svc;
+  QVERIFY(svc.loadImage(fixture("sample_image.png")));
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  QVERIFY2(svc.exportImage(QVariantMap{
+               {QStringLiteral("outputPath"), dir.filePath(QStringLiteral("atomic.png"))},
+               {QStringLiteral("format"), QStringLiteral("png")}}),
+           qPrintable(svc.lastMessage()));
+  QVERIFY(QFileInfo(dir.filePath(QStringLiteral("atomic.png"))).size() > 0);
+
+  QVERIFY2(svc.exportImage(QVariantMap{
+               {QStringLiteral("outputPath"), dir.filePath(QStringLiteral("atomic.ico"))},
+               {QStringLiteral("format"), QStringLiteral("ico")},
+               {QStringLiteral("icoSizes"), QVariantList{16, 32}}}),
+           qPrintable(svc.lastMessage()));
+  QVERIFY(!parseIco(dir.filePath(QStringLiteral("atomic.ico"))).isEmpty());
+
+  QStringList expected = {QStringLiteral("atomic.png"), QStringLiteral("atomic.ico")};
+  if (ffmpegHasEncoder(QStringLiteral("tiff"))) {
+    QVERIFY2(svc.exportImage(QVariantMap{
+                 {QStringLiteral("outputPath"), dir.filePath(QStringLiteral("atomic.tiff"))},
+                 {QStringLiteral("format"), QStringLiteral("tiff")}}),
+             qPrintable(svc.lastMessage()));
+    QVERIFY(QFileInfo(dir.filePath(QStringLiteral("atomic.tiff"))).size() > 0);
+    expected << QStringLiteral("atomic.tiff");
+  }
+
+  const QStringList leftovers = QDir(dir.path()).entryList(
+      QStringList{QStringLiteral(".ffchan_*")},
+      QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+  QVERIFY2(leftovers.isEmpty(), qPrintable(leftovers.join(QStringLiteral(", "))));
+
+  const QStringList files = QDir(dir.path()).entryList(
+      QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+  for (const QString &name : files) {
+    QVERIFY2(expected.contains(name), qPrintable(QStringLiteral("意外文件: %1").arg(name)));
+  }
+}
+
+void TestImageService::export_preservesTargetOnFailure() {
+  ImageService svc;
+  QVERIFY(svc.loadImage(fixture("sample_image.png")));
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  // A directory at the output path makes the final atomic rename fail; the
+  // pre-existing user content must stay untouched and the message must be set.
+  const QString blocked = dir.filePath(QStringLiteral("blocked.png"));
+  QVERIFY(QDir().mkpath(blocked));
+  QFile marker(QDir(blocked).filePath(QStringLiteral("marker.txt")));
+  QVERIFY(marker.open(QIODevice::WriteOnly));
+  marker.write("keep-me");
+  marker.close();
+
+  QVERIFY(!svc.exportImage(QVariantMap{
+      {QStringLiteral("outputPath"), blocked}, {QStringLiteral("format"), QStringLiteral("png")}}));
+  QVERIFY(!svc.lastSuccess());
+  QVERIFY2(!svc.lastMessage().isEmpty(), "失败导出没有错误信息");
+  QVERIFY(QFileInfo(blocked).isDir());
+  QVERIFY(QFile::exists(QDir(blocked).filePath(QStringLiteral("marker.txt"))));
+
+  if (ffmpegHasEncoder(QStringLiteral("tiff"))) {
+    const QString blockedTiff = dir.filePath(QStringLiteral("blocked.tiff"));
+    QVERIFY(QDir().mkpath(blockedTiff));
+    QVERIFY(!svc.exportImage(QVariantMap{
+        {QStringLiteral("outputPath"), blockedTiff},
+        {QStringLiteral("format"), QStringLiteral("tiff")}}));
+    QVERIFY2(!svc.lastMessage().isEmpty(), "FFmpeg 导出失败没有错误信息");
+    QVERIFY(QFileInfo(blockedTiff).isDir());
+  }
+
+  const QStringList leftovers = QDir(dir.path()).entryList(
+      QStringList{QStringLiteral(".ffchan_*")},
+      QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+  QVERIFY2(leftovers.isEmpty(), qPrintable(leftovers.join(QStringLiteral(", "))));
+}
+
+void TestImageService::export_rejectsAbsurdTargetDimensions() {
+  ImageService svc;
+  QVERIFY(svc.loadImage(fixture("sample_image.png")));
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  struct Case {
+    int width;
+    int height;
+    bool expectOk;
+  };
+  const QList<Case> cases = {
+      {100000, 100000, false},
+      {16384, 16384, false},
+      {20000, 20000, false},
+      {100000, 1, true},
+  };
+  for (const Case &c : cases) {
+    const QString out = dir.filePath(
+        QStringLiteral("dim_%1x%2.png").arg(c.width).arg(c.height));
+    QVariantMap opts;
+    opts[QStringLiteral("outputPath")] = out;
+    opts[QStringLiteral("format")] = QStringLiteral("png");
+    opts[QStringLiteral("width")] = c.width;
+    opts[QStringLiteral("height")] = c.height;
+    QElapsedTimer timer;
+    timer.start();
+    const bool ok = svc.exportImage(opts);
+    const qint64 elapsed = timer.elapsed();
+    if (c.expectOk) {
+      QVERIFY2(ok, qPrintable(QStringLiteral("%1x%2 应允许导出: %3")
+                                  .arg(c.width)
+                                  .arg(c.height)
+                                  .arg(svc.lastMessage())));
+      QVERIFY(svc.lastSuccess());
+      const QImage image(out);
+      QVERIFY(!image.isNull());
+      QCOMPARE(image.size(), QSize(c.width, c.height));
+    } else {
+      QVERIFY2(!ok, qPrintable(QStringLiteral("%1x%2 荒谬尺寸不应导出成功")
+                                   .arg(c.width)
+                                   .arg(c.height)));
+      QVERIFY(!svc.lastSuccess());
+      QVERIFY2(!svc.lastMessage().isEmpty(), "尺寸拒绝没有错误信息");
+      QVERIFY2(svc.lastMessage().contains(QStringLiteral("尺寸")),
+               qPrintable(svc.lastMessage()));
+      QVERIFY(!QFileInfo::exists(out));
+      QVERIFY2(elapsed < 5000, "荒谬尺寸在分配巨图后才被拒绝");
+    }
+  }
 }
 
 QTEST_MAIN(TestImageService)
