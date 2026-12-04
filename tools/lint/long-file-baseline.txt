@@ -18,6 +18,5 @@ qml/components/LinuxFFmpegWizardDialog.qml
 qml/components/QueueFlyout.qml
 qml/pages/CodeShotPage.qml
 qml/pages/ConvertPage.qml
-qml/pages/DocumentsPage.qml
 qml/pages/PicturesPage.qml
 qml/pages/SettingsPage.qml

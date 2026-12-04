@@ -1802,7 +1802,13 @@ void TestRound2Features::markdownPreviewConfiguration() {
   // Markdown to the preview buffer.
   const QString qmlPath = QDir(FFChanTest::sourceDir()).filePath(QStringLiteral("qml/pages/DocumentsPage.qml"));
   QVERIFY2(QFileInfo::exists(qmlPath), qPrintable(QStringLiteral("DocumentsPage.qml 不存在: %1").arg(qmlPath)));
-  const QString qml = readFileText(qmlPath);
+  // The page was modularized: the preview wiring lives in qml/pages/documents/*.qml.
+  // Assert the behaviour across the whole page module instead of one file.
+  QString qml = readFileText(qmlPath);
+  const QDir documentsDir(QDir(FFChanTest::sourceDir()).filePath(QStringLiteral("qml/pages/documents")));
+  const QStringList companions = documentsDir.entryList({QStringLiteral("*.qml")}, QDir::Files, QDir::Name);
+  for (const QString &name : companions)
+    qml += readFileText(documentsDir.filePath(name));
   // Match the wiring symbol, not one exact formatting of the ternary binding:
   // the preview switches between MarkdownText and PlainText at runtime.
   QVERIFY2(qml.contains(QStringLiteral("TextEdit.MarkdownText")),
