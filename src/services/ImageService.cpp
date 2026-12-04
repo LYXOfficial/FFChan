@@ -271,6 +271,17 @@ QString ffmpegScaleFlags(const QString &algo) {
   return QStringLiteral("lanczos");
 }
 
+// QImage::flipped() only exists since Qt 6.9; the Windows/macOS/Linux CI kits
+// still ship Qt 6.8, so fall back to the equivalent mirrored() call there.
+// Both branches produce identical pixels.
+QImage flippedImage(const QImage &image, Qt::Orientations orientations) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+  return image.flipped(orientations);
+#else
+  return image.mirrored(orientations.testFlag(Qt::Horizontal), orientations.testFlag(Qt::Vertical));
+#endif
+}
+
 // Apply the EXIF/container orientation ourselves for the preview: combining
 // QImageReader::setScaledSize() with setAutoTransform(true) scales the RAW
 // bitmap and only then rotates it, which produces a transposed aspect ratio.
@@ -279,17 +290,17 @@ QImage applyImageTransformation(const QImage &src, QImageIOHandler::Transformati
   // 4 rotate90, 5 mirror+rotate90, 6 flip+rotate90, 7 rotate270.
   switch (transformation.toInt()) {
   case QImageIOHandler::TransformationMirror:
-    return src.flipped(Qt::Horizontal);
+    return flippedImage(src, Qt::Horizontal);
   case QImageIOHandler::TransformationFlip:
-    return src.flipped(Qt::Vertical);
+    return flippedImage(src, Qt::Vertical);
   case QImageIOHandler::TransformationRotate180:
     return src.transformed(QTransform().rotate(180));
   case QImageIOHandler::TransformationRotate90:
     return src.transformed(QTransform().rotate(90));
   case QImageIOHandler::TransformationMirrorAndRotate90:
-    return src.flipped(Qt::Horizontal).transformed(QTransform().rotate(90));
+    return flippedImage(src, Qt::Horizontal).transformed(QTransform().rotate(90));
   case QImageIOHandler::TransformationFlipAndRotate90:
-    return src.flipped(Qt::Vertical).transformed(QTransform().rotate(90));
+    return flippedImage(src, Qt::Vertical).transformed(QTransform().rotate(90));
   case QImageIOHandler::TransformationRotate270:
     return src.transformed(QTransform().rotate(270));
   case QImageIOHandler::TransformationNone:
@@ -1961,16 +1972,12 @@ QImage ImageService::applyTransform(const QImage &src, double rotateDeg, bool fl
   Q_UNUSED(fast);
   QImage img = src;
   if (flipH || flipV) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     Qt::Orientations orient;
     if (flipH)
       orient |= Qt::Horizontal;
     if (flipV)
       orient |= Qt::Vertical;
-    img = img.flipped(orient);
-#else
-    img = img.mirrored(flipH, flipV);
-#endif
+    img = flippedImage(img, orient);
   }
   img = img.convertToFormat(QImage::Format_ARGB32);
   if (qFuzzyIsNull(rotateDeg))
