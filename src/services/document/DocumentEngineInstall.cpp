@@ -1,0 +1,504 @@
+#include "services/DocumentService.h"
+#include "app/Settings.h"
+#include "core/AppPaths.h"
+#include "core/ToolOutputCleanup.h"
+#include "core/ZipMini.h"
+
+#include <QBuffer>
+#include <QClipboard>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPointer>
+#include <QStringConverter>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QSysInfo>
+#include <QTemporaryDir>
+#include <QTemporaryFile>
+#include <QTextDocument>
+#include <QTextStream>
+#include <QThreadPool>
+#include <QTimer>
+#include <QUrl>
+#include <QXmlStreamReader>
+#include <QtMath>
+#include <algorithm>
+#include <atomic>
+#include <utility>
+#include <yaml-cpp/yaml.h>
+
+#ifdef FFCHAN_HAS_QT_PDF
+#include <QPdfDocument>
+#include <QPdfSelection>
+#endif
+#include "services/document/DocumentInternals.h"
+
+namespace FFChan {
+
+using namespace document;
+
+namespace document {
+
+QString shellSingleQuote(const QString &value) {
+  QString out = value;
+  out.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+  return QLatin1Char('\'') + out + QLatin1Char('\'');
+}
+
+} // namespace document
+
+QVariantMap DocumentService::inspectInstallOptions() const {
+  const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
+  const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
+  const QString archLabel = isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64");
+
+  QVariantMap info;
+#if defined(Q_OS_WIN)
+  info[QStringLiteral("platform")] = QStringLiteral("windows");
+#elif defined(Q_OS_MAC)
+  info[QStringLiteral("platform")] = QStringLiteral("macos");
+#else
+  info[QStringLiteral("platform")] = QStringLiteral("linux");
+#endif
+  info[QStringLiteral("hasLibreOffice")] = hasLibreOffice();
+  info[QStringLiteral("hasPandoc")] = hasPandoc();
+  info[QStringLiteral("hasOfficeCom")] = hasOfficeCom();
+  info[QStringLiteral("officeComName")] = m_officeComName;
+  info[QStringLiteral("hasWordCom")] = m_hasWordCom;
+  info[QStringLiteral("hasExcelCom")] = m_hasExcelCom;
+  info[QStringLiteral("hasPptCom")] = m_hasPptCom;
+  info[QStringLiteral("hasWineOffice")] = hasWineOffice();
+  info[QStringLiteral("wineOfficeName")] = m_wineOfficeName;
+  info[QStringLiteral("wineBin")] = m_wineBin;
+  info[QStringLiteral("winePrefix")] = m_winePrefix;
+  info[QStringLiteral("winePrefixManual")] = getSetting("doc/wine-prefix");
+  info[QStringLiteral("wineBinManual")] = getSetting("doc/wine-bin");
+  info[QStringLiteral("hasWineWord")] = m_hasWineWord;
+  info[QStringLiteral("hasWineExcel")] = m_hasWineExcel;
+  info[QStringLiteral("hasWinePpt")] = m_hasWinePpt;
+  info[QStringLiteral("hasLinuxWps")] = hasLinuxWps();
+  info[QStringLiteral("hasLinuxWpsBinary")] = hasLinuxWpsBinary();
+  info[QStringLiteral("linuxWpsPath")] = m_linuxWpsPath;
+  info[QStringLiteral("linuxWpsManualPath")] = getSetting("doc/linux-wps-path");
+  info[QStringLiteral("hasLinuxWpsPyRpc")] = m_hasLinuxWpsPyRpc;
+  const QString pyVenvDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("pywpsrpc-venv"));
+  info[QStringLiteral("pywpsrpcCmd")] =
+      QStringLiteral("python3 -m venv '%1' && '%1/bin/pip' install pywpsrpc").arg(pyVenvDir);
+  info[QStringLiteral("pywpsrpcCmdMirror")] =
+      QStringLiteral(
+          "python3 -m venv '%1' && '%1/bin/pip' install -i https://pypi.tuna.tsinghua.edu.cn/simple pywpsrpc")
+          .arg(pyVenvDir);
+  info[QStringLiteral("wpsLinuxWebsite")] = QStringLiteral("https://linux.wps.cn/");
+  info[QStringLiteral("wpsWinWebsite")] = QStringLiteral("https://www.wps.cn/");
+  info[QStringLiteral("msOfficeWebsite")] = QStringLiteral("https://www.microsoft.com/microsoft-365");
+  info[QStringLiteral("arch")] = archLabel;
+  info[QStringLiteral("portableDir")] = AppPaths::dataDirectory();
+  info[QStringLiteral("libreOfficePath")] = m_libreOfficePath;
+  info[QStringLiteral("pandocPath")] = m_pandocPath;
+  info[QStringLiteral("libreOfficeManualPath")] = getSetting("doc/libreoffice-path");
+  info[QStringLiteral("pandocManualPath")] = getSetting("doc/pandoc-path");
+  info[QStringLiteral("libreOfficeDiskEst")] = QStringLiteral("~600–800 MB");
+  info[QStringLiteral("pandocDiskEst")] = QStringLiteral("~100–150 MB");
+  // Direct users to the China mirrors instead of the upstream project pages;
+  // these are the same downloads, just cached locally.
+  info[QStringLiteral("libreOfficeWebsite")] = QStringLiteral("https://mirrors.tuna.tsinghua.edu.cn/libreoffice/");
+  info[QStringLiteral("pandocWebsite")] = QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/");
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+  info[QStringLiteral("canBinaryInstallPandoc")] = true;
+#else
+  info[QStringLiteral("canBinaryInstallPandoc")] = false;
+#endif
+  // LibreOffice is package-manager only now (deb/rpm/winget); no portable
+  // AppImage download button.
+  info[QStringLiteral("canBinaryInstallLibreOffice")] = false;
+
+  QString pmName;
+  QString loCmd;
+  QString pdCmd;
+  bool canAutoInstall = false;
+
+#if defined(Q_OS_WIN)
+  if (!QStandardPaths::findExecutable(QStringLiteral("winget")).isEmpty()) {
+    pmName = QStringLiteral("winget");
+    loCmd = QStringLiteral("winget install -e --id TheDocumentFoundation.LibreOffice");
+    pdCmd = QStringLiteral("winget install -e --id JohnMacFarlane.Pandoc");
+    canAutoInstall = true;
+  }
+#elif defined(Q_OS_LINUX)
+  const bool hasPkexec = !QStandardPaths::findExecutable(QStringLiteral("pkexec")).isEmpty();
+  if (!QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
+    pmName = QStringLiteral("pacman");
+    loCmd = QStringLiteral("sudo pacman -S --needed --noconfirm libreoffice-fresh");
+    pdCmd = QStringLiteral("sudo pacman -S --needed --noconfirm pandoc");
+    canAutoInstall = hasPkexec;
+  } else if (!QStandardPaths::findExecutable(QStringLiteral("apt-get")).isEmpty()) {
+    pmName = QStringLiteral("apt");
+    loCmd = QStringLiteral("sudo apt-get update && sudo apt-get install -y libreoffice");
+    pdCmd = QStringLiteral("sudo apt-get update && sudo apt-get install -y pandoc");
+    canAutoInstall = hasPkexec;
+  } else if (!QStandardPaths::findExecutable(QStringLiteral("dnf")).isEmpty()) {
+    pmName = QStringLiteral("dnf");
+    loCmd = QStringLiteral("sudo dnf install -y libreoffice");
+    pdCmd = QStringLiteral("sudo dnf install -y pandoc");
+    canAutoInstall = hasPkexec;
+  } else if (!QStandardPaths::findExecutable(QStringLiteral("zypper")).isEmpty()) {
+    pmName = QStringLiteral("zypper");
+    loCmd = QStringLiteral("sudo zypper --non-interactive install libreoffice");
+    pdCmd = QStringLiteral("sudo zypper --non-interactive install pandoc");
+    canAutoInstall = hasPkexec;
+  } else if (!QStandardPaths::findExecutable(QStringLiteral("flatpak")).isEmpty()) {
+    pmName = QStringLiteral("flatpak");
+    loCmd = QStringLiteral("flatpak install -y flathub org.libreoffice.LibreOffice");
+    pdCmd = QString();
+    canAutoInstall = true;
+  }
+#endif
+
+  info[QStringLiteral("packageManager")] = pmName;
+  info[QStringLiteral("libreOfficeCmd")] = loCmd;
+  info[QStringLiteral("pandocCmd")] = pdCmd;
+  info[QStringLiteral("canAutoInstall")] = canAutoInstall;
+  return info;
+}
+void DocumentService::installEngine(const QString &engineId, bool useChinaMirror) {
+  if (m_installProc)
+    return;
+  const QVariantMap opts = inspectInstallOptions();
+  const QString pm = opts.value(QStringLiteral("packageManager")).toString();
+  const bool isLo = (engineId == QLatin1String("libreoffice"));
+  const bool isPd = (engineId == QLatin1String("pandoc"));
+  const bool isPyWpsRpc = (engineId == QLatin1String("pywpsrpc"));
+  if (!isLo && !isPd && !isPyWpsRpc)
+    return;
+
+  QString program;
+  QStringList args;
+#if defined(Q_OS_WIN)
+  Q_UNUSED(useChinaMirror);
+  if (pm == QLatin1String("winget") && (isLo || isPd)) {
+    program = QStringLiteral("winget");
+    args << QStringLiteral("install") << QStringLiteral("-e") << QStringLiteral("--id")
+         << (isLo ? QStringLiteral("TheDocumentFoundation.LibreOffice") : QStringLiteral("JohnMacFarlane.Pandoc"))
+         << QStringLiteral("--accept-package-agreements") << QStringLiteral("--accept-source-agreements");
+  }
+#elif defined(Q_OS_LINUX)
+  if (isPyWpsRpc) {
+    // Pick a Python interpreter that actually has the ssl module. Distro or
+    // PATH python3 builds without _ssl cannot talk to PyPI over HTTPS (the
+    // old script died with "The 'ssl' module is unavailable"), while the
+    // system /usr/bin/python3 usually can.
+    QStringList pyCandidates;
+    const QString pathPy = QStandardPaths::findExecutable(QStringLiteral("python3"));
+    if (!pathPy.isEmpty())
+      pyCandidates << pathPy;
+    for (const QString &candidate : {QStringLiteral("/usr/bin/python3"), QStringLiteral("/usr/local/bin/python3"),
+                                     QStringLiteral("/usr/bin/python3.12"), QStringLiteral("/usr/bin/python3.11"),
+                                     QStringLiteral("/usr/bin/python3.13")}) {
+      if (QFileInfo::exists(candidate))
+        pyCandidates << candidate;
+    }
+    pyCandidates.removeDuplicates();
+
+    QString py3;
+    bool pyHasSsl = false;
+    for (const QString &candidate : pyCandidates) {
+      QProcess probe;
+      probe.start(candidate, QStringList() << QStringLiteral("-c") << QStringLiteral("import ssl"));
+      if (probe.waitForFinished(2500) && probe.exitStatus() == QProcess::NormalExit && probe.exitCode() == 0) {
+        py3 = candidate;
+        pyHasSsl = true;
+        break;
+      }
+    }
+    if (py3.isEmpty() && !pyCandidates.isEmpty())
+      py3 = pyCandidates.first();
+
+    if (!py3.isEmpty()) {
+      const QString venvDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("pywpsrpc-venv"));
+      const QString mirrorFlag =
+          useChinaMirror ? QStringLiteral(" -i https://pypi.tuna.tsinghua.edu.cn/simple") : QString();
+      const QString sslNote =
+          pyHasSsl ? QStringLiteral("echo 'Python has ssl: %1'\n").arg(py3)
+                   : QStringLiteral("echo 'Warning: %1 has no ssl module; will try the HTTP mirror.'\n").arg(py3);
+      const QString cmd =
+          QStringLiteral("set -e\n"
+                         "VENV=%1\n"
+                         "PY=%2\n"
+                         "%3"
+                         "echo 'Creating isolated venv:' \"$VENV\"\n"
+                         "if [ -x \"$VENV/bin/python\" ] && ! \"$VENV/bin/python\" -c 'import ssl' 2>/dev/null; then\n"
+                         "  echo 'Existing venv has no ssl; recreating it...'\n"
+                         "  rm -rf \"$VENV\"\n"
+                         "fi\n"
+                         "if [ ! -x \"$VENV/bin/python\" ]; then \"$PY\" -m venv \"$VENV\"; fi\n"
+                         "if [ ! -x \"$VENV/bin/pip\" ]; then \"$VENV/bin/python\" -m ensurepip --upgrade; fi\n"
+                         "echo 'Installing pywpsrpc...'\n"
+                         "if \"$VENV/bin/python\" -c 'import ssl' 2>/dev/null; then\n"
+                         "  \"$VENV/bin/pip\" install%4 --upgrade pip pywpsrpc\n"
+                         "else\n"
+                         "  echo 'SSL module missing; retrying over HTTP mirror...'\n"
+                         "  \"$VENV/bin/pip\" install --index-url http://pypi.tuna.tsinghua.edu.cn/simple "
+                         "--trusted-host pypi.tuna.tsinghua.edu.cn --upgrade pip pywpsrpc\n"
+                         "fi\n"
+                         "echo 'pywpsrpc ready.'\n")
+              .arg(shellSingleQuote(venvDir), shellSingleQuote(py3), sslNote, mirrorFlag);
+      program = QStringLiteral("/bin/sh");
+      args << QStringLiteral("-c") << cmd;
+    } else {
+      program = QStringLiteral("/bin/sh");
+      args << QStringLiteral("-c")
+           << QStringLiteral("echo 'No python3 found. Install python3 and python3-venv first.'; exit 1");
+    }
+  } else if (pm == QLatin1String("pacman")) {
+    program = QStringLiteral("pkexec");
+    args << QStringLiteral("pacman") << QStringLiteral("-S") << QStringLiteral("--needed")
+         << QStringLiteral("--noconfirm") << (isLo ? QStringLiteral("libreoffice-fresh") : QStringLiteral("pandoc"));
+  } else if (pm == QLatin1String("apt")) {
+    program = QStringLiteral("pkexec");
+    args << QStringLiteral("sh") << QStringLiteral("-c")
+         << (isLo ? QStringLiteral("apt-get update && apt-get install -y libreoffice")
+                  : QStringLiteral("apt-get update && apt-get install -y pandoc"));
+  } else if (pm == QLatin1String("dnf")) {
+    program = QStringLiteral("pkexec");
+    args << QStringLiteral("dnf") << QStringLiteral("install") << QStringLiteral("-y")
+         << (isLo ? QStringLiteral("libreoffice") : QStringLiteral("pandoc"));
+  } else if (pm == QLatin1String("zypper")) {
+    program = QStringLiteral("pkexec");
+    args << QStringLiteral("zypper") << QStringLiteral("--non-interactive") << QStringLiteral("install")
+         << (isLo ? QStringLiteral("libreoffice") : QStringLiteral("pandoc"));
+  } else if (pm == QLatin1String("flatpak") && isLo) {
+    program = QStringLiteral("flatpak");
+    args << QStringLiteral("install") << QStringLiteral("-y") << QStringLiteral("flathub")
+         << QStringLiteral("org.libreoffice.LibreOffice");
+  }
+#endif
+
+  if (program.isEmpty()) {
+    emit installFinished(false, QStringLiteral("当前环境未检测到可用包管理器，请复制命令或从官网安装"));
+    return;
+  }
+
+  m_installLog = QStringLiteral("> %1 %2\n").arg(program, args.join(QLatin1Char(' ')));
+  emit installLogChanged();
+
+  m_installProc = new QProcess(this);
+  m_installProc->setProcessChannelMode(QProcess::MergedChannels);
+  connect(m_installProc, &QProcess::readyReadStandardOutput, this, [this]() {
+    if (!m_installProc)
+      return;
+    m_installLog += QString::fromUtf8(m_installProc->readAllStandardOutput());
+    if (m_installLog.size() > 32768)
+      m_installLog = m_installLog.right(32768);
+    emit installLogChanged();
+  });
+  // A failed start (pkexec/winget removed, policy denied, ...) never emits finished(), which
+  // used to leave installing() stuck true forever (docs review D7/R3-P1-08).
+  connect(m_installProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    if (!m_installProc)
+      return;
+    if (error == QProcess::FailedToStart) {
+      const QString message = QStringLiteral("无法启动安装进程: %1").arg(m_installProc->errorString());
+      m_installLog += message + QLatin1Char('\n');
+      m_installProc->deleteLater();
+      m_installProc = nullptr;
+      emit installLogChanged();
+      emit installingChanged();
+      emit installFinished(false, message);
+    } else if (error != QProcess::UnknownError) {
+      m_installLog += QStringLiteral("安装进程错误: %1\n").arg(m_installProc->errorString());
+      emit installLogChanged();
+    }
+  });
+  connect(m_installProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+          [this](int code, QProcess::ExitStatus st) {
+            if (m_installProc) {
+              m_installLog += QString::fromUtf8(m_installProc->readAllStandardOutput());
+              m_installProc->deleteLater();
+              m_installProc = nullptr;
+            }
+            emit installLogChanged();
+            emit installingChanged();
+            const bool ok = (st == QProcess::NormalExit && code == 0);
+            if (ok)
+              detectEngines();
+            emit installFinished(ok, ok ? QStringLiteral("安装完成") : QStringLiteral("安装未完成或已取消"));
+          });
+  emit installingChanged();
+  m_installProc->start(program, args);
+}
+void DocumentService::installBinaryEngine(const QString &engineId, bool useChinaMirror) {
+  if (m_installProc)
+    return;
+  if (engineId == QLatin1String("libreoffice")) {
+    // LibreOffice is maintained by the distro/winget package manager now; the
+    // portable AppImage zipped inside the app is not a supported install path.
+    emit installFinished(false, QStringLiteral("LibreOffice 请使用包管理器安装"));
+    return;
+  }
+  if (engineId != QLatin1String("pandoc"))
+    return;
+  Q_UNUSED(useChinaMirror);
+
+  const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
+  const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
+  const QString targetDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("pandoc"));
+  QString program;
+  QStringList args;
+  QString stdinScript;
+  QString logHeader;
+
+#if defined(Q_OS_WIN)
+  const QString url = QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/pandoc%203.14/"
+                                     "pandoc-3.14-windows-x86_64.zip");
+  const auto psQuote = [](QString value) {
+    value.replace(QLatin1Char('\''), QStringLiteral("''"));
+    return value;
+  };
+  stdinScript = QStringLiteral(R"PS1($ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$url = '__URL__'
+$zip = Join-Path $env:TEMP 'ffchan-pandoc.zip'
+$extract = Join-Path $env:TEMP 'ffchan-pandoc-extract'
+$target = '__TARGET__'
+Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $extract
+New-Item -ItemType Directory -Force -Path $target, $extract | Out-Null
+Write-Output "Downloading pandoc ..."
+if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+  & curl.exe -fL --retry 2 --progress-bar -o $zip $url
+  if ($LASTEXITCODE -ne 0) { throw "curl.exe failed with exit code $LASTEXITCODE" }
+} else {
+  Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+}
+Write-Output "Extracting pandoc to $target ..."
+if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
+  & tar.exe -xf $zip -C $extract
+  if ($LASTEXITCODE -ne 0) { throw "tar.exe failed with exit code $LASTEXITCODE" }
+} else {
+  Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+}
+$src = Get-ChildItem -Path $extract -Recurse -Filter 'pandoc.exe' | Select-Object -First 1
+if (-not $src) { throw 'pandoc.exe was not found inside the downloaded archive' }
+Copy-Item -Force $src.FullName (Join-Path $target 'pandoc.exe')
+foreach ($name in @('pandoc-server.exe', 'pandoc-lua.exe')) {
+  $extra = Get-ChildItem -Path $extract -Recurse -Filter $name | Select-Object -First 1
+  if ($extra) { Copy-Item -Force $extra.FullName (Join-Path $target $name) }
+}
+Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $extract
+Remove-Item -Force -ErrorAction SilentlyContinue $zip
+& (Join-Path $target 'pandoc.exe') --version | Select-Object -First 1 | Write-Output
+)PS1");
+  stdinScript.replace(QStringLiteral("__URL__"), psQuote(url));
+  stdinScript.replace(QStringLiteral("__TARGET__"), psQuote(targetDir));
+  program = QStandardPaths::findExecutable(QStringLiteral("powershell"));
+  if (program.isEmpty())
+    program = QStringLiteral("powershell.exe");
+  args << QStringLiteral("-NoProfile") << QStringLiteral("-NonInteractive") << QStringLiteral("-ExecutionPolicy")
+       << QStringLiteral("Bypass") << QStringLiteral("-Command") << QStringLiteral("-");
+  logHeader = QStringLiteral("Windows · portable Pandoc 3.14 (%1, LZU mirror)")
+                  .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"));
+#elif defined(Q_OS_LINUX)
+  const QString archSuffix = isArm64 ? QStringLiteral("arm64") : QStringLiteral("amd64");
+  const QString ver = QStringLiteral("3.14");
+  // LZU mirrors GitHub releases; the version directory contains a space, which
+  // must stay percent-encoded when passed to curl/wget.
+  const QString url =
+      QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/pandoc%203.14/pandoc-%1-linux-%2.tar.gz")
+          .arg(ver, archSuffix);
+  QString script =
+      QStringLiteral("set -e\n"
+                     "TARGET_DIR=%1\n"
+                     "mkdir -p \"$TARGET_DIR\"\n"
+                     "TMP_TGZ=\"$TARGET_DIR/pandoc.tar.gz\"\n"
+                     "echo 'Downloading pandoc ...'\n"
+                     "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar %2 -o \"$TMP_TGZ\"; "
+                     "else wget -O \"$TMP_TGZ\" %2; fi\n"
+                     "echo 'Extracting pandoc ...'\n"
+                     "tar -xzf \"$TMP_TGZ\" -C \"$TARGET_DIR\" --strip-components=1\n"
+                     "rm -f \"$TMP_TGZ\"\n"
+                     "chmod +x \"$TARGET_DIR/bin/pandoc\" 2>/dev/null || true\n"
+                     "echo 'Done.'\n")
+          .arg(shellSingleQuote(targetDir), shellSingleQuote(url));
+  program = QStringLiteral("/bin/sh");
+  args << QStringLiteral("-c") << script;
+  logHeader = QStringLiteral("Linux · portable Pandoc 3.14 (LZU mirror, %1)")
+                  .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"));
+#else
+  Q_UNUSED(useChinaMirror);
+  emit installFinished(false, QStringLiteral("当前系统不支持便携安装，请使用包管理器"));
+  return;
+#endif
+
+  m_installLog = QStringLiteral("> Portable binary install: %1\n").arg(logHeader);
+  emit installLogChanged();
+
+  m_installProc = new QProcess(this);
+  m_installProc->setProcessChannelMode(QProcess::MergedChannels);
+  connect(m_installProc, &QProcess::readyReadStandardOutput, this, [this]() {
+    if (!m_installProc)
+      return;
+    m_installLog += QString::fromUtf8(m_installProc->readAllStandardOutput());
+    if (m_installLog.size() > 32768)
+      m_installLog = m_installLog.right(32768);
+    emit installLogChanged();
+  });
+  // A failed start (pkexec/winget removed, policy denied, ...) never emits finished(), which
+  // used to leave installing() stuck true forever (docs review D7/R3-P1-08).
+  connect(m_installProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    if (!m_installProc)
+      return;
+    if (error == QProcess::FailedToStart) {
+      const QString message = QStringLiteral("无法启动安装进程: %1").arg(m_installProc->errorString());
+      m_installLog += message + QLatin1Char('\n');
+      m_installProc->deleteLater();
+      m_installProc = nullptr;
+      emit installLogChanged();
+      emit installingChanged();
+      emit installFinished(false, message);
+    } else if (error != QProcess::UnknownError) {
+      m_installLog += QStringLiteral("安装进程错误: %1\n").arg(m_installProc->errorString());
+      emit installLogChanged();
+    }
+  });
+  connect(m_installProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+          [this](int code, QProcess::ExitStatus st) {
+            if (m_installProc) {
+              m_installLog += QString::fromUtf8(m_installProc->readAllStandardOutput());
+              m_installProc->deleteLater();
+              m_installProc = nullptr;
+            }
+            emit installLogChanged();
+            emit installingChanged();
+            const bool ok = (st == QProcess::NormalExit && code == 0);
+            if (ok)
+              detectEngines();
+            emit installFinished(ok, ok ? QStringLiteral("便携包解压安装完成") : QStringLiteral("下载或解压失败"));
+          });
+  if (!stdinScript.isEmpty()) {
+    connect(m_installProc, &QProcess::started, this, [this, stdinScript]() {
+      if (!m_installProc)
+        return;
+      m_installProc->write(stdinScript.toUtf8());
+      m_installProc->closeWriteChannel();
+    });
+  }
+  emit installingChanged();
+  m_installProc->start(program, args);
+}
+
+} // namespace FFChan

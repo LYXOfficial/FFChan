@@ -32,6 +32,26 @@ set(FFCHAN_CORE_SOURCES
   services/CodeShotService.h
   services/DocumentService.cpp
   services/DocumentService.h
+  services/document/DocumentConvert.cpp
+  services/document/DocumentEngineInstall.cpp
+  services/document/DocumentEngineProbe.cpp
+  services/document/DocumentEnginesCli.cpp
+  services/document/DocumentEnginesWineWps.cpp
+  services/document/DocumentFormats.cpp
+  services/document/DocumentInternals.h
+  services/document/DocumentNative.cpp
+  services/document/DocumentOdfEpub.cpp
+  services/document/DocumentOfd.cpp
+  services/document/DocumentOoxml.cpp
+  services/document/DocumentOoxmlSheet.cpp
+  services/document/DocumentPdf.cpp
+  services/document/DocumentPreview.cpp
+  services/document/DocumentRtfLegacy.cpp
+  services/document/DocumentServiceCore.cpp
+  services/document/DocumentStaging.cpp
+  services/document/DocumentTableUtil.cpp
+  services/document/DocumentTextUtil.cpp
+  services/document/DocumentXps.cpp
   services/FFmpegService.cpp
   services/FFmpegService.h
   services/ImageService.cpp
