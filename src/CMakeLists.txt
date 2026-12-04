@@ -3,12 +3,17 @@ set(FFCHAN_CORE_SOURCES
   app/Loader.h
   app/Settings.cpp
   app/Settings.h
+  app/settings/SettingsInternals.h
+  app/settings/SettingsYaml.cpp
   app/SettingsBridge.cpp
   app/SettingsBridge.h
   core/AppPaths.cpp
   core/AppPaths.h
   core/Sysfetch.cpp
   core/Sysfetch.h
+  core/sysfetch/FFmpegDiscovery.cpp
+  core/sysfetch/OutputNaming.cpp
+  core/sysfetch/SystemAppearance.cpp
   core/TaskQueueManager.cpp
   core/TaskQueueManager.h
   core/queue/QueueApi.cpp
