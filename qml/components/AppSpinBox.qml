@@ -27,6 +27,7 @@ Rectangle {
     property int stepSize: 1
     property string suffix: ""
     property bool editable: true
+    property bool compact: false
 
     signal valueModified(int newValue)
 
@@ -34,9 +35,9 @@ Rectangle {
     readonly property bool atMax: value >= to
     readonly property int effectiveStep: Math.max(1, Math.round(stepSize))
 
-    implicitHeight: 36
-    implicitWidth: Math.max(96, contentRow.implicitWidth + 10)
-    radius: 9
+    implicitHeight: compact ? 28 : 36
+    implicitWidth: Math.max(compact ? 70 : 96, contentRow.implicitWidth + (compact ? 6 : 10))
+    radius: compact ? 7 : 9
     opacity: enabled ? 1.0 : 0.45
 
     color: !control.enabled
@@ -88,17 +89,17 @@ Rectangle {
     RowLayout {
         id: contentRow
         anchors.fill: parent
-        anchors.leftMargin: 4
-        anchors.rightMargin: 4
-        spacing: 2
+        anchors.leftMargin: control.compact ? 2 : 4
+        anchors.rightMargin: control.compact ? 2 : 4
+        spacing: control.compact ? 1 : 2
 
         Rectangle {
             id: minusButton
-            Layout.preferredWidth: 26
+            Layout.preferredWidth: control.compact ? 20 : 26
             Layout.fillHeight: true
-            Layout.topMargin: 3
-            Layout.bottomMargin: 3
-            radius: 7
+            Layout.topMargin: control.compact ? 2 : 3
+            Layout.bottomMargin: control.compact ? 2 : 3
+            radius: control.compact ? 5 : 7
             color: (!control.enabled || control.atMin)
                    ? "transparent"
                    : minusClick.pressed
@@ -121,7 +122,7 @@ Rectangle {
             FaIcon {
                 anchors.centerIn: parent
                 name: "minus"
-                size: 10
+                size: control.compact ? 9 : 10
                 color: (control.enabled && !control.atMin) ? theme.textColor : theme.mutedTextColor
             }
         }
@@ -129,14 +130,14 @@ Rectangle {
         TextInput {
             id: input
             Layout.fillWidth: true
-            Layout.preferredWidth: 34
+            Layout.preferredWidth: control.compact ? 24 : 34
             Layout.alignment: Qt.AlignVCenter
             verticalAlignment: TextInput.AlignVCenter
             horizontalAlignment: TextInput.AlignHCenter
             readOnly: !control.editable
             enabled: control.enabled
             selectByMouse: true
-            font.pixelSize: 13
+            font.pixelSize: control.compact ? 12 : 13
             color: control.enabled ? theme.textColor : theme.mutedTextColor
             selectionColor: theme.color
             selectedTextColor: theme.onAccentColor
@@ -177,16 +178,16 @@ Rectangle {
             visible: control.suffix.length > 0
             text: control.suffix
             color: theme.mutedTextColor
-            font.pixelSize: 11
+            font.pixelSize: control.compact ? 10 : 11
         }
 
         Rectangle {
             id: plusButton
-            Layout.preferredWidth: 26
+            Layout.preferredWidth: control.compact ? 20 : 26
             Layout.fillHeight: true
-            Layout.topMargin: 3
-            Layout.bottomMargin: 3
-            radius: 7
+            Layout.topMargin: control.compact ? 2 : 3
+            Layout.bottomMargin: control.compact ? 2 : 3
+            radius: control.compact ? 5 : 7
             color: (!control.enabled || control.atMax)
                    ? "transparent"
                    : plusClick.pressed
@@ -209,7 +210,7 @@ Rectangle {
             FaIcon {
                 anchors.centerIn: parent
                 name: "plus"
-                size: 10
+                size: control.compact ? 9 : 10
                 color: (control.enabled && !control.atMax) ? theme.textColor : theme.mutedTextColor
             }
         }

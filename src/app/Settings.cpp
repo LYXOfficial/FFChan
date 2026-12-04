@@ -3,6 +3,7 @@
 #include "app/Settings.h"
 #include "core/AppPaths.h"
 #include "core/Sysfetch.h"
+#include <QColor>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
@@ -31,6 +32,26 @@ QString g_configPath;
 constexpr const char *kBoolSettingKeys[]{
     "history/enabled", "overwrite/warn", "open/clear-params", "open/confirm-clear", "ffmpeg/use-bundled",
 };
+
+// Transparency checkerboard palettes for the picture workbench: one pair of
+// colours per light/dark theme. Stored as #rrggbb strings.
+struct CheckerColorDefault {
+  const char *key;
+  const char *value;
+};
+constexpr CheckerColorDefault kCheckerColorDefaults[]{
+    {"checker/light-base", "#FFFFFF"},
+    {"checker/light-alt", "#E8ECF4"},
+    {"checker/dark-base", "#2A2D36"},
+    {"checker/dark-alt", "#333743"},
+};
+
+QString normalizedCheckerColor(const QString &raw, const char *fallback) {
+  const QColor color = QColor::fromString(raw.trimmed());
+  if (color.isValid())
+    return color.name(QColor::HexRgb);
+  return QString::fromLatin1(fallback);
+}
 
 bool isBoolSettingKey(const QString &key) {
   for (const char *candidate : kBoolSettingKeys) {
@@ -97,6 +118,12 @@ void normalizeSettings(QSettings &settings) {
     mode = QStringLiteral("auto");
   }
   settings.setValue(QStringLiteral("theme/mode"), mode);
+
+  for (const CheckerColorDefault &entry : kCheckerColorDefaults) {
+    const QString key = QString::fromLatin1(entry.key);
+    settings.setValue(key, normalizedCheckerColor(settings.value(key, QString::fromLatin1(entry.value)).toString(),
+                                                  entry.value));
+  }
 
   // A configured ffmpeg path that no longer exists (config copied from another
   // machine, deleted tool) must not disable every task: fall back to discovery.
@@ -229,6 +256,11 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
     qsettings.setValue("ffmpeg-path", QString());
   if (!qsettings.contains("language"))
     qsettings.setValue("language", QStringLiteral("zh_CN"));
+  for (const CheckerColorDefault &entry : kCheckerColorDefaults) {
+    const QString key = QString::fromLatin1(entry.key);
+    if (!qsettings.contains(key))
+      qsettings.setValue(key, QString::fromLatin1(entry.value));
+  }
 
   const QString ffmpegPath = sanitizedYamlScalar(config["ffmpeg-path"]);
   if (!ffmpegPath.isEmpty() || (config["ffmpeg-path"] && config["ffmpeg-path"].IsScalar())) {
@@ -251,6 +283,19 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   const QString language = sanitizedYamlScalar(config["language"]);
   if (!language.isEmpty())
     qsettings.setValue("language", language);
+
+  const YAML::Node checker = config["checker"];
+  if (checker && checker.IsMap()) {
+    for (const CheckerColorDefault &entry : kCheckerColorDefaults) {
+      const QString key = QString::fromLatin1(entry.key);
+      const QString yamlKey = key.section(QLatin1Char('/'), 1);
+      const QString value = sanitizedYamlScalar(checker[yamlKey.toStdString()]);
+      // Invalid colours keep the default instead of painting a black canvas.
+      if (!value.isEmpty() && QColor::fromString(value).isValid()) {
+        qsettings.setValue(key, normalizedCheckerColor(value, entry.value));
+      }
+    }
+  }
 
   const YAML::Node history = config["history"];
   if (history && history.IsMap() && history["enabled"]) {
@@ -377,6 +422,15 @@ bool SettingsManager::saveYaml(const QString &path, const QSettings &qsettings) 
     out << YAML::Key << "overwrite";
     out << YAML::BeginMap;
     out << YAML::Key << "warn" << YAML::Value << qsettings.value("overwrite/warn", "true").toString().toStdString();
+    out << YAML::EndMap;
+
+    out << YAML::Key << "checker";
+    out << YAML::BeginMap;
+    for (const CheckerColorDefault &entry : kCheckerColorDefaults) {
+      const QString key = QString::fromLatin1(entry.key);
+      out << YAML::Key << key.section(QLatin1Char('/'), 1).toStdString();
+      out << YAML::Value << qsettings.value(key, QString::fromLatin1(entry.value)).toString().toStdString();
+    }
     out << YAML::EndMap;
 
     out << YAML::Key << "queue";

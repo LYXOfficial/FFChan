@@ -335,6 +335,15 @@ void TestExtraFormats::listsAndCapabilities() {
   QVERIFY(!optionById(mkvVideo, QStringLiteral("msvideo1")).isEmpty());
   QVERIFY(optionById(mkvVideo, QStringLiteral("cinepak")).value(QStringLiteral("uncommon")).toBool());
   QVERIFY(!optionById(mkvVideo, QStringLiteral("libx264")).value(QStringLiteral("uncommon")).toBool());
+  const QVariantList mpgVideo = m_service->compatibleVideoCodecs(QStringLiteral("mpg"));
+  QVERIFY(optionById(mpgVideo, QStringLiteral("mpeg2video")).value(QStringLiteral("uncommon")).toBool());
+  QVERIFY(optionById(mpgVideo, QStringLiteral("mpeg1video")).value(QStringLiteral("uncommon")).toBool());
+  const QVariantList tsVideo = m_service->compatibleVideoCodecs(QStringLiteral("ts"));
+  QVERIFY(optionById(tsVideo, QStringLiteral("mpeg2video")).value(QStringLiteral("uncommon")).toBool());
+  if (m_service->apvOutputAvailable()) {
+    const QVariantList mp4Video = m_service->compatibleVideoCodecs(QStringLiteral("mp4"));
+    QVERIFY(optionById(mp4Video, QStringLiteral("apv_vulkan")).value(QStringLiteral("uncommon")).toBool());
+  }
   QVERIFY(!optionById(m_service->compatibleVideoCodecs(QStringLiteral("mxf")), QStringLiteral("dvvideo")).isEmpty());
   QVERIFY(optionById(m_service->compatibleAudioCodecs(QStringLiteral("wav")), QStringLiteral("mp2"))
               .value(QStringLiteral("uncommon"))

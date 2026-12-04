@@ -244,6 +244,7 @@ private slots:
   // Animation
   void loadImage_animatedGif();
   void loadImage_animatedWebp();
+  void loadImage_alphaPixelDetection();
   void loadImage_failedReloadKeepsPreviousState();
   void loadImage_animFrameBudgetTruncates();
 
@@ -254,6 +255,11 @@ private slots:
   void preview_filters_data();
   void preview_filters();
   void preview_roundedCorners();
+  void preview_rotateScaleKeepsCanvas();
+  void preview_cropRotationStraightens();
+  void cropAngle_anglesAspectsAndAllExportPaths();
+  void preview_cornerFollowRotation();
+  void rotateAlgo_antiAliasingAlgorithms();
   void preview_strokeState();
   void preview_invalidOptionsDoNotCrash();
   void preview_blurSlidingWindowMatchesReference();
@@ -265,6 +271,11 @@ private slots:
   void matting_regionBoxRemovesOutsideOnly();
   void matting_exportKeepsAlpha();
   void matting_strokeProcessesFullResolutionBBox();
+  void matting_pptMultiSeedHandlesGradientAndTransparentMargin();
+  void matting_spatialFeatherSoftensCrispEdge();
+  void matting_smartBrushFollowsMultiColorStrokeAndStopsAtEdge();
+  void matting_manualBrushDoesNotExpand();
+  void matting_fineZoomedBrushNotOverClamped();
 
   // Color picker + preview provider
   void pickColor_bounds();
@@ -538,10 +549,23 @@ void TestImageService::preview_transformRotateFlip() {
   svc.updatePreview(QVariantMap{{"rotateDeg", 90.0}});
   QCOMPARE(svc.currentPreview(false).size(), QSize(480, 640));
 
+  // Default (rotateScale=false, rotateCropOverflow=true): rotate at 1:1 scale
+  // keeping original canvas size and cropping overflowing corners.
   svc.updatePreview(QVariantMap{{"rotateDeg", 45.0}});
+  QCOMPARE(svc.currentPreview(false).size(), base.size());
+
+  // rotateScale=false + rotateCropOverflow=false: keep 1:1 scale and expand
+  // the canvas to hold the entire rotated picture.
+  svc.updatePreview(QVariantMap{{"rotateDeg", 45.0}, {"rotateCropOverflow", false}});
+  const QImage expanded45 = svc.currentPreview(false);
+  QVERIFY(expanded45.width() > 640);
+  QVERIFY(expanded45.height() > 480);
+
+  // Switch ON (rotateScale=true): keeps canvas size and shrinks the rotated
+  // picture so nothing is cropped.
+  svc.updatePreview(QVariantMap{{"rotateDeg", 45.0}, {"rotateScale", true}});
   const QImage rotated45 = svc.currentPreview(false);
-  QVERIFY(rotated45.width() > 640);
-  QVERIFY(rotated45.height() > 480);
+  QCOMPARE(rotated45.size(), base.size());
 
   svc.updatePreview(QVariantMap{{"flipH", true}});
   const QImage flipH = svc.currentPreview(false);
@@ -675,6 +699,390 @@ void TestImageService::preview_roundedCorners() {
   QCOMPARE(qAlpha(rounded.pixel(0, 0)), 0);
   QCOMPARE(qAlpha(rounded.pixel(63, 0)), 0);
   QCOMPARE(qAlpha(rounded.pixel(32, 32)), 255);
+}
+
+void TestImageService::preview_rotateScaleKeepsCanvas() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("tilt.png"));
+  QVERIFY(writeImageFile(path, makeSolid(QSize(400, 300), QColor(30, 120, 200, 255))));
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+  QVERIFY(!svc.sourceHasAlphaPixels());
+
+  const auto transparentCount = [](const QImage &img) {
+    int count = 0;
+    for (int y = 0; y < img.height(); ++y) {
+      for (int x = 0; x < img.width(); ++x) {
+        if (qAlpha(img.pixel(x, y)) == 0)
+          ++count;
+      }
+    }
+    return count;
+  };
+
+  // Mode 1 (default: rotateScale=false, rotateCropOverflow=true): keeps canvas
+  // size and rotates at 1:1 scale, cropping parts outside the original bounds.
+  svc.updatePreview(QVariantMap{{"rotateDeg", 30.0}});
+  const QImage cropped = svc.currentPreview(false);
+  QCOMPARE(cropped.size(), QSize(400, 300));
+  QCOMPARE(qAlpha(cropped.pixel(0, 0)), 0);
+  QCOMPARE(qAlpha(cropped.pixel(200, 0)), 255); // unscaled rotated edge still hits y=0
+
+  // Mode 2 (rotateScale=false, rotateCropOverflow=false): keeps 1:1 scale and
+  // grows the canvas so the whole rotated picture stays uncropped.
+  svc.updatePreview(QVariantMap{{"rotateDeg", 30.0}, {"rotateCropOverflow", false}});
+  const QImage plain = svc.currentPreview(false);
+  QVERIFY(plain.width() > 400 && plain.height() > 300);
+  QCOMPARE(qAlpha(plain.pixel(0, 0)), 0);
+  const int plainTotal = plain.width() * plain.height();
+  QVERIFY2(transparentCount(plain) > plainTotal / 4, "a plain tilt must expose empty corners");
+
+  // Mode 3 (rotateScale=true): keeps canvas size and shrinks the picture so it
+  // fits completely inside - whole image visible, centered.
+  svc.updatePreview(QVariantMap{{"rotateDeg", 30.0}, {"rotateScale", true}});
+  const QImage fitted = svc.currentPreview(false);
+  QCOMPARE(fitted.size(), QSize(400, 300));
+  QCOMPARE(qAlpha(fitted.pixel(0, 0)), 0);       // empty canvas corner
+  QCOMPARE(qAlpha(fitted.pixel(200, 0)), 0);     // shrunk picture leaves top edge margin clear
+  QCOMPARE(qAlpha(fitted.pixel(399, 299)), 0);   // empty canvas corner
+  QCOMPARE(qAlpha(fitted.pixel(200, 150)), 255); // picture still centered
+  // The shrunk picture keeps every original pixel's information: its opaque area
+  // covers the rotated 400x300 rectangle, i.e. roughly 2 * (400*300)/(cos+sin)^2.
+  const int opaque = fitted.width() * fitted.height() - transparentCount(fitted);
+  QVERIFY2(opaque > 45000, "the fitted picture shrank out of existence");
+
+  // Quarter turns need no fitting/cropping and simply swap the canvas dimensions.
+  svc.updatePreview(QVariantMap{{"rotateDeg", 90.0}});
+  QCOMPARE(svc.currentPreview(false).size(), QSize(300, 400));
+  svc.updatePreview(QVariantMap{{"rotateDeg", 90.0}, {"rotateCropOverflow", false}});
+  QCOMPARE(svc.currentPreview(false).size(), QSize(300, 400));
+  svc.updatePreview(QVariantMap{{"rotateDeg", 90.0}, {"rotateScale", true}});
+  QCOMPARE(svc.currentPreview(false).size(), QSize(300, 400));
+}
+
+void TestImageService::preview_cropRotationStraightens() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  // White 200x200 with a green marker at (100, 60): rotating the picture by 90
+  // degrees under the crop frame must move that marker to the frame's left edge.
+  QImage src(200, 200, QImage::Format_ARGB32);
+  src.fill(Qt::white);
+  {
+    QPainter p(&src);
+    p.fillRect(QRect(97, 57, 6, 6), QColor(0, 255, 0));
+  }
+  const QString path = dir.filePath(QStringLiteral("straighten.png"));
+  QVERIFY(writeImageFile(path, src));
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+
+  QVariantMap opts;
+  opts["cropEnabled"] = true;
+  opts["cropX"] = 0.30; // 60 px
+  opts["cropY"] = 0.40; // 80 px
+  opts["cropW"] = 0.40; // 80 px
+  opts["cropH"] = 0.20; // 40 px
+  svc.updatePreview(opts);
+  const QImage plain = svc.currentPreview(false);
+  QCOMPARE(plain.size(), QSize(80, 40));
+  QCOMPARE(plain.pixelColor(40, 20), QColor(255, 255, 255));
+
+  opts["cropAngle"] = 90.0;
+  svc.updatePreview(opts);
+  const QImage turned = svc.currentPreview(false);
+  QCOMPARE(turned.size(), QSize(80, 40));
+  // Marker maps to (0, 20) after the 90 degree turn about the crop centre.
+  QCOMPARE(turned.pixelColor(1, 20), QColor(0, 255, 0));
+  // The frame centre still samples the crop centre (white), i.e. nothing shifted.
+  QCOMPARE(turned.pixelColor(40, 20), QColor(255, 255, 255));
+
+  opts["cropAngle"] = 0.0;
+  svc.updatePreview(opts);
+  QCOMPARE(svc.currentPreview(false).size(), QSize(80, 40));
+}
+
+void TestImageService::cropAngle_anglesAspectsAndAllExportPaths() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  auto makeQuadrantImage = [](const QSize &sz) {
+    QImage img(sz, QImage::Format_ARGB32);
+    const int hw = sz.width() / 2;
+    const int hh = sz.height() / 2;
+    for (int y = 0; y < sz.height(); ++y) {
+      for (int x = 0; x < sz.width(); ++x) {
+        QColor c;
+        if (x < hw && y < hh)
+          c = QColor(220, 40, 40, 255); // TL: red
+        else if (x >= hw && y < hh)
+          c = QColor(40, 200, 40, 255); // TR: green
+        else if (x < hw && y >= hh)
+          c = QColor(40, 80, 220, 255); // BL: blue
+        else
+          c = QColor(230, 210, 40, 255); // BR: yellow
+        img.setPixelColor(x, y, c);
+      }
+    }
+    return img;
+  };
+
+  struct AspectCase {
+    const char *name;
+    QSize size;
+  };
+  const QList<AspectCase> aspects = {
+      {"portrait", QSize(120, 360)},
+      {"square", QSize(240, 240)},
+      {"ultrawide", QSize(480, 80)},
+  };
+  const QList<double> angles = {15.0, 45.0, 90.0, -90.0, 180.0};
+
+  for (const AspectCase &ac : aspects) {
+    const QString srcPath = dir.filePath(QStringLiteral("%1.png").arg(QString::fromLatin1(ac.name)));
+    QVERIFY(writeImageFile(srcPath, makeQuadrantImage(ac.size)));
+
+    ImageService svc;
+    QVERIFY(svc.loadImage(srcPath));
+
+    QVariantMap baseOpts;
+    baseOpts[QStringLiteral("cropEnabled")] = true;
+    baseOpts[QStringLiteral("cropX")] = 0.25;
+    baseOpts[QStringLiteral("cropY")] = 0.25;
+    baseOpts[QStringLiteral("cropW")] = 0.50;
+    baseOpts[QStringLiteral("cropH")] = 0.50;
+    baseOpts[QStringLiteral("cropAngle")] = 0.0;
+    svc.updatePreview(baseOpts);
+    const QImage unrotated = svc.currentPreview(false);
+
+    for (double angle : angles) {
+      QVariantMap opts = baseOpts;
+      opts[QStringLiteral("cropAngle")] = angle;
+      // Even if UI left editingCropOverlay=true when user hit Export, export must
+      // still apply crop + cropAngle.
+      opts[QStringLiteral("editingCropOverlay")] = true;
+      const QString outPng =
+          dir.filePath(QStringLiteral("%1_%2.png").arg(QString::fromLatin1(ac.name)).arg(static_cast<int>(angle)));
+      opts[QStringLiteral("outputPath")] = outPng;
+      opts[QStringLiteral("format")] = QStringLiteral("png");
+      QVERIFY2(svc.exportImage(opts), qPrintable(svc.lastMessage()));
+
+      const QImage exported(outPng);
+      QVERIFY(!exported.isNull());
+      QCOMPARE(exported.size(), QSize(ac.size.width() / 2, ac.size.height() / 2));
+
+      opts[QStringLiteral("editingCropOverlay")] = false;
+      svc.updatePreview(opts);
+      const QImage preview = svc.currentPreview(false);
+      QCOMPARE(preview.size(), exported.size());
+      // Preview and lossless PNG export must be pixel-identical for <=640px sources.
+      QCOMPARE(preview.convertToFormat(QImage::Format_ARGB32), exported.convertToFormat(QImage::Format_ARGB32));
+      // Every tested non-zero angle must visually differ from 0-degree crop.
+      QVERIFY2(exported != unrotated,
+               qPrintable(QStringLiteral("%1 cropAngle=%2 did not change pixels")
+                              .arg(QString::fromLatin1(ac.name))
+                              .arg(angle)));
+
+      // External-path simulation: exportImageWithSnapshot with inputPath != sourcePath.
+      ImageService freshSvc;
+      const QString extPng =
+          dir.filePath(QStringLiteral("%1_%2_ext.png").arg(QString::fromLatin1(ac.name)).arg(static_cast<int>(angle)));
+      QVariantMap extOpts = opts;
+      extOpts[QStringLiteral("inputPath")] = srcPath;
+      extOpts[QStringLiteral("outputPath")] = extPng;
+      QVERIFY2(freshSvc.exportImage(extOpts), qPrintable(freshSvc.lastMessage()));
+      QCOMPARE(QImage(extPng).convertToFormat(QImage::Format_ARGB32), exported.convertToFormat(QImage::Format_ARGB32));
+    }
+  }
+
+  // Verify ICO and FFmpeg-encoded outputs carry cropAngle too.
+  const QString sqPath = dir.filePath(QStringLiteral("square.png"));
+  ImageService svcExport;
+  QVERIFY(svcExport.loadImage(sqPath));
+  QVariantMap icoOpts;
+  icoOpts[QStringLiteral("cropEnabled")] = true;
+  icoOpts[QStringLiteral("cropX")] = 0.25;
+  icoOpts[QStringLiteral("cropY")] = 0.25;
+  icoOpts[QStringLiteral("cropW")] = 0.50;
+  icoOpts[QStringLiteral("cropH")] = 0.50;
+  icoOpts[QStringLiteral("cropAngle")] = 90.0;
+  icoOpts[QStringLiteral("format")] = QStringLiteral("ico");
+  icoOpts[QStringLiteral("icoSizes")] = QVariantList{64};
+  const QString icoOut = dir.filePath(QStringLiteral("crop90.ico"));
+  icoOpts[QStringLiteral("outputPath")] = icoOut;
+  QVERIFY2(svcExport.exportImage(icoOpts), qPrintable(svcExport.lastMessage()));
+  const QList<IcoEntry> icoFrames = parseIco(icoOut);
+  QCOMPARE(icoFrames.size(), 1);
+  const QImage icoImg = QImage::fromData(icoFrames.first().payload, "PNG");
+  QVERIFY(!icoImg.isNull());
+  // At +90deg, TR (green) rotates to TL of the cropped output.
+  QVERIFY(icoImg.pixelColor(10, 10).green() > 150);
+
+  if (ffmpegHasEncoder(QStringLiteral("tiff"))) {
+    QVariantMap tiffOpts = icoOpts;
+    tiffOpts[QStringLiteral("format")] = QStringLiteral("tiff");
+    const QString tiffOut = dir.filePath(QStringLiteral("crop90.tiff"));
+    tiffOpts[QStringLiteral("outputPath")] = tiffOut;
+    QVERIFY2(svcExport.exportImage(tiffOpts), qPrintable(svcExport.lastMessage()));
+    const QImage tiffImg(tiffOut);
+    QVERIFY(!tiffImg.isNull());
+    QVERIFY(tiffImg.pixelColor(10, 10).green() > 150);
+  }
+
+  // Animated GIF frames must also carry cropAngle.
+  ImageService animSvc;
+  QVERIFY(animSvc.loadImage(fixture(QStringLiteral("sample_anim.gif"))));
+  QVariantMap animOpts;
+  animOpts[QStringLiteral("cropEnabled")] = true;
+  animOpts[QStringLiteral("cropX")] = 0.1;
+  animOpts[QStringLiteral("cropY")] = 0.1;
+  animOpts[QStringLiteral("cropW")] = 0.8;
+  animOpts[QStringLiteral("cropH")] = 0.8;
+  animOpts[QStringLiteral("cropAngle")] = 45.0;
+  animOpts[QStringLiteral("exportAnimated")] = true;
+  animOpts[QStringLiteral("format")] = QStringLiteral("gif");
+  const QString animOut = dir.filePath(QStringLiteral("crop45_anim.gif"));
+  animOpts[QStringLiteral("outputPath")] = animOut;
+  QVERIFY2(animSvc.exportImage(animOpts), qPrintable(animSvc.lastMessage()));
+  QImageReader animReader(animOut);
+  QVERIFY(animReader.imageCount() > 1);
+}
+
+void TestImageService::preview_cornerFollowRotation() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("corner-rotate.png"));
+  QVERIFY(writeImageFile(path, makeSolid(QSize(400, 400), QColor(255, 255, 255, 255))));
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+
+  const auto opaqueSpan = [](const QImage &img) {
+    int minX = img.width();
+    int maxX = -1;
+    for (int y = 0; y < img.height(); ++y) {
+      for (int x = 0; x < img.width(); ++x) {
+        if (qAlpha(img.pixel(x, y)) > 8) {
+          minX = qMin(minX, x);
+          maxX = qMax(maxX, x);
+        }
+      }
+    }
+    return maxX >= minX ? maxX - minX + 1 : 0;
+  };
+
+  // Rounding first then rotating keeps the rounded shape at the rotated corners,
+  // so the rotated tips are cut off and the opaque span stays below the canvas.
+  svc.updatePreview(QVariantMap{{"cornerRadius", 20}, {"rotateDeg", 45.0}, {"rotateScale", true}});
+  const QImage follow = svc.currentPreview(false);
+  // Rounding the final canvas instead leaves the rotated tips sharp.
+  svc.updatePreview(
+      QVariantMap{{"cornerRadius", 20}, {"rotateDeg", 45.0}, {"rotateScale", true}, {"cornerFollowRotation", false}});
+  const QImage cut = svc.currentPreview(false);
+  QCOMPARE(follow.size(), cut.size());
+  const int followSpan = opaqueSpan(follow);
+  const int cutSpan = opaqueSpan(cut);
+  QVERIFY2(followSpan < follow.width() * 95 / 100, qPrintable(QStringLiteral("follow span %1 of %2")
+                                                                 .arg(followSpan).arg(follow.width())));
+  QVERIFY2(cutSpan > cut.width() * 98 / 100,
+           qPrintable(QStringLiteral("no-follow span %1 of %2").arg(cutSpan).arg(cut.width())));
+  QVERIFY(cutSpan > followSpan + 40);
+
+  // Without rotation both modes are identical.
+  svc.updatePreview(QVariantMap{{"cornerRadius", 20}});
+  const QImage beforeRotate = svc.currentPreview(false);
+  svc.updatePreview(QVariantMap{{"cornerRadius", 20}, {"cornerFollowRotation", false}});
+  QCOMPARE(svc.currentPreview(false), beforeRotate);
+}
+
+void TestImageService::rotateAlgo_antiAliasingAlgorithms() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("aa_src.png"));
+  QVERIFY(writeImageFile(path, makeSolid(QSize(100, 100), QColor(240, 80, 40, 255))));
+
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+
+  auto countPartialAlpha = [](const QImage &img) {
+    int partial = 0;
+    for (int y = 0; y < img.height(); ++y) {
+      const QRgb *line = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+      for (int x = 0; x < img.width(); ++x) {
+        const int a = qAlpha(line[x]);
+        if (a > 0 && a < 255)
+          ++partial;
+      }
+    }
+    return partial;
+  };
+
+  // Anti-aliased algorithms must produce smooth fractional edge alphas in preview
+  // for both whole-image rotation and crop-frame rotation.
+  for (const QString &algo : {QStringLiteral("supersample"), QStringLiteral("bicubic"), QStringLiteral("bilinear")}) {
+    svc.updatePreview(QVariantMap{
+        {QStringLiteral("rotateDeg"), 20.0},
+        {QStringLiteral("rotateScale"), false},
+        {QStringLiteral("rotateCropOverflow"), false},
+        {QStringLiteral("rotateAlgo"), algo},
+    });
+    const QImage rotOut = svc.currentPreview(false);
+    QVERIFY2(countPartialAlpha(rotOut) > 40,
+             qPrintable(QStringLiteral("rotateAlgo=%1 produced no AA edge pixels on rotateDeg").arg(algo)));
+
+    svc.updatePreview(QVariantMap{
+        {QStringLiteral("cropEnabled"), true},
+        {QStringLiteral("cropX"), 0.0},
+        {QStringLiteral("cropY"), 0.0},
+        {QStringLiteral("cropW"), 1.0},
+        {QStringLiteral("cropH"), 1.0},
+        {QStringLiteral("cropAngle"), 20.0},
+        {QStringLiteral("rotateAlgo"), algo},
+    });
+    const QImage cropOut = svc.currentPreview(false);
+    QVERIFY2(countPartialAlpha(cropOut) > 40,
+             qPrintable(QStringLiteral("rotateAlgo=%1 produced no AA edge pixels on cropAngle").arg(algo)));
+  }
+
+  // Nearest-neighbor ("neighbor") explicitly disables anti-aliasing.
+  svc.updatePreview(QVariantMap{
+      {QStringLiteral("rotateDeg"), 20.0},
+      {QStringLiteral("rotateScale"), false},
+      {QStringLiteral("rotateCropOverflow"), false},
+      {QStringLiteral("rotateAlgo"), QStringLiteral("neighbor")},
+  });
+  QCOMPARE(countPartialAlpha(svc.currentPreview(false)), 0);
+}
+
+void TestImageService::loadImage_alphaPixelDetection() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  QImage opaque(QSize(8, 8), QImage::Format_ARGB32);
+  opaque.fill(QColor(10, 20, 30, 255));
+  ImageService svc;
+  const QString opaquePath = dir.filePath(QStringLiteral("opaque.png"));
+  QVERIFY(writeImageFile(opaquePath, opaque));
+  QVERIFY(svc.loadImage(opaquePath));
+  // PNG carries an alpha channel, but the picture itself is fully opaque.
+  QVERIFY(svc.sourceInfo().value(QStringLiteral("hasAlpha")).toBool());
+  QVERIFY(!svc.sourceHasAlphaPixels());
+
+  QImage translucent = opaque;
+  translucent.setPixelColor(3, 3, QColor(10, 20, 30, 128));
+  const QString translucentPath = dir.filePath(QStringLiteral("translucent.png"));
+  QVERIFY(writeImageFile(translucentPath, translucent));
+  QVERIFY(svc.loadImage(translucentPath));
+  QVERIFY(svc.sourceHasAlphaPixels());
+
+  QImage transparent = opaque;
+  transparent.setPixelColor(7, 0, QColor(10, 20, 30, 0));
+  const QString transparentPath = dir.filePath(QStringLiteral("transparent.png"));
+  QVERIFY(writeImageFile(transparentPath, transparent));
+  QVERIFY(svc.loadImage(transparentPath));
+  QVERIFY(svc.sourceHasAlphaPixels());
+
+  svc.clearImage();
+  QVERIFY(!svc.sourceHasAlphaPixels());
 }
 
 void TestImageService::preview_strokeState() {
@@ -838,16 +1246,38 @@ void TestImageService::matting_regionBoxRemovesOutsideOnly() {
   QVERIFY(svc.loadImage(path));
 
   QVariantMap opts;
-  opts["mattingMode"] = "none";
   opts["useRegionBox"] = true;
   opts["regionX"] = 0.25;
   opts["regionY"] = 0.25;
   opts["regionW"] = 0.25;
   opts["regionH"] = 0.25;
+
+  // "Off" must be off: with no matting mode selected the region box and any
+  // leftover brush strokes leave the picture completely untouched.
+  opts["mattingMode"] = "none";
+  svc.updatePreview(opts);
+  QImage untouched = svc.currentPreview(false);
+  QCOMPARE(qAlpha(untouched.pixel(1, 1)), 0);
+  QCOMPARE(qAlpha(untouched.pixel(8, 40)), 0);
+  QCOMPARE(qAlpha(untouched.pixel(20, 20)), 255);
+  QCOMPARE(qAlpha(untouched.pixel(45, 45)), 255); // outside the box but still opaque
+  svc.beginStroke(false, 0.5, 0.5, 0.4);
+  svc.updatePreview(opts);
+  untouched = svc.currentPreview(false);
+  QCOMPARE(qAlpha(untouched.pixel(32, 32)), 255);
+  QCOMPARE(qAlpha(untouched.pixel(45, 45)), 255);
+  svc.clearStrokes();
+
+  // Selecting a mode brings the box back: outside is removed, inside is kept.
+  opts["mattingMode"] = "global";
+  opts["keyColor"] = QStringLiteral("#ffffff");
+  opts["mattingTolerance"] = 5;
+  opts["mattingFeather"] = 0;
   svc.updatePreview(opts);
   const QImage out = svc.currentPreview(false);
   QCOMPARE(qAlpha(out.pixel(1, 1)), 0);
   QCOMPARE(qAlpha(out.pixel(8, 40)), 0);
+  QCOMPARE(qAlpha(out.pixel(45, 45)), 0); // outside the box removed
   QCOMPARE(qAlpha(out.pixel(20, 20)), 255);
   QCOMPARE(qAlpha(out.pixel(32, 32)), 255);
 }
@@ -1759,7 +2189,9 @@ void TestImageService::preview_blurSlidingWindowMatchesReference() {
   const QImage source = svc.currentPreview(true);
   QCOMPARE(source.size(), QSize(w, h));
   const int radius = 5;
-  svc.updatePreview(QVariantMap{{QStringLiteral("blurRadius"), radius}});
+  // The reference below reproduces one separable box pass; the default "gaussian"
+  // mode is three box passes, so pin the box algorithm for this comparison.
+  svc.updatePreview(QVariantMap{{QStringLiteral("blurRadius"), radius}, {QStringLiteral("blurAlgo"), QStringLiteral("box")}});
   const QImage got = svc.currentPreview(false);
   QCOMPARE(got.size(), QSize(w, h));
 
@@ -1856,6 +2288,203 @@ void TestImageService::matting_strokeProcessesFullResolutionBBox() {
   QCOMPARE(qAlpha(out.pixel(100, 100)), 0);
   QCOMPARE(qAlpha(out.pixel(900, 700)), 0);
   QVERIFY2(timer.elapsed() < 30000, "大图单笔画抠图耗时过长");
+}
+
+void TestImageService::matting_pptMultiSeedHandlesGradientAndTransparentMargin() {
+  // 160x160 image: 10px transparent outer margin, smooth blue gradient background
+  // inside, a red foreground square in the centre, and a tiny dark stem touching
+  // the bottom edge (which must not pollute the border background palette).
+  QImage src(160, 160, QImage::Format_ARGB32);
+  src.fill(Qt::transparent);
+  for (int y = 10; y < 150; ++y) {
+    QRgb *line = reinterpret_cast<QRgb *>(src.scanLine(y));
+    const int t = y - 10;
+    const int r = 135 + (t * 40) / 140;
+    const int g = 185 + (t * 35) / 140;
+    const int b = 250;
+    for (int x = 10; x < 150; ++x) {
+      line[x] = qRgb(r, g, b);
+    }
+  }
+  {
+    QPainter p(&src);
+    p.fillRect(QRect(50, 50, 60, 60), QColor(220, 35, 35, 255));
+    // Minor subject stem touching bottom edge of the box
+    p.fillRect(QRect(76, 110, 8, 40), QColor(40, 25, 20, 255));
+  }
+
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("ppt_grad.png"));
+  QVERIFY(writeImageFile(path, src));
+
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+  QVariantMap opts;
+  opts[QStringLiteral("mattingMode")] = QStringLiteral("ppt");
+  opts[QStringLiteral("useRegionBox")] = true;
+  opts[QStringLiteral("regionX")] = 0.0;
+  opts[QStringLiteral("regionY")] = 0.0;
+  opts[QStringLiteral("regionW")] = 1.0;
+  opts[QStringLiteral("regionH")] = 1.0;
+  opts[QStringLiteral("autoBorderColor")] = true;
+  opts[QStringLiteral("mattingTolerance")] = 26;
+  opts[QStringLiteral("mattingFeather")] = 6;
+  svc.updatePreview(opts);
+
+  const QImage out = svc.currentPreview(false);
+  QCOMPARE(qAlpha(out.pixel(2, 2)), 0);     // original transparent margin
+  QCOMPARE(qAlpha(out.pixel(25, 25)), 0);   // top gradient background removed
+  QCOMPARE(qAlpha(out.pixel(135, 135)), 0); // bottom gradient background removed
+  QCOMPARE(qAlpha(out.pixel(80, 80)), 255); // red foreground preserved
+}
+
+void TestImageService::matting_spatialFeatherSoftensCrispEdge() {
+  // Crisp high-contrast red square on pure white background: color-only feathering
+  // cannot soften a hard RGB jump, whereas spatial edge feathering softens it.
+  QImage src(128, 128, QImage::Format_ARGB32);
+  src.fill(QColor(255, 255, 255, 255));
+  {
+    QPainter p(&src);
+    p.fillRect(QRect(32, 32, 64, 64), QColor(230, 20, 20, 255));
+  }
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("crisp_edge.png"));
+  QVERIFY(writeImageFile(path, src));
+
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+  QVariantMap opts;
+  opts[QStringLiteral("mattingMode")] = QStringLiteral("global");
+  opts[QStringLiteral("keyColor")] = QStringLiteral("#ffffff");
+  opts[QStringLiteral("mattingTolerance")] = 15;
+
+  opts[QStringLiteral("mattingFeather")] = 0;
+  svc.updatePreview(opts);
+  const QImage crisp = svc.currentPreview(false);
+  QCOMPARE(qAlpha(crisp.pixel(32, 64)), 255);
+  QCOMPARE(qAlpha(crisp.pixel(31, 64)), 0);
+
+  opts[QStringLiteral("mattingFeather")] = 25;
+  svc.updatePreview(opts);
+  const QImage feathered = svc.currentPreview(false);
+  const int edgeAlpha = qAlpha(feathered.pixel(32, 64));
+  QVERIFY2(edgeAlpha > 0 && edgeAlpha < 255, qPrintable(QStringLiteral("Expected feathered edge alpha, got %1").arg(edgeAlpha)));
+  QCOMPARE(qAlpha(feathered.pixel(64, 64)), 255);
+  QCOMPARE(qAlpha(feathered.pixel(10, 10)), 0);
+}
+
+void TestImageService::matting_smartBrushFollowsMultiColorStrokeAndStopsAtEdge() {
+  // Left half blue, right half green (sharp edge at x=80), with top-right yellow
+  // block inside green to test edge stopping.
+  QImage src(160, 160, QImage::Format_ARGB32);
+  {
+    QPainter p(&src);
+    p.fillRect(QRect(0, 0, 80, 160), QColor(35, 90, 210, 255));
+    p.fillRect(QRect(80, 0, 80, 160), QColor(35, 190, 80, 255));
+    p.fillRect(QRect(110, 40, 40, 40), QColor(245, 220, 30, 255));
+  }
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("smart_multi.png"));
+  QVERIFY(writeImageFile(path, src));
+
+  // Part A: Region box removes entire image; one smart Keep stroke drags from blue
+  // to green (radiusNorm=0.08 => 12.8px radius, core radius ~3.5px). Both blue
+  // start and green end must expand to the brush edge using local seeds, and
+  // uniform dab geometry must stay circular (not a 45-degree diamond).
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+  QVariantMap opts;
+  // "Off" means no matting at all: brush strokes only work with a mode selected.
+  opts[QStringLiteral("mattingMode")] = QStringLiteral("global");
+  opts[QStringLiteral("keyColor")] = QStringLiteral("#ffffff");
+  opts[QStringLiteral("useRegionBox")] = true;
+  opts[QStringLiteral("regionX")] = 0.0;
+  opts[QStringLiteral("regionY")] = 0.0;
+  opts[QStringLiteral("regionW")] = 0.01;
+  opts[QStringLiteral("regionH")] = 0.01;
+  opts[QStringLiteral("mattingTolerance")] = 22;
+  svc.beginStroke(true, 0.25, 0.75, 0.08, true, 0.6);
+  svc.addStrokePoint(0.60, 0.75);
+  svc.updatePreview(opts);
+  const QImage kept = svc.currentPreview(false);
+  // Expanded inside brush radius (y=111 is 9px above stroke centerline y=120)
+  QCOMPARE(qAlpha(kept.pixel(40, 111)), 255);
+  QCOMPARE(qAlpha(kept.pixel(96, 111)), 255);
+  // Outside the cursor circle (16px away > 12.8px radius) stays untouched
+  QCOMPARE(qAlpha(kept.pixel(40, 104)), 0);
+
+  // Part B: Smart Remove brush centered in green at x=98 with radius 19.2px
+  // physically overlaps the yellow block (x>=110), yet must stop cleanly at x=110.
+  ImageService svcRm;
+  QVERIFY(svcRm.loadImage(path));
+  QVariantMap rmOpts;
+  rmOpts[QStringLiteral("mattingMode")] = QStringLiteral("global");
+  rmOpts[QStringLiteral("keyColor")] = QStringLiteral("#ffffff");
+  rmOpts[QStringLiteral("mattingTolerance")] = 22;
+  svcRm.beginStroke(false, 98.0 / 160.0, 60.0 / 160.0, 0.12, true, 0.6);
+  svcRm.updatePreview(rmOpts);
+  const QImage removed = svcRm.currentPreview(false);
+  QCOMPARE(qAlpha(removed.pixel(105, 60)), 0);   // green inside brush removed
+  QCOMPARE(qAlpha(removed.pixel(113, 60)), 255); // yellow inside brush circle protected by edge!
+
+  // Part C: Smart dab on a uniform region stays circular (Euclidean radius,
+  // never a 45-degree Manhattan diamond or square bbox).
+  QImage solid(160, 160, QImage::Format_ARGB32);
+  solid.fill(QColor(40, 44, 52, 255));
+  const QString solidPath = dir.filePath(QStringLiteral("smart_circle.png"));
+  QVERIFY(writeImageFile(solidPath, solid));
+  ImageService svcCircle;
+  QVERIFY(svcCircle.loadImage(solidPath));
+  svcCircle.beginStroke(false, 0.5, 0.5, 0.15, true, 0.6); // radius = 24px
+  svcCircle.updatePreview(rmOpts);
+  const QImage circle = svcCircle.currentPreview(false);
+  QCOMPARE(qAlpha(circle.pixel(80 + 21, 80)), 0);      // L2 = 21 <= 24
+  QCOMPARE(qAlpha(circle.pixel(80 + 15, 80 + 15)), 0); // L2 = 21.2 <= 24 (L1 = 30 > 24)
+  QCOMPARE(qAlpha(circle.pixel(80 + 28, 80)), 255);    // outside 24px circle stays untouched
+}
+
+void TestImageService::matting_manualBrushDoesNotExpand() {
+  QImage src(128, 128, QImage::Format_ARGB32);
+  src.fill(QColor(40, 120, 220, 255));
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("manual_brush.png"));
+  QVERIFY(writeImageFile(path, src));
+
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+  svc.beginStroke(false, 0.5, 0.5, 0.05, false, 0.5);
+  svc.updatePreview(QVariantMap{{QStringLiteral("mattingMode"), QStringLiteral("global")},
+                                {QStringLiteral("keyColor"), QStringLiteral("#ffffff")}});
+  const QImage out = svc.currentPreview(false);
+  QCOMPARE(qAlpha(out.pixel(64, 64)), 0);
+  // Same color 20 px away must remain completely untouched in manual mode.
+  QCOMPARE(qAlpha(out.pixel(84, 64)), 255);
+}
+
+void TestImageService::matting_fineZoomedBrushNotOverClamped() {
+  QImage src(1600, 1600, QImage::Format_ARGB32);
+  src.fill(QColor(30, 140, 90, 255));
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("fine_brush.png"));
+  QVERIFY(writeImageFile(path, src));
+
+  ImageService svc;
+  QVERIFY(svc.loadImage(path));
+  // radiusNorm=0.001 => 3.2px diameter on 1600px image (used to clamp to 0.005 = 16px).
+  svc.beginStroke(false, 0.5, 0.5, 0.001, false, 0.5);
+  QVariantMap opts{{QStringLiteral("mattingMode"), QStringLiteral("global")},
+                   {QStringLiteral("keyColor"), QStringLiteral("#ffffff")}};
+  opts[QStringLiteral("outputPath")] = dir.filePath(QStringLiteral("fine_brush_out.png"));
+  opts[QStringLiteral("format")] = QStringLiteral("png");
+  QVERIFY2(svc.exportImage(opts), qPrintable(svc.lastMessage()));
+  const QImage out(opts.value(QStringLiteral("outputPath")).toString());
+  QCOMPARE(qAlpha(out.pixel(800, 800)), 0);
+  QCOMPARE(qAlpha(out.pixel(812, 800)), 255);
 }
 
 void TestImageService::export_atomicTempWriteLeavesNoPartials() {

@@ -17,8 +17,8 @@ ColumnLayout {
         property string value: "#FFFFFF"
         signal clicked()
 
-        implicitHeight: 34
-        radius: 8
+        implicitHeight: 28
+        radius: 7
         color: colorFieldHover.hovered ? theme.surfaceHoverColor : theme.inputColor
         border.width: 1
         border.color: colorFieldHover.hovered ? theme.accentBorderColor : theme.borderColor
@@ -31,13 +31,13 @@ ColumnLayout {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 7
-            anchors.rightMargin: 7
-            spacing: 7
+            anchors.leftMargin: 6
+            anchors.rightMargin: 6
+            spacing: 6
             Rectangle {
-                implicitWidth: 18
-                implicitHeight: 18
-                radius: 5
+                implicitWidth: 16
+                implicitHeight: 16
+                radius: 4
                 color: colorField.value
                 border.width: 1
                 border.color: theme.borderColor
@@ -472,7 +472,7 @@ ColumnLayout {
     readonly property int subtitlePanelMode: subtitleModeBox.currentIndex
     readonly property int subtitleTrackCount: subtitleTrackModel.count
     readonly property var subtitleLanguageCodes: [
-        "chi", "eng", "jpn", "kor", "fra", "deu", "spa", "rus", "por", "ita",
+        "zho", "eng", "jpn", "kor", "fra", "deu", "spa", "rus", "por", "ita",
         "ara", "hin", "tha", "vie", "und"
     ]
 
@@ -511,16 +511,32 @@ ColumnLayout {
     // Non-empty when FFmpeg proven-failing combination is selected; enqueue is
     // disabled while this is set and the reason is shown in the UI.
     readonly property string combinationError: {
-        // ListModel mutations are not binding-observable; subtitleRevision is.
-        if (subtitleRevision < 0)
+        // ListModel mutations and locale changes must re-evaluate this error.
+        if (subtitleRevision < 0 || !i18n.locale)
             return ""
         if (studioMode !== 0 || inputPath.length === 0)
             return ""
-        if (typeof ffmpeg === "undefined" || typeof ffmpeg.validateCombination !== "function")
+        if (typeof ffmpeg === "undefined")
             return ""
         try {
-            const reason = ffmpeg.validateCombination(convertPage.combinationValidationOpts())
-            return reason ? String(reason) : ""
+            const opts = convertPage.combinationValidationOpts()
+            if (typeof ffmpeg.validateCombinationItems === "function") {
+                const items = ffmpeg.validateCombinationItems(opts)
+                if (!items || items.length === 0)
+                    return ""
+                let parts = []
+                for (let i = 0; i < items.length; i++) {
+                    const text = convertPage.localizedCombinationIssue(items[i])
+                    if (text.length > 0 && parts.indexOf(text) < 0)
+                        parts.push(text)
+                }
+                return parts.join("; ")
+            }
+            if (typeof ffmpeg.validateCombination === "function") {
+                const reason = ffmpeg.validateCombination(opts)
+                return reason ? String(reason) : ""
+            }
+            return ""
         } catch (error) {
             return ""
         }
@@ -663,7 +679,45 @@ ColumnLayout {
     }
 
     function uiSubtitleLanguage() {
-        return i18n.locale === "zh_CN" ? "chi" : "eng"
+        return i18n.locale === "zh_CN" ? "zho" : "eng"
+    }
+
+    function resolveSubtitleLanguage(path, explicitLang) {
+        const raw = String(explicitLang || "").trim()
+        if (raw.length > 0) {
+            if (typeof ffmpeg !== "undefined" && typeof ffmpeg.normalizeSubtitleLanguageCode === "function")
+                return ffmpeg.normalizeSubtitleLanguageCode(raw)
+            return raw
+        }
+        const p = String(path || "").trim()
+        if (p.length > 0 && typeof ffmpeg !== "undefined" && typeof ffmpeg.detectSubtitleLanguageFromPath === "function") {
+            const guessed = String(ffmpeg.detectSubtitleLanguageFromPath(p) || "").trim()
+            if (guessed.length > 0)
+                return guessed
+        }
+        return uiSubtitleLanguage()
+    }
+
+    function subtitleLanguageLabel(code) {
+        const _locale = i18n.locale
+        void _locale
+        const c = String(code || "")
+        if (c === "zho") return i18n.tr("convert.subtitleLang.zho")
+        if (c === "eng") return i18n.tr("convert.subtitleLang.eng")
+        if (c === "jpn") return i18n.tr("convert.subtitleLang.jpn")
+        if (c === "kor") return i18n.tr("convert.subtitleLang.kor")
+        if (c === "fra") return i18n.tr("convert.subtitleLang.fra")
+        if (c === "deu") return i18n.tr("convert.subtitleLang.deu")
+        if (c === "spa") return i18n.tr("convert.subtitleLang.spa")
+        if (c === "rus") return i18n.tr("convert.subtitleLang.rus")
+        if (c === "por") return i18n.tr("convert.subtitleLang.por")
+        if (c === "ita") return i18n.tr("convert.subtitleLang.ita")
+        if (c === "ara") return i18n.tr("convert.subtitleLang.ara")
+        if (c === "hin") return i18n.tr("convert.subtitleLang.hin")
+        if (c === "tha") return i18n.tr("convert.subtitleLang.tha")
+        if (c === "vie") return i18n.tr("convert.subtitleLang.vie")
+        if (c === "und") return i18n.tr("convert.subtitleLang.und")
+        return c
     }
 
     function findSubtitleMainTrackIndex() {
@@ -699,7 +753,7 @@ ColumnLayout {
 
     function subtitleAutoSubMarginV() {
         const main = subtitleMainTrackMarginV()
-        return Math.max(0, main.marginV) + Math.max(4, main.fontSize) + 8
+        return Math.max(0, main.marginV) + Math.max(4, main.fontSize) + 2
     }
 
     function subtitleLanguageOptions(current) {
@@ -708,7 +762,8 @@ ColumnLayout {
         if (cur.length > 0 && subtitleLanguageCodes.indexOf(cur) < 0)
             out.push({ id: cur, label: cur })
         for (let i = 0; i < subtitleLanguageCodes.length; i++) {
-            out.push({ id: subtitleLanguageCodes[i], label: subtitleLanguageCodes[i] })
+            const code = subtitleLanguageCodes[i]
+            out.push({ id: code, label: subtitleLanguageLabel(code) })
         }
         out.push({ id: "custom", label: (i18n.locale, i18n.tr("convert.subtitleLanguageCustom")) })
         return out
@@ -769,8 +824,8 @@ ColumnLayout {
     }
 
     // Defaults for the secondary (bilingual) burn track: same white colour as the
-    // main cue but clearly smaller, stacked above it. Only auto-tune untouched
-    // styles so an explicit user choice is never overwritten.
+    // main cue but clearly smaller, stacked snugly above it. Only auto-tune
+    // untouched styles so an explicit user choice is never overwritten.
     function applySubtitleSubDefaults(style) {
         const base = style
         const untouched = String(base.font || "").trim().length === 0
@@ -779,9 +834,23 @@ ColumnLayout {
         if (untouched) {
             const mainSize = Number(subtitleMainBurnStyle().fontSize || 24)
             base.fontSize = Math.max(12, Math.min(mainSize - 1, Math.round(mainSize * 0.8)))
+            base.color = "#FFFFFF"
         }
-        base.color = "#FFFFFF"
-        base.marginV = subtitleAutoSubMarginV()
+        if (Number(base.marginV === undefined ? 20 : base.marginV) === 20)
+            base.marginV = subtitleAutoSubMarginV()
+        return base
+    }
+
+    function applySubtitleMainDefaults(style) {
+        const base = style
+        const wasAutoSub = String(base.font || "").trim().length === 0
+                           && String(base.color || "#FFFFFF").toUpperCase() === "#FFFFFF"
+                           && Number(base.fontSize || 24) < 24
+                           && Number(base.marginV || 20) > 20
+        if (wasAutoSub) {
+            base.fontSize = 24
+            base.marginV = 20
+        }
         return base
     }
 
@@ -831,11 +900,16 @@ ColumnLayout {
 
     function addSubtitleTrack(track) {
         const src = track || ({})
+        const isEmbedded = src.source === "embedded"
+        const trackPath = String(src.path || "")
+        const resolvedLang = isEmbedded
+                             ? resolveSubtitleLanguage("", src.language)
+                             : resolveSubtitleLanguage(trackPath, src.language)
         const entry = {
-            source: src.source === "embedded" ? "embedded" : "external",
-            path: String(src.path || ""),
+            source: isEmbedded ? "embedded" : "external",
+            path: trackPath,
             streamIndex: Number(src.streamIndex === undefined || src.streamIndex === null ? -1 : src.streamIndex),
-            language: String(src.language || uiSubtitleLanguage()),
+            language: resolvedLang,
             title: String(src.title || ""),
             isDefault: src.default === true,
             forced: src.forced === true,
@@ -860,15 +934,43 @@ ColumnLayout {
         markParamsDirty()
     }
 
+    // A subtitle file dropped onto the workbench becomes another subtitle track
+    // instead of replacing the video, as long as the target container can carry
+    // subtitle streams (soft subs supported) and a video is being edited.
+    function appendSubtitleFile(filePath) {
+        if (!filePath || filePath.length === 0)
+            return false
+        if (inputPath.length === 0 || batchMode)
+            return false
+        if (!ffmpeg.isSubtitleFile(filePath))
+            return false
+        if (!ffmpeg.softSubtitleSupported(currentContainer()))
+            return false
+        for (let i = 0; i < subtitleTrackModel.count; i++) {
+            const existing = subtitleTrackModel.get(i)
+            if (existing.source === "external" && existing.path === filePath)
+                return false
+        }
+        if (subtitlePanelMode === 0)
+            setSubtitlePanelMode(1)
+        addSubtitleTrack({
+            source: "external",
+            path: filePath,
+            language: resolveSubtitleLanguage(filePath, "")
+        })
+        return true
+    }
+
     function addEmbeddedSubtitleTrack(stream) {
         if (!stream)
             return
-        const language = String(stream.language || "").trim()
+        const rawLang = String(stream.language || "").trim()
+        const normalized = rawLang.length > 0 ? resolveSubtitleLanguage("", rawLang) : "und"
         addSubtitleTrack({
             source: "embedded",
             path: inputPath,
             streamIndex: Number(stream.index === undefined ? -1 : stream.index),
-            language: language.length > 0 ? language : "und",
+            language: normalized.length > 0 ? normalized : "und",
             title: String(stream.title || ""),
             default: stream.default === true,
             forced: stream.forced === true
@@ -883,7 +985,9 @@ ColumnLayout {
         if (wasMain) {
             for (let i = 0; i < subtitleTrackModel.count; i++) {
                 if (subtitleTrackModel.get(i).mode === "burnSub") {
+                    const mainStyle = applySubtitleMainDefaults(subtitleTrackStyle(i))
                     subtitleTrackModel.setProperty(i, "mode", "burnMain")
+                    subtitleTrackModel.setProperty(i, "styleJson", JSON.stringify(mainStyle))
                     break
                 }
             }
@@ -913,9 +1017,30 @@ ColumnLayout {
                 if (i !== index && subtitleTrackModel.get(i).mode === "burnMain")
                     subtitleTrackModel.setProperty(i, "mode", "burnSub")
             }
+        } else if (mode === "burnSub") {
+            // Keep one primary burn track when swapping a two-track bilingual pair.
+            let hasMain = false
+            let otherSub = -1
+            for (let i = 0; i < subtitleTrackModel.count; i++) {
+                if (i === index)
+                    continue
+                const m = subtitleTrackModel.get(i).mode
+                if (m === "burnMain")
+                    hasMain = true
+                else if (m === "burnSub" && otherSub < 0)
+                    otherSub = i
+            }
+            if (!hasMain && otherSub >= 0) {
+                const promoted = applySubtitleMainDefaults(subtitleTrackStyle(otherSub))
+                subtitleTrackModel.setProperty(otherSub, "mode", "burnMain")
+                subtitleTrackModel.setProperty(otherSub, "styleJson", JSON.stringify(promoted))
+            }
         }
         subtitleTrackModel.setProperty(index, "mode", mode)
-        if (mode === "burnSub") {
+        if (mode === "burnMain") {
+            const mainStyle = applySubtitleMainDefaults(subtitleTrackStyle(index))
+            subtitleTrackModel.setProperty(index, "styleJson", JSON.stringify(mainStyle))
+        } else if (mode === "burnSub") {
             const style = applySubtitleSubDefaults(subtitleTrackStyle(index))
             subtitleTrackModel.setProperty(index, "styleJson", JSON.stringify(style))
         }
@@ -938,22 +1063,34 @@ ColumnLayout {
     }
 
     function setSubtitlePanelMode(index) {
-        if (!subtitleModeBox || subtitleModeBox.currentIndex === index)
+        if (!subtitleModeBox || index < 0 || index > 2)
             return
+        // Note: QML ComboBox updates currentIndex BEFORE emitting onActivated, so
+        // do not early-return on `subtitleModeBox.currentIndex === index` — always
+        // reconcile the track list with the requested panel mode.
         if (index === 1) {
             for (let i = 0; i < subtitleTrackModel.count; i++) {
                 if (subtitleTrackModel.get(i).mode !== "none")
                     subtitleTrackModel.setProperty(i, "mode", "soft")
             }
         } else if (index === 2) {
-            let mainAssigned = false
+            let hasMain = false
             for (let j = 0; j < subtitleTrackModel.count; j++) {
-                if (subtitleTrackModel.get(j).mode !== "none") {
-                    subtitleTrackModel.setProperty(j, "mode", mainAssigned ? "burnSub" : "burnMain")
-                    mainAssigned = true
+                if (subtitleTrackModel.get(j).mode === "burnMain") {
+                    hasMain = true
+                    break
                 }
             }
-            if (mainAssigned) {
+            for (let j = 0; j < subtitleTrackModel.count; j++) {
+                const m = subtitleTrackModel.get(j).mode
+                if (m === "none")
+                    continue
+                if (m !== "burnMain" && m !== "burnSub") {
+                    subtitleTrackModel.setProperty(j, "mode", hasMain ? "burnSub" : "burnMain")
+                    hasMain = true
+                }
+            }
+            if (hasMain) {
                 for (let k = 0; k < subtitleTrackModel.count; k++) {
                     if (subtitleTrackModel.get(k).mode === "burnSub") {
                         const style = applySubtitleSubDefaults(subtitleTrackStyle(k))
@@ -1152,6 +1289,74 @@ ColumnLayout {
             reasons = []
         }
         subtitlePlanReasonTokens = reasons
+    }
+
+    function formatComboMessage(template, args) {
+        let out = String(template || "")
+        if (!args || args.length === undefined)
+            return out
+        for (let i = 0; i < args.length; i++)
+            out = out.replace("%" + String(i + 1), String(args[i]))
+        return out
+    }
+
+    function localizedCombinationIssue(item) {
+        if (!item)
+            return ""
+        const code = String(item.code || "")
+        const args = item.args || []
+        if (code === "missingPaths")
+            return (i18n.locale, i18n.tr("convert.comboError.missingPaths"))
+        if (code === "noContainer")
+            return (i18n.locale, i18n.tr("convert.comboError.noContainer"))
+        if (code === "subtitleMissing")
+            return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.subtitleMissing")), args)
+        if (code === "subtitleInvalidStream")
+            return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.subtitleInvalidStream")), args)
+        if (code === "subtitleNoSoft")
+            return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.subtitleNoSoft")), args)
+        if (code === "subtitleNoLibass") {
+            const fallback = String(args.length > 1 ? args[1] : "") === "soft"
+                             ? (i18n.locale, i18n.tr("convert.comboError.subtitleSoftFallback"))
+                             : (i18n.locale, i18n.tr("convert.comboError.subtitleNoneFallback"))
+            return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.subtitleNoLibass")),
+                                      [args.length > 0 ? args[0] : "", fallback])
+        }
+        if (code === "subtitleNoVideo")
+            return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.subtitleNoVideo")), args)
+        if (code === "subtitleUnknownMode")
+            return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.subtitleUnknownMode")), args)
+        if (code === "mxfVc2")
+            return (i18n.locale, i18n.tr("convert.comboError.mxfVc2"))
+        if (code === "m1vAudio")
+            return (i18n.locale, i18n.tr("convert.comboError.m1vAudio"))
+        if (code === "amvAudio")
+            return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.amvAudio")), args)
+        if (code === "amvSize")
+            return (i18n.locale, i18n.tr("convert.comboError.amvSize"))
+        if (code === "amvFps")
+            return (i18n.locale, i18n.tr("convert.comboError.amvFps"))
+        if (code === "h261Size")
+            return (i18n.locale, i18n.tr("convert.comboError.h261Size"))
+        if (code === "h261Fps")
+            return (i18n.locale, i18n.tr("convert.comboError.h261Fps"))
+        if (code === "h263Size")
+            return (i18n.locale, i18n.tr("convert.comboError.h263Size"))
+        if (code === "h263Fps")
+            return (i18n.locale, i18n.tr("convert.comboError.h263Fps"))
+        if (code === "h263pSize")
+            return (i18n.locale, i18n.tr("convert.comboError.h263pSize"))
+        if (code === "h263pFps")
+            return (i18n.locale, i18n.tr("convert.comboError.h263pFps"))
+        if (code === "dnxhdPixFmt")
+            return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.dnxhdPixFmt")), args)
+        if (code === "dnxhr444")
+            return (i18n.locale, i18n.tr("convert.comboError.dnxhr444"))
+        if (code === "vc2Mp4Mov")
+            return (i18n.locale, i18n.tr("convert.comboError.vc2Mp4Mov"))
+        if (code === "apvUnavailable")
+            return (i18n.locale, i18n.tr("convert.comboError.apvUnavailable"))
+        return String(item.message || "")
     }
 
     function subtitlePlanReasonText(token) {
@@ -1587,6 +1792,8 @@ ColumnLayout {
     }
     function selectedVideoCodecId() { const o = videoCodecOptions[videoCodecBox.currentIndex]; return o ? o.id : "none" }
     function retroSpecHint() {
+        const _locale = i18n.locale
+        void _locale
         const vc = selectedVideoCodecId()
         if (vc === "dvvideo") return i18n.tr("convert.retroSpec.dv")
         if (vc === "h261") return i18n.tr("convert.retroSpec.h261")
@@ -1594,8 +1801,13 @@ ColumnLayout {
         if (vc === "amv") return i18n.tr("convert.retroSpec.amv")
         if (vc === "h263p") return i18n.tr("convert.retroSpec.h263p")
         if (vc === "svq1") return i18n.tr("convert.retroSpec.svq1")
+        if (vc === "svq3") return i18n.tr("convert.retroSpec.svq3")
         if (vc === "rv10" || vc === "rv20") return i18n.tr("convert.retroSpec.realvideo")
         if (vc === "cinepak" || vc === "msvideo1") return i18n.tr("convert.retroSpec.align4")
+        if (vc === "mpeg1video") return i18n.tr("convert.retroSpec.mpeg1")
+        if (vc === "mpeg2video") return i18n.tr("convert.retroSpec.mpeg2")
+        if (vc === "dnxhd") return i18n.tr("convert.retroSpec.dnxhd")
+        if (currentContainer() === "mxf") return i18n.tr("convert.retroSpec.mxf")
         return ""
     }
     function selectedAudioCodecId() { const o = audioCodecOptions[audioCodecBox.currentIndex]; return o ? o.id : "none" }
@@ -1766,7 +1978,8 @@ ColumnLayout {
         let pfIdx = 0
         for (let p = 0; p < pf.length; p++) {
             const id = pf[p]
-            const lbl = (id === "auto" && srcPf.length > 0) ? ("auto · " + srcPf) : id
+            const autoLbl = (i18n.locale, i18n.tr("convert.pixFmt.auto"))
+            const lbl = id === "auto" ? (srcPf.length > 0 ? (autoLbl + " · " + srcPf) : autoLbl) : id
             pfList.push({ id: id, label: lbl })
             if (id === prevPf) pfIdx = p
         }
@@ -1789,20 +2002,58 @@ ColumnLayout {
         }
 
         // Sync encoder speed presets
-        const list = ffmpeg.encoderPresets(vc)
+        const rawPresets = ffmpeg.encoderPresets(vc)
+        const prevPreset = (speedPresetBox.currentIndex >= 0 && speedPresetBox.currentIndex < presetOptions.length)
+                           ? String(presetOptions[speedPresetBox.currentIndex].id || "") : ""
+        let list = []
+        for (let pi = 0; pi < rawPresets.length; pi++) {
+            const item = rawPresets[pi]
+            list.push({ id: item.id, label: localizedPresetLabel(item) })
+        }
         presetOptions = list
         if (list.length === 0) {
             speedPresetBox.currentIndex = -1
             return
         }
-        const preferred = ["medium", "p4", "balanced", "6", "4", "5", "2"]
-        let defIdx = 0
-        for (let i = 0; i < preferred.length; i++) {
-            const idx = findCodecIndex(list, preferred[i])
-            if (idx >= 0) { defIdx = idx; break }
+        let defIdx = prevPreset.length > 0 ? findCodecIndex(list, prevPreset) : -1
+        if (defIdx < 0) {
+            defIdx = 0
+            const preferred = ["medium", "p4", "balanced", "6", "4", "5", "2"]
+            for (let i = 0; i < preferred.length; i++) {
+                const idx = findCodecIndex(list, preferred[i])
+                if (idx >= 0) { defIdx = idx; break }
+            }
         }
         speedPresetBox.currentIndex = defIdx
         applyCodecConstraints()
+    }
+
+    function localizedPresetLabel(item) {
+        const _locale = i18n.locale
+        void _locale
+        const id = String(item.id || "")
+        if (id === "auto") return i18n.tr("convert.preset.auto")
+        if (id === "ultrafast") return i18n.tr("convert.preset.ultrafast")
+        if (id === "superfast") return i18n.tr("convert.preset.superfast")
+        if (id === "veryfast") return i18n.tr("convert.preset.veryfast")
+        if (id === "faster") return i18n.tr("convert.preset.faster")
+        if (id === "fast") return i18n.tr("convert.preset.fast")
+        if (id === "medium") return i18n.tr("convert.preset.medium")
+        if (id === "slow") return i18n.tr("convert.preset.slow")
+        if (id === "slower") return i18n.tr("convert.preset.slower")
+        if (id === "veryslow") return i18n.tr("convert.preset.veryslow")
+        let label = String(item.label || id)
+        if (label.endsWith(" · fastest"))
+            return label.slice(0, -10) + " · " + i18n.tr("convert.preset.fastest")
+        if (label.endsWith(" · balanced"))
+            return label.slice(0, -11) + " · " + i18n.tr("convert.preset.balanced")
+        if (label.endsWith(" · best quality"))
+            return label.slice(0, -15) + " · " + i18n.tr("convert.preset.bestQuality")
+        if (label.endsWith(" · prefer speed"))
+            return label.slice(0, -15) + " · " + i18n.tr("convert.preset.preferSpeed")
+        if (label.endsWith(" · prefer quality"))
+            return label.slice(0, -17) + " · " + i18n.tr("convert.preset.preferQuality")
+        return label
     }
 
     function syncAudioCodecCapabilities() {
@@ -1825,12 +2076,22 @@ ColumnLayout {
         if (id === "none")
             return i18n.tr("convert.codec.none")
         let label = String(item.label || id)
-        // Hardware/copy suffixes come from FFmpegService as language-neutral
+        // Hardware/copy/lossless suffixes come from FFmpegService as language-neutral
         // tokens; localise the tail while keeping the codec names intact.
+        if (label === "MPEG-2 Broadcast")
+            return i18n.tr("convert.codec.broadcast")
         if (label.endsWith(" · HW"))
             label = label.slice(0, -5) + " · " + i18n.tr("convert.codec.hwSuffix")
         else if (label.endsWith(" · Copy"))
             label = label.slice(0, -7) + " · " + i18n.tr("convert.codec.copySuffix")
+        else if (label.endsWith(" · lossless archive"))
+            label = label.slice(0, -19) + " · " + i18n.tr("convert.codec.losslessArchive")
+        else if (label.endsWith(" · lossless"))
+            label = label.slice(0, -11) + " · " + i18n.tr("convert.codec.lossless")
+        else if (label.endsWith(" lossless"))
+            label = label.slice(0, -9) + " " + i18n.tr("convert.codec.lossless")
+        else if (label.endsWith(" Float"))
+            label = label.slice(0, -6) + " " + i18n.tr("convert.codec.float")
         return label
     }
 
@@ -1951,7 +2212,6 @@ ColumnLayout {
         inputPath = path
         userEditedOutputStem = false
         mediaInfo = ffmpeg.probeMedia(path)
-        refreshEmbeddedSubtitleStreams()
         batchEntries = [{ path: path, info: mediaInfo }]
         batchActiveIndex = 0
         if (!preserveParams) {
@@ -1989,6 +2249,11 @@ ColumnLayout {
             hlsListSizeField.value = 0
             hlsSegmentTypeBox.currentIndex = 0
             resetSubtitleTracks()
+            refreshEmbeddedSubtitleStreams()
+            if (embeddedSubtitleStreams.length > 0 && !ffmpeg.isAudioOnlyContainer(currentContainer())) {
+                for (let si = 0; si < embeddedSubtitleStreams.length; si++)
+                    addEmbeddedSubtitleTrack(embeddedSubtitleStreams[si])
+            }
             faststartSwitch.checked = true
             stripMetaSwitch.checked = false
             extraArgsField.text = ""
@@ -2017,6 +2282,8 @@ ColumnLayout {
                 selectContainer("mp3", false)
             }
         }
+        if (preserveParams)
+            refreshEmbeddedSubtitleStreams()
         // Audio-only inputs *and* audio-only output containers grey out the
         // Video FX tab, so never leave the inspector on a disabled panel.
         if (inspectorTab === 3 && !allowVideoFx) inspectorTab = 1
@@ -3410,7 +3677,10 @@ ColumnLayout {
                             stackOffsetPx: (subtitlePreviewOverlay.visible
                                             && subtitlePreviewOverlay.verticalKind === "bottom"
                                             && verticalKind === "bottom")
-                                           ? subtitlePreviewOverlay.cueHeightPx + 6 * scaleFactor : 0
+                                           ? Math.max(0, (subtitlePreviewOverlay.verticalMargin
+                                                          + subtitlePreviewOverlay.cueHeightPx
+                                                          + 2 * scaleFactor) - verticalMargin)
+                                           : 0
                             visible: convertPage.subtitleBurnMode && text.length > 0
                                      && convertPage.inputPath.length > 0
                         }
@@ -4303,7 +4573,7 @@ ColumnLayout {
                                                     convertPage.addSubtitleTrack({
                                                         source: "external",
                                                         path: chosen,
-                                                        language: convertPage.uiSubtitleLanguage()
+                                                        language: convertPage.resolveSubtitleLanguage(chosen, "")
                                                     })
                                                 }
                                             }
@@ -4497,9 +4767,10 @@ ColumnLayout {
                                                     spacing: 6
                                                     AppComboBox {
                                                         id: languageBox
-                                                        Layout.preferredWidth: 92
+                                                        Layout.preferredWidth: 126
                                                         textRole: "label"
                                                         model: trackCard.languageOptions
+                                                        onModelChanged: currentIndex = convertPage.subtitleLanguageIndex(language, trackCard.languageOptions)
                                                         onActivated: {
                                                             const picked = trackCard.languageOptions[currentIndex]
                                                             if (!picked) return
@@ -4542,6 +4813,7 @@ ColumnLayout {
                                                         Layout.minimumWidth: 0
                                                         textRole: "label"
                                                         model: convertPage.subtitleModeOptions()
+                                                        onModelChanged: currentIndex = convertPage.subtitleModeIndex(mode)
                                                         onActivated: {
                                                             const options = convertPage.subtitleModeOptions()
                                                             const picked = options[currentIndex]
@@ -4593,7 +4865,7 @@ ColumnLayout {
                                                     visible: trackCard.styleExpanded &&
                                                              convertPage.subtitlePanelMode === 2 &&
                                                              trackCard.burnTrack
-                                                    implicitHeight: visible ? styleEditorCol.implicitHeight + 20 : 0
+                                                    implicitHeight: visible ? styleEditorCol.implicitHeight + 14 : 0
                                                     radius: 8
                                                     color: theme.surfaceColor
                                                     border.width: 1
@@ -4604,12 +4876,12 @@ ColumnLayout {
                                                         anchors.left: parent.left
                                                         anchors.right: parent.right
                                                         anchors.top: parent.top
-                                                        anchors.margins: 10
-                                                        spacing: 8
+                                                        anchors.margins: 7
+                                                        spacing: 5
 
                                                         ColumnLayout {
                                                             Layout.fillWidth: true
-                                                            spacing: 3
+                                                            spacing: 2
                                                             Label {
                                                                 text: (i18n.locale, i18n.tr("convert.subtitleFont"))
                                                                 color: theme.mutedTextColor
@@ -4618,8 +4890,8 @@ ColumnLayout {
                                                             }
                                                             Rectangle {
                                                                 Layout.fillWidth: true
-                                                                implicitHeight: 32
-                                                                radius: 8
+                                                                implicitHeight: 28
+                                                                radius: 7
                                                                 color: fontBtnHover.hovered ? theme.surfaceHoverColor : theme.inputColor
                                                                 border.width: 1
                                                                 border.color: fontBtnHover.hovered ? theme.accentBorderColor : theme.borderColor
@@ -4635,9 +4907,9 @@ ColumnLayout {
 
                                                                 RowLayout {
                                                                     anchors.fill: parent
-                                                                    anchors.leftMargin: 9
-                                                                    anchors.rightMargin: 9
-                                                                    spacing: 7
+                                                                    anchors.leftMargin: 8
+                                                                    anchors.rightMargin: 8
+                                                                    spacing: 6
                                                                     FaIcon {
                                                                         name: "font"
                                                                         size: 11
@@ -4662,17 +4934,15 @@ ColumnLayout {
                                                             }
                                                         }
 
-                                                        GridLayout {
+                                                        RowLayout {
                                                             Layout.fillWidth: true
-                                                            columns: 2
-                                                            columnSpacing: 8
-                                                            rowSpacing: 8
+                                                            spacing: 6
 
                                                             ColumnLayout {
                                                                 Layout.fillWidth: true
                                                                 Layout.preferredWidth: 1
                                                                 Layout.minimumWidth: 0
-                                                                spacing: 3
+                                                                spacing: 2
                                                                 Label {
                                                                     text: (i18n.locale, i18n.tr("convert.subtitleColor"))
                                                                     color: theme.mutedTextColor
@@ -4690,7 +4960,7 @@ ColumnLayout {
                                                                 Layout.fillWidth: true
                                                                 Layout.preferredWidth: 1
                                                                 Layout.minimumWidth: 0
-                                                                spacing: 3
+                                                                spacing: 2
                                                                 Label {
                                                                     text: (i18n.locale, i18n.tr("convert.subtitleOutlineColor"))
                                                                     color: theme.mutedTextColor
@@ -4703,12 +4973,19 @@ ColumnLayout {
                                                                     onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "outlineColor")
                                                                 }
                                                             }
+                                                        }
+
+                                                        GridLayout {
+                                                            Layout.fillWidth: true
+                                                            columns: 3
+                                                            columnSpacing: 6
+                                                            rowSpacing: 4
 
                                                             ColumnLayout {
                                                                 Layout.fillWidth: true
                                                                 Layout.preferredWidth: 1
                                                                 Layout.minimumWidth: 0
-                                                                spacing: 3
+                                                                spacing: 2
                                                                 Label {
                                                                     text: (i18n.locale, i18n.tr("convert.subtitleFontSize"))
                                                                     color: theme.mutedTextColor
@@ -4716,6 +4993,7 @@ ColumnLayout {
                                                                 }
                                                                 AppSpinBox {
                                                                     id: fontSizeSpin
+                                                                    compact: true
                                                                     Layout.fillWidth: true
                                                                     Layout.minimumWidth: 0
                                                                     value: Math.round(Number(trackCard.trackStyle.fontSize || 24))
@@ -4731,7 +5009,7 @@ ColumnLayout {
                                                                 Layout.fillWidth: true
                                                                 Layout.preferredWidth: 1
                                                                 Layout.minimumWidth: 0
-                                                                spacing: 3
+                                                                spacing: 2
                                                                 Label {
                                                                     text: (i18n.locale, i18n.tr("convert.subtitleOutlineWidth"))
                                                                     color: theme.mutedTextColor
@@ -4739,6 +5017,7 @@ ColumnLayout {
                                                                 }
                                                                 AppSpinBox {
                                                                     id: outlineWidthSpin
+                                                                    compact: true
                                                                     Layout.fillWidth: true
                                                                     Layout.minimumWidth: 0
                                                                     value: Math.round(Number(trackCard.trackStyle.outlineWidth || 0))
@@ -4753,7 +5032,35 @@ ColumnLayout {
                                                                 Layout.fillWidth: true
                                                                 Layout.preferredWidth: 1
                                                                 Layout.minimumWidth: 0
-                                                                spacing: 3
+                                                                spacing: 2
+                                                                Label {
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleShadow"))
+                                                                    color: theme.mutedTextColor
+                                                                    font.pixelSize: 10
+                                                                }
+                                                                AppSpinBox {
+                                                                    id: shadowSpin
+                                                                    compact: true
+                                                                    Layout.fillWidth: true
+                                                                    Layout.minimumWidth: 0
+                                                                    value: Math.round(Number(trackCard.trackStyle.shadow || 0))
+                                                                    from: 0
+                                                                    to: 10
+                                                                    stepSize: 1
+                                                                    onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "shadow", v)
+                                                                }
+                                                            }
+                                                        }
+
+                                                        RowLayout {
+                                                            Layout.fillWidth: true
+                                                            spacing: 6
+
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                Layout.preferredWidth: 1
+                                                                Layout.minimumWidth: 0
+                                                                spacing: 2
                                                                 Label {
                                                                     text: (i18n.locale, i18n.tr("convert.subtitleMarginH"))
                                                                     color: theme.mutedTextColor
@@ -4761,6 +5068,7 @@ ColumnLayout {
                                                                 }
                                                                 AppSpinBox {
                                                                     id: marginHSpin
+                                                                    compact: true
                                                                     Layout.fillWidth: true
                                                                     Layout.minimumWidth: 0
                                                                     value: Math.round(Number(trackCard.trackStyle.marginH || 0))
@@ -4775,7 +5083,7 @@ ColumnLayout {
                                                                 Layout.fillWidth: true
                                                                 Layout.preferredWidth: 1
                                                                 Layout.minimumWidth: 0
-                                                                spacing: 3
+                                                                spacing: 2
                                                                 Label {
                                                                     text: (i18n.locale, i18n.tr("convert.subtitleMarginV"))
                                                                     color: theme.mutedTextColor
@@ -4783,6 +5091,7 @@ ColumnLayout {
                                                                 }
                                                                 AppSpinBox {
                                                                     id: marginVSpin
+                                                                    compact: true
                                                                     Layout.fillWidth: true
                                                                     Layout.minimumWidth: 0
                                                                     value: Math.round(Number(trackCard.trackStyle.marginV || 0))
@@ -4792,34 +5101,52 @@ ColumnLayout {
                                                                     onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "marginV", v)
                                                                 }
                                                             }
+                                                        }
+
+                                                        RowLayout {
+                                                            Layout.fillWidth: true
+                                                            spacing: 6
 
                                                             ColumnLayout {
+                                                                id: backBoxSection
                                                                 Layout.fillWidth: true
-                                                                Layout.preferredWidth: 1
                                                                 Layout.minimumWidth: 0
-                                                                spacing: 3
+                                                                spacing: 2
+                                                                readonly property bool hasBackBox: String(trackCard.trackStyle.backColor || "").length > 0
                                                                 Label {
-                                                                    text: (i18n.locale, i18n.tr("convert.subtitleShadow"))
+                                                                    text: (i18n.locale, i18n.tr("convert.subtitleBackground"))
                                                                     color: theme.mutedTextColor
                                                                     font.pixelSize: 10
                                                                 }
-                                                                AppSpinBox {
-                                                                    id: shadowSpin
+                                                                RowLayout {
                                                                     Layout.fillWidth: true
-                                                                    Layout.minimumWidth: 0
-                                                                    value: Math.round(Number(trackCard.trackStyle.shadow || 0))
-                                                                    from: 0
-                                                                    to: 10
-                                                                    stepSize: 1
-                                                                    onValueModified: (v) => convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "shadow", v)
+                                                                    spacing: 6
+                                                                    PillButton {
+                                                                        Layout.fillWidth: !backBoxSection.hasBackBox
+                                                                        active: backBoxSection.hasBackBox
+                                                                        iconName: backBoxSection.hasBackBox ? "check" : ""
+                                                                        text: (i18n.locale, i18n.tr("convert.subtitleBackgroundBox"))
+                                                                        verticalPadding: 4
+                                                                        horizontalPadding: 8
+                                                                        onClicked: {
+                                                                            const enabled = backBoxSection.hasBackBox
+                                                                            convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "backColor", enabled ? "" : "#CC000000")
+                                                                        }
+                                                                    }
+                                                                    SubtitleColorField {
+                                                                        Layout.fillWidth: true
+                                                                        Layout.minimumWidth: 0
+                                                                        visible: backBoxSection.hasBackBox
+                                                                        value: String(trackCard.trackStyle.backColor || "#CC000000")
+                                                                        onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "backColor")
+                                                                    }
                                                                 }
                                                             }
 
                                                             ColumnLayout {
-                                                                Layout.fillWidth: true
-                                                                Layout.preferredWidth: 1
-                                                                Layout.minimumWidth: 0
-                                                                spacing: 3
+                                                                Layout.preferredWidth: 84
+                                                                Layout.maximumWidth: 84
+                                                                spacing: 2
                                                                 Label {
                                                                     text: (i18n.locale, i18n.tr("convert.subtitleAlignment"))
                                                                     color: theme.mutedTextColor
@@ -4827,9 +5154,8 @@ ColumnLayout {
                                                                 }
                                                                 Rectangle {
                                                                     Layout.fillWidth: true
-                                                                    Layout.minimumWidth: 0
-                                                                    implicitHeight: 36
-                                                                    radius: 9
+                                                                    implicitHeight: 28
+                                                                    radius: 7
                                                                     color: theme.inputColor
                                                                     border.width: 1
                                                                     border.color: theme.borderColor
@@ -4837,7 +5163,7 @@ ColumnLayout {
                                                                     Grid {
                                                                         anchors.centerIn: parent
                                                                         columns: 3
-                                                                        spacing: 3
+                                                                        spacing: 2
                                                                         Repeater {
                                                                             // ASS numpad layout: 7-9 top, 4-6 middle, 1-3 bottom.
                                                                             model: [7, 8, 9, 4, 5, 6, 1, 2, 3]
@@ -4845,7 +5171,7 @@ ColumnLayout {
                                                                                 required property int modelData
                                                                                 readonly property bool selected: Number(trackCard.trackStyle.alignment || 2) === modelData
                                                                                 width: 16
-                                                                                height: 8
+                                                                                height: 6
                                                                                 radius: 2
                                                                                 color: selected
                                                                                        ? theme.accentTextColor
@@ -4862,41 +5188,6 @@ ColumnLayout {
                                                                             }
                                                                         }
                                                                     }
-                                                                }
-                                                            }
-                                                        }
-
-                                                        ColumnLayout {
-                                                            id: backBoxSection
-                                                            Layout.fillWidth: true
-                                                            spacing: 3
-                                                            readonly property bool hasBackBox: String(trackCard.trackStyle.backColor || "").length > 0
-                                                            Label {
-                                                                text: (i18n.locale, i18n.tr("convert.subtitleBackground"))
-                                                                color: theme.mutedTextColor
-                                                                font.pixelSize: 10
-                                                            }
-                                                            RowLayout {
-                                                                Layout.fillWidth: true
-                                                                spacing: 8
-                                                                PillButton {
-                                                                    Layout.fillWidth: !backBoxSection.hasBackBox
-                                                                    active: backBoxSection.hasBackBox
-                                                                    iconName: backBoxSection.hasBackBox ? "check" : ""
-                                                                    text: (i18n.locale, i18n.tr("convert.subtitleBackgroundBox"))
-                                                                    verticalPadding: 5
-                                                                    horizontalPadding: 10
-                                                                    onClicked: {
-                                                                        const enabled = backBoxSection.hasBackBox
-                                                                        convertPage.setSubtitleTrackStyle(trackCard.trackIndex, "backColor", enabled ? "" : "#CC000000")
-                                                                    }
-                                                                }
-                                                                SubtitleColorField {
-                                                                    Layout.fillWidth: true
-                                                                    Layout.minimumWidth: 0
-                                                                    visible: backBoxSection.hasBackBox
-                                                                    value: String(trackCard.trackStyle.backColor || "#CC000000")
-                                                                    onClicked: convertPage.openSubtitleColor(trackCard.trackIndex, "backColor")
                                                                 }
                                                             }
                                                         }

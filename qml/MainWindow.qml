@@ -30,6 +30,13 @@ ApplicationWindow {
         const append = dropBehavior() === "append"
         const keepParams = !dropClearParams()
 
+        // A subtitle file dropped while a video is open is appended as another
+        // subtitle track; only the container decides whether it can be carried.
+        if (currentTab === 1 && ffmpeg.isSubtitleFile(localPath) && convertPage.inputPath.length > 0) {
+            if (convertPage.appendSubtitleFile(localPath))
+                return
+        }
+
         // Keep dual-purpose media/image files (e.g. GIF) in Media workbench when dropped there
         if (currentTab === 1 && isMedia) {
             if (append && convertPage.inputPath.length > 0) convertPage.loadInputFiles([localPath], true)
@@ -102,13 +109,16 @@ ApplicationWindow {
         let imageFiles = []
         let codeFiles = []
         let docFiles = []
+        let subtitleFiles = []
         // On the documents page dual-purpose formats stay documents; elsewhere the
         // code-shot page is preferred (user setting: code shot > documents).
         const preferCode = currentTab !== 4
         for (let i = 0; i < paths.length; i++) {
             const p = paths[i]
             if (!p || p.length === 0) continue
-            if (currentTab === 1 && ffmpeg.isMediaFile(p)) {
+            if (currentTab === 1 && ffmpeg.isSubtitleFile(p)) {
+                subtitleFiles.push(p)
+            } else if (currentTab === 1 && ffmpeg.isMediaFile(p)) {
                 mediaFiles.push(p)
             } else if (ffmpeg.isImageFile(p)) {
                 imageFiles.push(p)
@@ -124,7 +134,13 @@ ApplicationWindow {
         }
         let target = ""
         let load = null
-        if (currentTab === 1 && mediaFiles.length > 0) {
+        if (currentTab === 1 && subtitleFiles.length > 0
+                && mediaFiles.length === 0 && imageFiles.length === 0
+                && codeFiles.length === 0 && docFiles.length === 0) {
+            for (let i = 0; i < subtitleFiles.length; i++)
+                convertPage.appendSubtitleFile(subtitleFiles[i])
+            return
+        } else if (currentTab === 1 && mediaFiles.length > 0) {
             target = "media"
             load = () => convertPage.loadInputFiles(mediaFiles, append)
         } else if (currentTab === 2 && imageFiles.length > 0) {

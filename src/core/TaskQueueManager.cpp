@@ -369,7 +369,12 @@ bool TaskQueueManager::isDirectoryOutput(const QueueTask &task) const {
 }
 
 bool TaskQueueManager::isSingleFileOutput(const QueueTask &task) const {
-  if (task.category != QStringLiteral("media") || task.outputPath.isEmpty() || task.ffmpegArgs.isEmpty()) {
+  // Process-backed image jobs (conversion-only large sources) use the same
+  // same-directory temp + atomic rename contract as media jobs.
+  const bool processBacked =
+      task.category == QStringLiteral("media") ||
+      (task.category == QStringLiteral("image") && !task.ffmpegArgs.isEmpty());
+  if (!processBacked || task.outputPath.isEmpty() || task.ffmpegArgs.isEmpty()) {
     return false;
   }
   const QString suffix = QFileInfo(task.outputPath).suffix().toLower();
@@ -454,7 +459,7 @@ QString TaskQueueManager::makeUniqueOutputPath(const QString &outputPath) const 
 
 void TaskQueueManager::updateTaskOutputPath(QueueTask &task, const QString &newPath) {
   task.outputPath = newPath;
-  if (task.category == QStringLiteral("media") && !task.ffmpegArgs.isEmpty()) {
+  if (!task.ffmpegArgs.isEmpty()) {
     task.ffmpegArgs.last() = newPath;
   } else if (task.category == QStringLiteral("image") || task.category == QStringLiteral("doc")) {
     task.payloadOpts[QStringLiteral("outputPath")] = newPath;
@@ -838,6 +843,23 @@ int TaskQueueManager::enqueueImageTask(const QString &title, const QString &inpu
   return scheduleNewTask(t);
 }
 
+int TaskQueueManager::enqueueImageFfmpegTask(const QString &title, const QString &inputPath,
+                                             const QString &outputPath, const QStringList &arguments) {
+  if (arguments.isEmpty())
+    return -1;
+  QueueTask t;
+  t.id = m_nextId++;
+  t.title = title;
+  t.category = QStringLiteral("image");
+  t.inputPath = inputPath;
+  t.outputPath = outputPath;
+  t.ffmpegArgs = arguments;
+  // A single still image has no media duration, so progress is driven by
+  // FFmpeg's "progress=end" line while stats show frame/speed.
+  t.durationSec = 0.0;
+  return scheduleNewTask(t);
+}
+
 int TaskQueueManager::enqueueDocumentTask(const QString &title, const QString &inputPath, const QString &outputPath,
                                           const QVariantMap &docOpts) {
   QueueTask t;
@@ -1023,6 +1045,12 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
 
   const int taskId = job->taskId;
   if (task.category == QStringLiteral("image")) {
+    if (!task.ffmpegArgs.isEmpty()) {
+      // Conversion-only large image: FFmpeg child process (live stats, cancel,
+      // pause and atomic output), no full-resolution Qt decode in this process.
+      startProcess(job, task);
+      return;
+    }
     if (!m_image) {
       finishJob(job, false, QStringLiteral("图片服务不可用"));
       return;

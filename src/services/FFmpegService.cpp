@@ -170,11 +170,12 @@ QString sanitizeForceStyleValue(QString value) {
 
 QString defaultSubtitleFontForLanguage(const QString &language) {
   const QString lang = language.trimmed().toLower();
-  if (lang == "chi" || lang == "zho" || lang == "zh")
+  if (lang == "chi" || lang == "zho" || lang == "zh" || lang.startsWith("zh-") || lang.startsWith("zh_") ||
+      lang == "chs" || lang == "cht")
     return QStringLiteral("Noto Sans CJK SC");
-  if (lang == "jpn" || lang == "ja")
+  if (lang == "jpn" || lang == "ja" || lang == "jp")
     return QStringLiteral("Noto Sans CJK JP");
-  if (lang == "kor" || lang == "ko")
+  if (lang == "kor" || lang == "ko" || lang == "kr")
     return QStringLiteral("Noto Sans CJK KR");
   return QStringLiteral("DejaVu Sans");
 }
@@ -235,7 +236,7 @@ QString subtitleForceStyle(const QVariantMap &style, const QString &language, in
   if (style.contains(QStringLiteral("marginV"))) {
     marginV = qBound(0, style.value(QStringLiteral("marginV")).toInt(), 1000);
   } else if (isSecondary) {
-    marginV = qMax(0, primaryMarginV) + qMax(4, primaryFontSize) + 8;
+    marginV = qMax(0, primaryMarginV) + qMax(4, primaryFontSize) + 2;
   } else {
     marginV = 20; // libass' script-resolution default, pinned for stable stacking
   }
@@ -1287,6 +1288,12 @@ bool FFmpegService::isDocumentFile(const QString &filePath) const {
   return docExts.contains(QFileInfo(filePath).suffix().toLower());
 }
 
+bool FFmpegService::isSubtitleFile(const QString &filePath) const {
+  static const QStringList subtitleExts = {QStringLiteral("srt"), QStringLiteral("ass"),   QStringLiteral("ssa"),
+                                           QStringLiteral("vtt"), QStringLiteral("sub"),   QStringLiteral("webvtt")};
+  return subtitleExts.contains(QFileInfo(filePath).suffix().toLower());
+}
+
 bool FFmpegService::isMediaFile(const QString &filePath) const {
   const QString ext = QFileInfo(filePath).suffix().toLower();
   if (ext.isEmpty())
@@ -1295,6 +1302,8 @@ bool FFmpegService::isMediaFile(const QString &filePath) const {
   if (isImageFile(filePath) && ext != QStringLiteral("gif"))
     return false;
   if (isDocumentFile(filePath))
+    return false;
+  if (isSubtitleFile(filePath))
     return false;
 
   static const QStringList mediaExts = {
@@ -1607,6 +1616,156 @@ QVariantList FFmpegService::probeSubtitleStreams(const QString &path) const {
   return streams;
 }
 
+namespace {
+
+QString mapSubtitleLanguageToken(const QString &raw, bool allowShortCodes) {
+  QString token = raw.trimmed().toLower();
+  token.replace(QLatin1Char('_'), QLatin1Char('-'));
+  if (token.isEmpty())
+    return QString();
+
+  // Unambiguous ISO 639-2/B/T, BCP 47 region tags, and common language names.
+  static const QHash<QString, QString> exactMap = {
+      {QStringLiteral("zho"), QStringLiteral("zho")},        {QStringLiteral("chi"), QStringLiteral("zho")},
+      {QStringLiteral("chs"), QStringLiteral("zho")},        {QStringLiteral("cht"), QStringLiteral("zho")},
+      {QStringLiteral("zh-cn"), QStringLiteral("zho")},      {QStringLiteral("zh-tw"), QStringLiteral("zho")},
+      {QStringLiteral("zh-hk"), QStringLiteral("zho")},      {QStringLiteral("zh-sg"), QStringLiteral("zho")},
+      {QStringLiteral("zh-mo"), QStringLiteral("zho")},      {QStringLiteral("zh-hans"), QStringLiteral("zho")},
+      {QStringLiteral("zh-hant"), QStringLiteral("zho")},    {QStringLiteral("chinese"), QStringLiteral("zho")},
+      {QStringLiteral("中文"), QStringLiteral("zho")},       {QStringLiteral("简中"), QStringLiteral("zho")},
+      {QStringLiteral("繁中"), QStringLiteral("zho")},       {QStringLiteral("简体"), QStringLiteral("zho")},
+      {QStringLiteral("繁体"), QStringLiteral("zho")},       {QStringLiteral("双语"), QStringLiteral("zho")},
+      {QStringLiteral("eng"), QStringLiteral("eng")},        {QStringLiteral("english"), QStringLiteral("eng")},
+      {QStringLiteral("en-us"), QStringLiteral("eng")},      {QStringLiteral("en-gb"), QStringLiteral("eng")},
+      {QStringLiteral("en-au"), QStringLiteral("eng")},      {QStringLiteral("en-ca"), QStringLiteral("eng")},
+      {QStringLiteral("英文"), QStringLiteral("eng")},       {QStringLiteral("英语"), QStringLiteral("eng")},
+      {QStringLiteral("jpn"), QStringLiteral("jpn")},        {QStringLiteral("japanese"), QStringLiteral("jpn")},
+      {QStringLiteral("ja-jp"), QStringLiteral("jpn")},      {QStringLiteral("日语"), QStringLiteral("jpn")},
+      {QStringLiteral("日文"), QStringLiteral("jpn")},       {QStringLiteral("kor"), QStringLiteral("kor")},
+      {QStringLiteral("korean"), QStringLiteral("kor")},     {QStringLiteral("ko-kr"), QStringLiteral("kor")},
+      {QStringLiteral("韩语"), QStringLiteral("kor")},       {QStringLiteral("韩文"), QStringLiteral("kor")},
+      {QStringLiteral("fra"), QStringLiteral("fra")},        {QStringLiteral("fre"), QStringLiteral("fra")},
+      {QStringLiteral("french"), QStringLiteral("fra")},     {QStringLiteral("fr-fr"), QStringLiteral("fra")},
+      {QStringLiteral("fr-ca"), QStringLiteral("fra")},      {QStringLiteral("法语"), QStringLiteral("fra")},
+      {QStringLiteral("deu"), QStringLiteral("deu")},        {QStringLiteral("ger"), QStringLiteral("deu")},
+      {QStringLiteral("german"), QStringLiteral("deu")},     {QStringLiteral("de-de"), QStringLiteral("deu")},
+      {QStringLiteral("德语"), QStringLiteral("deu")},       {QStringLiteral("spa"), QStringLiteral("spa")},
+      {QStringLiteral("spanish"), QStringLiteral("spa")},    {QStringLiteral("es-es"), QStringLiteral("spa")},
+      {QStringLiteral("es-419"), QStringLiteral("spa")},     {QStringLiteral("西班牙语"), QStringLiteral("spa")},
+      {QStringLiteral("rus"), QStringLiteral("rus")},        {QStringLiteral("russian"), QStringLiteral("rus")},
+      {QStringLiteral("ru-ru"), QStringLiteral("rus")},      {QStringLiteral("俄语"), QStringLiteral("rus")},
+      {QStringLiteral("por"), QStringLiteral("por")},        {QStringLiteral("portuguese"), QStringLiteral("por")},
+      {QStringLiteral("pt-br"), QStringLiteral("por")},      {QStringLiteral("pt-pt"), QStringLiteral("por")},
+      {QStringLiteral("葡萄牙语"), QStringLiteral("por")},   {QStringLiteral("ita"), QStringLiteral("ita")},
+      {QStringLiteral("italian"), QStringLiteral("ita")},    {QStringLiteral("it-it"), QStringLiteral("ita")},
+      {QStringLiteral("意大利语"), QStringLiteral("ita")},   {QStringLiteral("ara"), QStringLiteral("ara")},
+      {QStringLiteral("arabic"), QStringLiteral("ara")},     {QStringLiteral("ar-sa"), QStringLiteral("ara")},
+      {QStringLiteral("阿拉伯语"), QStringLiteral("ara")},   {QStringLiteral("hin"), QStringLiteral("hin")},
+      {QStringLiteral("hindi"), QStringLiteral("hin")},      {QStringLiteral("hi-in"), QStringLiteral("hin")},
+      {QStringLiteral("印地语"), QStringLiteral("hin")},     {QStringLiteral("tha"), QStringLiteral("tha")},
+      {QStringLiteral("thai"), QStringLiteral("tha")},       {QStringLiteral("th-th"), QStringLiteral("tha")},
+      {QStringLiteral("泰语"), QStringLiteral("tha")},       {QStringLiteral("vie"), QStringLiteral("vie")},
+      {QStringLiteral("vietnamese"), QStringLiteral("vie")}, {QStringLiteral("vi-vn"), QStringLiteral("vie")},
+      {QStringLiteral("越南语"), QStringLiteral("vie")},     {QStringLiteral("und"), QStringLiteral("und")},
+  };
+  const auto exact = exactMap.constFind(token);
+  if (exact != exactMap.constEnd())
+    return exact.value();
+
+  if (!allowShortCodes)
+    return QString();
+
+  static const QHash<QString, QString> shortMap = {
+      {QStringLiteral("zh"), QStringLiteral("zho")}, {QStringLiteral("cn"), QStringLiteral("zho")},
+      {QStringLiteral("sc"), QStringLiteral("zho")}, {QStringLiteral("tc"), QStringLiteral("zho")},
+      {QStringLiteral("gb"), QStringLiteral("zho")}, {QStringLiteral("big5"), QStringLiteral("zho")},
+      {QStringLiteral("en"), QStringLiteral("eng")}, {QStringLiteral("ja"), QStringLiteral("jpn")},
+      {QStringLiteral("jp"), QStringLiteral("jpn")}, {QStringLiteral("ko"), QStringLiteral("kor")},
+      {QStringLiteral("kr"), QStringLiteral("kor")}, {QStringLiteral("fr"), QStringLiteral("fra")},
+      {QStringLiteral("de"), QStringLiteral("deu")}, {QStringLiteral("es"), QStringLiteral("spa")},
+      {QStringLiteral("ru"), QStringLiteral("rus")}, {QStringLiteral("pt"), QStringLiteral("por")},
+      {QStringLiteral("it"), QStringLiteral("ita")}, {QStringLiteral("ar"), QStringLiteral("ara")},
+      {QStringLiteral("hi"), QStringLiteral("hin")}, {QStringLiteral("th"), QStringLiteral("tha")},
+      {QStringLiteral("vi"), QStringLiteral("vie")},
+  };
+  return shortMap.value(token);
+}
+
+} // namespace
+
+QString FFmpegService::normalizeSubtitleLanguageCode(const QString &code) const {
+  const QString trimmed = code.trimmed();
+  if (trimmed.isEmpty())
+    return QString();
+  QString mapped = mapSubtitleLanguageToken(trimmed, true);
+  if (!mapped.isEmpty())
+    return mapped;
+  return trimmed.toLower();
+}
+
+QString FFmpegService::detectSubtitleLanguageFromPath(const QString &path) const {
+  const QString stem = QFileInfo(path).completeBaseName().trimmed();
+  if (stem.isEmpty())
+    return QString();
+
+  // 1) Check bracketed segments like [CHS], [zh-CN], (eng) from right to left.
+  static const QRegularExpression bracketRe(QStringLiteral(R"([\[\(\{]([^\]\)\}]+)[\]\)\}])"));
+  QStringList bracketContents;
+  auto it = bracketRe.globalMatch(stem);
+  while (it.hasNext())
+    bracketContents << it.next().captured(1);
+  for (int i = bracketContents.size() - 1; i >= 0; --i) {
+    QString whole = mapSubtitleLanguageToken(bracketContents.at(i), true);
+    if (!whole.isEmpty() && whole != QStringLiteral("und"))
+      return whole;
+    const QStringList inner =
+        bracketContents.at(i).split(QRegularExpression(QStringLiteral(R"([\s\._,&/|]+)")), Qt::SkipEmptyParts);
+    for (int j = inner.size() - 1; j >= 0; --j) {
+      QString found = mapSubtitleLanguageToken(inner.at(j), true);
+      if (!found.isEmpty() && found != QStringLiteral("und"))
+        return found;
+    }
+  }
+
+  // 2) Inspect trailing filename tokens separated by '.', '_', ' ', or '-'
+  // from right to left.  Compound tags (e.g. zh-CN / en_US) are checked before
+  // single tokens, and short 2-letter codes only match on the final token so
+  // movie titles like "It.2017.1080p.srt" do not falsely match Italian ("it").
+  const QStringList primaryTokens =
+      stem.split(QRegularExpression(QStringLiteral(R"([\.\s_\[\]\(\)\{\}]+)")), Qt::SkipEmptyParts);
+  if (!primaryTokens.isEmpty()) {
+    const int lastIdx = primaryTokens.size() - 1;
+    const int startIdx = qMax(0, lastIdx - 2);
+    for (int i = lastIdx; i >= startIdx; --i) {
+      const bool isLast = (i == lastIdx);
+      const QString &tok = primaryTokens.at(i);
+      QString direct = mapSubtitleLanguageToken(tok, isLast);
+      if (!direct.isEmpty() && direct != QStringLiteral("und"))
+        return direct;
+
+      // Also check '-' sub-tokens inside the token (e.g. "movie-zh-cn" or "ep01-eng").
+      const QStringList dashParts = tok.split(QLatin1Char('-'), Qt::SkipEmptyParts);
+      if (dashParts.size() >= 2) {
+        const QString tailPair = dashParts.at(dashParts.size() - 2) + QLatin1Char('-') + dashParts.last();
+        QString pairMatch = mapSubtitleLanguageToken(tailPair, true);
+        if (!pairMatch.isEmpty() && pairMatch != QStringLiteral("und"))
+          return pairMatch;
+        QString tailSingle = mapSubtitleLanguageToken(dashParts.last(), isLast);
+        if (!tailSingle.isEmpty() && tailSingle != QStringLiteral("und"))
+          return tailSingle;
+      }
+    }
+    if (primaryTokens.size() >= 2) {
+      const QString compoundTail =
+          primaryTokens.at(lastIdx - 1) + QLatin1Char('-') + primaryTokens.at(lastIdx);
+      QString compoundMatch = mapSubtitleLanguageToken(compoundTail, true);
+      if (!compoundMatch.isEmpty() && compoundMatch != QStringLiteral("und"))
+        return compoundMatch;
+    }
+  }
+  return QString();
+}
+
 QVariantList FFmpegService::subtitleCues(const QString &path, int streamIndex, int maxCues) const {
   QVariantList cues;
   if (path.isEmpty() || !QFileInfo::exists(path))
@@ -1793,6 +1952,8 @@ QVariantList FFmpegService::planSubtitleTracks(const QVariantMap &opts, const QS
   } else if (!primaryCandidates.isEmpty()) {
     burnOrder << primaryCandidates.takeFirst();
   }
+  if (burnOrder.size() < 2 && !secondaryCandidates.isEmpty())
+    burnOrder << secondaryCandidates.takeFirst();
   for (int position = 0; position < burnOrder.size(); ++position) {
     const int index = burnOrder.at(position);
     QVariantMap track = plan.at(index).toMap();
@@ -1908,8 +2069,20 @@ QVariantMap FFmpegService::codecSpecConstraints(const QString &container, const 
   return spec;
 }
 
-QString FFmpegService::validateCombination(const QVariantMap &opts) const {
-  QStringList reasons;
+QVariantList FFmpegService::validateCombinationItems(const QVariantMap &opts) const {
+  QVariantList items;
+  QStringList seenMessages;
+  const auto pushIssue = [&](const QString &code, const QVariantList &args, const QString &message) {
+    if (seenMessages.contains(message))
+      return;
+    seenMessages << message;
+    QVariantMap item;
+    item[QStringLiteral("code")] = code;
+    item[QStringLiteral("args")] = args;
+    item[QStringLiteral("message")] = message;
+    items << item;
+  };
+
   const QString container = opts.value(QStringLiteral("container")).toString().trimmed().toLower();
   const QString inputPath = opts.value(QStringLiteral("inputPath")).toString();
   const QString outputPath = opts.value(QStringLiteral("outputPath")).toString();
@@ -1922,88 +2095,93 @@ QString FFmpegService::validateCombination(const QVariantMap &opts) const {
   const double fps = opts.value(QStringLiteral("fps"), 0.0).toDouble();
 
   if (inputPath.isEmpty() || outputPath.isEmpty())
-    reasons << QStringLiteral("inputPath/outputPath is missing");
+    pushIssue(QStringLiteral("missingPaths"), {}, QStringLiteral("inputPath/outputPath is missing"));
   if (container.isEmpty())
-    reasons << QStringLiteral("No output container was selected");
+    pushIssue(QStringLiteral("noContainer"), {}, QStringLiteral("No output container was selected"));
 
   const bool keepVideo = !container.isEmpty() && !isAudioOnlyContainer(container) && !videoCodec.isEmpty() &&
                          videoCodec != QStringLiteral("none");
   const bool keepAudio = !audioCodec.isEmpty() && audioCodec != QStringLiteral("none");
 
-  // Subtitle plan: surface every fallback/drop the encoder would apply.
+  // Subtitle plan: surface blocking/capability failures; non-blocking track-cap
+  // fallbacks (burn-track-limit, hls-multiple-subtitle-tracks-unsupported) are
+  // surfaced via resolveSubtitlePlan() as localized yellow warnings instead.
   const QVariantList plan = planSubtitleTracks(opts, container, keepVideo);
   for (int i = 0; i < plan.size(); ++i) {
     const QVariantMap track = plan.at(i).toMap();
     const QString reason = track.value(QStringLiteral("reason")).toString();
     if (reason.isEmpty())
       continue;
-    const QString requested = track.value(QStringLiteral("requestedMode")).toString();
     const QString effective = track.value(QStringLiteral("mode")).toString();
-    QString message;
-    if (reason.startsWith(QStringLiteral("subtitle-file-missing")))
-      message = QStringLiteral("subtitle file #%1 does not exist").arg(i + 1);
-    else if (reason.startsWith(QStringLiteral("invalid-stream-index")))
-      message = QStringLiteral("subtitle track #%1 has no embedded stream index").arg(i + 1);
-    else if (reason.contains(QStringLiteral("no-soft-subtitle-codec")))
-      message = QStringLiteral("%1 has no soft-subtitle codec; subtitle track #%2 must use burn-in or be removed")
+    const int trackNumber = i + 1;
+    if (reason.startsWith(QStringLiteral("subtitle-file-missing"))) {
+      pushIssue(QStringLiteral("subtitleMissing"), {trackNumber},
+                QStringLiteral("subtitle file #%1 does not exist").arg(trackNumber));
+    } else if (reason.startsWith(QStringLiteral("invalid-stream-index"))) {
+      pushIssue(QStringLiteral("subtitleInvalidStream"), {trackNumber},
+                QStringLiteral("subtitle track #%1 has no embedded stream index").arg(trackNumber));
+    } else if (reason.contains(QStringLiteral("no-soft-subtitle-codec"))) {
+      pushIssue(QStringLiteral("subtitleNoSoft"), {container, trackNumber},
+                QStringLiteral("%1 has no soft-subtitle codec; subtitle track #%2 must use burn-in or be removed")
                     .arg(container)
-                    .arg(i + 1);
-    else if (reason.contains(QStringLiteral("libass-unavailable")))
-      message = QStringLiteral("this FFmpeg build has no libass 'subtitles' filter; burn-in for subtitle track #%1 "
+                    .arg(trackNumber));
+    } else if (reason.contains(QStringLiteral("libass-unavailable"))) {
+      const QString fallback = effective == QStringLiteral("soft") ? QStringLiteral("soft") : QStringLiteral("none");
+      pushIssue(QStringLiteral("subtitleNoLibass"), {trackNumber, fallback},
+                QStringLiteral("this FFmpeg build has no libass 'subtitles' filter; burn-in for subtitle track #%1 "
                                "is unavailable (it will fall back to %2)")
-                    .arg(i + 1)
-                    .arg(effective == QStringLiteral("soft") ? QStringLiteral("soft subtitles")
-                                                             : QStringLiteral("no subtitles"));
-    else if (reason.contains(QStringLiteral("no-video-stream")))
-      message = QStringLiteral("subtitle track #%1 needs a video stream, but this output is audio-only").arg(i + 1);
-    else if (reason.contains(QStringLiteral("burn-track-limit")))
-      message =
-          QStringLiteral("only the first two burn-in tracks are applied; subtitle track #%1 is dropped").arg(i + 1);
-    else if (reason.contains(QStringLiteral("hls-multiple-subtitle-tracks-unsupported")))
-      message = QStringLiteral("HLS supports one soft-subtitle rendition per variant; subtitle track #%1 is dropped")
-                    .arg(i + 1);
-    else if (reason.contains(QStringLiteral("unknown-mode")))
-      message = QStringLiteral("subtitle track #%1 has an unknown mode").arg(i + 1);
-    if (message.isEmpty())
-      message = QStringLiteral("subtitle track #%1: %2").arg(i + 1).arg(reason);
-    if (!reasons.contains(message))
-      reasons << message;
-    Q_UNUSED(requested);
+                    .arg(trackNumber)
+                    .arg(fallback == QStringLiteral("soft") ? QStringLiteral("soft subtitles")
+                                                            : QStringLiteral("no subtitles")));
+    } else if (reason.contains(QStringLiteral("no-video-stream"))) {
+      pushIssue(QStringLiteral("subtitleNoVideo"), {trackNumber},
+                QStringLiteral("subtitle track #%1 needs a video stream, but this output is audio-only")
+                    .arg(trackNumber));
+    } else if (reason.contains(QStringLiteral("unknown-mode"))) {
+      pushIssue(QStringLiteral("subtitleUnknownMode"), {trackNumber},
+                QStringLiteral("subtitle track #%1 has an unknown mode").arg(trackNumber));
+    }
   }
 
   if (container == QStringLiteral("mxf") && videoCodec == QStringLiteral("vc2"))
-    reasons << QStringLiteral("MXF has no VC-2 essence container UL; use MOV/MKV or MPEG-2/DNxHD");
+    pushIssue(QStringLiteral("mxfVc2"), {},
+              QStringLiteral("MXF has no VC-2 essence container UL; use MOV/MKV or MPEG-2/DNxHD"));
   if (container == QStringLiteral("m1v") && keepAudio)
-    reasons << QStringLiteral("raw MPEG-1 video (.m1v) cannot carry an audio stream");
+    pushIssue(QStringLiteral("m1vAudio"), {}, QStringLiteral("raw MPEG-1 video (.m1v) cannot carry an audio stream"));
   if (container == QStringLiteral("amv") || videoCodec == QStringLiteral("amv")) {
     if (audioCodec != QStringLiteral("adpcm_ima_amv"))
-      reasons << QStringLiteral("AMV requires adpcm_ima_amv audio (22050 Hz mono); '%1' will fail").arg(audioCodec);
+      pushIssue(QStringLiteral("amvAudio"), {audioCodec},
+                QStringLiteral("AMV requires adpcm_ima_amv audio (22050 Hz mono); '%1' will fail").arg(audioCodec));
     if (width > 320 || height > 240)
-      reasons << QStringLiteral("AMV is designed for up to 320x240; larger frames are not portable");
+      pushIssue(QStringLiteral("amvSize"), {},
+                QStringLiteral("AMV is designed for up to 320x240; larger frames are not portable"));
     if (fps > 25.001)
-      reasons << QStringLiteral("AMV forces 25 fps (the requested rate is overridden)");
+      pushIssue(QStringLiteral("amvFps"), {},
+                QStringLiteral("AMV forces 25 fps (the requested rate is overridden)"));
   }
   if (videoCodec == QStringLiteral("h261")) {
     const bool validSize = (width <= 0 || height <= 0) || (width == 176 && height == 144) ||
                            (width == 128 && height == 96) || (width == 352 && height == 288);
     if (!validSize)
-      reasons << QStringLiteral("H.261 accepts only QCIF 176x144, 128x96 or CIF 352x288; the frame is rescaled to CIF");
+      pushIssue(QStringLiteral("h261Size"), {},
+                QStringLiteral("H.261 accepts only QCIF 176x144, 128x96 or CIF 352x288; the frame is rescaled to CIF"));
     if (fps > 30.001)
-      reasons << QStringLiteral("H.261 is limited to 25/30 fps");
+      pushIssue(QStringLiteral("h261Fps"), {}, QStringLiteral("H.261 is limited to 25/30 fps"));
   } else if (videoCodec == QStringLiteral("h263")) {
     const bool validSize = (width <= 0 || height <= 0) || (width == 128 && height == 96) ||
                            (width == 176 && height == 144) || (width == 352 && height == 288) ||
                            (width == 704 && height == 576) || (width == 1408 && height == 1152);
     if (!validSize)
-      reasons << QStringLiteral("H.263 baseline accepts only 128x96 / 176x144 / 352x288 / 704x576 / 1408x1152; "
-                                "the frame is rescaled to CIF");
+      pushIssue(QStringLiteral("h263Size"), {},
+                QStringLiteral("H.263 baseline accepts only 128x96 / 176x144 / 352x288 / 704x576 / 1408x1152; "
+                               "the frame is rescaled to CIF"));
     if (fps > 30.001)
-      reasons << QStringLiteral("H.263 is limited to 30 fps");
+      pushIssue(QStringLiteral("h263Fps"), {}, QStringLiteral("H.263 is limited to 30 fps"));
   } else if (videoCodec == QStringLiteral("h263p")) {
     if (width > 2048 || height > 1152)
-      reasons << QStringLiteral("H.263+ is limited to 2048x1152");
+      pushIssue(QStringLiteral("h263pSize"), {}, QStringLiteral("H.263+ is limited to 2048x1152"));
     if (fps > 30.001)
-      reasons << QStringLiteral("H.263+ is limited to 30 fps");
+      pushIssue(QStringLiteral("h263pFps"), {}, QStringLiteral("H.263+ is limited to 30 fps"));
   }
   if (videoCodec == QStringLiteral("dnxhd")) {
     const QString pixFmt = opts.value(QStringLiteral("pixFmt")).toString().trimmed().toLower();
@@ -2011,17 +2189,29 @@ QString FFmpegService::validateCombination(const QVariantMap &opts) const {
       const bool legal = pixFmt == QStringLiteral("yuv422p") || pixFmt == QStringLiteral("yuv422p10le") ||
                          pixFmt == QStringLiteral("yuv444p10le");
       if (!legal)
-        reasons << QStringLiteral("DNxHD/DNxHR does not support pix_fmt %1; use yuv422p, yuv422p10le or yuv444p10le")
-                       .arg(pixFmt);
+        pushIssue(QStringLiteral("dnxhdPixFmt"), {pixFmt},
+                  QStringLiteral("DNxHD/DNxHR does not support pix_fmt %1; use yuv422p, yuv422p10le or yuv444p10le")
+                      .arg(pixFmt));
       if (pixFmt == QStringLiteral("yuv444p"))
-        reasons << QStringLiteral("the DNxHR 444 profile requires 10-bit yuv444p10le, not 8-bit yuv444p");
+        pushIssue(QStringLiteral("dnxhr444"), {},
+                  QStringLiteral("the DNxHR 444 profile requires 10-bit yuv444p10le, not 8-bit yuv444p"));
     }
   }
   if (videoCodec == QStringLiteral("vc2") && (container == QStringLiteral("mp4") || container == QStringLiteral("mov")))
-    reasons << QStringLiteral("the MP4/MOV muxer cannot tag VC-2; use MKV");
+    pushIssue(QStringLiteral("vc2Mp4Mov"), {}, QStringLiteral("the MP4/MOV muxer cannot tag VC-2; use MKV"));
   if (videoCodec == QStringLiteral("apv_vulkan") && !m_apvOutputAvailable)
-    reasons << QStringLiteral("APV output is not available in this FFmpeg build or on this GPU");
+    pushIssue(QStringLiteral("apvUnavailable"), {},
+              QStringLiteral("APV output is not available in this FFmpeg build or on this GPU"));
 
+  return items;
+}
+
+QString FFmpegService::validateCombination(const QVariantMap &opts) const {
+  const QVariantList items = validateCombinationItems(opts);
+  QStringList reasons;
+  reasons.reserve(items.size());
+  for (const QVariant &entry : items)
+    reasons << entry.toMap().value(QStringLiteral("message")).toString();
   return reasons.join(QStringLiteral("; "));
 }
 
@@ -2089,7 +2279,7 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
          << makeUncommonOption("msmpeg4v2", "MS MPEG-4 v2 · msmpeg4v2") << makeOption("copy", "Stream copy · Copy")
          << makeOption("none", "No video stream");
   } else if (c == "mpg" || c == "vob") {
-    list << makeOption("mpeg2video", "MPEG-2") << makeOption("mpeg1video", "MPEG-1")
+    list << makeUncommonOption("mpeg2video", "MPEG-2") << makeUncommonOption("mpeg1video", "MPEG-1")
          << makeOption("copy", "Stream copy · Copy") << makeOption("none", "No video stream");
   } else if (c == "3gp") {
     list << makeOption("libx264", "H.264 · libx264") << makeOption("mpeg4", "MPEG-4")
@@ -2128,7 +2318,7 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
       else if (hw.startsWith("hevc_"))
         list << makeOption(hw, QStringLiteral("H.265 · %1 · HW").arg(hw));
     }
-    list << makeOption("libvvenc", "H.266 / VVC · libvvenc") << makeOption("mpeg2video", "MPEG-2")
+    list << makeOption("libvvenc", "H.266 / VVC · libvvenc") << makeUncommonOption("mpeg2video", "MPEG-2")
          << makeOption("copy", "Stream copy · Copy") << makeOption("none", "No video stream");
   } else if (c == "apv") {
     if (m_apvOutputAvailable) {
@@ -2144,7 +2334,7 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
   } else if (c == "mov") {
     list << makeOption("libx264", "H.264 · libx264") << makeOption("libx265", "H.265 / HEVC · libx265");
     if (m_apvOutputAvailable)
-      list << makeOption("apv_vulkan", "APV · apv_vulkan · HW");
+      list << makeUncommonOption("apv_vulkan", "APV · apv_vulkan · HW");
     for (const QString &hw : m_hwEncoders) {
       if (hw.startsWith("h264_"))
         list << makeOption(hw, QStringLiteral("H.264 · %1 · HW").arg(hw));
@@ -2207,7 +2397,7 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
            << makeUncommonOption("mjpeg", "Motion JPEG");
     }
     if (m_apvOutputAvailable)
-      list << makeOption("apv_vulkan", "APV · apv_vulkan · HW");
+      list << makeUncommonOption("apv_vulkan", "APV · apv_vulkan · HW");
 
     if (c == "mkv" || c == "nut") {
       list << makeOption("prores_ks", "Apple ProRes") << makeOption("dnxhd", "Avid DNxHR · dnxhd")

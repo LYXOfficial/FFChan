@@ -25,14 +25,11 @@ endif
 ifeq ($(OS),Windows_NT)
   IS_WINDOWS := 1
   EXE_EXT    := .exe
-  JOBS       ?= $(NUMBER_OF_PROCESSORS)
-  ifeq ($(JOBS),)
-    JOBS := 4
-  endif
+  JOBS       ?= 4
 else
   IS_WINDOWS := 0
   EXE_EXT    :=
-  JOBS       ?= $(shell nproc 2>/dev/null || echo 4)
+  JOBS       ?= 4
 endif
 
 BIN := $(BUILD_DIR)/src/FFChan$(EXE_EXT)

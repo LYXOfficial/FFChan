@@ -25,6 +25,9 @@ RowLayout {
     property int batchScalePercent: 50
     property int batchMaxLongEdge: 1920
     property var imageMeta: ({})
+    // Sources above the editable budget (>144 MP) run in conversion-only mode:
+    // no crop/rotate/matting/filters/color, export goes through FFmpeg.
+    readonly property bool largeImageMode: imageService.largeSource
     property int formatIndex: 0
     property bool compareSideBySide: false
     property bool hasUnsavedChanges: false
@@ -38,7 +41,14 @@ RowLayout {
 
     // Interactive tools: "none", "eyedropper", "keepBrush", "removeBrush"
     property string canvasTool: "none"
-    property int brushSizePx: 18
+    property int brushSizePx: 24
+    property bool brushSmartMode: true
+    property int brushSensitivity: 50
+    property bool userPickedKeyColorInPpt: false
+    property var activeStrokePoints: []
+    property bool activeStrokeKeep: true
+    property bool strokeDrawing: false
+    property color hoverSampleColor: "#ffffff"
 
     // Independent Crop (separate from Matting!)
     property bool cropEnabled: false
@@ -46,13 +56,20 @@ RowLayout {
     property real cropY: 0.0
     property real cropW: 1.0
     property real cropH: 1.0
+    // "Crop-frame rotation": the crop rectangle itself turns by cropAngle on
+    // the upright source image, and the export cuts that tilted region upright.
+    property real cropAngle: 0.0
+    // In the merged Crop & Rotate tab: show the editable crop frame (source
+    // picture) or the final result preview.
+    property bool showCropFrame: true
+    readonly property bool cropFrameEditing: cropEnabled && !batchMode && inspectorTab === 1 && showCropFrame
 
-    // PPT Region Box for Matting
+    // PPT Region Box for Matting (defaults to the entire image)
     property bool useRegionBox: false
-    property real regionX: 0.08
-    property real regionY: 0.08
-    property real regionW: 0.84
-    property real regionH: 0.84
+    property real regionX: 0.0
+    property real regionY: 0.0
+    property real regionW: 1.0
+    property real regionH: 1.0
     property bool showPptOverlay: true
 
     // Transform & Corner
@@ -60,6 +77,15 @@ RowLayout {
     property bool flipH: false
     property bool flipV: false
     property int cornerRadius: 0
+    // Rotate + scale at once: ON = keep the canvas size and shrink the rotated
+    // picture to fit inside. OFF (default) = rotate at 1:1 scale, either
+    // cropping overflow to original size (rotateCropOverflow=true) or expanding
+    // the canvas (rotateCropOverflow=false).
+    property bool rotateScale: false
+    property bool rotateCropOverflow: true
+    property string rotateAlgo: "supersample"
+    // Rounded corners rotate with the picture; off = round the final canvas.
+    property bool cornerFollowRotation: true
 
     // Matting
     property string mattingMode: "none"
@@ -89,6 +115,8 @@ RowLayout {
     // Resize, Custom ICO & Per-Format Detailed Encoding Options
     property bool keepAspect: true
     property bool userEditedExportSize: false
+    property real userScaleX: 1.0
+    property real userScaleY: 1.0
     property bool exportAnimated: true
     property var formatModel: imageService.availableFormats()
     readonly property var scaleAlgoOptions: {
@@ -121,7 +149,7 @@ RowLayout {
     property string jpgSubsampling: "420" // "420", "422", "444"
     property bool jpgProgressive: false
     // Privacy: strip EXIF/GPS/XMP and other container metadata on export.
-    property bool stripMetadata: true
+    property bool stripMetadata: false
     property int avifSpeed: 6
     property int avifBitDepth: 8
     property string tiffCompression: "deflate"
@@ -194,12 +222,91 @@ RowLayout {
                || (f === "png" && pngColorMode === "rgb24")
     }
 
+    // The alpha background replacement only matters when the exported picture can
+    // actually contain transparency. An opaque photo going to JPG/BMP hides the
+    // whole section; matting, rounded corners or a free rotation can introduce
+    // transparency later, so the section comes back as soon as it is needed.
+    readonly property bool outputMayHaveTransparency:
+        imageService.sourceHasAlphaPixels
+        || mattingMode !== "none"
+        || cornerRadius > 0
+        || ((rotateDeg % 90) !== 0)
+        || (cropEnabled && !batchMode && (cropAngle % 360) !== 0)
+
+    readonly property int stageImgW: (cropFrameEditing || imageService.sourceWidth <= 0)
+                                     ? imageService.sourceWidth
+                                     : effectiveBaseWidth()
+    readonly property int stageImgH: (cropFrameEditing || imageService.sourceHeight <= 0)
+                                     ? imageService.sourceHeight
+                                     : effectiveBaseHeight()
+
+    onStageImgWChanged: if (autoFit && singleViewport.width > 40 && singleViewport.height > 40) zoomScale = computeFitScale(singleViewport.width, singleViewport.height)
+    onStageImgHChanged: if (autoFit && singleViewport.width > 40 && singleViewport.height > 40) zoomScale = computeFitScale(singleViewport.width, singleViewport.height)
+
     function computeFitScale(viewW, viewH) {
-        if (imageService.sourceWidth <= 0 || imageService.sourceHeight <= 0 || viewW <= 40 || viewH <= 40)
+        if (stageImgW <= 0 || stageImgH <= 0 || viewW <= 40 || viewH <= 40)
             return 1.0
         const availW = Math.max(40, viewW - 28)
         const availH = Math.max(40, viewH - 28)
-        return Math.min(availW / imageService.sourceWidth, availH / imageService.sourceHeight)
+        return Math.min(availW / stageImgW, availH / stageImgH)
+    }
+
+    function currentBrushRadiusNorm() {
+        const minDim = Math.max(1, Math.min(singleViewport.dispW, singleViewport.dispH))
+        return Math.max(0.0005, Math.min(0.35, (picturesPage.brushSizePx * 0.5) / minDim))
+    }
+
+    function currentBrushDisplayDiameter() {
+        const minDim = Math.max(1, Math.min(singleViewport.dispW, singleViewport.dispH))
+        return Math.max(3, currentBrushRadiusNorm() * minDim * 2.0)
+    }
+
+    function mapToSourceNorm(nx, ny) {
+        if (cropEnabled && !cropFrameEditing) {
+            return {
+                x: Math.max(0, Math.min(1, cropX + nx * cropW)),
+                y: Math.max(0, Math.min(1, cropY + ny * cropH))
+            }
+        }
+        return { x: nx, y: ny }
+    }
+
+    function handleCanvasWheel(wheel) {
+        const factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
+        setZoom(zoomScale * factor)
+    }
+
+    Shortcut {
+        // StandardKey.Undo carries several key bindings; `sequences` binds all of
+        // them without the "only binding to one of multiple key bindings" warning.
+        sequences: [ StandardKey.Undo ]
+        enabled: picturesPage.visible && picturesPage.inspectorTab === 2
+                 && picturesPage.inputPath.length > 0 && !picturesPage.batchMode
+                 && imageService.strokeCount > 0
+        onActivated: {
+            imageService.undoStroke()
+            picturesPage.schedulePreview(true)
+        }
+    }
+
+    Shortcut {
+        sequence: "["
+        enabled: picturesPage.visible && picturesPage.inspectorTab === 2
+                 && picturesPage.inputPath.length > 0 && !picturesPage.batchMode
+        onActivated: picturesPage.brushSizePx = Math.max(4, picturesPage.brushSizePx - 4)
+    }
+
+    Shortcut {
+        sequence: "]"
+        enabled: picturesPage.visible && picturesPage.inspectorTab === 2
+                 && picturesPage.inputPath.length > 0 && !picturesPage.batchMode
+        onActivated: picturesPage.brushSizePx = Math.min(120, picturesPage.brushSizePx + 4)
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: picturesPage.visible && picturesPage.canvasTool !== "none"
+        onActivated: picturesPage.canvasTool = "none"
     }
 
     function resetViewToFit() {
@@ -240,6 +347,13 @@ RowLayout {
             if (picturesPage.inputPath.length > 0) {
                 imageService.updatePreview(picturesPage.buildOptions())
             }
+        }
+    }
+
+    function refreshPreviewImmediate() {
+        if (inputPath.length > 0) {
+            previewDebounce.stop()
+            imageService.updatePreview(buildOptions())
         }
     }
 
@@ -289,26 +403,85 @@ RowLayout {
         schedulePreview(true)
     }
 
-    function effectiveBaseWidth() {
+    function effectivePostCropWidth() {
         if (imageService.sourceWidth <= 0) return 0
-        return cropEnabled ? Math.max(1, Math.round(cropW * imageService.sourceWidth)) : imageService.sourceWidth
+        return (cropEnabled && !batchMode && !largeImageMode) ? Math.max(1, Math.round(cropW * imageService.sourceWidth)) : imageService.sourceWidth
+    }
+
+    function effectivePostCropHeight() {
+        if (imageService.sourceHeight <= 0) return 0
+        return (cropEnabled && !batchMode && !largeImageMode) ? Math.max(1, Math.round(cropH * imageService.sourceHeight)) : imageService.sourceHeight
+    }
+
+    function effectiveWholeRotateDeg() {
+        if (!largeImageMode) return rotateDeg
+        const nearestQuarter = Math.round(rotateDeg / 90.0) * 90.0
+        if (Math.abs(rotateDeg - nearestQuarter) >= 1e-6) return 0
+        const q = (((Math.round(nearestQuarter / 90.0) % 4) + 4) % 4)
+        return q === 3 ? -90 : q * 90
+    }
+
+    function stepQuarterRotation(delta) {
+        const q = (((Math.round(rotateDeg / 90.0) * 90 + delta) % 360) + 360) % 360
+        rotateDeg = (q === 270) ? -90 : q
+        schedulePreview(true)
+    }
+
+    function rotatedSizeFor(w, h, deg, scaleToFit, cropOverflow) {
+        if (w <= 0 || h <= 0) return { w: 0, h: 0 }
+        if (Math.abs(deg) < 1e-6) return { w: w, h: h }
+        const nearestQuarter = Math.round(deg / 90.0) * 90.0
+        if (Math.abs(deg - nearestQuarter) < 1e-6) {
+            const odd = (Math.abs(Math.round(deg / 90.0)) % 2) === 1
+            return odd ? { w: h, h: w } : { w: w, h: h }
+        }
+        if (!scaleToFit && !cropOverflow) {
+            const rad = deg * Math.PI / 180.0
+            const c = Math.abs(Math.cos(rad))
+            const s = Math.abs(Math.sin(rad))
+            return {
+                w: Math.max(1, Math.ceil(w * c + h * s)),
+                h: Math.max(1, Math.ceil(w * s + h * c))
+            }
+        }
+        return { w: w, h: h }
+    }
+
+    function effectiveBaseWidth() {
+        return rotatedSizeFor(effectivePostCropWidth(), effectivePostCropHeight(), effectiveWholeRotateDeg(), rotateScale, rotateCropOverflow).w
     }
 
     function effectiveBaseHeight() {
-        if (imageService.sourceHeight <= 0) return 0
-        return cropEnabled ? Math.max(1, Math.round(cropH * imageService.sourceHeight)) : imageService.sourceHeight
+        return rotatedSizeFor(effectivePostCropWidth(), effectivePostCropHeight(), effectiveWholeRotateDeg(), rotateScale, rotateCropOverflow).h
     }
 
     function syncExportSizeToCrop() {
         if (imageService.sourceWidth <= 0) return
-        userEditedExportSize = false
-        widthField.text = String(effectiveBaseWidth())
-        heightField.text = String(effectiveBaseHeight())
+        const bw = effectiveBaseWidth()
+        const bh = effectiveBaseHeight()
+        if (userEditedExportSize && bw > 0 && bh > 0) {
+            widthField.text = String(Math.max(1, Math.round(bw * userScaleX)))
+            heightField.text = String(Math.max(1, Math.round(bh * userScaleY)))
+        } else {
+            userScaleX = 1.0
+            userScaleY = 1.0
+            widthField.text = String(bw)
+            heightField.text = String(bh)
+        }
     }
 
-    onCropEnabledChanged: syncExportSizeToCrop()
+    onCropEnabledChanged: {
+        syncExportSizeToCrop()
+        refreshPreviewImmediate()
+    }
     onCropWChanged: if (cropEnabled) syncExportSizeToCrop()
     onCropHChanged: if (cropEnabled) syncExportSizeToCrop()
+    onCropFrameEditingChanged: refreshPreviewImmediate()
+    onCropAngleChanged: if (!cropFrameEditing && inputPath.length > 0) schedulePreview(false)
+    onCompareSideBySideChanged: if (cropEnabled && inspectorTab === 1 && showCropFrame) refreshPreviewImmediate()
+    onRotateDegChanged: syncExportSizeToCrop()
+    onRotateScaleChanged: syncExportSizeToCrop()
+    onRotateCropOverflowChanged: syncExportSizeToCrop()
 
     readonly property var batchDisplayItems: {
         let items = []
@@ -327,7 +500,7 @@ RowLayout {
     }
 
     function buildOptions() {
-        return {
+        const opts = {
             inputPath: inputPath,
             outputPath: outputPath,
             format: currentFormat(),
@@ -344,11 +517,16 @@ RowLayout {
             cropY: cropY,
             cropW: cropW,
             cropH: cropH,
-            editingCropOverlay: !batchMode && inspectorTab === 1 && cropEnabled,
+            cropAngle: cropAngle,
+            editingCropOverlay: !batchMode && !compareSideBySide && cropEnabled && inspectorTab === 1 && showCropFrame,
             rotateDeg: rotateDeg,
             flipH: flipH,
             flipV: flipV,
             cornerRadius: cornerRadius,
+            rotateScale: rotateScale,
+            rotateCropOverflow: rotateCropOverflow,
+            rotateAlgo: rotateAlgo,
+            cornerFollowRotation: cornerFollowRotation,
             mattingMode: batchMode ? "none" : mattingMode,
             useRegionBox: batchMode ? false : useRegionBox,
             ignoreStrokes: batchMode,
@@ -356,12 +534,16 @@ RowLayout {
             regionY: regionY,
             regionW: regionW,
             regionH: regionH,
-            showPptOverlay: !batchMode && showPptOverlay && inspectorTab === 3,
+            showPptOverlay: !batchMode && showPptOverlay && inspectorTab === 2,
+            autoBorderColor: !userPickedKeyColorInPpt,
             keyColor: keyColor.toString(),
             mattingTolerance: mattingTolerance,
             mattingFeather: mattingFeather,
             alphaFillMode: alphaFillMode,
             alphaFillColor: alphaFillColor.toString(),
+            // The FFmpeg conversion path needs to know whether it must flatten
+            // transparency onto the chosen background before encoding.
+            flattenAlpha: isNonAlphaFormat() && outputMayHaveTransparency,
             filterPreset: filterPreset,
             blurRadius: blurRadius,
             blurAlgo: blurAlgo,
@@ -396,6 +578,36 @@ RowLayout {
             jp2Lossless: jp2Lossless,
             exrCompression: exrCompression
         }
+        if (imageService.largeSource) {
+            // Large sources only support ±90°/180° quarter-turns and H/V flips;
+            // all other edit parameters stay off so preview and FFmpeg agree.
+            opts.cropEnabled = false
+            opts.cropAngle = 0
+            opts.editingCropOverlay = false
+            opts.rotateDeg = effectiveWholeRotateDeg()
+            // Keep opts.flipH and opts.flipV!
+            opts.cornerRadius = 0
+            opts.rotateScale = false
+            opts.rotateCropOverflow = true
+            opts.rotateAlgo = "supersample"
+            opts.mattingMode = "none"
+            opts.useRegionBox = false
+            opts.ignoreStrokes = true
+            opts.showPptOverlay = false
+            opts.alphaFillMode = "color"
+            opts.filterPreset = "none"
+            opts.blurRadius = 0
+            opts.blurAlgo = "gaussian"
+            opts.sharpen = 0
+            opts.tintStrength = 0
+            opts.vignette = 0
+            opts.brightness = 0
+            opts.contrast = 0
+            opts.saturation = 0
+            opts.hueShift = 0
+            opts.exportAnimated = false
+        }
+        return opts
     }
 
     function exportCommand() {
@@ -411,6 +623,21 @@ RowLayout {
         opts.selectedFrame = 0
         opts.ignoreStrokes = true
         return opts
+    }
+
+    // Large sources (>144 MP) export through FFmpeg so the queue gets real
+    // process stats/cancel and the full bitmap never enters this process.
+    function enqueueImageExport(title, srcPath, dstPath, opts) {
+        const large = imageService.isLargeImage(srcPath)
+                      || (srcPath === inputPath && imageService.largeSource)
+        if (large) {
+            const args = imageService.largeExportArguments(opts)
+            if (args.length > 0) {
+                taskQueue.enqueueImageFfmpegTask(title, srcPath, dstPath, args)
+                return
+            }
+        }
+        taskQueue.enqueueImageTask(title, srcPath, dstPath, opts)
     }
 
     function requestLoadInputFile(path, preserveParams, skipConfirm) {
@@ -459,7 +686,7 @@ RowLayout {
             userEditedOutputStem = false
             imageMeta = imageService.sourceInfo()
             lastExportedPath = ""
-            if (imageService.isAnimated && inspectorTab === 3) {
+            if (imageService.isAnimated && inspectorTab === 2) {
                 inspectorTab = 0
             }
             if (!preserveParams) resetEdits(false)
@@ -506,7 +733,7 @@ RowLayout {
             useRegionBox = false
             canvasTool = "none"
             imageService.clearStrokes()
-            if (inspectorTab === 1 || inspectorTab === 3) inspectorTab = 0
+            if (inspectorTab === 1 || inspectorTab === 2) inspectorTab = 0
         }
         previewBatchItem(batchActiveIndex)
     }
@@ -619,14 +846,23 @@ RowLayout {
 
     function resetEdits(doPreview) {
         cropEnabled = false; cropX = 0; cropY = 0; cropW = 1; cropH = 1
+        cropAngle = 0; showCropFrame = true
         rotateDeg = 0; flipH = false; flipV = false; cornerRadius = 0
+        rotateScale = false; rotateCropOverflow = true; rotateAlgo = "supersample"; cornerFollowRotation = true
+        userEditedExportSize = false; userScaleX = 1.0; userScaleY = 1.0
         mattingMode = "none"; useRegionBox = false
-        regionX = 0.08; regionY = 0.08; regionW = 0.84; regionH = 0.84
+        regionX = 0.0; regionY = 0.0; regionW = 1.0; regionH = 1.0
         keyColor = "#ffffff"; mattingTolerance = 22; mattingFeather = 10
         alphaFillMode = "color"; alphaFillColor = "#ffffff"
         filterPreset = "none"; blurRadius = 0; blurAlgo = "gaussian"; sharpen = 0; tintStrength = 0; vignette = 0
         brightness = 0; contrast = 0; saturation = 0; hueShift = 0
         canvasTool = "none"
+        brushSizePx = 24
+        brushSmartMode = true
+        brushSensitivity = 50
+        userPickedKeyColorInPpt = false
+        activeStrokePoints = []
+        strokeDrawing = false
         imageService.clearStrokes()
         syncExportSizeToCrop()
         if (doPreview !== false) {
@@ -649,10 +885,37 @@ RowLayout {
     }
 
     onInspectorTabChanged: {
-        if (inspectorTab !== 3 && (canvasTool === "keepBrush" || canvasTool === "removeBrush" || canvasTool === "eyedropper")) {
+        if (largeImageMode && inspectorTab !== 0) {
+            inspectorTab = 0
+            return
+        }
+        if (inspectorTab !== 2 && (canvasTool === "keepBrush" || canvasTool === "removeBrush" || canvasTool === "eyedropper")) {
             canvasTool = "none"
         }
-        schedulePreview(false)
+        refreshPreviewImmediate()
+    }
+
+    onLargeImageModeChanged: {
+        if (!largeImageMode) return
+        // A previous image may have left edits armed; drop them and return to
+        // the only tab that still works for conversion-only sources.
+        resetEdits(false)
+        inspectorTab = 0
+        canvasTool = "none"
+        strokeDrawing = false
+        activeStrokePoints = []
+    }
+
+    onMattingModeChanged: {
+        // Turning matting off also puts the brush/eyedropper away: otherwise the
+        // WYSIWYG brush ring stays on the canvas (and keeps accepting clicks) until
+        // the user happens to switch tabs.
+        if (mattingMode === "none") {
+            if (canvasTool === "keepBrush" || canvasTool === "removeBrush" || canvasTool === "eyedropper")
+                canvasTool = "none"
+            strokeDrawing = false
+            activeStrokePoints = []
+        }
     }
 
     // Shared Custom Color Picker Popup
@@ -665,6 +928,7 @@ RowLayout {
             } else if (picturesPage.colorPickerTarget === "keyColor") {
                 picturesPage.keyColor = chosen
                 if (picturesPage.mattingMode === "none") picturesPage.mattingMode = "flood"
+                else if (picturesPage.mattingMode === "ppt") picturesPage.userPickedKeyColorInPpt = true
             } else if (picturesPage.colorPickerTarget === "alphaFill") {
                 picturesPage.alphaFillColor = chosen
                 picturesPage.alphaFillMode = "color"
@@ -724,8 +988,8 @@ RowLayout {
                 onWidthChanged: if (picturesPage.autoFit && width > 40 && height > 40) picturesPage.zoomScale = picturesPage.computeFitScale(width, height)
                 onHeightChanged: if (picturesPage.autoFit && width > 40 && height > 40) picturesPage.zoomScale = picturesPage.computeFitScale(width, height)
 
-                readonly property real dispW: Math.max(1, imageService.sourceWidth * picturesPage.zoomScale)
-                readonly property real dispH: Math.max(1, imageService.sourceHeight * picturesPage.zoomScale)
+                readonly property real dispW: Math.max(1, picturesPage.stageImgW * picturesPage.zoomScale)
+                readonly property real dispH: Math.max(1, picturesPage.stageImgH * picturesPage.zoomScale)
 
                 // Seamless checkerboard behind the visible image area. It is drawn
                 // on the viewport (clipped to the image rect) instead of on imgStage,
@@ -734,12 +998,15 @@ RowLayout {
                 Canvas {
                     id: seamlessChecker
                     anchors.fill: parent
-                    property bool darkMode: theme.dark
+                    // Palette comes from Settings (one pair of colours for light and dark).
+                    readonly property color baseColor: theme.dark ? settings.checkerDarkBase : settings.checkerLightBase
+                    readonly property color altColor: theme.dark ? settings.checkerDarkAlt : settings.checkerLightAlt
                     property real imgX: imgStage.x
                     property real imgY: imgStage.y
                     property real imgW: imgStage.width
                     property real imgH: imgStage.height
-                    onDarkModeChanged: requestPaint()
+                    onBaseColorChanged: requestPaint()
+                    onAltColorChanged: requestPaint()
                     onWidthChanged: requestPaint()
                     onHeightChanged: requestPaint()
                     onImgXChanged: requestPaint()
@@ -749,8 +1016,8 @@ RowLayout {
                     onPaint: {
                         const ctx = getContext("2d")
                         const step = 12
-                        const c1 = theme.dark ? "#2A2D36" : "#FFFFFF"
-                        const c2 = theme.dark ? "#333743" : "#E8ECF4"
+                        const c1 = baseColor.toString()
+                        const c2 = altColor.toString()
                         const x0 = Math.max(0, Math.floor(imgX))
                         const y0 = Math.max(0, Math.floor(imgY))
                         const x1 = Math.min(width, Math.ceil(imgX + imgW))
@@ -765,9 +1032,14 @@ RowLayout {
                         ctx.fillStyle = c1
                         ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
                         ctx.fillStyle = c2
-                        for (let y = y0; y < y1; y += step) {
+                        // Anchor the grid phase to the VIEWPORT origin, never to imgX/imgY:
+                        // panning then only moves the visible window, so the squares stay
+                        // perfectly still instead of wobbling along with the drag.
+                        const startX = Math.floor(x0 / step) * step - step
+                        const startY = Math.floor(y0 / step) * step - step
+                        for (let y = startY; y < y1 + step; y += step) {
                             const rowOdd = Math.floor(y / step) % 2
-                            for (let x = x0 + (rowOdd ? step : 0); x < x1; x += step * 2) {
+                            for (let x = startX + (rowOdd ? step : 0); x < x1 + step; x += step * 2) {
                                 ctx.fillRect(x, y, step, step)
                             }
                         }
@@ -775,10 +1047,11 @@ RowLayout {
                     }
                 }
 
-                // Mouse Wheel Zoom + Left-Drag Pan (when no brush/eyedropper is active)
+                // Mouse Wheel Zoom + Pan (Left-drag when no tool active; Right/Middle-drag always pans!)
                 MouseArea {
+                    id: panZoomMouseArea
                     anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton
+                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                     cursorShape: picturesPage.canvasTool !== "none" ? Qt.CrossCursor
                                  : (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
 
@@ -786,14 +1059,15 @@ RowLayout {
                     property real dragStartY: 0
                     property real initPanX: 0
                     property real initPanY: 0
+                    property bool panning: false
 
-                    onWheel: (wheel) => {
-                        const factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
-                        picturesPage.setZoom(picturesPage.zoomScale * factor)
-                    }
+                    onWheel: (wheel) => picturesPage.handleCanvasWheel(wheel)
 
                     onPressed: (mouse) => {
-                        if (picturesPage.canvasTool === "none") {
+                        const isPanButton = (mouse.button === Qt.MiddleButton || mouse.button === Qt.RightButton)
+                                            || (mouse.button === Qt.LeftButton && picturesPage.canvasTool === "none")
+                        if (isPanButton) {
+                            panning = true
                             dragStartX = mouse.x
                             dragStartY = mouse.y
                             initPanX = picturesPage.panX
@@ -802,11 +1076,14 @@ RowLayout {
                     }
 
                     onPositionChanged: (mouse) => {
-                        if (pressed && picturesPage.canvasTool === "none") {
+                        if (pressed && panning) {
                             picturesPage.panX = initPanX + (mouse.x - dragStartX)
                             picturesPage.panY = initPanY + (mouse.y - dragStartY)
                         }
                     }
+
+                    onReleased: panning = false
+                    onCanceled: panning = false
                 }
 
                 // Image Container (centered + panX/panY, exact true-pixel scale!)
@@ -830,42 +1107,95 @@ RowLayout {
 
                     // Brush & Eyedropper interaction directly on the image coordinates
                     MouseArea {
+                        id: toolMouseArea
                         anchors.fill: parent
                         enabled: picturesPage.canvasTool !== "none"
-                        cursorShape: Qt.CrossCursor
+                        acceptedButtons: Qt.LeftButton
+                        hoverEnabled: true
+                        cursorShape: (picturesPage.canvasTool === "keepBrush" || picturesPage.canvasTool === "removeBrush")
+                                     && containsMouse
+                                     ? Qt.BlankCursor
+                                     : Qt.CrossCursor
+
+                        property real hoverX: 0
+                        property real hoverY: 0
+                        property bool altHeld: false
+
+                        function updateHoverSample(nx, ny) {
+                            if (picturesPage.canvasTool === "eyedropper") {
+                                const mapped = picturesPage.mapToSourceNorm(nx, ny)
+                                picturesPage.hoverSampleColor = imageService.pickColorAt(mapped.x, mapped.y)
+                            }
+                        }
+
+                        onWheel: (wheel) => picturesPage.handleCanvasWheel(wheel)
 
                         onPressed: (mouse) => {
                             const nx = Math.max(0, Math.min(1, mouse.x / width))
                             const ny = Math.max(0, Math.min(1, mouse.y / height))
+                            hoverX = mouse.x
+                            hoverY = mouse.y
+                            altHeld = (mouse.modifiers & Qt.AltModifier) !== 0
                             if (picturesPage.canvasTool === "eyedropper") {
-                                picturesPage.keyColor = imageService.pickColorAt(nx, ny)
+                                const mapped = picturesPage.mapToSourceNorm(nx, ny)
+                                picturesPage.keyColor = imageService.pickColorAt(mapped.x, mapped.y)
                                 if (picturesPage.mattingMode === "none") picturesPage.mattingMode = "flood"
+                                else if (picturesPage.mattingMode === "ppt") picturesPage.userPickedKeyColorInPpt = true
                                 picturesPage.canvasTool = "none"
                                 picturesPage.schedulePreview(true)
                             } else if (picturesPage.canvasTool === "keepBrush" || picturesPage.canvasTool === "removeBrush") {
-                                const rNorm = picturesPage.brushSizePx / Math.max(80, Math.min(width, height))
-                                imageService.beginStroke(picturesPage.canvasTool === "keepBrush", nx, ny, rNorm)
+                                const effectiveKeep = altHeld ? (picturesPage.canvasTool !== "keepBrush")
+                                                              : (picturesPage.canvasTool === "keepBrush")
+                                const rNorm = picturesPage.currentBrushRadiusNorm()
+                                picturesPage.activeStrokeKeep = effectiveKeep
+                                picturesPage.activeStrokePoints = [{ x: nx, y: ny }]
+                                picturesPage.strokeDrawing = true
+                                imageService.beginStroke(effectiveKeep, nx, ny, rNorm,
+                                                         picturesPage.brushSmartMode,
+                                                         picturesPage.brushSensitivity / 100.0)
+                                liveStrokeCanvas.requestPaint()
                             }
                         }
 
                         onPositionChanged: (mouse) => {
-                            if (!pressed) return
+                            hoverX = mouse.x
+                            hoverY = mouse.y
+                            altHeld = (mouse.modifiers & Qt.AltModifier) !== 0
+                            const nx = Math.max(0, Math.min(1, mouse.x / width))
+                            const ny = Math.max(0, Math.min(1, mouse.y / height))
+                            updateHoverSample(nx, ny)
+                            if (!pressed || !picturesPage.strokeDrawing) return
                             if (picturesPage.canvasTool === "keepBrush" || picturesPage.canvasTool === "removeBrush") {
-                                imageService.addStrokePoint(Math.max(0, Math.min(1, mouse.x / width)),
-                                                            Math.max(0, Math.min(1, mouse.y / height)))
+                                imageService.addStrokePoint(nx, ny)
+                                const pts = picturesPage.activeStrokePoints
+                                pts.push({ x: nx, y: ny })
+                                picturesPage.activeStrokePoints = pts
+                                liveStrokeCanvas.requestPaint()
                             }
                         }
 
                         onReleased: {
-                            if (picturesPage.canvasTool === "keepBrush" || picturesPage.canvasTool === "removeBrush") {
+                            if (picturesPage.strokeDrawing) {
+                                picturesPage.strokeDrawing = false
+                                picturesPage.activeStrokePoints = []
+                                liveStrokeCanvas.requestPaint()
                                 picturesPage.schedulePreview(true)
+                            }
+                        }
+
+                        onCanceled: {
+                            if (picturesPage.strokeDrawing) {
+                                picturesPage.strokeDrawing = false
+                                picturesPage.activeStrokePoints = []
+                                liveStrokeCanvas.requestPaint()
                             }
                         }
                     }
 
-                    // Independent Interactive CROP Overlay (Tab 1) — with Dimmed Non-Cropped Mask + Rule-of-Thirds Grid!
+                    // Independent Interactive CROP Overlay (Tab 1) — Rotating Crop Box + Dimmed Mask + Rule-of-Thirds Grid!
                     Item {
-                        visible: picturesPage.inspectorTab === 1 && picturesPage.cropEnabled
+                        id: cropOverlay
+                        visible: picturesPage.cropFrameEditing
                         anchors.fill: parent
 
                         readonly property real rx: picturesPage.cropX * width
@@ -873,17 +1203,32 @@ RowLayout {
                         readonly property real rw: picturesPage.cropW * width
                         readonly property real rh: picturesPage.cropH * height
 
-                        // 4 dimmed mask curtains darkening the non-cropped regions
-                        Rectangle { x: 0; y: 0; width: parent.width; height: Math.max(0, parent.ry); color: Qt.rgba(0, 0, 0, 0.56) }
-                        Rectangle { x: 0; y: parent.ry + parent.rh; width: parent.width; height: Math.max(0, parent.height - parent.ry - parent.rh); color: Qt.rgba(0, 0, 0, 0.56) }
-                        Rectangle { x: 0; y: parent.ry; width: Math.max(0, parent.rx); height: parent.rh; color: Qt.rgba(0, 0, 0, 0.56) }
-                        Rectangle { x: parent.rx + parent.rw; y: parent.ry; width: Math.max(0, parent.width - parent.rx - parent.rw); height: parent.rh; color: Qt.rgba(0, 0, 0, 0.56) }
+                        // Clipped dimmed curtains surrounding the rotated crop rectangle
+                        Item {
+                            anchors.fill: parent
+                            clip: true
+                            Item {
+                                x: cropOverlay.rx
+                                y: cropOverlay.ry
+                                width: cropOverlay.rw
+                                height: cropOverlay.rh
+                                rotation: picturesPage.cropAngle
+                                readonly property real pad: Math.hypot(imgStage.width, imgStage.height) + 200
+                                Rectangle { x: -parent.pad; y: -parent.pad; width: parent.width + parent.pad * 2; height: parent.pad; color: Qt.rgba(0, 0, 0, 0.56) }
+                                Rectangle { x: -parent.pad; y: parent.height; width: parent.width + parent.pad * 2; height: parent.pad; color: Qt.rgba(0, 0, 0, 0.56) }
+                                Rectangle { x: -parent.pad; y: 0; width: parent.pad; height: parent.height; color: Qt.rgba(0, 0, 0, 0.56) }
+                                Rectangle { x: parent.width; y: 0; width: parent.pad; height: parent.height; color: Qt.rgba(0, 0, 0, 0.56) }
+                            }
+                        }
 
                         Rectangle {
-                            x: parent.rx
-                            y: parent.ry
-                            width: parent.rw
-                            height: parent.rh
+                            id: cropFrameBox
+                            objectName: "cropFrameBox"
+                            x: cropOverlay.rx
+                            y: cropOverlay.ry
+                            width: cropOverlay.rw
+                            height: cropOverlay.rh
+                            rotation: picturesPage.cropAngle
                             color: "transparent"
                             border.width: 2
                             border.color: theme.color
@@ -893,132 +1238,114 @@ RowLayout {
                             Rectangle { x: parent.width * 2 / 3; y: 0; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.35) }
                             Rectangle { x: 0; y: parent.height / 3; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.35) }
                             Rectangle { x: 0; y: parent.height * 2 / 3; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.35) }
+                            // Top-edge orientation tick so 90°/180° turns of the crop box stay clear
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 2
+                                width: Math.min(28, parent.width * 0.35)
+                                height: 3
+                                radius: 1.5
+                                color: theme.color
+                            }
 
-                            // Drag entire crop box
+                            // Drag entire crop box (in imgStage coordinates regardless of cropAngle)
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.SizeAllCursor
-                                property real sx: 0; property real sy: 0
-                                onPressed: (m) => { sx = m.x; sy = m.y }
+                                property real startStageX: 0
+                                property real startStageY: 0
+                                property real initCropX: 0
+                                property real initCropY: 0
+                                onPressed: (m) => {
+                                    const pt = mapToItem(imgStage, m.x, m.y)
+                                    startStageX = pt.x
+                                    startStageY = pt.y
+                                    initCropX = picturesPage.cropX
+                                    initCropY = picturesPage.cropY
+                                }
                                 onPositionChanged: (m) => {
                                     if (!pressed) return
-                                    const dx = (m.x - sx) / imgStage.width
-                                    const dy = (m.y - sy) / imgStage.height
-                                    picturesPage.cropX = Math.max(0, Math.min(1.0 - picturesPage.cropW, picturesPage.cropX + dx))
-                                    picturesPage.cropY = Math.max(0, Math.min(1.0 - picturesPage.cropH, picturesPage.cropY + dy))
+                                    const pt = mapToItem(imgStage, m.x, m.y)
+                                    const dx = (pt.x - startStageX) / Math.max(1, imgStage.width)
+                                    const dy = (pt.y - startStageY) / Math.max(1, imgStage.height)
+                                    picturesPage.cropX = Math.max(0, Math.min(1.0 - picturesPage.cropW, initCropX + dx))
+                                    picturesPage.cropY = Math.max(0, Math.min(1.0 - picturesPage.cropH, initCropY + dy))
                                     picturesPage.hasUnsavedChanges = true
                                 }
                             }
 
-                            // Top-left crop handle (Hold Ctrl / Shift / Alt to preserve current crop aspect ratio!)
-                            Rectangle {
-                                width: 14; height: 14; radius: 7; x: -7; y: -7
-                                color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.SizeFDiagCursor
-                                    property real lockRatio: 1.0
-                                    onPressed: {
-                                        lockRatio = (picturesPage.cropW * imgStage.width) / Math.max(1, picturesPage.cropH * imgStage.height)
-                                    }
-                                    onPositionChanged: (m) => {
-                                        if (!pressed) return
-                                        const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
-                                        const rightEdge = picturesPage.cropX + picturesPage.cropW
-                                        const bottomEdge = picturesPage.cropY + picturesPage.cropH
-                                        let nx = Math.max(0, Math.min(rightEdge - 0.05, picturesPage.cropX + m.x / imgStage.width))
-                                        let ny = Math.max(0, Math.min(bottomEdge - 0.05, picturesPage.cropY + m.y / imgStage.height))
-                                        let nw = rightEdge - nx
-                                        let nh = bottomEdge - ny
-                                        if (keepProp && lockRatio > 0.01) {
-                                            nh = Math.max(0.05, Math.min(bottomEdge, (nw * imgStage.width) / (lockRatio * imgStage.height)))
-                                            nw = Math.max(0.05, Math.min(rightEdge, (nh * imgStage.height * lockRatio) / imgStage.width))
-                                            nx = rightEdge - nw
-                                            ny = bottomEdge - nh
+                            // 4 corner handles (Hold Ctrl / Shift / Alt to preserve current crop aspect ratio!)
+                            Repeater {
+                                model: [
+                                    { sx: -1, sy: -1, diag: 0 },
+                                    { sx:  1, sy: -1, diag: 1 },
+                                    { sx: -1, sy:  1, diag: 1 },
+                                    { sx:  1, sy:  1, diag: 0 }
+                                ]
+                                delegate: Rectangle {
+                                    width: 14; height: 14; radius: 7
+                                    x: (modelData.sx < 0 ? 0 : cropFrameBox.width) - 7
+                                    y: (modelData.sy < 0 ? 0 : cropFrameBox.height) - 7
+                                    color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: {
+                                            const a = Math.abs(picturesPage.cropAngle % 180)
+                                            const flip = (a > 45 && a < 135)
+                                            return (modelData.diag === 0) !== flip ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
                                         }
-                                        picturesPage.cropX = nx; picturesPage.cropY = ny
-                                        picturesPage.cropW = nw; picturesPage.cropH = nh
-                                        picturesPage.hasUnsavedChanges = true
-                                    }
-                                }
-                            }
-
-                            // Top-right crop handle
-                            Rectangle {
-                                width: 14; height: 14; radius: 7; x: parent.width - 7; y: -7
-                                color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.SizeBDiagCursor
-                                    property real lockRatio: 1.0
-                                    onPressed: {
-                                        lockRatio = (picturesPage.cropW * imgStage.width) / Math.max(1, picturesPage.cropH * imgStage.height)
-                                    }
-                                    onPositionChanged: (m) => {
-                                        if (!pressed) return
-                                        const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
-                                        const bottomEdge = picturesPage.cropY + picturesPage.cropH
-                                        let nw = Math.max(0.05, Math.min(1.0 - picturesPage.cropX, picturesPage.cropW + m.x / imgStage.width))
-                                        let ny = Math.max(0, Math.min(bottomEdge - 0.05, picturesPage.cropY + m.y / imgStage.height))
-                                        let nh = bottomEdge - ny
-                                        if (keepProp && lockRatio > 0.01) {
-                                            nh = Math.max(0.05, Math.min(bottomEdge, (nw * imgStage.width) / (lockRatio * imgStage.height)))
-                                            nw = Math.max(0.05, Math.min(1.0 - picturesPage.cropX, (nh * imgStage.height * lockRatio) / imgStage.width))
-                                            ny = bottomEdge - nh
+                                        property real lockRatio: 1.0
+                                        property real oppX: 0
+                                        property real oppY: 0
+                                        property real rad: 0
+                                        onPressed: {
+                                            const W = Math.max(1, imgStage.width)
+                                            const H = Math.max(1, imgStage.height)
+                                            const hw = picturesPage.cropW * W * 0.5
+                                            const hh = picturesPage.cropH * H * 0.5
+                                            const cx = (picturesPage.cropX + picturesPage.cropW * 0.5) * W
+                                            const cy = (picturesPage.cropY + picturesPage.cropH * 0.5) * H
+                                            rad = picturesPage.cropAngle * Math.PI / 180.0
+                                            const c = Math.cos(rad)
+                                            const s = Math.sin(rad)
+                                            const ox = -modelData.sx * hw
+                                            const oy = -modelData.sy * hh
+                                            oppX = cx + ox * c - oy * s
+                                            oppY = cy + ox * s + oy * c
+                                            lockRatio = (hw * 2.0) / Math.max(1.0, hh * 2.0)
                                         }
-                                        picturesPage.cropY = ny; picturesPage.cropW = nw; picturesPage.cropH = nh
-                                        picturesPage.hasUnsavedChanges = true
-                                    }
-                                }
-                            }
-
-                            // Bottom-left crop handle
-                            Rectangle {
-                                width: 14; height: 14; radius: 7; x: -7; y: parent.height - 7
-                                color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.SizeBDiagCursor
-                                    property real lockRatio: 1.0
-                                    onPressed: {
-                                        lockRatio = (picturesPage.cropW * imgStage.width) / Math.max(1, picturesPage.cropH * imgStage.height)
-                                    }
-                                    onPositionChanged: (m) => {
-                                        if (!pressed) return
-                                        const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
-                                        const rightEdge = picturesPage.cropX + picturesPage.cropW
-                                        let nx = Math.max(0, Math.min(rightEdge - 0.05, picturesPage.cropX + m.x / imgStage.width))
-                                        let nw = rightEdge - nx
-                                        let nh = Math.max(0.05, Math.min(1.0 - picturesPage.cropY, picturesPage.cropH + m.y / imgStage.height))
-                                        if (keepProp && lockRatio > 0.01) {
-                                            nh = Math.max(0.05, Math.min(1.0 - picturesPage.cropY, (nw * imgStage.width) / (lockRatio * imgStage.height)))
-                                            nw = Math.max(0.05, Math.min(rightEdge, (nh * imgStage.height * lockRatio) / imgStage.width))
-                                            nx = rightEdge - nw
+                                        onPositionChanged: (m) => {
+                                            if (!pressed) return
+                                            const W = Math.max(1, imgStage.width)
+                                            const H = Math.max(1, imgStage.height)
+                                            const pt = mapToItem(imgStage, m.x, m.y)
+                                            const vx = pt.x - oppX
+                                            const vy = pt.y - oppY
+                                            const c = Math.cos(rad)
+                                            const s = Math.sin(rad)
+                                            const ux = vx * c + vy * s
+                                            const uy = -vx * s + vy * c
+                                            const minW = Math.max(4, 0.05 * W)
+                                            const minH = Math.max(4, 0.05 * H)
+                                            let nwPx = Math.max(minW, Math.min(W, modelData.sx * ux))
+                                            let nhPx = Math.max(minH, Math.min(H, modelData.sy * uy))
+                                            const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
+                                            if (keepProp && lockRatio > 0.01) {
+                                                nhPx = Math.max(minH, Math.min(H, nwPx / lockRatio))
+                                                nwPx = Math.max(minW, Math.min(W, nhPx * lockRatio))
+                                            }
+                                            const hx = modelData.sx * nwPx * 0.5
+                                            const hy = modelData.sy * nhPx * 0.5
+                                            const ncx = oppX + hx * c - hy * s
+                                            const ncy = oppY + hx * s + hy * c
+                                            const newW = nwPx / W
+                                            const newH = nhPx / H
+                                            picturesPage.cropW = newW
+                                            picturesPage.cropH = newH
+                                            picturesPage.cropX = Math.max(0, Math.min(1.0 - newW, ncx / W - newW * 0.5))
+                                            picturesPage.cropY = Math.max(0, Math.min(1.0 - newH, ncy / H - newH * 0.5))
+                                            picturesPage.hasUnsavedChanges = true
                                         }
-                                        picturesPage.cropX = nx; picturesPage.cropW = nw; picturesPage.cropH = nh
-                                        picturesPage.hasUnsavedChanges = true
-                                    }
-                                }
-                            }
-
-                            // Bottom-right crop handle
-                            Rectangle {
-                                width: 14; height: 14; radius: 7; x: parent.width - 7; y: parent.height - 7
-                                color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.SizeFDiagCursor
-                                    property real lockRatio: 1.0
-                                    onPressed: {
-                                        lockRatio = (picturesPage.cropW * imgStage.width) / Math.max(1, picturesPage.cropH * imgStage.height)
-                                    }
-                                    onPositionChanged: (m) => {
-                                        if (!pressed) return
-                                        const keepProp = (m.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) !== 0
-                                        let nw = Math.max(0.05, Math.min(1.0 - picturesPage.cropX, picturesPage.cropW + m.x / imgStage.width))
-                                        let nh = Math.max(0.05, Math.min(1.0 - picturesPage.cropY, picturesPage.cropH + m.y / imgStage.height))
-                                        if (keepProp && lockRatio > 0.01) {
-                                            nh = Math.max(0.05, Math.min(1.0 - picturesPage.cropY, (nw * imgStage.width) / (lockRatio * imgStage.height)))
-                                            nw = Math.max(0.05, Math.min(1.0 - picturesPage.cropX, (nh * imgStage.height * lockRatio) / imgStage.width))
-                                        }
-                                        picturesPage.cropW = nw; picturesPage.cropH = nh
-                                        picturesPage.hasUnsavedChanges = true
                                     }
                                 }
                             }
@@ -1026,8 +1353,12 @@ RowLayout {
                     }
 
                     // PPT-Style Matting Bounding Box Overlay (Tab 3)
+                    // "Off" means off: the box and the magenta mask stay out of the
+                    // preview until a matting mode is selected (ImageService agrees).
                     Rectangle {
-                        visible: picturesPage.inspectorTab === 3 && picturesPage.useRegionBox
+                        objectName: "mattingRegionOverlay"
+                        visible: picturesPage.inspectorTab === 2 && picturesPage.useRegionBox
+                                 && picturesPage.mattingMode !== "none"
                         x: picturesPage.regionX * parent.width
                         y: picturesPage.regionY * parent.height
                         width: picturesPage.regionW * parent.width
@@ -1053,6 +1384,38 @@ RowLayout {
                             }
                         }
                         Rectangle {
+                            width: 14; height: 14; radius: 7; x: parent.width - 7; y: -7
+                            color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.SizeBDiagCursor
+                                onPositionChanged: (m) => {
+                                    if (!pressed) return
+                                    const nw = Math.max(0.1, Math.min(1.0 - picturesPage.regionX, picturesPage.regionW + m.x / imgStage.width))
+                                    const ny = Math.max(0, Math.min(picturesPage.regionY + picturesPage.regionH - 0.1, picturesPage.regionY + m.y / imgStage.height))
+                                    picturesPage.regionH += (picturesPage.regionY - ny)
+                                    picturesPage.regionY = ny
+                                    picturesPage.regionW = nw
+                                    picturesPage.schedulePreview(true)
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: 14; height: 14; radius: 7; x: -7; y: parent.height - 7
+                            color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.SizeBDiagCursor
+                                onPositionChanged: (m) => {
+                                    if (!pressed) return
+                                    const nx = Math.max(0, Math.min(picturesPage.regionX + picturesPage.regionW - 0.1, picturesPage.regionX + m.x / imgStage.width))
+                                    const nh = Math.max(0.1, Math.min(1.0 - picturesPage.regionY, picturesPage.regionH + m.y / imgStage.height))
+                                    picturesPage.regionW += (picturesPage.regionX - nx)
+                                    picturesPage.regionX = nx
+                                    picturesPage.regionH = nh
+                                    picturesPage.schedulePreview(true)
+                                }
+                            }
+                        }
+                        Rectangle {
                             width: 14; height: 14; radius: 7; x: parent.width - 7; y: parent.height - 7
                             color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
                             MouseArea {
@@ -1065,6 +1428,102 @@ RowLayout {
                                 }
                             }
                         }
+                    }
+                }
+
+                // Live Stroke Trail Overlay (bounded to singleViewport size, safe at 16x zoom!)
+                Canvas {
+                    id: liveStrokeCanvas
+                    anchors.fill: parent
+                    visible: picturesPage.strokeDrawing && picturesPage.activeStrokePoints.length > 0
+                    z: 20
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        const pts = picturesPage.activeStrokePoints
+                        if (!picturesPage.strokeDrawing || !pts || pts.length === 0) return
+                        const diam = picturesPage.currentBrushDisplayDiameter()
+                        ctx.save()
+                        ctx.lineCap = "round"
+                        ctx.lineJoin = "round"
+                        ctx.lineWidth = diam
+                        ctx.strokeStyle = picturesPage.activeStrokeKeep
+                                          ? "rgba(34, 197, 94, 0.45)"
+                                          : "rgba(239, 68, 68, 0.45)"
+                        ctx.fillStyle = ctx.strokeStyle
+                        if (pts.length === 1) {
+                            const px = imgStage.x + pts[0].x * imgStage.width
+                            const py = imgStage.y + pts[0].y * imgStage.height
+                            ctx.beginPath()
+                            ctx.arc(px, py, diam * 0.5, 0, Math.PI * 2)
+                            ctx.fill()
+                        } else {
+                            ctx.beginPath()
+                            ctx.moveTo(imgStage.x + pts[0].x * imgStage.width,
+                                       imgStage.y + pts[0].y * imgStage.height)
+                            for (let i = 1; i < pts.length; i++) {
+                                ctx.lineTo(imgStage.x + pts[i].x * imgStage.width,
+                                           imgStage.y + pts[i].y * imgStage.height)
+                            }
+                            ctx.stroke()
+                        }
+                        ctx.restore()
+                    }
+                }
+
+                // WYSIWYG Brush Cursor Ring (exact painted size & Keep/Remove color indicator)
+                Item {
+                    id: brushCursorOverlay
+                    z: 25
+                    readonly property bool isBrush: picturesPage.canvasTool === "keepBrush"
+                                                    || picturesPage.canvasTool === "removeBrush"
+                    readonly property bool effectiveKeep: toolMouseArea.altHeld
+                                                          ? (picturesPage.canvasTool !== "keepBrush")
+                                                          : (picturesPage.canvasTool === "keepBrush")
+                    visible: isBrush && toolMouseArea.containsMouse && !panZoomMouseArea.panning
+                    readonly property real diam: picturesPage.currentBrushDisplayDiameter()
+                    width: diam
+                    height: diam
+                    x: imgStage.x + toolMouseArea.hoverX - width * 0.5
+                    y: imgStage.y + toolMouseArea.hoverY - height * 0.5
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width * 0.5
+                        color: brushCursorOverlay.effectiveKeep
+                               ? Qt.rgba(0.13, 0.77, 0.37, 0.10)
+                               : Qt.rgba(0.94, 0.27, 0.27, 0.10)
+                        border.width: 2
+                        border.color: "#FFFFFF"
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        radius: width * 0.5
+                        color: "transparent"
+                        border.width: 1.5
+                        border.color: brushCursorOverlay.effectiveKeep ? "#22C55E" : "#EF4444"
+                    }
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 4; height: 4; radius: 2
+                        color: brushCursorOverlay.effectiveKeep ? "#22C55E" : "#EF4444"
+                        border.width: 1; border.color: "#FFFFFF"
+                    }
+                }
+
+                // Eyedropper Live Color Swatch Preview
+                Rectangle {
+                    z: 25
+                    visible: picturesPage.canvasTool === "eyedropper" && toolMouseArea.containsMouse
+                    x: Math.min(singleViewport.width - width - 6, imgStage.x + toolMouseArea.hoverX + 16)
+                    y: Math.min(singleViewport.height - height - 6, imgStage.y + toolMouseArea.hoverY + 16)
+                    width: 24; height: 24; radius: 6
+                    color: picturesPage.hoverSampleColor
+                    border.width: 2; border.color: "#FFFFFF"
+                    Rectangle {
+                        anchors.fill: parent; anchors.margins: -1; radius: 7
+                        color: "transparent"; border.width: 1; border.color: theme.borderColor
                     }
                 }
             }
@@ -1138,7 +1597,7 @@ RowLayout {
                 }
 
                 PillButton {
-                    visible: !picturesPage.compareSideBySide && picturesPage.inspectorTab === 3 && !imageService.isAnimated
+                    visible: !picturesPage.compareSideBySide && picturesPage.inspectorTab === 2 && !imageService.isAnimated
                     iconName: "paint-brush"
                     text: (i18n.locale, i18n.tr("pictures.brushKeep"))
                     active: picturesPage.canvasTool === "keepBrush"
@@ -1149,13 +1608,24 @@ RowLayout {
                 }
 
                 PillButton {
-                    visible: !picturesPage.compareSideBySide && picturesPage.inspectorTab === 3 && !imageService.isAnimated
+                    visible: !picturesPage.compareSideBySide && picturesPage.inspectorTab === 2 && !imageService.isAnimated
                     iconName: "eraser"
                     text: (i18n.locale, i18n.tr("pictures.brushRemove"))
                     active: picturesPage.canvasTool === "removeBrush"
                     verticalPadding: 5; horizontalPadding: 10
                     onClicked: {
                         picturesPage.canvasTool = (picturesPage.canvasTool === "removeBrush") ? "none" : "removeBrush"
+                    }
+                }
+
+                PillButton {
+                    visible: !picturesPage.compareSideBySide && picturesPage.inspectorTab === 2 && !imageService.isAnimated && imageService.strokeCount > 0
+                    iconName: "undo"
+                    text: (i18n.locale, i18n.tr("pictures.undoStroke"))
+                    verticalPadding: 5; horizontalPadding: 10
+                    onClicked: {
+                        imageService.undoStroke()
+                        picturesPage.schedulePreview(true)
                     }
                 }
 
@@ -1342,8 +1812,7 @@ RowLayout {
                 Repeater {
                     model: [
                         { key: "pictures.tab.format", icon: "expand-arrows-alt" },
-                        { key: "pictures.tab.crop", icon: "crop-alt" },
-                        { key: "pictures.tab.transform", icon: "redo" },
+                        { key: "pictures.tab.cropAndRotate", icon: "crop-alt" },
                         { key: "pictures.tab.matting", icon: "magic" },
                         { key: "pictures.tab.filters", icon: "swatchbook" },
                         { key: "pictures.tab.color", icon: "sliders-h" }
@@ -1352,11 +1821,36 @@ RowLayout {
                         verticalPadding: 5; horizontalPadding: 9
                         iconName: modelData.icon
                         text: (i18n.locale, i18n.tr(modelData.key))
-                        enabled: !(index === 3 && (imageService.isAnimated || picturesPage.batchMode))
-                                 && !(index === 1 && picturesPage.batchMode)
+                        enabled: !picturesPage.largeImageMode
+                                 && !(index === 2 && (imageService.isAnimated || picturesPage.batchMode))
                         active: picturesPage.inspectorTab === index
                         onClicked: picturesPage.inspectorTab = index
                     }
+                }
+            }
+
+            // Conversion-only notice for >144 MP sources.
+            Rectangle {
+                visible: picturesPage.largeImageMode
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.bottomMargin: 2
+                Layout.preferredHeight: largeModeNotice.implicitHeight + 14
+                radius: 8
+                color: Qt.rgba(0.95, 0.65, 0.15, 0.14)
+                border.width: 1
+                border.color: Qt.rgba(0.95, 0.65, 0.15, 0.4)
+
+                Label {
+                    id: largeModeNotice
+                    x: 7
+                    y: 7
+                    width: parent.width - 14
+                    wrapMode: Text.WordWrap
+                    text: (i18n.locale, i18n.tr("pictures.largeMode.notice"))
+                    color: theme.textColor
+                    font.pixelSize: 11
                 }
             }
 
@@ -1396,6 +1890,33 @@ RowLayout {
                                         onClicked: { picturesPage.formatIndex = index; picturesPage.updateOutputSuggestion() }
                                     }
                                 }
+                            }
+                        }
+
+                        // Quick ±90° / 180° Rotate & Flip for >144 MP sources
+                        Card {
+                            visible: picturesPage.largeImageMode
+                            Layout.fillWidth: true
+                            subtle: true; contentPadding: 11; contentSpacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.largeMode.rotateTitle")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                Item { Layout.fillWidth: true }
+                                Label {
+                                    visible: picturesPage.effectiveWholeRotateDeg() !== 0
+                                    text: Math.round(picturesPage.effectiveWholeRotateDeg()) + "°"
+                                    color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.DemiBold
+                                }
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true; spacing: 6
+                                PillButton { iconName: "undo"; text: "-90°"; horizontalPadding: 10; verticalPadding: 5; onClicked: picturesPage.stepQuarterRotation(-90) }
+                                PillButton { iconName: "redo"; text: "+90°"; horizontalPadding: 10; verticalPadding: 5; onClicked: picturesPage.stepQuarterRotation(90) }
+                                PillButton { text: "180°"; active: Math.abs(picturesPage.effectiveWholeRotateDeg()) === 180; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.rotateDeg = Math.abs(picturesPage.effectiveWholeRotateDeg()) === 180 ? 0 : 180; picturesPage.schedulePreview(true) } }
+                                PillButton { iconName: "arrows-alt-h"; text: (i18n.locale, i18n.tr("pictures.flipH")); active: picturesPage.flipH; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.flipH = !picturesPage.flipH; picturesPage.schedulePreview(true) } }
+                                PillButton { iconName: "arrows-alt-v"; text: (i18n.locale, i18n.tr("pictures.flipV")); active: picturesPage.flipV; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.flipV = !picturesPage.flipV; picturesPage.schedulePreview(true) } }
                             }
                         }
 
@@ -1758,7 +2279,7 @@ RowLayout {
 
                         // Transparent Alpha Replacement (shown when converting to non-alpha JPG/BMP/PPM/no-alpha GIF/RGB24 PNG)
                         ColumnLayout {
-                            visible: picturesPage.isNonAlphaFormat()
+                            visible: picturesPage.isNonAlphaFormat() && picturesPage.outputMayHaveTransparency
                             Layout.fillWidth: true; spacing: 8
 
                             RowLayout {
@@ -1851,9 +2372,27 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { text: (i18n.locale, i18n.tr("pictures.resize")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Label {
+                                    visible: picturesPage.userEditedExportSize
+                                    text: "(" + (Math.abs(picturesPage.userScaleX - picturesPage.userScaleY) < 0.005
+                                                 ? (Math.round(picturesPage.userScaleX * 100) + "%")
+                                                 : (Math.round(picturesPage.userScaleX * 100) + "%×" + Math.round(picturesPage.userScaleY * 100) + "%")) + ")"
+                                    color: theme.accentTextColor
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                }
                                 Item { Layout.fillWidth: true }
                                 Label { text: (i18n.locale, i18n.tr("pictures.keepAspect")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                                AppSwitch { checked: picturesPage.keepAspect; onToggled: picturesPage.keepAspect = checked }
+                                AppSwitch {
+                                    checked: picturesPage.keepAspect
+                                    onToggled: {
+                                        picturesPage.keepAspect = checked
+                                        if (checked && picturesPage.userEditedExportSize) {
+                                            picturesPage.userScaleY = picturesPage.userScaleX
+                                            picturesPage.syncExportSizeToCrop()
+                                        }
+                                    }
+                                }
                             }
                             RowLayout {
                                 Layout.fillWidth: true; spacing: 8
@@ -1862,12 +2401,20 @@ RowLayout {
                                     validator: IntValidator { bottom: 0; top: 16384 }
                                     onTextEdited: {
                                         picturesPage.hasUnsavedChanges = true
-                                        picturesPage.userEditedExportSize = true
                                         const bw = picturesPage.effectiveBaseWidth()
                                         const bh = picturesPage.effectiveBaseHeight()
-                                        if (picturesPage.keepAspect && bw > 0 && bh > 0) {
-                                            const w = parseInt(text) || 0
-                                            heightField.text = w > 0 ? String(Math.round(w * bh / bw)) : "0"
+                                        const w = parseInt(text) || 0
+                                        if (w > 0 && bw > 0) {
+                                            picturesPage.userEditedExportSize = true
+                                            picturesPage.userScaleX = w / bw
+                                            if (picturesPage.keepAspect) {
+                                                picturesPage.userScaleY = picturesPage.userScaleX
+                                                heightField.text = bh > 0 ? String(Math.max(1, Math.round(bh * picturesPage.userScaleY))) : "0"
+                                            }
+                                        } else {
+                                            picturesPage.userEditedExportSize = false
+                                            picturesPage.userScaleX = 1.0
+                                            picturesPage.userScaleY = 1.0
                                         }
                                     }
                                 }
@@ -1877,12 +2424,20 @@ RowLayout {
                                     validator: IntValidator { bottom: 0; top: 16384 }
                                     onTextEdited: {
                                         picturesPage.hasUnsavedChanges = true
-                                        picturesPage.userEditedExportSize = true
                                         const bw = picturesPage.effectiveBaseWidth()
                                         const bh = picturesPage.effectiveBaseHeight()
-                                        if (picturesPage.keepAspect && bw > 0 && bh > 0) {
-                                            const h = parseInt(text) || 0
-                                            widthField.text = h > 0 ? String(Math.round(h * bw / bh)) : "0"
+                                        const h = parseInt(text) || 0
+                                        if (h > 0 && bh > 0) {
+                                            picturesPage.userEditedExportSize = true
+                                            picturesPage.userScaleY = h / bh
+                                            if (picturesPage.keepAspect) {
+                                                picturesPage.userScaleX = picturesPage.userScaleY
+                                                widthField.text = bw > 0 ? String(Math.max(1, Math.round(bw * picturesPage.userScaleX))) : "0"
+                                            }
+                                        } else {
+                                            picturesPage.userEditedExportSize = false
+                                            picturesPage.userScaleX = 1.0
+                                            picturesPage.userScaleY = 1.0
                                         }
                                     }
                                 }
@@ -1955,17 +2510,28 @@ RowLayout {
                         }
                     }
 
-                    // --- TAB 1: INDEPENDENT CROP (Separate from Matting!) ---
+                    // --- TAB 1: CROP & ROTATE (merged crop frame, rotate box and whole-image rotation) ---
                     ColumnLayout {
-                        visible: picturesPage.inspectorTab === 1
+                        visible: picturesPage.inspectorTab === 1 && !picturesPage.batchMode
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
                         spacing: 14
 
+                        Label {
+                            text: (i18n.locale, i18n.tr("pictures.tab.crop"))
+                            color: theme.accentTextColor
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                        }
+
                         RowLayout {
                             Layout.fillWidth: true
                             Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.enableCrop")); color: theme.textColor; font.pixelSize: 13; font.weight: Font.Medium }
+                            HelpTip {
+                                Layout.alignment: Qt.AlignVCenter
+                                text: (i18n.locale, i18n.tr("pictures.cropTip"))
+                            }
                             AppSwitch {
                                 checked: picturesPage.cropEnabled
                                 onToggled: {
@@ -1992,38 +2558,107 @@ RowLayout {
                             }
                         }
 
-                        Label {
+                        ColumnLayout {
                             visible: picturesPage.cropEnabled && imageService.sourceWidth > 0
-                            text: (i18n.locale, i18n.tr("pictures.cropResult")) + ": "
-                                  + Math.round(picturesPage.cropW * imageService.sourceWidth) + " × "
-                                  + Math.round(picturesPage.cropH * imageService.sourceHeight) + " px"
-                            color: theme.accentTextColor
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
+                            Layout.fillWidth: true
+                            spacing: 3
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Label {
+                                    text: (i18n.locale, i18n.tr("pictures.cropResult")) + ": "
+                                          + Math.round(picturesPage.cropW * imageService.sourceWidth) + " × "
+                                          + Math.round(picturesPage.cropH * imageService.sourceHeight) + " px"
+                                    color: theme.accentTextColor
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                }
+                                HelpTip {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: (i18n.locale, i18n.tr("pictures.help.cropResultNote"))
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: (i18n.locale, i18n.tr("pictures.cropResultNote"))
+                                      + ((picturesPage.rotateDeg !== 0 || picturesPage.userEditedExportSize)
+                                         ? (" (" + (i18n.locale, i18n.tr("pictures.cropFinalOutput")) + ": "
+                                            + Math.max(1, Math.round(picturesPage.effectiveBaseWidth() * (picturesPage.userEditedExportSize ? picturesPage.userScaleX : 1.0)))
+                                            + " × "
+                                            + Math.max(1, Math.round(picturesPage.effectiveBaseHeight() * (picturesPage.userEditedExportSize ? picturesPage.userScaleY : 1.0)))
+                                            + " px)")
+                                         : "")
+                                color: theme.mutedTextColor
+                                font.pixelSize: 11
+                            }
                         }
 
-                        Label {
+                        RowLayout {
+                            visible: picturesPage.cropEnabled
                             Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                            text: (i18n.locale, i18n.tr("pictures.cropTip"))
-                            color: theme.mutedTextColor
-                            font.pixelSize: 11
+                            spacing: 6
+                            PillButton {
+                                text: (i18n.locale, i18n.tr("pictures.cropAdjust"))
+                                active: picturesPage.showCropFrame
+                                horizontalPadding: 10; verticalPadding: 4
+                                onClicked: { picturesPage.showCropFrame = true; picturesPage.schedulePreview(true) }
+                            }
+                            PillButton {
+                                text: (i18n.locale, i18n.tr("pictures.cropPreview"))
+                                active: !picturesPage.showCropFrame
+                                horizontalPadding: 10; verticalPadding: 4
+                                onClicked: { picturesPage.showCropFrame = false; picturesPage.schedulePreview(true) }
+                            }
+                            Item { Layout.fillWidth: true }
                         }
+
+                        ColumnLayout {
+                            visible: picturesPage.cropEnabled
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.cropAngle")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.cropAngle")) }
+                                Item { Layout.fillWidth: true }
+                                Label { text: Math.round(picturesPage.cropAngle) + "°"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider {
+                                Layout.fillWidth: true; from: -180; to: 180; stepSize: 1
+                                value: picturesPage.cropAngle
+                                onMoved: { picturesPage.cropAngle = Math.round(value); picturesPage.schedulePreview(true) }
+                            }
+                            Flow {
+                                Layout.fillWidth: true; spacing: 6
+                                PillButton { text: "0°"; active: picturesPage.cropAngle === 0; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cropAngle = 0; picturesPage.schedulePreview(true) } }
+                                PillButton { text: "-90°"; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cropAngle = ((picturesPage.cropAngle - 90 + 180) % 360 + 360) % 360 - 180; picturesPage.schedulePreview(true) } }
+                                PillButton { text: "+90°"; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cropAngle = ((picturesPage.cropAngle + 90 + 180) % 360 + 360) % 360 - 180; picturesPage.schedulePreview(true) } }
+                            }
+                        }
+
                     }
 
-                    // --- TAB 2: ROTATE, FLIP, ROUNDED CORNERS ---
+                    // --- TAB 1 (continued): ROTATE, FLIP, ROUNDED CORNERS ---
                     ColumnLayout {
-                        visible: picturesPage.inspectorTab === 2
+                        visible: picturesPage.inspectorTab === 1
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
                         spacing: 14
 
+                        Label {
+                            text: (i18n.locale, i18n.tr("pictures.tab.transform"))
+                            color: theme.accentTextColor
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                        }
+
                         Flow {
                             Layout.fillWidth: true; spacing: 6
-                            PillButton { iconName: "undo"; text: "-90°"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.rotateDeg = ((picturesPage.rotateDeg - 90 + 180) % 360 + 360) % 360 - 180; picturesPage.schedulePreview(true) } }
-                            PillButton { iconName: "redo"; text: "+90°"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.rotateDeg = ((picturesPage.rotateDeg + 90 + 180) % 360 + 360) % 360 - 180; picturesPage.schedulePreview(true) } }
-                            PillButton { text: "180°"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.rotateDeg = picturesPage.rotateDeg === 180 ? 0 : 180; picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "undo"; text: "-90°"; horizontalPadding: 10; verticalPadding: 5; onClicked: picturesPage.stepQuarterRotation(-90) }
+                            PillButton { iconName: "redo"; text: "+90°"; horizontalPadding: 10; verticalPadding: 5; onClicked: picturesPage.stepQuarterRotation(90) }
+                            PillButton { text: "180°"; active: Math.abs(picturesPage.rotateDeg) === 180; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.rotateDeg = Math.abs(picturesPage.rotateDeg) === 180 ? 0 : 180; picturesPage.schedulePreview(true) } }
                             PillButton { iconName: "arrows-alt-h"; text: (i18n.locale, i18n.tr("pictures.flipH")); active: picturesPage.flipH; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.flipH = !picturesPage.flipH; picturesPage.schedulePreview(true) } }
                             PillButton { iconName: "arrows-alt-v"; text: (i18n.locale, i18n.tr("pictures.flipV")); active: picturesPage.flipV; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.flipV = !picturesPage.flipV; picturesPage.schedulePreview(true) } }
                         }
@@ -2037,6 +2672,78 @@ RowLayout {
                                 Label { text: Math.round(picturesPage.rotateDeg) + "°"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                             }
                             AppSlider { Layout.fillWidth: true; from: -180; to: 180; stepSize: 1; value: picturesPage.rotateDeg; onMoved: { picturesPage.rotateDeg = value; picturesPage.schedulePreview(true) } }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label {
+                                Layout.fillWidth: true
+                                text: (i18n.locale, i18n.tr("pictures.rotateScale"))
+                                color: theme.textColor
+                                font.pixelSize: 12
+                            }
+                            HelpTip {
+                                Layout.alignment: Qt.AlignVCenter
+                                text: (i18n.locale, i18n.tr("pictures.help.rotateScale"))
+                            }
+                            AppSwitch {
+                                checked: picturesPage.rotateScale
+                                onToggled: {
+                                    picturesPage.rotateScale = checked
+                                    picturesPage.hasUnsavedChanges = true
+                                    picturesPage.schedulePreview(true)
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            visible: !picturesPage.rotateScale
+                            Layout.fillWidth: true
+                            Label {
+                                Layout.fillWidth: true
+                                text: (i18n.locale, i18n.tr("pictures.rotateCropOverflow"))
+                                color: theme.textColor
+                                font.pixelSize: 12
+                            }
+                            HelpTip {
+                                Layout.alignment: Qt.AlignVCenter
+                                text: (i18n.locale, i18n.tr("pictures.help.rotateCropOverflow"))
+                            }
+                            AppSwitch {
+                                checked: picturesPage.rotateCropOverflow
+                                onToggled: {
+                                    picturesPage.rotateCropOverflow = checked
+                                    picturesPage.hasUnsavedChanges = true
+                                    picturesPage.schedulePreview(true)
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 5
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("pictures.rotateAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.rotateAlgo")) }
+                            }
+                            AppComboBox {
+                                Layout.fillWidth: true
+                                textRole: "label"
+                                model: [
+                                    { id: "supersample", label: (i18n.locale, i18n.tr("rotateAlgo.supersample")) },
+                                    { id: "bicubic", label: (i18n.locale, i18n.tr("rotateAlgo.bicubic")) },
+                                    { id: "bilinear", label: (i18n.locale, i18n.tr("rotateAlgo.bilinear")) },
+                                    { id: "neighbor", label: (i18n.locale, i18n.tr("rotateAlgo.neighbor")) }
+                                ]
+                                currentIndex: picturesPage.rotateAlgo === "bicubic" ? 1
+                                              : (picturesPage.rotateAlgo === "bilinear" ? 2
+                                                 : (picturesPage.rotateAlgo === "neighbor" ? 3 : 0))
+                                onActivated: (idx) => {
+                                    picturesPage.rotateAlgo = model[idx].id
+                                    picturesPage.schedulePreview(true)
+                                }
+                            }
                         }
 
                         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
@@ -2057,12 +2764,33 @@ RowLayout {
                                 PillButton { text: "24%"; active: picturesPage.cornerRadius === 24; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cornerRadius = 24; picturesPage.schedulePreview(true) } }
                                 PillButton { iconName: "circle"; text: (i18n.locale, i18n.tr("pictures.cornerCircle")); active: picturesPage.cornerRadius === 50; horizontalPadding: 10; verticalPadding: 4; onClicked: { picturesPage.cornerRadius = 50; picturesPage.schedulePreview(true) } }
                             }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: (i18n.locale, i18n.tr("pictures.cornerFollow"))
+                                    color: theme.textColor
+                                    font.pixelSize: 12
+                                }
+                                HelpTip {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: (i18n.locale, i18n.tr("pictures.help.cornerFollow"))
+                                }
+                                AppSwitch {
+                                    checked: picturesPage.cornerFollowRotation
+                                    onToggled: {
+                                        picturesPage.cornerFollowRotation = checked
+                                        picturesPage.hasUnsavedChanges = true
+                                        picturesPage.schedulePreview(true)
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    // --- TAB 3: PPT-STYLE MATTING ---
+                    // --- TAB 2: PPT-STYLE MATTING ---
                     ColumnLayout {
-                        visible: picturesPage.inspectorTab === 3
+                        visible: picturesPage.inspectorTab === 2
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
@@ -2071,10 +2799,22 @@ RowLayout {
                         Flow {
                             Layout.fillWidth: true; spacing: 6
                             PillButton { text: (i18n.locale, i18n.tr("pictures.mattingOff")); active: picturesPage.mattingMode === "none"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "none"; picturesPage.schedulePreview(true) } }
-                            PillButton { iconName: "object-group"; text: (i18n.locale, i18n.tr("pictures.mattingPpt")); active: picturesPage.mattingMode === "ppt"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "ppt"; picturesPage.useRegionBox = true; picturesPage.schedulePreview(true) } }
+                            PillButton { iconName: "object-group"; text: (i18n.locale, i18n.tr("pictures.mattingPpt")); active: picturesPage.mattingMode === "ppt"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "ppt"; picturesPage.useRegionBox = true; picturesPage.userPickedKeyColorInPpt = false; picturesPage.schedulePreview(true) } }
                             PillButton { iconName: "magic"; text: (i18n.locale, i18n.tr("pictures.mattingFlood")); active: picturesPage.mattingMode === "flood"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "flood"; picturesPage.schedulePreview(true) } }
                             PillButton { iconName: "fill-drip"; text: (i18n.locale, i18n.tr("pictures.mattingGlobal")); active: picturesPage.mattingMode === "global"; horizontalPadding: 10; verticalPadding: 5; onClicked: { picturesPage.mattingMode = "global"; picturesPage.schedulePreview(true) } }
                         }
+
+                        // Everything below only works once a matting mode is chosen:
+                        // with "Off" selected the whole control group is greyed out.
+                        ColumnLayout {
+                            objectName: "mattingControls"
+                            Layout.fillWidth: true
+                            enabled: picturesPage.mattingMode !== "none"
+                            // Dim the whole group so labels/sliders/switches all read
+                            // as unavailable, not just the widgets that style enabled.
+                            opacity: enabled ? 1.0 : 0.5
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
+                            spacing: 12
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -2084,6 +2824,7 @@ RowLayout {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            enabled: picturesPage.mattingMode !== "none" || picturesPage.useRegionBox || imageService.strokeCount > 0
                             Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.pptOverlay")); color: theme.textColor; font.pixelSize: 13 }
                             AppSwitch { checked: picturesPage.showPptOverlay; onToggled: { picturesPage.showPptOverlay = checked; picturesPage.schedulePreview(false) } }
                         }
@@ -2096,6 +2837,27 @@ RowLayout {
                             PillButton { iconName: "trash"; enabled: imageService.strokeCount > 0; text: (i18n.locale, i18n.tr("pictures.clearStrokes")); horizontalPadding: 10; verticalPadding: 5; onClicked: { imageService.clearStrokes(); picturesPage.schedulePreview(true) } }
                         }
 
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 6
+                            PillButton {
+                                Layout.fillWidth: true
+                                iconName: "magic"
+                                text: (i18n.locale, i18n.tr("pictures.brushModeSmart"))
+                                active: picturesPage.brushSmartMode
+                                horizontalPadding: 8; verticalPadding: 4
+                                onClicked: picturesPage.brushSmartMode = true
+                            }
+                            PillButton {
+                                Layout.fillWidth: true
+                                iconName: "paint-brush"
+                                text: (i18n.locale, i18n.tr("pictures.brushModeExact"))
+                                active: !picturesPage.brushSmartMode
+                                horizontalPadding: 8; verticalPadding: 4
+                                onClicked: picturesPage.brushSmartMode = false
+                            }
+                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.brushMode")) }
+                        }
+
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 4
                             RowLayout {
@@ -2104,7 +2866,27 @@ RowLayout {
                                 Item { Layout.fillWidth: true }
                                 Label { text: picturesPage.brushSizePx + " px"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                             }
-                            AppSlider { Layout.fillWidth: true; from: 6; to: 60; stepSize: 1; value: picturesPage.brushSizePx; onMoved: picturesPage.brushSizePx = Math.round(value) }
+                            AppSlider { Layout.fillWidth: true; from: 4; to: 120; stepSize: 1; value: picturesPage.brushSizePx; onMoved: picturesPage.brushSizePx = Math.round(value) }
+                        }
+
+                        ColumnLayout {
+                            visible: picturesPage.brushSmartMode
+                            Layout.fillWidth: true; spacing: 4
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label { text: (i18n.locale, i18n.tr("pictures.brushSensitivity")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                Item { Layout.fillWidth: true }
+                                Label { text: picturesPage.brushSensitivity + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+                            }
+                            AppSlider { Layout.fillWidth: true; from: 10; to: 100; stepSize: 1; value: picturesPage.brushSensitivity; onMoved: picturesPage.brushSensitivity = Math.round(value) }
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: (i18n.locale, i18n.tr("pictures.brushHint"))
+                            color: theme.mutedTextColor
+                            font.pixelSize: 11
                         }
 
                         RowLayout {
@@ -2145,11 +2927,12 @@ RowLayout {
                             }
                             AppSlider { Layout.fillWidth: true; from: 0; to: 40; stepSize: 1; value: picturesPage.mattingFeather; onMoved: { picturesPage.mattingFeather = Math.round(value); picturesPage.schedulePreview(true) } }
                         }
+                        }
                     }
 
                     // --- TAB 4: DEDICATED FILTERS (with Custom ColorPickerPopup for Tint!) ---
                     ColumnLayout {
-                        visible: picturesPage.inspectorTab === 4
+                        visible: picturesPage.inspectorTab === 3
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
@@ -2254,7 +3037,7 @@ RowLayout {
 
                     // --- TAB 5: COLOR ADJUSTMENTS ---
                     ColumnLayout {
-                        visible: picturesPage.inspectorTab === 5
+                        visible: picturesPage.inspectorTab === 4
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
@@ -2418,7 +3201,7 @@ RowLayout {
                             for (let i = 0; i < picturesPage.batchFiles.length; i++) {
                                 const src = picturesPage.batchFiles[i]
                                 const dst = picturesPage.reserveUniqueOutputPath(picturesPage.computeBatchOutputPath(src), reserved)
-                                taskQueue.enqueueImageTask(
+                                picturesPage.enqueueImageExport(
                                     sysfetch.fileName(src) + " → " + fmtUpper,
                                     src,
                                     dst,
@@ -2426,7 +3209,7 @@ RowLayout {
                                 )
                             }
                         } else {
-                            taskQueue.enqueueImageTask(
+                            picturesPage.enqueueImageExport(
                                 sysfetch.fileName(picturesPage.inputPath) + " → " + fmtUpper,
                                 picturesPage.inputPath,
                                 picturesPage.outputPath,

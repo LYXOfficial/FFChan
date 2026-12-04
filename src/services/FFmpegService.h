@@ -88,6 +88,9 @@ public:
   Q_INVOKABLE bool isMediaFile(const QString &filePath) const;
   Q_INVOKABLE bool isImageFile(const QString &filePath) const;
   Q_INVOKABLE bool isDocumentFile(const QString &filePath) const;
+  // Standalone subtitle files (.srt/.ass/.ssa/.vtt/.sub) are neither media nor
+  // documents: dropping one while a video is open appends a subtitle track.
+  Q_INVOKABLE bool isSubtitleFile(const QString &filePath) const;
   Q_INVOKABLE QVariantMap probeMedia(const QString &filePath) const;
   Q_INVOKABLE QStringList availableContainers() const;
   Q_INVOKABLE bool isAudioOnlyContainer(const QString &container) const;
@@ -98,6 +101,8 @@ public:
   // buildTranscodeArgs().  `streamIndex` is always the 0-based index *within*
   // the subtitle streams (i.e. the `N` of `-map 0:s:N`).
   Q_INVOKABLE QVariantList probeSubtitleStreams(const QString &path) const;
+  Q_INVOKABLE QString normalizeSubtitleLanguageCode(const QString &code) const;
+  Q_INVOKABLE QString detectSubtitleLanguageFromPath(const QString &path) const;
   Q_INVOKABLE QVariantList subtitleCues(const QString &path, int streamIndex = -1, int maxCues = 2000) const;
   // Returns { tracks: [resolved track maps], reasons: [fallback reason tokens] }
   // so the UI can show exactly which tracks will be encoded and why a requested
@@ -109,6 +114,9 @@ public:
   // technical reason (English) for a combination that is guaranteed to fail
   // or silently degrade.
   Q_INVOKABLE QString validateCombination(const QVariantMap &opts) const;
+  // Structured variant of validateCombination() for localized UI presentation:
+  // each entry carries { code, args, message }.
+  Q_INVOKABLE QVariantList validateCombinationItems(const QVariantMap &opts) const;
   Q_INVOKABLE QVariantList compatibleVideoCodecs(const QString &container) const;
   Q_INVOKABLE QVariantList compatibleAudioCodecs(const QString &container) const;
   Q_INVOKABLE QVariantList encoderPresets(const QString &videoCodec) const;

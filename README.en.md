@@ -16,7 +16,7 @@ Successor to Alckan — a local media, image, and document utility built with C+
 
 - **Audio & Video**: Common and niche container/codec transcoding, hardware acceleration probed against your actual GPU (VA-API / AMF / NVENC / QSV), single-range trimming, live GPU preview for color/filters/rotation/interactive crop, real-time audio mixing audition (5-band EQ, reverb, compressor, limiter, loudnorm), independent video/audio reverse, frame extraction, and video-to-GIF. Exotic formats that Qt Multimedia cannot play directly automatically build a compatible preview proxy in the background.
 - **Images**: Static images and multi-frame GIF/WebP (frame picker, animated vs. static export, GIF palette & dithering options), scaling algorithms, cropping, rotation & rounded corners, region matting, filters/color adjustments, side-by-side compare, and custom multi-size ICO export.
-- **Documents**: Local conversion and page-to-image export across common office formats, plain text, Markdown, and PDF without requiring LibreOffice (uses LibreOffice/Pandoc as optional backends when installed).
+- **Documents**: Local conversion and page-to-image export across common office formats, plain text, Markdown, and PDF, including native OFD text extraction; image-only PDFs are detected up front and reported with an OCR hint. LibreOffice/Pandoc are optional backends.
 - **Task Queue**: Background queue with progress tracking, pause/resume/cancel, and command logs.
 
 ## Downloads & Building

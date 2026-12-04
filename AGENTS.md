@@ -75,6 +75,12 @@ FFChan/
 
 ## 3. 构建、冒烟测试与校验命令
 
+### 资源占用与并发限制（本地必守）
+为避免本机在编译、跑测试或静态检查时占满 CPU/内存导致桌面卡顿，所有本地命令和编码 Agent **必须严格控制并发度**：
+- **默认并发上限 `JOBS=4`（或更低 `2`）**：调用 `make`、`cmake --build`、`tools/test/build_tests.sh`、`tools/lint/run_lint.py` 时，并发度不得超过 4（例如 `cmake --build build -j4`、`make lint JOBS=4`、`run_lint.py --all --jobs 4`）。**严禁**不限并发直接用 `cmake --build ... --parallel` 或 `nproc` 全核拉满编译 / `clang-tidy`。
+- **禁止同时并发多个重型任务**：不要在同一时间把编译、`ctest` 测试、`make lint`（尤其是 `clang-tidy`）一起放到后台并发运行；必须**串行**执行（先构建 → 再运行测试 → 再运行 lint）。
+- **日常优先局部构建与精准单测**：修改局部代码时优先只编目标靶点并跑对应测试（例如 `tools/test/build_tests.sh tst_image_service && tools/test/run_test.sh tst_image_service`），确认通过后再视改动范围决定是否跑更广的回归。
+
 ### 本地构建（支持离线环境）
 无网络环境下复用 `build/_deps/qtawesome-src` 缓存时，必须加 `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON`（或 `OFFLINE=1`）：
 
@@ -189,6 +195,13 @@ make check         # lint + test
 - **不要**恢复自研 inflate/deflate、直接 zlib 调用，或改用 miniz 的 `*_file` API：源文件编译时带 `MINIZ_NO_STDIO`，Windows 非 ASCII 路径必须走 `QFile` + 内存 API。
 - 升级 miniz 时整组替换 `third_party/miniz`，更新其 `README.md` 的版本记录并跑 `tst_zipmini`（畸形中央目录/坏 CRC/压缩比炸弹/非 ASCII 名往返）。
 
+### 办公文档转换（`DocumentService.cpp` + `DocumentsPage.qml`）
+- 引擎顺序（auto）：Windows Office/WPS COM → Pandoc（富文本对）→ 原生解析 → LibreOffice；`enginePriority` 由设置决定，新增引擎必须同时接入 `missingEngineFor()` 与 `runXxx()` 回退链。
+- **PDF 文本层探测**：PDF→TXT/MD/HTML/DOCX/DOC/RTF 前先跑 `probePdfTextLayer()`（Qt6::Pdf 前 3 页，必要时 pdftotext 复核）。无文本层（扫描件/纯图片）或加密 PDF 直接返回可操作提示（导出图片后 OCR / 先解除密码），不要交给 Word COM 空转到 60–180 秒。Office COM 对 PDF 的超时放宽到 180 秒，其他格式仍为 60 秒。
+- **OFD（GB/T 33190）原生文本提取**：`extractOfdToHtmlAndText()` 经 `ZipMini` 解析 `OFD.xml → DocRoot → Document.xml → Pages/Page_N/Content.xml`，提取 `TextCode` 文本并按基线合并成行；支持 TXT/Markdown/HTML/DOCX/DOC/RTF。版式渲染（PDF/图片）需要 WPS 等专用 OFD 阅读器，遇到这类目标要给出明确提示。加密包（`encryptions.xml`/`decryptseed.dat`/`entriesmap.dat`）和不含 Unicode 的纯字形 OFD 分别报错。OFD 输入必须在 Office/WPS/LibreOffice 之前走原生分支（COM 打不开 OFD，只会超时并吐 CLIXML）。
+- **外部引擎错误归一化**：PowerShell/Office COM 的 stderr 是 CLIXML，统一经 `src/core/ToolOutputCleanup.h` 的 `cleanEngineOutput()` 提取 `<S S="Error">` 文本（解码 `_xHHHH_` 转义）后再写入任务日志；不要把 `<Objs …>` XML 原样展示给用户。
+- 新增输入格式时同步补 `tests/unit/tst_document_service.cpp`（OFD 用 helper `minimalOfdPackage()` 现场造包，扫描 PDF 用 `QPdfWriter` 画整页图片）并跑 `make test`。
+
 ### 硬件加速（`FFmpegService.cpp`）
 - 硬件加速 API 仅在**设置页**（`SettingsPage.qml`）选择，转码页（`ConvertPage.qml`）只保留单一开关并展示实际解析到的硬编器名称。
 - 原生识别本机显卡厂商（Linux 读取 `/sys/class/drm/card*/device/vendor`，Windows 调用 DXGI `CreateDXGIFactory1` 并过滤软件渲染器，macOS 识别 Apple），并对候选硬编器做真实空编码探测（AMF/QSV/NVENC 传 `-pix_fmt nv12`，VA-API 传 `-vaapi_device` + `format=nv12,hwupload`）。不要在纯 AMD 机器上暴露 NVIDIA CUDA / NVENC。
@@ -197,7 +210,10 @@ make check         # lint + test
 ### 图片工坊（`PicturesPage.qml` + `ImageService.cpp`）
 
 - 通过 `QImageReader` 支持 GIF / WebP 多帧动图预览、逐帧滑块、动态多帧 / 静态单帧导出切换，以及各格式细分编码参数（GIF 调色板策略、最大颜色数、抖动算法、Bayer 强度、透明保留、循环次数；PNG 位深与压缩；WebP 无损与编码力度；JPG 色度抽样与渐进式；AVIF 速度与色深；TIFF/TGA/JP2/EXR/ICO）。
+- **超大图仅转换模式（>144 MP）**：`ImageService::largeSource` 为 true 时只保留 ≤640 px 预览（`decodeLargePreview()`：QImageReader 缩放解码，失败回退 FFmpeg），绝不把全分辨率位图留在进程里；QML 禁用裁剪/旋转/抠图/滤镜/调色四个标签页，`buildOptions()` 同时清零全部编辑参数，仅保留格式与输出尺寸。导出走 `TaskQueueManager::enqueueImageFfmpegTask()`（真实 FFmpeg 子进程，支持进度/暂停/取消与同目录临时文件原子替换），`ImageService::largeExportArguments()` 生成参数；缩放默认 `lanczos`，并按 UI 选择的算法映射到 swscale flags。绝对上限 400 MP（`FFCHAN_MAX_SOURCE_PIXELS` 可覆盖），可编辑上限 144 MP（`FFCHAN_MAX_EDITABLE_PIXELS` 供测试覆盖）。ICO 无 FFmpeg muxer，用 ≤640 预览经 `writeIcoFile()` 编码。
 - 抠图「标记保留」必须恢复原像素透明度 `origAlpha[idx]`（绝不能把原本透明的区域涂黑）；动图自动禁用抠图；「标记保留 / 标记删除」画笔按钮只在区域抠图选项卡下显示。
+- **裁剪与旋转合并为一个标签页**（`pictures.tab.cropAndRotate` = 「裁剪与旋转」，内部仍用 `inspectorTab === 1`）：上半部分是裁剪（启用裁剪、比例、调整裁剪框/查看结果切换、裁剪框角度、结果尺寸），下半部分是整图旋转/翻转 + 圆角。**裁剪框旋转**（`cropAngle`）的实现是「画面在固定裁剪框下旋转、导出时按该角度裁正」（Lightroom 拉直模式）：预览在调整裁剪框时把预览图绕裁剪框中心旋转 `-cropAngle`（QML `Rotation`），导出在 `applyCrop()` 里按同角度旋转后裁切；两者必须保持一致。调整裁剪框时预览显示旋转/裁剪之前的原图（保证选框与画面坐标对齐），切到「查看结果」或离开该标签页显示最终结果。缩略图里标签页顺序变为：格式与缩放 / 裁剪与旋转 / 区域抠图 / 滤镜 / 色彩（其余标签页索引相应前移 1，写新代码时不要再用旧的 3/4/5 索引）。
+- **「关闭」= 完全不抠图**：`mattingMode === "none"` 时后端 `applyMatting()` 直接返回原图（区域框与笔刷都不参与），区域框覆盖层不显示；选项卡里除模式选择行以外的整组控件（区域框/紫红遮罩/画笔/大小/灵敏度/键色/色差/羽化）整体降透明并禁用，`AppSwitch` 的禁用态用灰色轨道 + 降透明，不能用强调色伪装成可用。切到「关闭」时还必须立刻收起画笔/吸管（`canvasTool = "none"`、清空 `strokeDrawing`/`activeStrokePoints`），不能等切标签页才消失。
 
 ### 代码截图（`CodeShotPage.qml` + `CodeShotService.cpp`）
 - 纯 Qt/QPainter 渲染，不引入 WebEngine；语法高亮以 vendored QSourceHighlite 为主、自研零依赖词法器兜底（两者都只产出 token，不参与绘制）。
@@ -208,7 +224,13 @@ make check         # lint + test
 - 预览通过 `image://codeshot` 图像提供器返回最长边 ≤1600 px 的位图，点击预览可打开全窗口灯箱（Esc / 点击背景 / 关闭按钮退出），导出/复制时才按目标尺寸完整渲染；`codeShot.previewWidth/previewHeight` 始终报告逻辑导出尺寸。
 - **拖入文件路由**：**当前页面优先**——在代码截图页拖代码文件留在代码截图页，在文档页拖 Markdown/HTML/XML/JSON/YAML 留在文档页；其余页面按「图片 > 代码截图 > 文档 > 媒体」的全局顺序。`CodeShotService::isCodeFile()` 判定代码文件，`codeShotPage.openCodePath(path)` 是对话框与拖入共用的加载入口。
 - **高亮引擎**：`third_party/qsourcehighlite`（MIT，QSyntaxHighlighter）为 C/C++/C#/CSS/CMake/Go/HTML/XML/INI/Java/JS/TS/JSON/Lua/Make/PHP/Python/QML/Rust/SQL/Shell/YAML 提供 token（离屏 `QTextDocument` + `QTextLayout` format range → role，颜色仍由 FFChan 的 10 套主题决定）；自研词法器作为缺口填充，并独立负责 Markdown/TOML/Dockerfile/PowerShell/Kotlin/Swift/Ruby/Plain Text。
-- **长图/分页**：`pageMode` = off/height/lines（`pageHeight` 200–5120、`pageLines` 默认 100），导出多张时用 `sysfetch.formatIndexedStem()` 生成文件名（默认 `name_1.png`，遵循「序号命名规则」），`exportImages()` 返回全部路径；预览只显示第一页 + 页数徽标。
+- **长图/分页**：`pageMode` = off/height/lines（`pageHeight` 200–5120、`pageLines` 默认 100），按逻辑源码行切页；导出多张时用 `sysfetch.formatIndexedStem()` 生成文件名（默认 `name_1.png`，遵循「序号命名规则」），`exportImages()` 返回全部路径；预览只显示第一页 + 页数徽标。
+  - **每页是独立卡片，不要切片整张大图**：`computePagePlan()` 产出 `PageSlice`（逻辑行范围），`renderCodePage()` 为每页单独调用 `paintNatural()`，再按统一的 `pageWidth` 缩放；只有第一页保留窗口标题栏（`ParsedOptions::showTitleBar=false` 用于后续页），后续页仍有外留白、圆角卡片、背景、边框、内边距、行号与行号分隔线。
+  - **统一页宽/行号槽**：`PagePlan::forcedContentWidth` 与 `forcedLineNumberCount` 让每页使用完整文档的最大行宽和最大行号位数，避免各页卡片宽度、行号槽跳动；`lines` 模式在末页只剩少量行时会按页数均分，避免孤行页。
+  - 分页时 `logicalCanvasSize()` 只用宽度决定缩放（完整文档高度不再把每页字体压小）；`renderImage()` 仍返回整张长图（复制用），`updatePreview()` 返回第一页。
+- **中文字体回落**：`FontSet` 保存主字体 + CJK 回落字体（`pickFallbackFontFamily()`，优先 Sarasa/Noto CJK 等宽，其次系统 CJK 字体），按码点判断主字体缺字时用回落字体绘制；**测量与绘制必须共用同一个 `FontSet`**（`advanceText()` / `drawTextRuns()`），否则换行、行号与绘制位置会错位。回落字体**可选**：`fallbackFontFamily` 选项 = 空（自动挑系统 CJK 字体）/ `"none"`（关闭，主字体设 `NoFontMerging`，缺字显示方框）/ 具体字体名；CodeShot 页有开关 + 选择按钮（`FontPicker`），显示自动解析结果。`fallbackFontFor()` / `resolvedFallbackFont()` 暴露给 QML/测试查询。
+- **窗口标题栏**：标题在 card 上水平居中（长标题从红绿灯后截断 + 省略号），颜色 = `foreground` 向背景混合 15%，字号约 0.78 em + DemiBold；不要再用低对比度的 `theme.comment`，也不要 `Qt::AlignCenter` 画在红绿灯右侧的不对称矩形里（会看起来偏右）。
+
 - **横向溢出**：`wrapMode` = wrap（默认软换行）/ nowrap（按 `maxLineWidthPx` 200–5120 截断并加省略号）；缩放下限与预览/导出一致。
 - 新增语言/配色只需扩展静态表；新增界面文案必须经 `tools/i18n_add.py` 写入两份翻译。回归用例：`tests/unit/tst_codeshot.cpp`、`tests/gui/tst_codeshot_ui.cpp` 与 `tst_qml_smoke.cpp` 的 CodeShot 用例。
 
@@ -240,7 +262,7 @@ make check         # lint + test
 - **并发执行**：设置页「并行任务数」（`queue/concurrency`，默认 2，范围 1..8）决定同时运行的媒体（FFmpeg）任务数；`TaskQueueManager` 用 `Job` 槽位管理多个 `QProcess`，`runningTaskId` 指向最早启动的任务，其余并发行由 `QueueFlyout` 通过 `taskProgress()/taskStats()/taskEta()` 轮询刷新（不触发 `tasksChanged()` 重建委托）。图像/文档任务在 1 线程 worker 池串行执行，**不占媒体并发槽位**；不能暂停（无安全挂起点），但**可以软取消**：`canCancel(id)` 为 true，取消后行立即变为「已取消」，服务调用返回时 `finishJob` 丢弃结果并清理本次产物（同步服务内部无法中断，CPU 可能继续到当前操作返回）；媒体任务的取消仍是直接 kill QProcess。QML 用 `canPause(id)`/`canCancel(id)`/`taskCategory(id)` 控制按钮。
 - **输出安全**：入队时记录目标「运行前状态」并拒绝 `output == input`（规范化路径、Windows 大小写不敏感）；单文件媒体输出先写同目录 `.<name>.ffchan-tmp-<id>.<ext>`，成功后再原子 rename；HLS（`.m3u8`/`.m3u`）与批量抽帧目录/模板输出仍原地写。失败/取消只清理本次产生的临时文件，**绝不删除运行前已存在的用户文件**。目录输出用 `outputIsDirectory(id)` 标记，`sysfetch.deleteFile(目录)` 拒绝整目录进回收站。
 - **日志与配置**：`tasks()` 不再包含每任务日志（避免逐 tick 全量拷贝）；日志用 `taskLog(id)` / `taskLogTail(id, maxChars)`。配置以 YAML 为唯一真源（加载前清空 QSettings），`QSaveFile` 原子写、损坏备份为 `.bad-<ts>`；历史 ≤200 行且日志有上限。
-- **单实例**：锁按 `AppPaths::dataDirectory()` 哈希隔离（不同 `FFCHAN_CONFIG_DIR` 可并行）；第二个实例通过 `QLocalServer` 请求已有实例**唤起窗口**后静默退出；只有连不上已有实例时才弹「FFChan 已在运行」对话框。不会出现“唤起 + 弹窗”叠加。锁的 stale 时间为 30 秒，崩溃后不会永久卡住后续启动。
+- **单实例**：锁按 `AppPaths::dataDirectory()` 哈希隔离（不同 `FFCHAN_CONFIG_DIR` 可并行）；第二个实例先通过 `QLocalServer` 请求已有实例**唤起窗口**，随后**仍然弹出**「FFChan 已在运行」提示对话框（不能静默退出，用户需要明确提醒；唤起失败时同样弹窗）。锁的 stale 时间为 30 秒，崩溃后不会永久卡住后续启动。
 - **码率默认跟随源**：目标码率输入框未手改时，单文件默认取源视频流码率（无流码率时用总码率减音频码率估算），按 50 kbps 网格取整并限制 200–100000；批量模式下每个条目各用自己源文件的默认值；用户一旦编辑/应用码率则所有条目统一使用该值。回归：`tst_qml_smoke::convertPage_bitrateDefaultsFollowSource`。
 - **序号命名**：单文件仍用 `output/name-regex` + `output/name-replace`；批量/多页/多图用 `output/index-regex` + `output/index-replace`（默认 `(.+)` / `\1_{n}`，支持 `{n:02d}`），统一由 `Sysfetch::formatIndexedStem(stem, index)` 生成（含 CodeShot 分页、文档多页 `pageIndexRegex/pageIndexReplace`、批量媒体）。设置页有「序号命名规则」卡片与实时预览。
 - **批量冲突**：`QueueFlyout` 在冲突 ≥2 时显示「全部替换 / 全部重命名 / 全部跳过」（`resolveAllConflicts`），单行冲突按钮保留；失败原因不再截断，行内「详情」可展开完整 stderr/引擎名/退出码（`taskErrorMessage(id)`）。
@@ -256,7 +278,7 @@ make check         # lint + test
 - **MP4 网页快启（faststart）**：开关位于视频编码器设置区（仅 MP4 容器显示），旁边问号 tooltip 解释 `-movflags +faststart`（moov 前置、边下边播、不影响画质）。
 - **下拉框边界**：`AppComboBox` 的 Popup 右对齐字段并夹在窗口宽度内，空间不足时自动向上展开，避免在右侧窄栏里溢出屏幕。
 - **AppImage 与硬件加速**：AppImage 不能打包 `libva.so.2` / `libva-drm.so.2` / `libva-x11.so.2`——libva 需要按宿主路径加载 GPU 驱动，打包后 VA-API 初始化会报 `unknown libva error`，向导就会显示“未检测到可用硬件编码器”。`build-appimage.sh` 通过 `LINUXDEPLOY_EXCLUDED_LIBRARIES` 排除并在 `prune_appdir` 兜底清理，使用宿主 libva + 驱动。
-- **图片清除元数据**：图片导出提供「清除元数据」开关（默认开），经 `stripMetadata` 传入 ImageService；FFmpeg 编码加 `-map_metadata -1`，jpegtran 用 `-copy none`。
+- **图片清除元数据**：图片导出提供「清除元数据」开关（默认关，用户要保留原始 EXIF 等元数据），经 `stripMetadata` 传入 ImageService；打开后 FFmpeg 编码加 `-map_metadata -1`，jpegtran 用 `-copy none`。
 
 ---
 

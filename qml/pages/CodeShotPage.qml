@@ -11,6 +11,9 @@ RowLayout {
     property string currentThemeId: "one-dark"
     property string currentFrameId: "window"
     property string fontFamily: codeShot.defaultFontFamily()
+    // "" = auto-pick a CJK fallback, "none" = disabled, otherwise an explicit family.
+    property string fallbackFontFamily: ""
+    readonly property string resolvedFallbackFont: codeShot.resolvedFallbackFont(fontFamily, fallbackFontFamily)
     property int fontSize: 15
     property int padding: 26
     property bool lineNumbers: true
@@ -120,6 +123,7 @@ RowLayout {
             theme: idAt(themeModel, themeBox.currentIndex),
             frame: idAt(frameModel, frameBox.currentIndex),
             fontFamily: codeShotPage.fontFamily,
+            fallbackFontFamily: codeShotPage.fallbackFontFamily,
             fontSize: codeShotPage.fontSize,
             lineNumbers: codeShotPage.lineNumbers,
             highlight: codeShotPage.highlight,
@@ -1097,6 +1101,88 @@ RowLayout {
                             }
                         }
 
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                Label {
+                                    text: (i18n.locale, i18n.tr("codeShot.fallbackFont"))
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
+                                }
+
+                                HelpTip {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: (i18n.locale, i18n.tr("codeShot.help.fallbackFont"))
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                AppSwitch {
+                                    id: fallbackFontSwitch
+                                    objectName: "fallbackFontSwitch"
+                                    checked: codeShotPage.fallbackFontFamily !== "none"
+                                    onToggled: {
+                                        codeShotPage.fallbackFontFamily = checked
+                                                ? (codeShotPage.fallbackFontFamily === "none"
+                                                   ? "" : codeShotPage.fallbackFontFamily)
+                                                : "none"
+                                        codeShotPage.requestPreview()
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                visible: codeShotPage.fallbackFontFamily !== "none"
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: {
+                                        const _locale = i18n.locale
+                                        if (codeShotPage.fallbackFontFamily === "") {
+                                            const resolved = codeShotPage.resolvedFallbackFont
+                                            return resolved.length > 0
+                                                    ? i18n.tr("codeShot.fallbackFont.auto") + " · " + resolved
+                                                    : i18n.tr("codeShot.fallbackFont.auto")
+                                        }
+                                        return codeShotPage.fallbackFontFamily
+                                    }
+                                    color: theme.textColor
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
+
+                                PillButton {
+                                    text: (i18n.locale, i18n.tr("codeShot.fallbackFont.choose"))
+                                    horizontalPadding: 10
+                                    verticalPadding: 4
+                                    onClicked: codeFallbackFontPicker.openWithFont(
+                                                   codeShotPage.fallbackFontFamily !== ""
+                                                   && codeShotPage.fallbackFontFamily !== "none"
+                                                   ? codeShotPage.fallbackFontFamily
+                                                   : codeShotPage.resolvedFallbackFont)
+                                }
+
+                                PillButton {
+                                    visible: codeShotPage.fallbackFontFamily !== ""
+                                    text: (i18n.locale, i18n.tr("codeShot.fallbackFont.auto"))
+                                    horizontalPadding: 10
+                                    verticalPadding: 4
+                                    onClicked: {
+                                        codeShotPage.fallbackFontFamily = ""
+                                        codeShotPage.requestPreview()
+                                    }
+                                }
+                            }
+                        }
+
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
@@ -1411,6 +1497,15 @@ RowLayout {
         objectName: "codeFontPicker"
         onFontSelected: (family) => {
             codeShotPage.fontFamily = family
+            codeShotPage.requestPreview()
+        }
+    }
+
+    FontPicker {
+        id: codeFallbackFontPicker
+        objectName: "codeFallbackFontPicker"
+        onFontSelected: (family) => {
+            codeShotPage.fallbackFontFamily = family
             codeShotPage.requestPreview()
         }
     }

@@ -92,8 +92,9 @@ void raiseMainWindow(QQmlApplicationEngine &engine) {
   window->requestActivate();
 }
 
-// The server acknowledges the raise so the second process knows whether it
-// should stay silent or show the "already running" dialog (never both).
+// Answers the second process' activation request by raising this window. The
+// second process also shows the "already running" dialog as a reminder, so the
+// handshake itself is fire-and-forget.
 void startActivationServer(QLocalServer &server, QQmlApplicationEngine &engine) {
   if (!singleInstanceEnabled())
     return;

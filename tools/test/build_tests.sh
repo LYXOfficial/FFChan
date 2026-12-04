@@ -25,7 +25,7 @@ fi
 
 # Allow both `build_tests.sh --target foo` and the shorter `build_tests.sh foo`.
 if [[ $# -gt 0 && "${1}" != -* ]]; then
-  cmake --build "$BUILD" --parallel "${JOBS:-12}" --target "$@"
+  cmake --build "$BUILD" --parallel "${JOBS:-4}" --target "$@"
 else
-  cmake --build "$BUILD" --parallel "${JOBS:-12}" "$@"
+  cmake --build "$BUILD" --parallel "${JOBS:-4}" "$@"
 fi

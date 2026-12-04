@@ -2410,6 +2410,19 @@ void TestFFmpegService::mediaFileClassification_extensionAndProbeFallback() {
   QVERIFY(m_service->isDocumentFile(QStringLiteral("a.json")));
   QVERIFY(!m_service->isDocumentFile(QStringLiteral("clip.mp4")));
 
+  // Standalone subtitle files are their own category: neither media nor documents.
+  QVERIFY(m_service->isSubtitleFile(QStringLiteral("movie.srt")));
+  QVERIFY(m_service->isSubtitleFile(QStringLiteral("movie.ASS")));
+  QVERIFY(m_service->isSubtitleFile(QStringLiteral("movie.vtt")));
+  QVERIFY(m_service->isSubtitleFile(QStringLiteral("movie.ssa")));
+  QVERIFY(m_service->isSubtitleFile(QStringLiteral("movie.sub")));
+  QVERIFY(!m_service->isSubtitleFile(QStringLiteral("clip.mp4")));
+  QVERIFY(!m_service->isSubtitleFile(QStringLiteral("image.png")));
+  QVERIFY2(!m_service->isMediaFile(QStringLiteral("movie.srt")),
+           "a dropped subtitle must never be loaded as the video itself");
+  QVERIFY2(!m_service->isMediaFile(QStringLiteral("movie.ass")),
+           "a dropped subtitle must never be loaded as the video itself");
+
   // Unknown extension falls back to an actual ffprobe of the file content.
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
@@ -2889,6 +2902,23 @@ void TestFFmpegService::subtitlePlan_reportsFallbacksAndLimits() {
   QCOMPARE(threePlan.at(2).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("none"));
   QVERIFY(
       threePlan.at(2).toMap().value(QStringLiteral("reason")).toString().contains(QStringLiteral("burn-track-limit")));
+  // Dropping an extra 3rd burn track is a fallback warning, not a hard blocker.
+  QVERIFY2(m_service->validateCombination(threeBurnOpts).isEmpty(),
+           qPrintable(m_service->validateCombination(threeBurnOpts)));
+
+  // Two tracks both set to burnSub must both survive (promoted to main + sub),
+  // never falsely triggering the 2-track limit.
+  QVariantMap twoSubOpts = transcodeOpts(input, dir.filePath(QStringLiteral("twosub.mp4")));
+  twoSubOpts[QStringLiteral("subtitleTracks")] = QVariantList{
+      externalTrack(burnMainSrt, QStringLiteral("burnSub")), externalTrack(burnSubSrt, QStringLiteral("burnSub"))};
+  const QVariantMap twoSubResolved = m_service->resolveSubtitlePlan(twoSubOpts);
+  const QVariantList twoSubPlan = twoSubResolved.value(QStringLiteral("tracks")).toList();
+  QCOMPARE(twoSubPlan.size(), 2);
+  QCOMPARE(twoSubPlan.at(0).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("burnMain"));
+  QCOMPARE(twoSubPlan.at(1).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("burnSub"));
+  QVERIFY(twoSubResolved.value(QStringLiteral("reasons")).toList().isEmpty());
+  QVERIFY2(m_service->validateCombination(twoSubOpts).isEmpty(),
+           qPrintable(m_service->validateCombination(twoSubOpts)));
 
   // HLS can only reference one soft-subtitle rendition per variant.
   QVariantMap hlsOpts = transcodeOpts(input, dir.filePath(QStringLiteral("stream.m3u8")), QStringLiteral("m3u8"));
@@ -2901,6 +2931,18 @@ void TestFFmpegService::subtitlePlan_reportsFallbacksAndLimits() {
               .value(QStringLiteral("reason"))
               .toString()
               .contains(QStringLiteral("hls-multiple-subtitle-tracks-unsupported")));
+
+  // Language normalization and filename-based subtitle language detection.
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("chi")), QStringLiteral("zho"));
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("zh-CN")), QStringLiteral("zho"));
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("en")), QStringLiteral("eng"));
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("fre")), QStringLiteral("fra"));
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("ger")), QStringLiteral("deu"));
+  QCOMPARE(m_service->detectSubtitleLanguageFromPath(QStringLiteral("/tmp/movie.zh-CN.srt")), QStringLiteral("zho"));
+  QCOMPARE(m_service->detectSubtitleLanguageFromPath(QStringLiteral("/tmp/ep01[CHS].ass")), QStringLiteral("zho"));
+  QCOMPARE(m_service->detectSubtitleLanguageFromPath(QStringLiteral("/tmp/show.en-US.vtt")), QStringLiteral("eng"));
+  QCOMPARE(m_service->detectSubtitleLanguageFromPath(QStringLiteral("/tmp/anime_jp.ass")), QStringLiteral("jpn"));
+  QCOMPARE(m_service->detectSubtitleLanguageFromPath(QStringLiteral("/tmp/It.2017.1080p.srt")), QString());
 }
 
 void TestFFmpegService::subtitleTracks_bilingualBurnFullStyle() {
@@ -2979,7 +3021,7 @@ void TestFFmpegService::subtitleTracks_bilingualBurnFullStyle() {
   QVERIFY2(subStyle.contains(QStringLiteral("BorderStyle=4")), qPrintable(subStyle));
   QVERIFY2(subStyle.contains(QStringLiteral("MarginL=4")), qPrintable(subStyle));
   // Secondary line stacked above the primary: marginV = primary margin + font + gap.
-  QVERIFY2(subStyle.contains(QStringLiteral("MarginV=58")), qPrintable(subStyle));
+  QVERIFY2(subStyle.contains(QStringLiteral("MarginV=52")), qPrintable(subStyle));
   QVERIFY(!args.contains(QStringLiteral("-c:s")));
   QVERIFY(args.contains(QStringLiteral("-sn")));
 
@@ -3216,6 +3258,9 @@ void TestFFmpegService::validateCombination_matrix() {
   aviOpts[QStringLiteral("subtitleTracks")] = QVariantList{track};
   QVERIFY2(m_service->validateCombination(aviOpts).contains(QStringLiteral("soft-subtitle codec")),
            "AVI + soft subtitle must be rejected before enqueue");
+  const QVariantList aviItems = m_service->validateCombinationItems(aviOpts);
+  QVERIFY(!aviItems.isEmpty());
+  QCOMPARE(aviItems.first().toMap().value(QStringLiteral("code")).toString(), QStringLiteral("subtitleNoSoft"));
 
   // MXF + VC-2 is not muxable.
   QVariantMap mxfOpts = transcodeOpts(input, dir.filePath(QStringLiteral("a.mxf")), QStringLiteral("mxf"));

@@ -9,11 +9,15 @@
 // PDF rendering is environment dependent and is skipped with an explicit note
 // when neither Qt6::Pdf nor pdftoppm is available.  External engines are never
 // required: if LibreOffice/Pandoc are absent only the native paths run.
+#include "core/ToolOutputCleanup.h"
 #include "core/ZipMini.h"
 #include "services/DocumentService.h"
 #include "support/ffchan_test.h"
 
 #include <QDir>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -155,6 +159,75 @@ void collectFilesRecursive(const QString &dirPath, QStringList &out) {
   }
 }
 
+
+// Minimal single-page OFD package (GB/T 33190): the Content.xml body is provided by the caller.
+QMap<QString, QByteArray> minimalOfdPackage(const QString &contentBody,
+                                            const QMap<QString, QByteArray> &extra = {}) {
+  QMap<QString, QByteArray> files;
+  files.insert(QStringLiteral("OFD.xml"),
+               QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                              "<ofd:OFD xmlns:ofd=\"http://www.ofdspec.org/2016\" Version=\"1.0\" DocType=\"OFD\">"
+                              "<ofd:DocBody><ofd:DocInfo><ofd:DocID>TEST0001</ofd:DocID>"
+                              "<ofd:Creator>FFChan tests</ofd:Creator></ofd:DocInfo>"
+                              "<ofd:DocRoot>Doc_0/Document.xml</ofd:DocRoot></ofd:DocBody></ofd:OFD>")
+                   .toUtf8());
+  files.insert(QStringLiteral("Doc_0/Document.xml"),
+               QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                              "<ofd:Document xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                              "<ofd:CommonData><ofd:MaxUnitID>100</ofd:MaxUnitID>"
+                              "<ofd:PageArea><ofd:PhysicalBox>0 0 210 297</ofd:PhysicalBox></ofd:PageArea>"
+                              "</ofd:CommonData><ofd:Pages>"
+                              "<ofd:Page ID=\"1\" BaseLoc=\"Pages/Page_0/Content.xml\"/>"
+                              "</ofd:Pages></ofd:Document>")
+                   .toUtf8());
+  files.insert(QStringLiteral("Doc_0/Pages/Page_0/Content.xml"),
+               QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                              "<ofd:Page xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                              "<ofd:Area><ofd:PhysicalBox>0 0 210 297</ofd:PhysicalBox></ofd:Area>"
+                              "<ofd:Content><ofd:Layer>%1</ofd:Layer></ofd:Content></ofd:Page>")
+                   .arg(contentBody)
+                   .toUtf8());
+  for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+    files.insert(it.key(), it.value());
+  return files;
+}
+
+QString ofdTextObject(int id, double x, double y, const QString &text) {
+  return QStringLiteral("<ofd:TextObject ID=\"%1\" Boundary=\"%2 %3 100 8\" Font=\"3\" Size=\"4\">"
+                        "<ofd:TextCode X=\"%2\" Y=\"%3\">%4</ofd:TextCode></ofd:TextObject>")
+      .arg(id)
+      .arg(x)
+      .arg(y)
+      .arg(text);
+}
+
+// OFD files in the wild use both absolute TextCode coordinates and coordinates
+// relative to the TextObject boundary; this helper builds the relative form.
+QString ofdRelativeTextObject(int id, double x, double y, const QString &text) {
+  return QStringLiteral("<ofd:TextObject ID=\"%1\" Boundary=\"%2 %3 100 8\" Font=\"3\" Size=\"4\">"
+                        "<ofd:TextCode X=\"0\" Y=\"4\">%4</ofd:TextCode></ofd:TextObject>")
+      .arg(id)
+      .arg(x)
+      .arg(y)
+      .arg(text);
+}
+
+// Writes an A4 PDF that either contains a real text layer or a single full-page image.
+void writePdfForProbe(const QString &path, bool withText) {
+  QPdfWriter writer(path);
+  writer.setPageSize(QPageSize(QPageSize::A4));
+  writer.setResolution(72);
+  QPainter painter(&writer);
+  if (withText) {
+    painter.drawText(120, 200, QStringLiteral("FFChan PDF 文本层 2026"));
+  } else {
+    QImage scan(writer.width(), writer.height(), QImage::Format_RGB32);
+    scan.fill(QColor(230, 230, 230));
+    painter.drawImage(0, 0, scan);
+  }
+  painter.end();
+}
+
 } // namespace
 
 class TestDocumentService : public QObject {
@@ -195,6 +268,14 @@ private slots:
   void pdf_pipeline();
   void pdf_textExtractionKeepsWordsTogether();
   void pdf_renderUnavailable();
+  void pdf_scannedFailsFastBeforeOffice();
+  void pdf_textLayerStillConverts();
+
+  // OFD (GB/T 33190) native reader + PowerShell CLIXML cleanup
+  void ofd_nativeTextConversion();
+  void ofd_previewReadsText();
+  void ofd_rejectsImageOnlyAndEncrypted();
+  void toolOutput_cleansPowerShellClixml();
 
   // Failures
   void failure_paths();
@@ -1839,6 +1920,161 @@ void TestDocumentService::pdfPageIndexNamingOptions() {
   QVERIFY2(docRes.value("ok").toBool(), qPrintable(docRes.value("message").toString()));
   QVERIFY(exists(QStringLiteral("docpage_1.png")));
   QVERIFY(exists(QStringLiteral("docpage_2.png")));
+}
+
+
+void TestDocumentService::ofd_nativeTextConversion() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString ofd = dir.filePath(QStringLiteral("invoice.ofd"));
+  const QString body = ofdTextObject(10, 20.0, 30.0, QStringLiteral("发票号码：12345678")) +
+                       ofdTextObject(11, 20.0, 45.0, QStringLiteral("测试内容 ABC 2026")) +
+                       // Two objects on the same baseline must become one visual line.
+                       ofdTextObject(12, 20.0, 60.0, QStringLiteral("同一行")) +
+                       ofdTextObject(13, 70.0, 60.0, QStringLiteral("ABC")) +
+                       // Boundary-relative TextCode coordinates (X=0, Y=4): must
+                       // still produce two separate lines, not one merged run.
+                       ofdRelativeTextObject(14, 20.0, 80.0, QStringLiteral("相对坐标行A")) +
+                       ofdRelativeTextObject(15, 20.0, 104.0, QStringLiteral("相对坐标行B"));
+  QVERIFY2(ZipMini::writeAllEntries(ofd, minimalOfdPackage(body)), "生成 OFD 测试包失败");
+
+  DocumentService svc;
+  const QVariantMap txt = svc.convertDocument(ofd, dir.filePath(QStringLiteral("invoice.txt")), {});
+  QVERIFY2(txt.value("ok").toBool(), qPrintable(txt.value("message").toString()));
+  const QString text = readFileText(dir.filePath(QStringLiteral("invoice.txt")));
+  QVERIFY2(text.contains(QStringLiteral("发票号码：12345678")), qPrintable(text));
+  QVERIFY2(text.contains(QStringLiteral("测试内容 ABC 2026")), qPrintable(text));
+  QVERIFY2(text.contains(QStringLiteral("同一行ABC")), qPrintable(text));
+  QVERIFY2(text.contains(QStringLiteral("相对坐标行A")) && text.contains(QStringLiteral("相对坐标行B")),
+           qPrintable(text));
+  QVERIFY2(!text.contains(QStringLiteral("相对坐标行A相对坐标行B")), "relative TextCode Y collapsed two lines");
+
+  const QVariantMap md = svc.convertDocument(ofd, dir.filePath(QStringLiteral("invoice.md")), {});
+  QVERIFY2(md.value("ok").toBool(), qPrintable(md.value("message").toString()));
+  QVERIFY(readFileText(dir.filePath(QStringLiteral("invoice.md"))).contains(QStringLiteral("测试内容")));
+
+  const QVariantMap html = svc.convertDocument(ofd, dir.filePath(QStringLiteral("invoice.html")), {});
+  QVERIFY2(html.value("ok").toBool(), qPrintable(html.value("message").toString()));
+  QVERIFY(readFileText(dir.filePath(QStringLiteral("invoice.html"))).contains(QStringLiteral("发票号码")));
+
+  const QString docxPath = dir.filePath(QStringLiteral("invoice.docx"));
+  const QVariantMap docx = svc.convertDocument(ofd, docxPath, {});
+  QVERIFY2(docx.value("ok").toBool(), qPrintable(docx.value("message").toString()));
+  QMap<QString, QByteArray> docxEntries;
+  QVERIFY(ZipMini::readAllEntries(docxPath, docxEntries));
+  QVERIFY(docxEntries.value(QStringLiteral("word/document.xml")).contains(QStringLiteral("发票号码：12345678").toUtf8()));
+}
+
+void TestDocumentService::ofd_previewReadsText() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString ofd = dir.filePath(QStringLiteral("preview.ofd"));
+  QVERIFY(ZipMini::writeAllEntries(
+      ofd, minimalOfdPackage(ofdTextObject(10, 20.0, 30.0, QStringLiteral("OFD 预览文本")))));
+  DocumentService svc;
+  const QVariantMap preview = svc.previewDocument(ofd, 0, 2000);
+  QCOMPARE(preview.value("mode").toString(), QStringLiteral("plain"));
+  QVERIFY(preview.value("text").toString().contains(QStringLiteral("OFD 预览文本")));
+}
+
+void TestDocumentService::ofd_rejectsImageOnlyAndEncrypted() {
+  DocumentService svc;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+
+  // Image-only layout page (no TextCode): must not pretend to have extracted text.
+  const QString imageOnly = dir.filePath(QStringLiteral("scan.ofd"));
+  QVERIFY(ZipMini::writeAllEntries(
+      imageOnly,
+      minimalOfdPackage(QStringLiteral("<ofd:ImageObject ID=\"20\" Boundary=\"0 0 210 297\" "
+                                       "ResourceID=\"30\"/>"))));
+  const QVariantMap imageRes = svc.convertDocument(imageOnly, dir.filePath(QStringLiteral("scan.txt")), {});
+  QVERIFY(!imageRes.value("ok").toBool());
+  QVERIFY2(imageRes.value("message").toString().contains(QStringLiteral("不含可提取的文字")),
+           qPrintable(imageRes.value("message").toString()));
+
+  // Glyph-index only text object: reported separately from "image-only".
+  const QString glyphOnly = dir.filePath(QStringLiteral("glyph.ofd"));
+  QVERIFY(ZipMini::writeAllEntries(
+      glyphOnly,
+      minimalOfdPackage(QStringLiteral("<ofd:TextObject ID=\"21\" Boundary=\"20 30 50 8\" "
+                                       "Font=\"3\" Size=\"4\"/>"))));
+  const QVariantMap glyphRes = svc.convertDocument(glyphOnly, dir.filePath(QStringLiteral("glyph.txt")), {});
+  QVERIFY(!glyphRes.value("ok").toBool());
+  QVERIFY2(glyphRes.value("message").toString().contains(QStringLiteral("字形索引")),
+           qPrintable(glyphRes.value("message").toString()));
+
+  // Encrypted packages: GM/T 0099 markers must be rejected before XML parsing.
+  const QString encrypted = dir.filePath(QStringLiteral("encrypted.ofd"));
+  QMap<QString, QByteArray> extra;
+  extra.insert(QStringLiteral("decryptseed.dat"), QByteArrayLiteral("\x00\x01"));
+  QVERIFY(ZipMini::writeAllEntries(encrypted,
+                                   minimalOfdPackage(ofdTextObject(10, 20.0, 30.0, QStringLiteral("secret")), extra)));
+  const QVariantMap encRes = svc.convertDocument(encrypted, dir.filePath(QStringLiteral("enc.txt")), {});
+  QVERIFY(!encRes.value("ok").toBool());
+  QVERIFY2(encRes.value("message").toString().contains(QStringLiteral("加密")),
+           qPrintable(encRes.value("message").toString()));
+
+  // A ZIP without OFD.xml is not an OFD at all (previously it fell through to Office COM).
+  const QString notOfd = dir.filePath(QStringLiteral("notofd.ofd"));
+  QMap<QString, QByteArray> junk;
+  junk.insert(QStringLiteral("readme.txt"), QByteArrayLiteral("not an ofd"));
+  QVERIFY(ZipMini::writeAllEntries(notOfd, junk));
+  const QVariantMap junkRes = svc.convertDocument(notOfd, dir.filePath(QStringLiteral("junk.txt")), {});
+  QVERIFY(!junkRes.value("ok").toBool());
+  QVERIFY2(junkRes.value("message").toString().contains(QStringLiteral("不是有效的 OFD")),
+           qPrintable(junkRes.value("message").toString()));
+
+  // Rendering targets still need a real OFD engine: fail fast instead of trying Word COM.
+  const QString ofd = dir.filePath(QStringLiteral("render.ofd"));
+  QVERIFY(ZipMini::writeAllEntries(ofd, minimalOfdPackage(ofdTextObject(10, 20.0, 30.0, QStringLiteral("x")))));
+  const QVariantMap pdfRes = svc.convertDocument(ofd, dir.filePath(QStringLiteral("render.pdf")), {});
+  QVERIFY(!pdfRes.value("ok").toBool());
+  QVERIFY2(pdfRes.value("message").toString().contains(QStringLiteral("OFD")),
+           qPrintable(pdfRes.value("message").toString()));
+}
+
+void TestDocumentService::pdf_scannedFailsFastBeforeOffice() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString scanned = dir.filePath(QStringLiteral("scanned.pdf"));
+  writePdfForProbe(scanned, false);
+  DocumentService svc;
+  QElapsedTimer timer;
+  timer.start();
+  const QVariantMap res = svc.convertDocument(scanned, dir.filePath(QStringLiteral("scanned.txt")), {});
+  QVERIFY2(!res.value("ok").toBool(), "扫描件 PDF 不应被当作可提取文本");
+  QVERIFY2(res.value("message").toString().contains(QStringLiteral("文本层")),
+           qPrintable(res.value("message").toString()));
+  QVERIFY2(timer.elapsed() < 15000, "扫描件 PDF 必须在启动 Office/LibreOffice 前快速失败");
+}
+
+void TestDocumentService::pdf_textLayerStillConverts() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString pdf = dir.filePath(QStringLiteral("text.pdf"));
+  writePdfForProbe(pdf, true);
+  DocumentService svc;
+  const QVariantMap res = svc.convertDocument(pdf, dir.filePath(QStringLiteral("text.txt")), {});
+  QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("message").toString()));
+  QVERIFY(readFileText(dir.filePath(QStringLiteral("text.txt"))).contains(QStringLiteral("FFChan")));
+}
+
+void TestDocumentService::toolOutput_cleansPowerShellClixml() {
+  const QString raw = QStringLiteral(
+      "#< CLIXML\n"
+      "<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\">"
+      "<Obj S=\"progress\" RefId=\"0\"><TN RefId=\"0\"><T>System.Object</T></TN></Obj>"
+      "<Obj S=\"error\" RefId=\"0\"><S S=\"Error\">Documents.Open 失败_x000D__x000A_文件已损坏</S></Obj>"
+      "</Objs>");
+  const QString cleaned = FFChan::cleanEngineOutput(raw);
+  QCOMPARE(cleaned, QStringLiteral("Documents.Open 失败\n文件已损坏"));
+
+  // Plain stderr must pass through (trimmed) and long output must be capped.
+  QCOMPARE(FFChan::cleanEngineOutput(QStringLiteral("  libreoffice: error  \n")),
+           QStringLiteral("libreoffice: error"));
+  const QString capped = FFChan::cleanEngineOutput(QStringLiteral("abc").repeated(100), 10);
+  QCOMPARE(capped, QStringLiteral("abcabcabca…"));
 }
 
 QTEST_MAIN(TestDocumentService)

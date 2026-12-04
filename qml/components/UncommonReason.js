@@ -9,7 +9,7 @@ var LEGACY = [
     "dca", "adpcm_ms", "adpcm_ima_wav", "pcm_u8", "libgsm", "nellymoser", "zmbv", "flashsv", "qtrle"
 ];
 var PROFESSIONAL = ["dnxhd", "dnxhr", "prores", "prores_ks", "cfhd", "ffv1", "huffyuv", "utvideo", "magicyuv"];
-var MODERN = ["apv", "vvc", "libvvenc", "av1", "libaom-av1", "libsvtav1", "librav1e"];
+var MODERN = ["apv", "apv_vulkan", "vvc", "libvvenc", "av1", "libaom-av1", "libsvtav1", "librav1e"];
 
 function codecReason(id) {
     var key = String(id || "").toLowerCase();

@@ -22,6 +22,7 @@ private slots:
   void initTestCase();
   void settings_loadYaml_readsKnownKeys();
   void settings_loadYaml_sanitizesThemeMode();
+  void settings_loadYaml_checkerColorFallback();
   void settings_loadYaml_nonAsciiPath();
   void settings_loadYaml_normalizesBooleansAndClampsConcurrency();
   void settings_saveYaml_roundTrip();
@@ -286,6 +287,10 @@ void TestCoreUtils::settings_saveYaml_roundTrip() {
   src.setValue("ffmpeg/hwaccel", "auto");
   src.setValue("ffmpeg/vaapi-device", "/dev/dri/renderD129");
   src.setValue("queue/concurrency", "5");
+  src.setValue("checker/light-base", "#FAFAFA");
+  src.setValue("checker/light-alt", "#EDEFF2");
+  src.setValue("checker/dark-base", "#101214");
+  src.setValue("checker/dark-alt", "#1C1F24");
 
   const QString yamlPath = dir.filePath("out.yaml");
   SettingsManager mgr;
@@ -301,6 +306,30 @@ void TestCoreUtils::settings_saveYaml_roundTrip() {
   QCOMPARE(dst.value("ffmpeg/hwaccel").toString(), QStringLiteral("auto"));
   QCOMPARE(dst.value("ffmpeg/vaapi-device").toString(), QStringLiteral("/dev/dri/renderD129"));
   QCOMPARE(dst.value("queue/concurrency").toString(), QStringLiteral("5"));
+  // Checkerboard palettes survive the YAML round trip, normalized to #rrggbb.
+  QCOMPARE(dst.value("checker/light-base").toString(), QStringLiteral("#fafafa"));
+  QCOMPARE(dst.value("checker/light-alt").toString(), QStringLiteral("#edeff2"));
+  QCOMPARE(dst.value("checker/dark-base").toString(), QStringLiteral("#101214"));
+  QCOMPARE(dst.value("checker/dark-alt").toString(), QStringLiteral("#1c1f24"));
+}
+
+void TestCoreUtils::settings_loadYaml_checkerColorFallback() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString path = dir.filePath("checker.yaml");
+  QFile f(path);
+  QVERIFY(f.open(QIODevice::WriteOnly));
+  f.write("checker:\n  light-base: not-a-colour\n  light-alt: \"#ABCDEF\"\n");
+  f.close();
+
+  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsManager mgr;
+  QVERIFY(mgr.loadYaml(path, qs));
+  // A malformed colour must not reach the canvas: the default stays.
+  QCOMPARE(qs.value("checker/light-base").toString(), QStringLiteral("#FFFFFF"));
+  QCOMPARE(qs.value("checker/light-alt").toString(), QStringLiteral("#abcdef"));
+  QCOMPARE(qs.value("checker/dark-base").toString(), QStringLiteral("#2A2D36"));
+  QCOMPARE(qs.value("checker/dark-alt").toString(), QStringLiteral("#333743"));
 }
 
 void TestCoreUtils::settings_loadYaml_missingFileFails() {

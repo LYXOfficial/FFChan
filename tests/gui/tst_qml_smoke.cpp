@@ -45,6 +45,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QQuickItem>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -119,6 +120,9 @@ private slots:
   void convertPage_retroCodecsDriveCapabilityUi();
   void convertPage_mp2OutputAndCapabilities();
   void picturesPage_loadsImageFixture();
+  void picturesPage_largeImageConversionOnly();
+  void picturesPage_mattingOffIgnoresRegionBox();
+  void picturesPage_cropAndRotateTab();
   void documentsPage_loadsMarkdownFixture();
   void routeDroppedCodeFile_opensCodeShotPage();
   void themeAndLanguage_switchWithoutQmlErrors();
@@ -133,6 +137,7 @@ private slots:
   void convertPage_subtitleTrackEditor();
   void convertPage_subtitleBilingualPreview();
   void convertPage_subtitleBatchPayload();
+  void convertPage_subtitleDropAppendsTrack();
   void convertPage_codecConstraintsAndCombination();
   void wizard_fiveStepFlow();
   void cleanupTestCase();
@@ -1465,7 +1470,230 @@ void TestQmlSmoke::picturesPage_loadsImageFixture() {
            "QML warnings/errors after loading the image fixture");
 }
 
+// >144 MP sources switch to conversion-only mode: edit tabs are disabled,
+// stale edit values are scrubbed from buildOptions(), and the page returns to
+// the format/size tab. The editable budget is overridden so the normal fixture
+// triggers the mode without allocating a real 144 MP bitmap.
+void TestQmlSmoke::picturesPage_largeImageConversionOnly() {
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_image.png"));
+  QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
+
+  qputenv("FFCHAN_MAX_EDITABLE_PIXELS", "1000");
+  auto envGuard = qScopeGuard([] { qunsetenv("FFCHAN_MAX_EDITABLE_PIXELS"); });
+
+  QVERIFY(m_window->setProperty("currentTab", 2));
+  QTest::qWait(300);
+  QVERIFY2(invokeQmlFunction(m_picturesPage, "requestLoadInputFile", fixture),
+           "PicturesPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_imageService, "largeSource").toBool(), 15000);
+  QCOMPARE(readProperty(m_picturesPage, "largeImageMode").toBool(), true);
+  QCOMPARE(readProperty(m_picturesPage, "inspectorTab").toInt(), 0);
+  QVERIFY(!readProperty(&m_imageService, "loadWarning").toString().isEmpty());
+
+  // Unsupported edits (crop/matting/filters/color/free-angle) stay stripped,
+  // while ±90°/180° rotation and flip are preserved and swap output dimensions.
+  QVERIFY(m_picturesPage->setProperty("cropEnabled", true));
+  QVERIFY(m_picturesPage->setProperty("rotateDeg", 45.0));
+  QVERIFY(m_picturesPage->setProperty("mattingMode", "ppt"));
+  QVERIFY(m_picturesPage->setProperty("filterPreset", "invert"));
+  QVERIFY(m_picturesPage->setProperty("brightness", 50));
+  QVariant opts;
+  QVERIFY2(QMetaObject::invokeMethod(m_picturesPage, "buildOptions", Q_RETURN_ARG(QVariant, opts)),
+           "PicturesPage.buildOptions is not invokable");
+  const QVariantMap freeCleared = opts.toMap();
+  QCOMPARE(freeCleared.value(QStringLiteral("cropEnabled")).toBool(), false);
+  QCOMPARE(freeCleared.value(QStringLiteral("rotateDeg")).toDouble(), 0.0);
+  QCOMPARE(freeCleared.value(QStringLiteral("mattingMode")).toString(), QStringLiteral("none"));
+  QCOMPARE(freeCleared.value(QStringLiteral("filterPreset")).toString(), QStringLiteral("none"));
+  QCOMPARE(freeCleared.value(QStringLiteral("brightness")).toInt(), 0);
+  QCOMPARE(freeCleared.value(QStringLiteral("exportAnimated")).toBool(), false);
+
+  QVERIFY(m_picturesPage->setProperty("userScaleX", 0.5));
+  QVERIFY(m_picturesPage->setProperty("userScaleY", 0.5));
+  QVERIFY(m_picturesPage->setProperty("userEditedExportSize", true));
+  QVERIFY(m_picturesPage->setProperty("rotateDeg", 90.0));
+  QVERIFY(m_picturesPage->setProperty("flipH", true));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_picturesPage, "stageImgW").toInt() == 480
+                               && readProperty(m_picturesPage, "stageImgH").toInt() == 640,
+                           3000);
+  QVERIFY2(QMetaObject::invokeMethod(m_picturesPage, "buildOptions", Q_RETURN_ARG(QVariant, opts)),
+           "PicturesPage.buildOptions is not invokable");
+  const QVariantMap options = opts.toMap();
+  QCOMPARE(options.value(QStringLiteral("rotateDeg")).toDouble(), 90.0);
+  QCOMPARE(options.value(QStringLiteral("flipH")).toBool(), true);
+  QCOMPARE(options.value(QStringLiteral("width")).toInt(), 240);
+  QCOMPARE(options.value(QStringLiteral("height")).toInt(), 320);
+
+  QTest::qWait(400);
+  grabScreenshot(QStringLiteral("smoke-04-pictures-large-mode"));
+  QVERIFY2(checkpoint(QStringLiteral("PicturesPage large conversion-only mode")),
+           "QML warnings/errors in large conversion-only mode");
+
+  QVERIFY(m_picturesPage->setProperty("rotateDeg", 0.0));
+  QVERIFY(m_picturesPage->setProperty("flipH", false));
+  QVERIFY(m_picturesPage->setProperty("userEditedExportSize", false));
+  QVERIFY(m_picturesPage->setProperty("userScaleX", 1.0));
+  QVERIFY(m_picturesPage->setProperty("userScaleY", 1.0));
+
+  // Restore normal editing for the following tests.
+  qunsetenv("FFCHAN_MAX_EDITABLE_PIXELS");
+  envGuard.dismiss();
+  QVERIFY2(invokeQmlFunction(m_picturesPage, "loadInputFile", fixture),
+           "PicturesPage.loadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(!readProperty(&m_imageService, "largeSource").toBool(), 15000);
+  QCOMPARE(readProperty(m_picturesPage, "largeImageMode").toBool(), false);
+}
+
+// "Off" must really mean off: with no matting mode selected the region box and
+// its overlay stay out of the preview, and selecting a mode brings them back.
+void TestQmlSmoke::picturesPage_mattingOffIgnoresRegionBox() {
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_image.png"));
+  QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
+  QVERIFY(m_window->setProperty("currentTab", 2));
+  QTest::qWait(350);
+  QVERIFY2(invokeQmlFunction(m_picturesPage, "requestLoadInputFile", fixture),
+           "PicturesPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_imageService, "sourceWidth").toInt() > 0, 15000);
+
+  QVERIFY(m_picturesPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY(m_picturesPage->setProperty("inspectorTab", 2));
+  QVERIFY(m_picturesPage->setProperty("mattingMode", "none"));
+  QVERIFY(m_picturesPage->setProperty("useRegionBox", true));
+  QTest::qWait(400);
+
+  QObject *overlay = m_picturesPage->findChild<QObject *>(QStringLiteral("mattingRegionOverlay"));
+  QVERIFY2(overlay, "mattingRegionOverlay objectName not found");
+  QCOMPARE(overlay->property("visible").toBool(), false);
+
+  // Every control below the mode row is greyed out while matting is off.
+  QObject *controls = m_picturesPage->findChild<QObject *>(QStringLiteral("mattingControls"));
+  QVERIFY2(controls, "mattingControls objectName not found");
+  QCOMPARE(controls->property("enabled").toBool(), false);
+
+  // Turning matting off must also put the brush away immediately (no stale ring).
+  QVERIFY(m_picturesPage->setProperty("mattingMode", "ppt"));
+  QTRY_COMPARE_WITH_TIMEOUT(controls->property("enabled").toBool(), true, 3000);
+  QVERIFY(m_picturesPage->setProperty("canvasTool", "keepBrush"));
+  QVERIFY(m_picturesPage->setProperty("strokeDrawing", true));
+  QVERIFY(m_picturesPage->setProperty("activeStrokePoints", QVariantList{QVariantMap{{"x", 0.5}, {"y", 0.5}}}));
+  QVERIFY(m_picturesPage->setProperty("mattingMode", "none"));
+  QCOMPARE(readProperty(m_picturesPage, "canvasTool").toString(), QStringLiteral("none"));
+  QCOMPARE(readProperty(m_picturesPage, "strokeDrawing").toBool(), false);
+  QCOMPARE(readProperty(m_picturesPage, "activeStrokePoints").toList().size(), 0);
+  QVERIFY(m_picturesPage->setProperty("mattingMode", "ppt"));
+  QTRY_COMPARE_WITH_TIMEOUT(controls->property("enabled").toBool(), true, 3000);
+
+  QTest::qWait(250);
+  grabScreenshot(QStringLiteral("smoke-05-pictures-matting-off"));
+
+  // Choosing a matting mode makes the box overlay appear again.
+  QVERIFY(m_picturesPage->setProperty("mattingMode", "ppt"));
+  QTRY_COMPARE_WITH_TIMEOUT(overlay->property("visible").toBool(), true, 3000);
+  QTRY_COMPARE_WITH_TIMEOUT(controls->property("enabled").toBool(), true, 3000);
+  QTest::qWait(250);
+  grabScreenshot(QStringLiteral("smoke-05-pictures-matting-on"));
+
+  // Restore the off state so later tests see a clean page.
+  QVERIFY(m_picturesPage->setProperty("mattingMode", "none"));
+  QCOMPARE(overlay->property("visible").toBool(), false);
+  QCOMPARE(controls->property("enabled").toBool(), false);
+  QVERIFY(m_picturesPage->setProperty("useRegionBox", false));
+  QVERIFY(checkpoint("PicturesPage matting off"));
+}
+
+// Merged "Crop & Rotate" tab: crop frame editing keeps the source picture upright
+// while the crop rectangle itself rotates by cropAngle, and switching to the
+// result preview renders the tilted crop upright alongside whole-image rotation.
+void TestQmlSmoke::picturesPage_cropAndRotateTab() {
+  const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample_image.png"));
+  QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
+  QVERIFY(m_window->setProperty("currentTab", 2));
+  QTest::qWait(350);
+  QVERIFY2(invokeQmlFunction(m_picturesPage, "requestLoadInputFile", fixture),
+           "PicturesPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(&m_imageService, "sourceWidth").toInt() > 0, 15000);
+
+  QVERIFY(m_picturesPage->setProperty("inspectorTab", 1));
+  QVERIFY(m_picturesPage->setProperty("cropEnabled", true));
+  QVERIFY(m_picturesPage->setProperty("showCropFrame", true));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_picturesPage, "cropFrameEditing").toBool(), 3000);
+  QTest::qWait(400);
+  grabScreenshot(QStringLiteral("smoke-06-pictures-crop-rotate-frame"));
+
+  // Rotating the crop angle tilts the crop selection box itself over the upright image.
+  QVERIFY(m_picturesPage->setProperty("cropAngle", 15.0));
+  QTest::qWait(400);
+  QVERIFY(readProperty(m_picturesPage, "cropFrameEditing").toBool());
+  QObject *cropBox = m_picturesPage->findChild<QObject *>(QStringLiteral("cropFrameBox"));
+  QVERIFY2(cropBox, "cropFrameBox objectName not found");
+  QCOMPARE(cropBox->property("rotation").toReal(), 15.0);
+  grabScreenshot(QStringLiteral("smoke-06-pictures-crop-rotate-angle"));
+
+  // "Preview result" leaves the editing view and renders the actual rotated cut.
+  QVERIFY(m_picturesPage->setProperty("showCropFrame", false));
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_picturesPage, "cropFrameEditing").toBool(), false, 3000);
+  QTRY_VERIFY_WITH_TIMEOUT(qAlpha(m_imageService.currentPreview(false).pixel(0, 0)) == 0, 3000);
+  QTest::qWait(400);
+  grabScreenshot(QStringLiteral("smoke-06-pictures-crop-rotate-result"));
+
+  // Whole-image rotation:
+  // 1) rotateScale=false + rotateCropOverflow=true (default) keeps 640x480
+  // 2) rotateScale=false + rotateCropOverflow=false expands stageImgW/H
+  // 3) rotateScale=true keeps 640x480
+  QVERIFY(m_picturesPage->setProperty("cropEnabled", false));
+  QVERIFY(m_picturesPage->setProperty("rotateScale", false));
+  QVERIFY(m_picturesPage->setProperty("rotateCropOverflow", true));
+  QVERIFY(m_picturesPage->setProperty("rotateDeg", 45.0));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_picturesPage, "stageImgW").toInt() == 640
+                               && readProperty(m_picturesPage, "stageImgH").toInt() == 480,
+                           3000);
+  QVERIFY(m_picturesPage->setProperty("rotateCropOverflow", false));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_picturesPage, "stageImgW").toInt() > 640
+                               && readProperty(m_picturesPage, "stageImgH").toInt() > 480,
+                           3000);
+  QVERIFY(m_picturesPage->setProperty("rotateScale", true));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_picturesPage, "stageImgW").toInt() == 640
+                               && readProperty(m_picturesPage, "stageImgH").toInt() == 480,
+                           3000);
+
+  // Proportional output size: user's entered scale ratio stays intact across crop toggle and rotation.
+  QVERIFY(m_picturesPage->setProperty("rotateDeg", 90.0));
+  QVERIFY(m_picturesPage->setProperty("userScaleX", 0.5));
+  QVERIFY(m_picturesPage->setProperty("userScaleY", 0.5));
+  QVERIFY(m_picturesPage->setProperty("userEditedExportSize", true));
+  QVERIFY(m_picturesPage->setProperty("cropW", 0.5));
+  QVERIFY(m_picturesPage->setProperty("cropH", 0.5));
+  QVERIFY(m_picturesPage->setProperty("cropEnabled", true));
+  QTRY_VERIFY_WITH_TIMEOUT(qAbs(readProperty(m_picturesPage, "userScaleX").toReal() - 0.5) < 0.001, 3000);
+  QVariant retOpts;
+  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "buildOptions", Q_RETURN_ARG(QVariant, retOpts)));
+  QCOMPARE(retOpts.toMap().value(QStringLiteral("width")).toInt(), 120);
+  QCOMPARE(retOpts.toMap().value(QStringLiteral("height")).toInt(), 160);
+  // Turning crop off preserves the user's 0.5x scale against the rotated 480x640 base -> 240x320.
+  QVERIFY(m_picturesPage->setProperty("cropEnabled", false));
+  QTRY_VERIFY_WITH_TIMEOUT(qAbs(readProperty(m_picturesPage, "userScaleX").toReal() - 0.5) < 0.001, 3000);
+  QVERIFY(QMetaObject::invokeMethod(m_picturesPage, "buildOptions", Q_RETURN_ARG(QVariant, retOpts)));
+  QCOMPARE(retOpts.toMap().value(QStringLiteral("width")).toInt(), 240);
+  QCOMPARE(retOpts.toMap().value(QStringLiteral("height")).toInt(), 320);
+
+  // Restore a clean state for the remaining tests.
+  QVERIFY(m_picturesPage->setProperty("cropEnabled", false));
+  QVERIFY(m_picturesPage->setProperty("cropW", 1.0));
+  QVERIFY(m_picturesPage->setProperty("cropH", 1.0));
+  QVERIFY(m_picturesPage->setProperty("showCropFrame", true));
+  QVERIFY(m_picturesPage->setProperty("cropAngle", 0.0));
+  QVERIFY(m_picturesPage->setProperty("rotateDeg", 0.0));
+  QVERIFY(m_picturesPage->setProperty("rotateScale", false));
+  QVERIFY(m_picturesPage->setProperty("rotateCropOverflow", true));
+  QVERIFY(m_picturesPage->setProperty("rotateAlgo", QStringLiteral("supersample")));
+  QVERIFY(m_picturesPage->setProperty("userEditedExportSize", false));
+  QVERIFY(m_picturesPage->setProperty("userScaleX", 1.0));
+  QVERIFY(m_picturesPage->setProperty("userScaleY", 1.0));
+  QVERIFY(checkpoint("PicturesPage crop & rotate tab"));
+}
+
 void TestQmlSmoke::documentsPage_loadsMarkdownFixture() {
+
   const QString fixture = FFChanTest::fixturePath(QStringLiteral("sample.md"));
   QVERIFY2(QFileInfo::exists(fixture), qPrintable("missing fixture " + fixture));
 
@@ -2490,6 +2718,7 @@ void TestQmlSmoke::convertPage_subtitleBilingualPreview() {
   const QVariantMap subEntryStyle = subEntry.value(QStringLiteral("style")).toMap();
   QCOMPARE(subEntryStyle.value(QStringLiteral("color")).toString(), QStringLiteral("#FFFFFF"));
   QCOMPARE(subEntryStyle.value(QStringLiteral("fontSize")).toInt(), 19); // 80% of the 24pt main cue
+  QCOMPARE(subEntryStyle.value(QStringLiteral("marginV")).toInt(), 46);  // compact main(20) + 24 + 2
 
   QObject *mainOverlay = m_convertPage->findChild<QObject *>(QStringLiteral("subtitlePreviewOverlay"));
   QObject *subOverlay = m_convertPage->findChild<QObject *>(QStringLiteral("subtitlePreviewSubOverlay"));
@@ -2532,6 +2761,29 @@ void TestQmlSmoke::convertPage_subtitleBilingualPreview() {
 
   QVERIFY2(checkpoint(QStringLiteral("bilingual subtitle preview")),
            "QML warnings/errors after the bilingual subtitle preview");
+
+  // Switching panel mode soft -> burn when ComboBox already moved currentIndex
+  // to 2 (as happens onActivated) must reconcile all soft tracks to burnMain/burnSub
+  // instead of leaving stale "soft" tracks that snap to "none".
+  QVERIFY2(invokeQmlFunction(m_convertPage, "setSubtitlePanelMode", 1), "switch back to soft failed");
+  QObject *subtitleModeBox = m_convertPage->findChild<QObject *>(QStringLiteral("subtitleModeBox"));
+  QVERIFY(subtitleModeBox);
+  QVERIFY(subtitleModeBox->setProperty("currentIndex", 2));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "setSubtitlePanelMode", 2), "reconcile soft->burn failed");
+  QVariant reconciledPayload;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "subtitleTracksPayload", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, reconciledPayload), Q_ARG(QVariant, QVariant(false))));
+  const QVariantList reconciled = reconciledPayload.toList();
+  QCOMPARE(reconciled.size(), 2);
+  QCOMPARE(reconciled.at(0).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("burnMain"));
+  QCOMPARE(reconciled.at(1).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("burnSub"));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "setSubtitleTrackMode", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(0)), Q_ARG(QVariant, QVariant(QStringLiteral("burnSub")))));
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "subtitleTracksPayload", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, reconciledPayload), Q_ARG(QVariant, QVariant(false))));
+  const QVariantList swapped = reconciledPayload.toList();
+  QCOMPARE(swapped.at(0).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("burnSub"));
+  QCOMPARE(swapped.at(1).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("burnMain"));
 
   // Leave the page clean for the following batch-payload test.
   QVERIFY2(invokeQmlFunction(m_convertPage, "resetSubtitleTracks"), "resetSubtitleTracks is not invokable");
@@ -2599,6 +2851,89 @@ void TestQmlSmoke::convertPage_subtitleBatchPayload() {
 
 // Fixed-format codecs expose constraints that lock the resolution/fps controls,
 // and impossible combinations disable enqueue with a visible reason.
+// A subtitle file dropped onto the media workbench appends a subtitle track
+// instead of loading itself as the video; containers that cannot carry subtitle
+// streams reject the drop, and repeats are deduplicated.
+void TestQmlSmoke::convertPage_subtitleDropAppendsTrack() {
+  QVERIFY(m_convertPage);
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(350);
+  QVERIFY(m_convertPage->setProperty("studioMode", 0));
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 0, 5000);
+
+  const auto appendTrack = [this](const QString &path) {
+    QVariant result;
+    const bool invoked = QMetaObject::invokeMethod(m_convertPage, "appendSubtitleFile", Qt::DirectConnection,
+                                                   Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, path));
+    return invoked && result.toBool();
+  };
+
+  const QString srtPath = m_workDir.filePath(QStringLiteral("dropped_track.ja.srt"));
+  QFile srt(srtPath);
+  QVERIFY(srt.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  srt.write("1\n00:00:00,000 --> 00:00:02,000\nDropped subtitle\n\n");
+  srt.close();
+
+  QVERIFY(m_convertPage->setProperty("selectedContainer", "mp4"));
+  QTest::qWait(250);
+  QVERIFY2(appendTrack(srtPath), "MP4 can carry mov_text subtitles, so the drop must append a track");
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 1);
+  QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 1);
+  QVariant droppedPayload;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "subtitleTracksPayload", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, droppedPayload), Q_ARG(QVariant, QVariant(false))));
+  QCOMPARE(droppedPayload.toList().first().toMap().value(QStringLiteral("language")).toString(),
+           QStringLiteral("jpn"));
+
+  // Dropping the same subtitle again must not duplicate the track.
+  QVERIFY(!appendTrack(srtPath));
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 1);
+
+  // Containers without subtitle stream support reject the drop.
+  const QString secondSrt = m_workDir.filePath(QStringLiteral("dropped_track_avi.srt"));
+  QFile srt2(secondSrt);
+  QVERIFY(srt2.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  srt2.write("1\n00:00:00,000 --> 00:00:01,000\nAVI subtitle\n\n");
+  srt2.close();
+  QVERIFY(m_convertPage->setProperty("selectedContainer", "avi"));
+  QTest::qWait(250);
+  QVERIFY(!appendTrack(secondSrt));
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 1);
+
+  // Loading a video that already contains an embedded subtitle stream must
+  // preserve embeddedSubtitleStreams and auto-populate subtitleTrackModel.
+  const QString muxedWithSub = m_workDir.filePath(QStringLiteral("embedded_sub.mkv"));
+  const auto muxRes = FFChanTest::runProcess(
+      FFChanTest::ffmpegBin(),
+      {QStringLiteral("-y"), QStringLiteral("-i"), FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")),
+       QStringLiteral("-i"), srtPath, QStringLiteral("-c:v"), QStringLiteral("copy"), QStringLiteral("-c:a"),
+       QStringLiteral("copy"), QStringLiteral("-c:s"), QStringLiteral("srt"), QStringLiteral("-metadata:s:s:0"),
+       QStringLiteral("language=chi"), muxedWithSub});
+  QVERIFY2(muxRes.ok(), qPrintable(muxRes.stderrText()));
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY(invokeQmlFunction(m_convertPage, "requestLoadInputFile", muxedWithSub));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "embeddedSubtitleStreams").toList().size() == 1, 15000);
+  QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 1);
+  QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 1);
+  QVariant embeddedPayload;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "subtitleTracksPayload", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, embeddedPayload), Q_ARG(QVariant, QVariant(false))));
+  QCOMPARE(embeddedPayload.toList().first().toMap().value(QStringLiteral("source")).toString(),
+           QStringLiteral("embedded"));
+  QCOMPARE(embeddedPayload.toList().first().toMap().value(QStringLiteral("language")).toString(),
+           QStringLiteral("zho"));
+
+  // Restore the default container for the rest of the suite.
+  QVERIFY(m_convertPage->setProperty("selectedContainer", "mp4"));
+  QTest::qWait(200);
+  QVERIFY(checkpoint("subtitle drop routing"));
+}
+
 void TestQmlSmoke::convertPage_codecConstraintsAndCombination() {
   QVERIFY(m_convertPage);
   QVERIFY(m_window->setProperty("currentTab", 1));

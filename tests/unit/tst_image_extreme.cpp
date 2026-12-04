@@ -502,6 +502,10 @@ void TestImageExtreme::rotateExtremes() {
     opts["outputPath"] = out;
     opts["format"] = "png";
     opts["rotateDeg"] = deg;
+    // "Rotate and scale" off + "Crop overflow" off expands the canvas to hold
+    // the rotated bounding box.
+    opts["rotateScale"] = false;
+    opts["rotateCropOverflow"] = false;
     opts["pngCompression"] = 1;
     QElapsedTimer t;
     t.start();
@@ -1301,6 +1305,8 @@ void TestImageExtreme::parameterStacking() {
   opts["vignette"] = 15;
   opts["cornerRadius"] = 40;
   opts["rotateDeg"] = 45.0;
+  opts["rotateScale"] = false;
+  opts["rotateCropOverflow"] = false;
   opts["flipH"] = true;
   opts["alphaFillMode"] = "color";
   opts["alphaFillColor"] = QStringLiteral("#00ff00");

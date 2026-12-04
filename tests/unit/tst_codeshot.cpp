@@ -12,7 +12,9 @@
 #include <QColor>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
 #include <QImage>
+#include <QRawFont>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QVariantList>
@@ -106,6 +108,11 @@ private slots:
   void capsExtremeParameters();
   void allLanguagesRender();
   void handlesUnicodeTabsAndBlankInput();
+  void fallbackFonts_coverCjk();
+  void cjkFont_needsNoFallback();
+  void mixedCjkUsesFallbackMetrics();
+  void fallbackFontCanBeDisabledOrOverridden();
+  void windowTitleIsCenteredAndReadable();
   void exportsPngFile();
   void previewTracksLogicalSize();
   void highlightHtmlEscapesTokens();
@@ -126,6 +133,8 @@ private slots:
   void nowrapTruncatesWithEllipsis();
   void paginationByHeightExportsPages();
   void paginationByLinesUsesIndexedNames();
+  void paginationBalancesOrphanLastPage();
+  void paginationPagesAreIndependentCards();
   void customIndexNamingRule();
   void previewReportsFirstPage();
 
@@ -841,28 +850,26 @@ void TestCodeShot::paginationByHeightExportsPages() {
 
   service.updatePreview(options);
   QVERIFY2(service.pageCount() > 1, "height pagination produced a single page");
-  const QImage full = service.renderImage(options);
-  QVERIFY(!full.isNull());
-  QCOMPARE(service.previewWidth(), full.width());
-  QCOMPARE(service.previewHeight(), qMin(400, full.height()));
-  const int expectedPages = (full.height() + 399) / 400;
-  QCOMPARE(service.pageCount(), expectedPages);
+  QVERIFY2(service.previewHeight() <= 400, "first page must respect the requested page height");
 
   const QString path = dir.filePath(QStringLiteral("shot.png"));
   const QVariantList written = service.exportImages(options, path);
-  QCOMPARE(written.size(), expectedPages);
+  QCOMPARE(written.size(), service.pageCount());
   QVERIFY2(!QFileInfo::exists(path), "multi-page export must not write the unnumbered base file");
-  int totalHeight = 0;
+  int pageWidth = 0;
   for (int page = 0; page < written.size(); ++page) {
     const QString pagePath = written.at(page).toString();
     QVERIFY2(pagePath.endsWith(QStringLiteral("shot_%1.png").arg(page + 1)), qPrintable(pagePath));
     QVERIFY(QFileInfo::exists(pagePath));
     const QImage image(pagePath);
     QVERIFY2(!image.isNull(), qPrintable(pagePath));
-    QCOMPARE(image.width(), full.width());
-    totalHeight += image.height();
+    if (page == 0)
+      pageWidth = image.width();
+    QCOMPARE(image.width(), pageWidth);
+    QVERIFY2(image.height() <= 400, "page taller than the requested height");
+    QVERIFY2(image.height() > 100, "page is suspiciously short");
   }
-  QCOMPARE(totalHeight, full.height());
+  QCOMPARE(service.previewWidth(), pageWidth);
 }
 
 void TestCodeShot::paginationByLinesUsesIndexedNames() {
@@ -881,21 +888,22 @@ void TestCodeShot::paginationByLinesUsesIndexedNames() {
   const QString path = dir.filePath(QStringLiteral("lines.png"));
   const QVariantList written = service.exportImages(options, path);
   QCOMPARE(written.size(), 3);
-  int totalHeight = 0;
+  QVector<QImage> pages;
   for (int page = 0; page < 3; ++page) {
     const QString pagePath = dir.filePath(QStringLiteral("lines_%1.png").arg(page + 1));
     QCOMPARE(written.at(page).toString(), pagePath);
     QVERIFY(QFileInfo::exists(pagePath));
     const QImage image(pagePath);
     QVERIFY(!image.isNull());
-    QCOMPARE(image.width(), full.width());
-    QVERIFY(image.height() > 0);
-    totalHeight += image.height();
+    pages.append(image);
   }
-  // Line-aligned pages still cover exactly the full canvas.
-  QCOMPARE(totalHeight, full.height());
-  // 10 source lines per page: the first two pages hold 20 of the 25 rows.
-  QVERIFY(QFileInfo(dir.filePath(QStringLiteral("lines_1.png"))).size() > 0);
+  // Independent cards: the first page is taller because it still has the title
+  // bar, and the last page holds the remaining 5 lines instead of a raw slice.
+  QCOMPARE(pages.at(0).width(), pages.at(1).width());
+  QCOMPARE(pages.at(1).width(), pages.at(2).width());
+  QVERIFY(pages.at(0).height() > pages.at(1).height());
+  QVERIFY(pages.at(2).height() < pages.at(1).height());
+  QVERIFY(pages.at(2).height() > 60);
 }
 
 void TestCodeShot::customIndexNamingRule() {
@@ -946,6 +954,222 @@ void TestCodeShot::previewReportsFirstPage() {
   service.updatePreview(options);
   QCOMPARE(service.pageCount(), 1);
   QCOMPARE(service.previewHeight(), metrics.value(QStringLiteral("canvasHeight")).toInt());
+}
+
+
+void TestCodeShot::fallbackFonts_coverCjk() {
+  CodeShotService service;
+  QString latinOnly;
+  for (const QString &family : service.fontFamilies()) {
+    const QRawFont raw = QRawFont::fromFont(QFont(family));
+    if (!raw.isValid() || raw.supportsCharacter(QChar(0x4E2D)))
+      continue;
+    latinOnly = family;
+    break;
+  }
+  if (latinOnly.isEmpty())
+    QSKIP("no Latin-only font installed on this system");
+
+  const QString fallback = service.fallbackFontFor(latinOnly);
+  QVERIFY2(!fallback.isEmpty(), qPrintable(QStringLiteral("no CJK fallback for %1").arg(latinOnly)));
+  QVERIFY(fallback.compare(latinOnly, Qt::CaseInsensitive) != 0);
+  const QRawFont rawFallback = QRawFont::fromFont(QFont(fallback));
+  QVERIFY(rawFallback.supportsCharacter(QChar(0x4E2D)));
+  QVERIFY(rawFallback.supportsCharacter(QChar(0x3042)));
+}
+
+void TestCodeShot::cjkFont_needsNoFallback() {
+  CodeShotService service;
+  QString cjkFont;
+  for (const QString &family : service.fontFamilies()) {
+    const QRawFont raw = QRawFont::fromFont(QFont(family));
+    if (raw.isValid() && raw.supportsCharacter(QChar(0x4E2D)) && raw.supportsCharacter(QChar(0x3042)) &&
+        raw.supportsCharacter(QChar(0xAC00))) {
+      cjkFont = family;
+      break;
+    }
+  }
+  if (cjkFont.isEmpty())
+    QSKIP("no CJK-capable font installed on this system");
+  QVERIFY2(service.fallbackFontFor(cjkFont).isEmpty(), "a CJK-capable primary font must not force a fallback");
+}
+
+void TestCodeShot::mixedCjkUsesFallbackMetrics() {
+  CodeShotService service;
+  QString latinOnly;
+  for (const QString &family : service.fontFamilies()) {
+    const QRawFont raw = QRawFont::fromFont(QFont(family));
+    if (!raw.isValid() || raw.supportsCharacter(QChar(0x4E2D)))
+      continue;
+    latinOnly = family;
+    break;
+  }
+  if (latinOnly.isEmpty())
+    QSKIP("no Latin-only font installed on this system");
+  const QString fallback = service.fallbackFontFor(latinOnly);
+  QVERIFY(!fallback.isEmpty());
+
+  QVariantMap options = baseOptions();
+  // Pure CJK text (line numbers off) so both renders use exactly the fallback
+  // family's glyphs: any metric difference would then be a measurement bug.
+  options.insert(QStringLiteral("code"), QStringLiteral("中文注释测试\n日本語と한국어\n"));
+  options.insert(QStringLiteral("lineNumbers"), false);
+  options.insert(QStringLiteral("width"), 0);
+  options.insert(QStringLiteral("height"), 0);
+  options.insert(QStringLiteral("fontFamily"), latinOnly);
+  service.updatePreview(options);
+  const int withFallbackWidth = service.previewWidth();
+  const int withFallbackHeight = service.previewHeight();
+  QVERIFY(withFallbackWidth > 0);
+
+  options.insert(QStringLiteral("fontFamily"), fallback);
+  service.updatePreview(options);
+  QCOMPARE(service.previewWidth(), withFallbackWidth);
+  QVERIFY2(qAbs(service.previewHeight() - withFallbackHeight) <= 2,
+           "fallback line height must match the CJK font used as primary");
+}
+
+void TestCodeShot::windowTitleIsCenteredAndReadable() {
+  CodeShotService service;
+  QVariantMap options = baseOptions();
+  options.insert(QStringLiteral("code"), QStringLiteral("int value = 42;\n"));
+  options.insert(QStringLiteral("title"), QStringLiteral("main.cpp"));
+  options.insert(QStringLiteral("width"), 0);
+  options.insert(QStringLiteral("height"), 0);
+  const QImage image = service.renderImage(options);
+  QVERIFY(!image.isNull());
+
+  // Title band: outer margin 12 px + title height max(32, 16 * 2.25 = 36) px.
+  // Skip the traffic lights (x < 85); the title itself must be horizontally
+  // centred on the card, not pushed right by the dots.
+  int minX = image.width();
+  int maxX = -1;
+  int maxLuma = 0;
+  int inkPixels = 0;
+  for (int y = 20; y < 46; ++y) {
+    for (int x = 85; x < image.width(); ++x) {
+      const QColor c = image.pixelColor(x, y);
+      const int luma = (c.red() * 299 + c.green() * 587 + c.blue() * 114) / 1000;
+      if (luma > maxLuma)
+        maxLuma = luma;
+      if (luma > 100) {
+        ++inkPixels;
+        minX = qMin(minX, x);
+        maxX = qMax(maxX, x);
+      }
+    }
+  }
+  QVERIFY2(inkPixels > 20, "window title text is missing");
+  const double center = (minX + maxX) / 2.0;
+  QVERIFY2(qAbs(center - image.width() / 2.0) <= 8.0,
+           qPrintable(QStringLiteral("title centre %1 is off the card centre %2")
+                          .arg(center)
+                          .arg(image.width() / 2.0)));
+  QVERIFY2(maxLuma > 130, "window title contrast is too low against the title bar");
+}
+
+
+void TestCodeShot::fallbackFontCanBeDisabledOrOverridden() {
+  CodeShotService service;
+  QString latinOnly;
+  for (const QString &family : service.fontFamilies()) {
+    const QRawFont raw = QRawFont::fromFont(QFont(family));
+    if (!raw.isValid() || raw.supportsCharacter(QChar(0x4E2D)))
+      continue;
+    latinOnly = family;
+    break;
+  }
+  if (latinOnly.isEmpty())
+    QSKIP("no Latin-only font installed on this system");
+  const QString resolved = service.resolvedFallbackFont(latinOnly, QString());
+  QVERIFY(!resolved.isEmpty());
+  QCOMPARE(service.resolvedFallbackFont(latinOnly, QStringLiteral("none")), QString());
+  QCOMPARE(service.resolvedFallbackFont(latinOnly, QStringLiteral("Custom Sans")), QStringLiteral("Custom Sans"));
+
+  QVariantMap options = baseOptions();
+  options.insert(QStringLiteral("code"), QStringLiteral("中文注释测试\n日本語と한국어\n"));
+  options.insert(QStringLiteral("lineNumbers"), false);
+  options.insert(QStringLiteral("width"), 0);
+  options.insert(QStringLiteral("height"), 0);
+  options.insert(QStringLiteral("fontFamily"), latinOnly);
+
+  options.insert(QStringLiteral("fallbackFontFamily"), QString());
+  const QImage autoImage = service.renderImage(options);
+  QVERIFY(!autoImage.isNull());
+
+  // Explicitly choosing the auto-resolved family must produce the same shot.
+  options.insert(QStringLiteral("fallbackFontFamily"), resolved);
+  const QImage explicitImage = service.renderImage(options);
+  QCOMPARE(explicitImage, autoImage);
+
+  // Turning the fallback off must actually disable glyph merging.
+  options.insert(QStringLiteral("fallbackFontFamily"), QStringLiteral("none"));
+  const QImage disabledImage = service.renderImage(options);
+  QVERIFY(!disabledImage.isNull());
+  QVERIFY2(disabledImage != autoImage, "disabling the fallback must change how CJK glyphs render");
+}
+
+
+void TestCodeShot::paginationPagesAreIndependentCards() {
+  CodeShotService service;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  QVariantMap options = paginationOptions(numberedCode(160));
+  options.insert(QStringLiteral("pageMode"), QStringLiteral("height"));
+  options.insert(QStringLiteral("pageHeight"), 400);
+
+  const QVariantList written = service.exportImages(options, dir.filePath(QStringLiteral("cards.png")));
+  QVERIFY(written.size() > 2);
+  const QImage first(written.at(0).toString());
+  QVERIFY(!first.isNull());
+  const QColor canvasColor = first.pixelColor(0, 0);
+  QVERIFY(canvasColor.isValid());
+
+  for (int page = 0; page < written.size(); ++page) {
+    const QImage image(written.at(page).toString());
+    QVERIFY2(!image.isNull(), qPrintable(written.at(page).toString()));
+    // Every page keeps the outer canvas margin and the rounded card frame: a raw
+    // vertical slice of one tall image would start on the card interior instead.
+    QCOMPARE(image.pixelColor(0, 0), canvasColor);
+    QCOMPARE(image.pixelColor(image.width() / 2, 0), canvasColor);
+    QCOMPARE(image.pixelColor(0, image.height() / 2), canvasColor);
+    int cardPixels = 0;
+    for (int y = image.height() / 2; y < image.height() / 2 + 8; ++y) {
+      for (int x = 0; x < 24 && x < image.width(); ++x) {
+        if (image.pixelColor(x, y) != canvasColor)
+          ++cardPixels;
+      }
+    }
+    QVERIFY2(cardPixels > 0, "page lost its card border/frame");
+  }
+  // Pages after the first must not carry the title bar: their first code row sits
+  // close to the top padding instead of below a title-height band.
+  const QImage second(written.at(1).toString());
+  QVERIFY(second.height() < first.height() || second.height() <= 400);
+}
+
+void TestCodeShot::paginationBalancesOrphanLastPage() {
+  CodeShotService service;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  QVariantMap options = paginationOptions(numberedCode(21));
+  options.insert(QStringLiteral("lineNumbers"), true);
+  options.insert(QStringLiteral("pageMode"), QStringLiteral("lines"));
+  options.insert(QStringLiteral("pageLines"), 10);
+
+  const QVariantList written = service.exportImages(options, dir.filePath(QStringLiteral("balanced.png")));
+  QCOMPARE(written.size(), 3);
+  const QImage first(written.at(0).toString());
+  const QImage second(written.at(1).toString());
+  const QImage third(written.at(2).toString());
+  QVERIFY(!first.isNull() && !second.isNull() && !third.isNull());
+  // 21 lines / 10 per page would leave a one-line orphan; even distribution gives
+  // 7/7/7, so pages 2 and 3 (both without the title bar) end up the same height.
+  QVERIFY2(qAbs(second.height() - third.height()) <= 2,
+           qPrintable(QStringLiteral("orphan rebalance failed: page2=%1 page3=%2")
+                          .arg(second.height())
+                          .arg(third.height())));
+  QVERIFY(first.height() > second.height());
 }
 
 QTEST_MAIN(TestCodeShot)

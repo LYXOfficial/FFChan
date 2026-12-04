@@ -7,6 +7,7 @@
 #include <QIcon>
 #include <QLockFile>
 #include <QQuickStyle>
+#include <QQuickWindow>
 #include <cstdlib>
 
 int main(int argc, char *argv[]) {
@@ -27,8 +28,19 @@ int main(int argc, char *argv[]) {
   // Note: QIcon uses Qt resource path ":/icon.png" (not "qrc:/icon.png")
   app.setWindowIcon(QIcon(QStringLiteral(":/icon.png")));
 
+#ifdef Q_OS_WIN
+  // Qt Quick defaults to SDF (QtTextRendering), which renders blurry/uneven CJK
+  // and small Latin glyphs on Windows displays. Use DirectWrite native rendering.
+  QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
+  QFont defaultFont(
+      {"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Arial", "sans-serif"});
+  QFont::insertSubstitutions(QStringLiteral("monospace"),
+                             {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
+                              QStringLiteral("Courier New")});
+#else
   QFont defaultFont(
       {"PingFang SC", "Noto Sans", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", "Arial", "Helvetica", "sans-serif"});
+#endif
   app.setFont(defaultFont);
 
   // Single-instance guard (skip in offscreen smoke tests or when explicitly overridden).
@@ -43,11 +55,10 @@ int main(int argc, char *argv[]) {
   // crashed process cannot leave a lock that blocks every future launch.
   instanceLock.setStaleLockTime(30000);
   if (enforceSingleInstance && !instanceLock.tryLock(100)) {
-    // Second launch: ask the running instance to raise its window. Only when
-    // that handshake fails (stale server, different session, ...) fall back to
-    // the informational dialog, so the user never gets raise + dialog together.
-    if (FFChan::activateRunningInstance())
-      return 0;
+    // Second launch: raise the window of the running instance AND still show the
+    // informational dialog, so a duplicate launch never vanishes silently - the
+    // user gets an explicit "already running" reminder and the old window in front.
+    FFChan::activateRunningInstance();
     return FFChan::runSingleInstanceDialog();
   }
 

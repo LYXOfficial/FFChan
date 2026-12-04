@@ -47,6 +47,13 @@ ScrollView {
 
     // Manual path selection disables the bundled preference (unless the user
     // explicitly re-enables it), otherwise the bundled copy would silently win.
+    function resetCheckerColors() {
+        settings.checkerLightBase = "#FFFFFF"
+        settings.checkerLightAlt = "#E8ECF4"
+        settings.checkerDarkBase = "#2A2D36"
+        settings.checkerDarkAlt = "#333743"
+    }
+
     function applyFfmpegPath(path) {
         ffmpegField.text = path
         currentFFmpegPath = path
@@ -63,6 +70,21 @@ ScrollView {
     ColorPickerPopup {
         id: themeColorPicker
         onColorAccepted: (c) => settings.set("theme/color", c.toString())
+    }
+
+    ColorPickerPopup {
+        id: checkerColorPicker
+        property string target: "light-base"
+        onColorAccepted: (c) => {
+            if (target === "light-alt")
+                settings.checkerLightAlt = c
+            else if (target === "dark-base")
+                settings.checkerDarkBase = c
+            else if (target === "dark-alt")
+                settings.checkerDarkAlt = c
+            else
+                settings.checkerLightBase = c
+        }
     }
 
     LinuxFFmpegWizardDialog {
@@ -285,6 +307,108 @@ ScrollView {
                     currentIndex: Math.max(0, i18n.availableLocales.indexOf(i18n.locale))
                     onActivated: (index) => settings.set("language", i18n.availableLocales[index])
                 }
+            }
+        }
+
+        // Transparency Checkerboard Colours Card
+        Card {
+            Layout.fillWidth: true
+            contentPadding: 18
+            contentSpacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Label {
+                    text: (i18n.locale, i18n.tr("settings.checkerboard"))
+                    color: theme.textColor
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                }
+                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("settings.help.checkerboard")) }
+                Item { Layout.fillWidth: true }
+                PillButton {
+                    iconName: "undo"
+                    text: (i18n.locale, i18n.tr("settings.checkerReset"))
+                    verticalPadding: 4
+                    horizontalPadding: 10
+                    onClicked: settingsPage.resetCheckerColors()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                Label {
+                    Layout.preferredWidth: 96
+                    text: (i18n.locale, i18n.tr("settings.checkerLight"))
+                    color: theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+                Rectangle {
+                    Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 9
+                    color: settings.checkerLightBase
+                    border.width: 1; border.color: theme.borderColor
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            checkerColorPicker.target = "light-base"
+                            checkerColorPicker.openWithColor(settings.checkerLightBase)
+                        }
+                    }
+                }
+                Rectangle {
+                    Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 9
+                    color: settings.checkerLightAlt
+                    border.width: 1; border.color: theme.borderColor
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            checkerColorPicker.target = "light-alt"
+                            checkerColorPicker.openWithColor(settings.checkerLightAlt)
+                        }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                Label {
+                    Layout.preferredWidth: 96
+                    text: (i18n.locale, i18n.tr("settings.checkerDark"))
+                    color: theme.mutedTextColor
+                    font.pixelSize: 12
+                }
+                Rectangle {
+                    Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 9
+                    color: settings.checkerDarkBase
+                    border.width: 1; border.color: theme.borderColor
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            checkerColorPicker.target = "dark-base"
+                            checkerColorPicker.openWithColor(settings.checkerDarkBase)
+                        }
+                    }
+                }
+                Rectangle {
+                    Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 9
+                    color: settings.checkerDarkAlt
+                    border.width: 1; border.color: theme.borderColor
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            checkerColorPicker.target = "dark-alt"
+                            checkerColorPicker.openWithColor(settings.checkerDarkAlt)
+                        }
+                    }
+                }
+                Item { Layout.fillWidth: true }
             }
         }
 

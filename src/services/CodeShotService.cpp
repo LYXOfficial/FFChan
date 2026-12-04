@@ -14,6 +14,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
+#include <QRawFont>
 #include <QStringList>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -1598,6 +1599,9 @@ struct ParsedOptions {
   QString themeId;
   QString frameId;
   QString fontFamily;
+  // Glyph fallback for characters the primary font lacks. "" = auto-pick a
+  // system CJK font, "none" = disabled, otherwise an explicit family name.
+  QString fallbackFontFamily;
   QString title;
   int fontSize = 15;
   int padding = 28;
@@ -1610,6 +1614,13 @@ struct ParsedOptions {
   int requestedHeight = 0;
   bool widthClamped = false;
   bool heightClamped = false;
+  // Internal pagination flag: pages after the first keep the card frame but skip
+  // the window title bar. Never parsed from QML.
+  bool showTitleBar = true;
+  // Internal pagination geometry shared by every page so cards keep one width and
+  // the line-number gutter does not jump between pages.
+  double forcedContentWidth = 0.0;
+  int forcedLineNumberCount = 0;
   bool lineNumbers = true;
   bool highlight = true;
   // Pagination: "off" | "height" | "lines".
@@ -1630,6 +1641,7 @@ ParsedOptions parseOptions(const QVariantMap &options) {
   parsed.themeId = options.value(QStringLiteral("theme"), QStringLiteral("one-dark")).toString();
   parsed.frameId = options.value(QStringLiteral("frame"), QStringLiteral("window")).toString();
   parsed.fontFamily = options.value(QStringLiteral("fontFamily")).toString().trimmed();
+  parsed.fallbackFontFamily = options.value(QStringLiteral("fallbackFontFamily")).toString().trimmed();
   parsed.title = options.value(QStringLiteral("title")).toString();
   parsed.fontSize = qBound(8, options.value(QStringLiteral("fontSize"), 15).toInt(), 64);
   parsed.padding = qBound(8, options.value(QStringLiteral("padding"), 28).toInt(), 120);
@@ -1702,6 +1714,242 @@ QFont makeFont(const ParsedOptions &options) {
   return font;
 }
 
+// Preferred CJK-capable families used when the chosen code font has no glyph for a
+// character (Chinese comments, Japanese strings, Korean identifiers, box drawing...).
+// Monospace CJK fonts come first so Latin code keeps its column alignment when the
+// whole line is Chinese; proportional system fonts are only a last resort.
+const QStringList &fallbackFontCandidates() {
+  static const QStringList candidates = {
+      QStringLiteral("Sarasa Mono SC"),
+      QStringLiteral("Sarasa Mono HC"),
+      QStringLiteral("Noto Sans Mono CJK SC"),
+      QStringLiteral("Noto Sans Mono CJK TC"),
+      QStringLiteral("Source Han Mono SC"),
+      QStringLiteral("Microsoft YaHei Mono"),
+      QStringLiteral("Microsoft YaHei UI"),
+      QStringLiteral("Microsoft YaHei"),
+      QStringLiteral("PingFang SC"),
+      QStringLiteral("Hiragino Sans GB"),
+      QStringLiteral("Noto Sans CJK SC"),
+      QStringLiteral("Source Han Sans SC"),
+      QStringLiteral("WenQuanYi Micro Hei"),
+      QStringLiteral("WenQuanYi Zen Hei"),
+      QStringLiteral("SimSun"),
+      QStringLiteral("NSimSun"),
+      QStringLiteral("DejaVu Sans"),
+  };
+  return candidates;
+}
+
+QString findFamily(const QStringList &families, const QString &name) {
+  for (const QString &family : families) {
+    if (family.compare(name, Qt::CaseInsensitive) == 0)
+      return family;
+  }
+  return QString();
+}
+
+bool rawFontSupports(const QRawFont &raw, uint ucs4) { return raw.isValid() && raw.supportsCharacter(ucs4); }
+
+// Picks a CJK-capable family different from the primary code font. Returns an empty
+// string when the system has no usable fallback (or the primary already covers CJK).
+QString pickFallbackFontFamily(const QString &primaryFamily) {
+  const QStringList families = QFontDatabase::families();
+  auto supportsCjk = [](const QString &family) {
+    const QRawFont raw = QRawFont::fromFont(QFont(family));
+    // U+4E2D (中) + U+3042 (あ) + U+AC00 (가): Chinese, Japanese and Korean coverage.
+    return rawFontSupports(raw, 0x4E2D) && rawFontSupports(raw, 0x3042) && rawFontSupports(raw, 0xAC00);
+  };
+
+  if (!primaryFamily.isEmpty() && supportsCjk(primaryFamily))
+    return QString();
+
+  for (const QString &candidate : fallbackFontCandidates()) {
+    const QString family = findFamily(families, candidate);
+    if (!family.isEmpty() && family.compare(primaryFamily, Qt::CaseInsensitive) != 0 && supportsCjk(family))
+      return family;
+  }
+
+  // Minimal installs may not carry any of the well-known families: scan the
+  // installed list instead (bounded so a pathological font list stays cheap).
+  const int scanLimit = qMin(families.size(), 256);
+  for (int i = 0; i < scanLimit; ++i) {
+    const QString &family = families.at(i);
+    if (family.compare(primaryFamily, Qt::CaseInsensitive) == 0)
+      continue;
+    if (supportsCjk(family))
+      return family;
+  }
+  return QString();
+}
+
+// Primary code font plus the font used for glyphs the primary lacks. Keeping the
+// pair together makes measurement and painting agree: wrapping, the gutter and the
+// painted runs all use the fallback advance for Chinese/Japanese/Korean text
+// instead of the primary font's .notdef width.
+struct FontSet {
+  FontSet() : primaryMetrics(QFont()), fallbackMetrics(QFont()) {}
+  FontSet(const FontSet &) = default;
+  FontSet &operator=(const FontSet &) = default;
+
+  QFont primary;
+  QFont fallback;
+  QFontMetricsF primaryMetrics;
+  QFontMetricsF fallbackMetrics;
+  std::optional<QRawFont> primaryRaw;
+  std::optional<QRawFont> fallbackRaw;
+  bool hasFallback = false;
+
+  bool usesFallback(uint ucs4) const {
+    return hasFallback && primaryRaw && fallbackRaw && !rawFontSupports(*primaryRaw, ucs4) &&
+           rawFontSupports(*fallbackRaw, ucs4);
+  }
+};
+
+FontSet makeFontSet(const ParsedOptions &options) {
+  FontSet set;
+  set.primary = makeFont(options);
+  const bool fallbackDisabled = options.fallbackFontFamily == QLatin1String("none");
+  if (fallbackDisabled) {
+    // A plain QFont would still merge glyphs from system fonts. NoFontMerging is the
+    // only way to actually turn the fallback off (missing glyphs become .notdef boxes),
+    // and it keeps the measured advances consistent with what is painted.
+    set.primary.setStyleStrategy(QFont::NoFontMerging);
+  }
+  set.primaryMetrics = QFontMetricsF(set.primary);
+  set.primaryRaw = QRawFont::fromFont(set.primary);
+  QString fallbackFamily;
+  if (fallbackDisabled) {
+    fallbackFamily.clear();
+  } else if (!options.fallbackFontFamily.isEmpty()) {
+    fallbackFamily = options.fallbackFontFamily;
+  } else {
+    fallbackFamily = pickFallbackFontFamily(set.primary.family());
+  }
+  if (!fallbackFamily.isEmpty()) {
+    set.fallback = set.primary;
+    set.fallback.setFamily(fallbackFamily);
+    set.fallback.setFamilies(QStringList{fallbackFamily});
+    set.fallbackMetrics = QFontMetricsF(set.fallback);
+    set.fallbackRaw = QRawFont::fromFont(set.fallback);
+    set.hasFallback = set.fallbackRaw->isValid();
+  }
+  return set;
+}
+
+// Number of UTF-16 code units of the code point starting at `index`.
+int codePointLength(const QString &text, int index) {
+  if (text.at(index).isHighSurrogate() && index + 1 < text.size() && text.at(index + 1).isLowSurrogate())
+    return 2;
+  return 1;
+}
+
+uint codePointAt(const QString &text, int index, int length) {
+  if (length == 2)
+    return QChar::surrogateToUcs4(text.at(index), text.at(index + 1));
+  return text.at(index).unicode();
+}
+
+bool textNeedsFallback(const FontSet &fonts, const QString &text) {
+  if (!fonts.hasFallback)
+    return false;
+  for (int i = 0; i < text.size();) {
+    const int len = codePointLength(text, i);
+    if (fonts.usesFallback(codePointAt(text, i, len)))
+      return true;
+    i += len;
+  }
+  return false;
+}
+
+double advanceText(const FontSet &fonts, const QString &text) {
+  if (text.isEmpty())
+    return 0.0;
+  if (!fonts.hasFallback || !textNeedsFallback(fonts, text))
+    return fonts.primaryMetrics.horizontalAdvance(text);
+
+  double total = 0.0;
+  int runStart = 0;
+  bool runFallback = false;
+  bool first = true;
+  for (int i = 0; i < text.size();) {
+    const int len = codePointLength(text, i);
+    const bool useFallback = fonts.usesFallback(codePointAt(text, i, len));
+    if (first) {
+      runFallback = useFallback;
+      first = false;
+    } else if (useFallback != runFallback) {
+      total += (runFallback ? fonts.fallbackMetrics : fonts.primaryMetrics)
+                   .horizontalAdvance(text.mid(runStart, i - runStart));
+      runStart = i;
+      runFallback = useFallback;
+    }
+    i += len;
+  }
+  total += (runFallback ? fonts.fallbackMetrics : fonts.primaryMetrics).horizontalAdvance(text.mid(runStart));
+  return total;
+}
+
+void drawTextRuns(QPainter &painter, const FontSet &fonts, const QPointF &baseline, const QString &text) {
+  if (text.isEmpty())
+    return;
+  if (!fonts.hasFallback || !textNeedsFallback(fonts, text)) {
+    painter.setFont(fonts.primary);
+    painter.drawText(baseline, text);
+    return;
+  }
+
+  double x = baseline.x();
+  int runStart = 0;
+  bool runFallback = false;
+  bool first = true;
+  for (int i = 0; i < text.size();) {
+    const int len = codePointLength(text, i);
+    const bool useFallback = fonts.usesFallback(codePointAt(text, i, len));
+    if (first) {
+      runFallback = useFallback;
+      first = false;
+    } else if (useFallback != runFallback) {
+      const QString run = text.mid(runStart, i - runStart);
+      painter.setFont(runFallback ? fonts.fallback : fonts.primary);
+      painter.drawText(QPointF(x, baseline.y()), run);
+      x += (runFallback ? fonts.fallbackMetrics : fonts.primaryMetrics).horizontalAdvance(run);
+      runStart = i;
+      runFallback = useFallback;
+    }
+    i += len;
+  }
+  const QString run = text.mid(runStart);
+  painter.setFont(runFallback ? fonts.fallback : fonts.primary);
+  painter.drawText(QPointF(x, baseline.y()), run);
+}
+
+QString elideTextWithFallback(const FontSet &fonts, const QString &text, double maxWidth) {
+  if (advanceText(fonts, text) <= maxWidth)
+    return text;
+  const QString ellipsis = QString(QChar(0x2026));
+  const double ellipsisWidth = advanceText(fonts, ellipsis);
+  QString out;
+  double width = 0.0;
+  for (int i = 0; i < text.size();) {
+    const int len = codePointLength(text, i);
+    const QString ch = text.mid(i, len);
+    const double advance = advanceText(fonts, ch);
+    if (width + advance + ellipsisWidth > maxWidth)
+      break;
+    out += ch;
+    width += advance;
+    i += len;
+  }
+  return out + ellipsis;
+}
+
+QColor blendColor(const QColor &front, const QColor &back, double backWeight) {
+  const double w = qBound(0.0, backWeight, 1.0);
+  return QColor::fromRgbF(front.redF() * (1.0 - w) + back.redF() * w, front.greenF() * (1.0 - w) + back.greenF() * w,
+                          front.blueF() * (1.0 - w) + back.blueF() * w);
+}
+
 QColor roleColor(Role role, const Theme &theme) {
   switch (role) {
   case Role::Comment:
@@ -1724,10 +1972,10 @@ QColor roleColor(Role role, const Theme &theme) {
   }
 }
 
-double measureLine(const QString &line, const QVector<Span> &spans, const QFontMetricsF &metrics) {
+double measureLine(const QString &line, const QVector<Span> &spans, const FontSet &fonts) {
   double width = 0.0;
   for (const Span &span : spans) {
-    width += metrics.horizontalAdvance(line.mid(span.start, span.length));
+    width += advanceText(fonts, line.mid(span.start, span.length));
   }
   return width;
 }
@@ -1776,21 +2024,21 @@ void appendRow(LayoutRows &layout, const QString &line, const QVector<Span> &spa
 }
 
 // Splits each logical line into visual rows for the current wrap/truncate mode.
-LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options, const QFontMetricsF &metrics) {
+LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options, const FontSet &fonts) {
   LayoutRows layout;
   const int logicalLines = qMax(1, prepared.lines.size());
   layout.logicalLineCount = logicalLines;
   layout.firstRowByLine.resize(logicalLines);
   const double limit = qMax(1.0, static_cast<double>(options.maxLineWidthPx));
   const QString ellipsis = QString(QChar(0x2026));
-  const double ellipsisWidth = metrics.horizontalAdvance(ellipsis);
+  const double ellipsisWidth = advanceText(fonts, ellipsis);
 
   for (int lineIndex = 0; lineIndex < prepared.lines.size(); ++lineIndex) {
     const QString &line = prepared.lines.at(lineIndex);
     const QVector<Span> &spans = prepared.spans.at(lineIndex);
     layout.firstRowByLine[lineIndex] = layout.rows.size();
     const int lineNumber = lineIndex + 1;
-    const double width = measureLine(line, spans, metrics);
+    const double width = measureLine(line, spans, fonts);
 
     if (options.wrapMode == QStringLiteral("nowrap") && width > limit) {
       int low = 0;
@@ -1798,7 +2046,7 @@ LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options
       int keep = 0;
       while (low <= high) {
         const int mid = (low + high) / 2;
-        if (metrics.horizontalAdvance(line.left(mid)) + ellipsisWidth <= limit) {
+        if (advanceText(fonts, line.left(mid)) + ellipsisWidth <= limit) {
           keep = mid;
           low = mid + 1;
         } else {
@@ -1825,7 +2073,7 @@ LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options
       int start = 0;
       bool firstRow = true;
       while (start < line.size()) {
-        if (metrics.horizontalAdvance(line.mid(start)) <= limit) {
+        if (advanceText(fonts, line.mid(start)) <= limit) {
           appendRow(layout, line, spans, start, line.size() - start, firstRow ? lineNumber : 0);
           break;
         }
@@ -1834,7 +2082,7 @@ LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options
         int best = 1;
         while (low <= high) {
           const int mid = (low + high) / 2;
-          if (metrics.horizontalAdvance(line.mid(start, mid)) <= limit) {
+          if (advanceText(fonts, line.mid(start, mid)) <= limit) {
             best = mid;
             low = mid + 1;
           } else {
@@ -1868,8 +2116,7 @@ LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options
 }
 
 struct NaturalLayout {
-  QFont font;
-  QFontMetricsF metrics = QFontMetricsF(QFont());
+  FontSet fonts;
   LayoutRows rows;
   double spaceWidth = 1.0;
   double lineHeight = 1.0;
@@ -1887,21 +2134,40 @@ struct NaturalLayout {
 
 NaturalLayout computeNaturalLayout(const ParsedOptions &options, const PreparedText &prepared) {
   NaturalLayout layout;
-  layout.font = makeFont(options);
-  layout.metrics = QFontMetricsF(layout.font);
+  layout.fonts = makeFontSet(options);
+  const QFontMetricsF &metrics = layout.fonts.primaryMetrics;
   layout.padding = options.padding;
-  layout.spaceWidth = qMax(1.0, layout.metrics.horizontalAdvance(QStringLiteral(" ")));
-  layout.lineHeight = qMax(1.0, layout.metrics.height() * 1.38);
-  layout.rows = layoutRows(prepared, options, layout.metrics);
+  layout.spaceWidth = qMax(1.0, advanceText(layout.fonts, QStringLiteral(" ")));
+  // Reserve room for the fallback font only when the text actually uses it and
+  // it is taller than the primary one, otherwise Chinese/Japanese lines can
+  // clip their descenders while pure-ASCII shots keep their original height.
+  bool usesFallbackGlyphs = false;
+  if (layout.fonts.hasFallback) {
+    for (const QString &line : prepared.lines) {
+      if (textNeedsFallback(layout.fonts, line)) {
+        usesFallbackGlyphs = true;
+        break;
+      }
+    }
+  }
+  const double fontHeight =
+      usesFallbackGlyphs ? qMax(metrics.height(), layout.fonts.fallbackMetrics.height()) : metrics.height();
+  layout.lineHeight = qMax(1.0, fontHeight * 1.38);
+  layout.rows = layoutRows(prepared, options, layout.fonts);
   for (const RowLayout &row : layout.rows.rows)
-    layout.maxLineWidth = qMax(layout.maxLineWidth, measureLine(row.text, row.spans, layout.metrics));
+    layout.maxLineWidth = qMax(layout.maxLineWidth, measureLine(row.text, row.spans, layout.fonts));
+  // Pagination renders every page with the full document's content width and
+  // line-number gutter, otherwise each page card would be a different size.
+  layout.maxLineWidth = qMax(layout.maxLineWidth, options.forcedContentWidth);
 
   const int logicalLines = qMax(1, layout.rows.logicalLineCount);
   const int visualRows = qMax(1, layout.rows.rows.size());
-  layout.maxNumberWidth = options.lineNumbers ? layout.metrics.horizontalAdvance(QString::number(logicalLines)) : 0.0;
+  const int numberCount = qMax(logicalLines, options.forcedLineNumberCount);
+  layout.maxNumberWidth = options.lineNumbers ? advanceText(layout.fonts, QString::number(numberCount)) : 0.0;
   layout.gutterWidth = options.lineNumbers ? layout.maxNumberWidth + 2.0 * layout.spaceWidth : 0.0;
-  layout.titleHeight =
-      options.frameId == QStringLiteral("window") ? qMax(32.0, static_cast<double>(options.fontSize) * 2.25) : 0.0;
+  layout.titleHeight = (options.frameId == QStringLiteral("window") && options.showTitleBar)
+                           ? qMax(32.0, static_cast<double>(options.fontSize) * 2.25)
+                           : 0.0;
   layout.outer =
       options.frameId == QStringLiteral("plain") ? 0.0 : qMax(12.0, static_cast<double>(options.padding) * 0.5);
   layout.cardWidth = qMax(1, qCeil(2.0 * options.padding + layout.gutterWidth + layout.maxLineWidth));
@@ -1921,10 +2187,22 @@ ParsedOptions scaleOptions(const ParsedOptions &base, double scale) {
   return scaled;
 }
 
+// Logical source-line range painted on one page. Pages are rendered as
+// independent cards (frame + padding + rounded corners), and only the first one
+// carries the window title bar.
+struct PageSlice {
+  int firstLine = 0;
+  int lastLine = 0;
+};
+
 struct PagePlan {
   int pageCount = 1;
   int pageWidth = 0;
   QVector<int> pageHeights;
+  QVector<PageSlice> slices;
+  // Shared page-card width / gutter geometry (layout pixels, before contentScale).
+  double forcedContentWidth = 0.0;
+  int forcedLineNumberCount = 0;
 };
 
 struct LayoutPlan;
@@ -1935,7 +2213,7 @@ struct LayoutPlan {
   Theme theme;
   LangDef language;
   PreparedText text;
-  QFont font;
+  FontSet fonts;
   LayoutRows rows;
   double lineHeight = 0.0;
   double spaceWidth = 1.0;
@@ -1955,7 +2233,7 @@ LayoutPlan buildPlan(const QVariantMap &rawOptions) {
   plan.text = prepareText(plan.options.code, plan.language, plan.options.tabSize);
 
   const NaturalLayout natural = computeNaturalLayout(plan.options, plan.text);
-  plan.font = natural.font;
+  plan.fonts = natural.fonts;
   plan.rows = natural.rows;
   plan.spaceWidth = natural.spaceWidth;
   plan.lineHeight = natural.lineHeight;
@@ -1982,6 +2260,21 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
     if (warningCodes && !warningCodes->contains(code))
       warningCodes->append(code);
   };
+
+  // Paginated shots are exported page by page, so the full document height must
+  // not shrink the font (that was what made long paginated shots tiny). Only the
+  // requested width drives the content scale.
+  if (plan.options.pageMode != QStringLiteral("off")) {
+    double scale = 1.0;
+    if (plan.options.width > 0)
+      scale = static_cast<double>(plan.options.width) / baseWidth;
+    scale = qMax(0.005, qMin(scale, static_cast<double>(kMaxCanvasDimension) / baseWidth));
+    const int canvasWidth = qMax(1, qRound(baseWidth * scale));
+    const int canvasHeight = qBound(1, qRound(baseHeight * scale), 1000000);
+    if (contentScale)
+      *contentScale = scale;
+    return QSize(canvasWidth, canvasHeight);
+  }
 
   const bool explicitWidth = plan.options.width > 0;
   const bool explicitHeight = plan.options.height > 0;
@@ -2053,78 +2346,102 @@ QSize logicalCanvasSize(const LayoutPlan &plan, double *contentScale, QString *w
 
 PagePlan computePagePlan(const LayoutPlan &plan, const QSize &canvas, double contentScale) {
   PagePlan pages;
-  pages.pageWidth = canvas.width();
+  pages.pageWidth = qMax(1, canvas.width());
   const int canvasHeight = qMax(1, canvas.height());
   const ParsedOptions &options = plan.options;
 
+  // Geometry of the full document, evaluated with the same scaling used for
+  // rendering. Every page reuses its content width and line-number gutter.
+  const double pxScale = qMax(1e-6, contentScale);
+  const ParsedOptions scaled = scaleOptions(options, pxScale);
+  const NaturalLayout full = computeNaturalLayout(scaled, plan.text);
+  const int logicalLines = qMax(1, full.rows.logicalLineCount);
+  const int totalRows = qMax(1, full.rows.rows.size());
+  pages.pageWidth = qMax(1, qRound(full.imageWidth * pxScale));
+  pages.forcedContentWidth = full.maxLineWidth;
+  pages.forcedLineNumberCount = logicalLines;
+  pages.slices = {PageSlice{0, logicalLines}};
+  pages.pageHeights = {canvasHeight};
+
   if (options.pageMode == QStringLiteral("off")) {
     pages.pageCount = 1;
-    pages.pageHeights = {canvasHeight};
     return pages;
   }
 
-  QVector<int> boundaries;
+  QVector<int> lineStartRow(logicalLines + 1, totalRows);
+  for (int i = 0; i < logicalLines; ++i)
+    lineStartRow[i] = qBound(0, full.rows.firstRowByLine.value(i, totalRows - 1), totalRows - 1);
+  lineStartRow[logicalLines] = totalRows;
+  auto lineRows = [&](int line) { return qMax(1, lineStartRow[line + 1] - lineStartRow[line]); };
+  auto pageHeightPx = [&](int firstLine, int lastLine, bool firstPage) {
+    int rows = 0;
+    for (int line = firstLine; line < lastLine; ++line)
+      rows += lineRows(line);
+    const double natural =
+        2.0 * full.outer + 2.0 * full.padding + (firstPage ? full.titleHeight : 0.0) + rows * full.lineHeight;
+    return qMax(1, qRound(natural * pxScale));
+  };
+
+  QVector<PageSlice> slices;
   if (options.pageMode == QStringLiteral("height")) {
-    if (canvasHeight <= options.pageHeight) {
+    // Everything fits in one card: keep the exact previous single-page output.
+    if (pageHeightPx(0, logicalLines, true) <= options.pageHeight) {
       pages.pageCount = 1;
-      pages.pageHeights = {canvasHeight};
       return pages;
     }
-    boundaries.append(0);
-    for (int y = options.pageHeight; y < canvasHeight; y += options.pageHeight)
-      boundaries.append(y);
-    boundaries.append(canvasHeight);
+    const double maxNatural = options.pageHeight / pxScale;
+    int line = 0;
+    while (line < logicalLines) {
+      const bool firstPage = slices.isEmpty();
+      const double fixedHeight = 2.0 * full.outer + 2.0 * full.padding + (firstPage ? full.titleHeight : 0.0);
+      int count = 0;
+      double contentHeight = 0.0;
+      while (line + count < logicalLines) {
+        const double rowHeight = lineRows(line + count) * full.lineHeight;
+        if (count > 0 && fixedHeight + contentHeight + rowHeight > maxNatural + 0.5)
+          break;
+        contentHeight += rowHeight;
+        ++count;
+        if (fixedHeight + contentHeight >= maxNatural)
+          break;
+      }
+      if (count == 0)
+        count = 1;
+      slices.append(PageSlice{line, line + count});
+      line += count;
+    }
   } else {
-    const int logicalLines = qMax(1, plan.rows.logicalLineCount);
     if (logicalLines <= options.pageLines) {
       pages.pageCount = 1;
-      pages.pageHeights = {canvasHeight};
       return pages;
     }
-
-    // Align line-mode page breaks with the painted rows so glyphs are never cut
-    // in half. The geometry mirrors paintNatural() for the same content scale.
-    const ParsedOptions scaled = scaleOptions(options, contentScale);
-    const NaturalLayout layout = computeNaturalLayout(scaled, plan.text);
-    const int rows = qMax(1, layout.rows.rows.size());
-    const double fit = qMin(1.0, qMin(static_cast<double>(canvas.width()) / qMax(1, layout.imageWidth),
-                                      static_cast<double>(canvasHeight) / qMax(1, layout.imageHeight)));
-    const double targetY = (canvasHeight - layout.imageHeight * fit) / 2.0;
-    const double contentTop = layout.outer + layout.titleHeight + layout.padding;
-    auto rowTop = [&](int rowIndex) {
-      rowIndex = qBound(0, rowIndex, rows - 1);
-      return qBound(0, qRound(targetY + (contentTop + static_cast<double>(rowIndex) * layout.lineHeight) * fit),
-                    canvasHeight);
-    };
-
-    boundaries.append(0);
-    const int pageTotal = (logicalLines + options.pageLines - 1) / options.pageLines;
-    for (int page = 1; page < pageTotal; ++page) {
-      const int lineIndex = page * options.pageLines;
-      if (lineIndex >= logicalLines)
-        break;
-      const int rowIndex = layout.rows.firstRowByLine.value(lineIndex, rows - 1);
-      int boundary = rowTop(rowIndex);
-      if (boundary <= boundaries.last())
-        boundary = boundaries.last() + 1;
-      if (boundary >= canvasHeight)
-        break;
-      boundaries.append(boundary);
-    }
-    boundaries.append(canvasHeight);
+    int pageTotal = (logicalLines + options.pageLines - 1) / options.pageLines;
+    int linesPerPage = options.pageLines;
+    // An orphan last page (only a few lines) looks broken when shared; spread the
+    // lines evenly over the same page count instead.
+    const int lastPageLines = logicalLines - (pageTotal - 1) * linesPerPage;
+    if (lastPageLines * 4 < linesPerPage && pageTotal > 1)
+      linesPerPage = qMax(1, (logicalLines + pageTotal - 1) / pageTotal);
+    for (int line = 0; line < logicalLines; line += linesPerPage)
+      slices.append(PageSlice{line, qMin(logicalLines, line + linesPerPage)});
   }
 
-  pages.pageCount = qMax(1, boundaries.size() - 1);
-  pages.pageHeights.reserve(pages.pageCount);
-  for (int i = 1; i < boundaries.size(); ++i)
-    pages.pageHeights.append(qMax(1, boundaries.at(i) - boundaries.at(i - 1)));
+  if (slices.size() <= 1) {
+    pages.pageCount = 1;
+    return pages;
+  }
+  pages.slices = slices;
+  pages.pageCount = slices.size();
+  pages.pageHeights.clear();
+  for (int i = 0; i < slices.size(); ++i)
+    pages.pageHeights.append(pageHeightPx(slices.at(i).firstLine, slices.at(i).lastLine, i == 0));
   return pages;
 }
 
 QImage paintNatural(const ParsedOptions &options, const Theme &theme, const PreparedText &text) {
   const NaturalLayout layout = computeNaturalLayout(options, text);
-  const QFont &font = layout.font;
-  const QFontMetricsF &metrics = layout.metrics;
+  const FontSet &fonts = layout.fonts;
+  const QFontMetricsF &metrics = fonts.primaryMetrics;
   const double padding = layout.padding;
   const double titleHeight = layout.titleHeight;
   const double outer = layout.outer;
@@ -2180,11 +2497,11 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme, const Prep
     painter.restore();
   }
 
-  if (options.frameId == QStringLiteral("window")) {
+  if (options.frameId == QStringLiteral("window") && options.showTitleBar) {
     painter.save();
     painter.setClipPath(cardPath);
     painter.fillRect(QRectF(card.x(), card.y(), card.width(), titleHeight),
-                     theme.dark ? QColor(255, 255, 255, 14) : QColor(0, 0, 0, 8));
+                     theme.dark ? QColor(255, 255, 255, 20) : QColor(0, 0, 0, 12));
 
     const double dotRadius = qMax(3.0, titleHeight * 0.17);
     const double dotY = card.y() + titleHeight / 2.0;
@@ -2198,18 +2515,40 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme, const Prep
       dotX += dotRadius * 2.7;
     }
 
-    QFont titleFont = font;
-    titleFont.setPixelSize(qMax(8, qRound(static_cast<double>(options.fontSize) * 0.78)));
-    titleFont.setWeight(QFont::DemiBold);
-    painter.setFont(titleFont);
-    painter.setPen(theme.comment);
-    const QFontMetricsF titleMetrics(titleFont);
+    // Title bar text: horizontally centred on the card (the old code centred it
+    // inside the asymmetric area right of the traffic lights, which read as
+    // "off-centre") and drawn in the foreground colour blended 15% towards the
+    // bar instead of the low-contrast comment colour.
+    FontSet titleFonts = fonts;
+    const int titlePx = qMax(8, qRound(static_cast<double>(options.fontSize) * 0.78));
+    titleFonts.primary.setPixelSize(titlePx);
+    titleFonts.primary.setWeight(QFont::DemiBold);
+    titleFonts.primaryMetrics = QFontMetricsF(titleFonts.primary);
+    if (titleFonts.hasFallback) {
+      titleFonts.fallback.setPixelSize(titlePx);
+      titleFonts.fallback.setWeight(QFont::DemiBold);
+      titleFonts.fallbackMetrics = QFontMetricsF(titleFonts.fallback);
+    }
     const double titleLeft = dotX + dotRadius * 1.6;
     const double titleRight = card.right() - qMax(static_cast<double>(options.padding) * 0.6, dotRadius * 2.0);
     const double available = qMax(10.0, titleRight - titleLeft);
-    const QString title = titleMetrics.elidedText(options.title.isEmpty() ? QStringLiteral("code") : options.title,
-                                                  Qt::ElideRight, available);
-    painter.drawText(QRectF(titleLeft, card.y(), available, titleHeight), Qt::AlignCenter, title);
+    const QString title =
+        elideTextWithFallback(titleFonts, options.title.isEmpty() ? QStringLiteral("code") : options.title, available);
+    // Centre the title on the card (the old code centred it inside the
+    // asymmetric area right of the traffic lights, which pushed it visually to
+    // the right). Long titles clamp at the traffic lights and are elided.
+    const double titleWidth = advanceText(titleFonts, title);
+    const double titleX =
+        qBound(titleLeft, card.center().x() - titleWidth / 2.0, qMax(titleLeft, titleRight - titleWidth));
+    // Vertical centre using the tight glyph box instead of the full font box,
+    // which otherwise leaves the text a couple of pixels below the dots. CJK
+    // titles are measured with the fallback metrics they are painted with.
+    const QFontMetricsF &titleVMetrics =
+        textNeedsFallback(titleFonts, title) ? titleFonts.fallbackMetrics : titleFonts.primaryMetrics;
+    const QRectF titleBounds = titleVMetrics.boundingRect(title);
+    const double titleBaseline = card.y() + titleHeight / 2.0 - (titleBounds.top() + titleBounds.bottom()) / 2.0;
+    painter.setPen(blendColor(theme.foreground, theme.background, 0.15));
+    drawTextRuns(painter, titleFonts, QPointF(titleX, titleBaseline), title);
 
     painter.setPen(QPen(theme.border, 1.0));
     painter.drawLine(QPointF(card.x(), card.y() + titleHeight), QPointF(card.right(), card.y() + titleHeight));
@@ -2224,7 +2563,7 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme, const Prep
 
   painter.save();
   painter.setClipPath(cardPath);
-  painter.setFont(font);
+  painter.setFont(fonts.primary);
 
   for (int i = 0; i < layout.rows.rows.size(); ++i) {
     const RowLayout &row = layout.rows.rows.at(i);
@@ -2234,17 +2573,17 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme, const Prep
     // match the original source lines.
     if (options.lineNumbers && row.lineNumber > 0) {
       const QString number = QString::number(row.lineNumber);
-      const double numberX = contentX + maxNumberWidth - metrics.horizontalAdvance(number);
+      const double numberX = contentX + maxNumberWidth - advanceText(fonts, number);
       painter.setPen(theme.lineNumber);
-      painter.drawText(QPointF(numberX, baseline), number);
+      drawTextRuns(painter, fonts, QPointF(numberX, baseline), number);
     }
 
     double x = codeX;
     for (const Span &span : row.spans) {
       painter.setPen(options.highlight ? roleColor(span.role, theme) : theme.foreground);
       const QString part = row.text.mid(span.start, span.length);
-      painter.drawText(QPointF(x, baseline), part);
-      x += metrics.horizontalAdvance(part);
+      drawTextRuns(painter, fonts, QPointF(x, baseline), part);
+      x += advanceText(fonts, part);
     }
   }
 
@@ -2256,6 +2595,35 @@ QImage paintNatural(const ParsedOptions &options, const Theme &theme, const Prep
 
   painter.restore();
   painter.end();
+  return image;
+}
+
+// Renders one paginated page as an independent card. The first page keeps the
+// window title bar; later pages keep the frame, background, rounded corners,
+// padding and line-number gutter, but start directly with the code.
+QImage renderCodePage(const LayoutPlan &plan, const PageSlice &slice, const PagePlan &pages, double contentScale,
+                      bool firstPage) {
+  ParsedOptions scaled = scaleOptions(plan.options, contentScale);
+  scaled.showTitleBar = firstPage;
+  scaled.forcedContentWidth = pages.forcedContentWidth;
+  scaled.forcedLineNumberCount = pages.forcedLineNumberCount;
+
+  PreparedText pageText;
+  const int count = qMax(0, slice.lastLine - slice.firstLine);
+  pageText.lines = plan.text.lines.mid(slice.firstLine, count);
+  pageText.spans = plan.text.spans.mid(slice.firstLine, count);
+  if (pageText.lines.isEmpty()) {
+    pageText.lines.append(QString());
+    pageText.spans.append(QVector<Span>());
+  }
+
+  QImage image = paintNatural(scaled, plan.theme, pageText);
+  if (image.isNull())
+    return QImage();
+  if (pages.pageWidth > 0 && image.width() != pages.pageWidth) {
+    const int height = qMax(1, qRound(static_cast<double>(image.height()) * pages.pageWidth / image.width()));
+    image = image.scaled(pages.pageWidth, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+  }
   return image;
 }
 
@@ -2297,10 +2665,9 @@ QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension, QSiz
   const QSize canvas = logicalCanvasSize(plan, &contentScale, &warning, &warningCodes);
   const PagePlan pages = computePagePlan(plan, canvas, contentScale);
 
-  // When a shot is split, the preview reports the first page size (the UI
-  // shows the full page count separately).
+  // A paginated shot previews its first page (the UI shows the page count).
   if (logicalOut) {
-    *logicalOut = pages.pageCount > 1 ? QSize(canvas.width(), pages.pageHeights.value(0, canvas.height())) : canvas;
+    *logicalOut = pages.pageCount > 1 ? QSize(pages.pageWidth, pages.pageHeights.value(0, canvas.height())) : canvas;
   }
   if (pageCountOut)
     *pageCountOut = pages.pageCount;
@@ -2308,6 +2675,18 @@ QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension, QSiz
     *warningOut = std::move(warning);
   if (warningCodesOut)
     *warningCodesOut = std::move(warningCodes);
+
+  if (pages.pageCount > 1) {
+    QImage pageImage = renderCodePage(plan, pages.slices.first(), pages, contentScale, true);
+    if (pageImage.isNull())
+      return QImage();
+    if (maxDimension > 0) {
+      const int longest = qMax(pageImage.width(), pageImage.height());
+      if (longest > maxDimension)
+        pageImage = pageImage.scaled(maxDimension, maxDimension, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    return pageImage;
+  }
 
   if (maxDimension <= 0)
     return paintPlan(plan, canvas, contentScale);
@@ -2320,15 +2699,7 @@ QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension, QSiz
     previewCanvas =
         QSize(qMax(1, qRound(canvas.width() * previewScale)), qMax(1, qRound(canvas.height() * previewScale)));
   }
-  QImage image = paintPlan(plan, previewCanvas, contentScale * previewScale);
-  if (image.isNull())
-    return QImage();
-  if (pages.pageCount > 1) {
-    const int firstHeight =
-        qBound(1, qRound(pages.pageHeights.value(0, canvas.height()) * previewScale), image.height());
-    image = image.copy(0, 0, image.width(), firstHeight);
-  }
-  return image;
+  return paintPlan(plan, previewCanvas, contentScale * previewScale);
 }
 
 } // namespace
@@ -2394,6 +2765,20 @@ QStringList CodeShotService::fontFamilies() const {
 
 QString CodeShotService::defaultFontFamily() const { return pickDefaultFontFamily(); }
 
+QString CodeShotService::fallbackFontFor(const QString &fontFamily) const {
+  const QString family = fontFamily.trimmed().isEmpty() ? pickDefaultFontFamily() : fontFamily.trimmed();
+  return pickFallbackFontFamily(family);
+}
+
+QString CodeShotService::resolvedFallbackFont(const QString &fontFamily, const QString &setting) const {
+  QString mode = setting.trimmed();
+  if (mode == QLatin1String("none"))
+    return QString();
+  if (!mode.isEmpty())
+    return mode;
+  return fallbackFontFor(fontFamily);
+}
+
 void CodeShotService::updatePreview(const QVariantMap &options) {
   QSize logical;
   QSize natural;
@@ -2431,15 +2816,15 @@ QVariantList CodeShotService::exportImages(const QVariantMap &options, const QSt
   double contentScale = 1.0;
   const QSize canvas = logicalCanvasSize(plan, &contentScale, nullptr, nullptr);
   const PagePlan pages = computePagePlan(plan, canvas, contentScale);
-  const QImage image = paintPlan(plan, canvas, contentScale);
-  if (image.isNull()) {
-    setStatus(QStringLiteral("The code screenshot could not be rendered."));
-    return written;
-  }
 
   const QFileInfo info(target);
   const QString suffix = info.suffix().isEmpty() ? QStringLiteral("png") : info.suffix();
   if (pages.pageCount <= 1) {
+    const QImage image = paintPlan(plan, canvas, contentScale);
+    if (image.isNull()) {
+      setStatus(QStringLiteral("The code screenshot could not be rendered."));
+      return written;
+    }
     if (!image.save(target)) {
       setStatus(QStringLiteral("Cannot write %1").arg(QDir::toNativeSeparators(target)));
       return written;
@@ -2449,25 +2834,19 @@ QVariantList CodeShotService::exportImages(const QVariantMap &options, const QSt
     return written;
   }
 
-  // Multi-page export: page stems come from the shared output/index-regex rule
-  // (Sysfetch::formatIndexedStem), e.g. "name_1.png", "name_2.png".
+  // Multi-page export: every page is rendered as its own card (frame, padding,
+  // rounded corners); only the first one carries the window title bar. Page stems
+  // come from the shared output/index-regex rule, e.g. "name_1.png".
   const Sysfetch sysfetch;
-  int top = 0;
-  for (int page = 0; page < pages.pageCount && top < image.height(); ++page) {
-    const int height = qBound(1, pages.pageHeights.value(page, image.height()), image.height() - top);
+  for (int page = 0; page < pages.pageCount; ++page) {
     const QString stem = sysfetch.formatIndexedStem(info.completeBaseName(), page + 1);
     const QString pagePath = QDir(info.absolutePath()).filePath(stem + QLatin1Char('.') + suffix);
-    const QImage pageImage = image.copy(0, top, image.width(), height);
+    const QImage pageImage = renderCodePage(plan, pages.slices.value(page), pages, contentScale, page == 0);
     if (pageImage.isNull() || !pageImage.save(pagePath)) {
       setStatus(QStringLiteral("Cannot write %1").arg(QDir::toNativeSeparators(pagePath)));
       return QVariantList();
     }
     written.append(pagePath);
-    top += height;
-  }
-  if (written.size() != pages.pageCount) {
-    setStatus(QStringLiteral("The code screenshot pages could not all be written."));
-    return QVariantList();
   }
   setStatus(QString());
   return written;

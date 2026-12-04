@@ -17,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -155,6 +156,7 @@ private slots:
   void pauseResumeAndCancel_applyToSingleJob();
   void capabilities_softCancelAsyncTasks();
   void outputEqualsInput_isRejected();
+  void imageFfmpegTask_completesAtomically();
   void failedRun_keepsPreexistingOutput();
   void successfulRun_replacesPreexistingOutputAtomically();
   void directoryOutput_isDetectedAndNeverTrashed();
@@ -377,6 +379,32 @@ void TestTaskQueue::outputEqualsInput_isRejected() {
   QCOMPARE(QFileInfo(source).size(), sizeBefore);
   QCOMPARE(readAll(source), contentBefore);
   QCOMPARE(tempLeftovers(QFileInfo(source).absolutePath()).size(), 0);
+}
+
+void TestTaskQueue::imageFfmpegTask_completesAtomically() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString src = dir.filePath(QStringLiteral("large_source.png"));
+  const QString dst = dir.filePath(QStringLiteral("large_output.png"));
+  QImage source(64, 64, QImage::Format_ARGB32);
+  source.fill(Qt::darkGreen);
+  QVERIFY(source.save(src, "PNG"));
+
+  const QStringList args{QStringLiteral("-y"),
+                         QStringLiteral("-i"),
+                         src,
+                         QStringLiteral("-vf"),
+                         QStringLiteral("scale=32:32:flags=lanczos"),
+                         QStringLiteral("-frames:v"),
+                         QStringLiteral("1"),
+                         dst};
+  const int id = m_queue->enqueueImageFfmpegTask(QStringLiteral("large image → PNG"), src, dst, args);
+  QVERIFY(id > 0);
+  QVERIFY2(waitForStatus(*m_queue, id, QStringLiteral("completed")), "process-backed image task did not finish");
+  QVERIFY(QFileInfo(dst).size() > 0);
+  QCOMPARE(m_queue->taskCategory(id), QStringLiteral("image"));
+  QCOMPARE(tempLeftovers(dir.path()).size(), 0);
+  QVERIFY(readAll(dst).startsWith(QByteArray::fromHex("89504e47")));
 }
 
 void TestTaskQueue::failedRun_keepsPreexistingOutput() {

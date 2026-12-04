@@ -1,6 +1,7 @@
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
+#include "core/ToolOutputCleanup.h"
 #include "core/ZipMini.h"
 
 #include <QBuffer>
@@ -39,6 +40,7 @@
 #include <QtMath>
 #include <algorithm>
 #include <atomic>
+#include <utility>
 #include <yaml-cpp/yaml.h>
 
 #ifdef FFCHAN_HAS_QT_PDF
@@ -941,7 +943,7 @@ bool extractXpsToHtmlAndText(const QString &filePath, QString &htmlOut, QString 
 
 bool isLegacyOffice(const QString &ext) {
   return ext == "doc" || ext == "dot" || ext == "xls" || ext == "xlt" || ext == "ppt" || ext == "pps" || ext == "pot" ||
-         ext == "wps" || ext == "wpt" || ext == "et" || ext == "ett" || ext == "dps" || ext == "dpt" || ext == "ofd";
+         ext == "wps" || ext == "wpt" || ext == "et" || ext == "ett" || ext == "dps" || ext == "dpt";
 }
 
 QString mimeForImagePath(const QString &path) {
@@ -1129,6 +1131,288 @@ bool extractLegacyOfficeText(const QString &filePath, const QString &ext, QStrin
     }
   }
   return false;
+}
+
+// ---------------------------------------------------------------------------
+// Native OFD (GB/T 33190-2016) text extraction.
+//
+// An OFD file is a ZIP package whose layout is described by XML parts:
+//   OFD.xml                         -> <DocRoot>Doc_0/Document.xml</DocRoot> (one per DocBody)
+//   Doc_0/Document.xml              -> <Pages><Page BaseLoc="Pages/Page_0/Content.xml"/></Pages>
+//   Doc_0/Pages/Page_0/Content.xml  -> <TextObject><TextCode X Y>文字</TextCode>...
+// The TextCode element bodies are real Unicode strings (Chinese e-invoices/government
+// documents), so TXT/Markdown/HTML/DOCX can be produced without Office, WPS or a renderer.
+// ---------------------------------------------------------------------------
+enum class OfdReadResult { Ok, NotOfd, Encrypted, GlyphOnly, NoText, Corrupt };
+
+QString findOfdEntry(const QMap<QString, QByteArray> &entries, const QString &name) {
+  if (entries.contains(name))
+    return name;
+  const QString lower = name.toLower();
+  for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+    if (it.key().toLower() == lower)
+      return it.key();
+  }
+  return QString();
+}
+
+QString resolveOfdPart(const QString &basePart, const QString &loc) {
+  if (loc.trimmed().isEmpty())
+    return QString();
+  QString clean = loc.trimmed();
+  clean.replace(QLatin1Char('\\'), QLatin1Char('/'));
+  if (clean.startsWith(QLatin1Char('/'))) {
+    clean = clean.mid(1);
+  } else {
+    const int slash = basePart.lastIndexOf(QLatin1Char('/'));
+    if (slash >= 0)
+      clean = basePart.left(slash + 1) + clean;
+  }
+  return QDir::cleanPath(clean);
+}
+
+bool isOfdEncryptionMarker(const QString &entryName) {
+  const int slash = entryName.lastIndexOf(QLatin1Char('/'));
+  const QString base = (slash >= 0 ? entryName.mid(slash + 1) : entryName).toLower();
+  return base == QLatin1String("encryptions.xml") || base == QLatin1String("decryptseed.dat") ||
+         base == QLatin1String("entriesmap.dat");
+}
+
+struct OfdTextRun {
+  double x = 0.0;
+  double y = 0.0;
+  QString text;
+};
+
+// Text objects on the same baseline are one visual line; joining them keeps words from
+// separate objects readable instead of one run per fragment.
+QString ofdLineText(QList<OfdTextRun> line) {
+  std::sort(line.begin(), line.end(), [](const OfdTextRun &a, const OfdTextRun &b) { return a.x < b.x; });
+  QString text;
+  for (const OfdTextRun &item : std::as_const(line)) {
+    if (text.isEmpty()) {
+      text = item.text;
+      continue;
+    }
+    const QChar prev = text.back();
+    const QChar next = item.text.front();
+    const bool latinGap =
+        prev.unicode() < 128 && next.unicode() < 128 && prev.isLetterOrNumber() && next.isLetterOrNumber();
+    if (latinGap)
+      text += QLatin1Char(' ');
+    text += item.text;
+  }
+  return text.trimmed();
+}
+
+QString ofdRunsToText(QList<OfdTextRun> runs) {
+  std::sort(runs.begin(), runs.end(), [](const OfdTextRun &a, const OfdTextRun &b) {
+    if (a.y != b.y)
+      return a.y < b.y;
+    return a.x < b.x;
+  });
+  QStringList lines;
+  QList<OfdTextRun> line;
+  for (const OfdTextRun &run : std::as_const(runs)) {
+    if (!line.isEmpty() && qAbs(run.y - line.first().y) > 2.0) {
+      const QString text = ofdLineText(line);
+      if (!text.isEmpty())
+        lines << text;
+      line.clear();
+    }
+    line << run;
+  }
+  if (!line.isEmpty()) {
+    const QString text = ofdLineText(line);
+    if (!text.isEmpty())
+      lines << text;
+  }
+  return lines.join(QLatin1Char('\n'));
+}
+
+bool parseOfdPageRuns(const QByteArray &contentXml, QList<OfdTextRun> &runs, bool &sawTextObject, bool &sawTextCode) {
+  QXmlStreamReader xml(contentXml);
+  double objectX = 0.0;
+  double objectY = 0.0;
+  bool hasBoundary = false;
+  bool inTextObject = false;
+  while (!xml.atEnd()) {
+    xml.readNext();
+    if (xml.isStartElement()) {
+      const QString name = xml.name().toString();
+      if (name == QLatin1String("TextObject")) {
+        inTextObject = true;
+        sawTextObject = true;
+        const QString boundary = localAttribute(xml, "Boundary");
+        const QStringList parts = boundary.split(QRegularExpression(QStringLiteral("[ ,;\\s]+")), Qt::SkipEmptyParts);
+        if (parts.size() >= 2) {
+          objectX = parts.at(0).toDouble();
+          objectY = parts.at(1).toDouble();
+          hasBoundary = true;
+        }
+      } else if (name == QLatin1String("TextCode") && inTextObject) {
+        const QString xAttr = localAttribute(xml, "X");
+        const QString yAttr = localAttribute(xml, "Y");
+        const QStringList value = xml.readElementText(QXmlStreamReader::IncludeChildElements).split(QLatin1Char('\n'));
+        double codeX = xAttr.isEmpty() ? objectX : xAttr.toDouble();
+        double codeY = yAttr.isEmpty() ? objectY : yAttr.toDouble();
+        // The standard is ambiguous about whether TextCode X/Y are page-absolute or
+        // relative to the TextObject boundary (both styles exist in the wild). A
+        // coordinate above/left of the boundary origin can only be relative.
+        if (hasBoundary && (codeX < objectX - 0.01 || codeY < objectY - 0.01)) {
+          codeX += objectX;
+          codeY += objectY;
+        }
+        for (const QString &chunk : value) {
+          const QString text = chunk.trimmed();
+          if (text.isEmpty())
+            continue;
+          sawTextCode = true;
+          OfdTextRun run;
+          run.x = codeX;
+          run.y = codeY;
+          run.text = text;
+          runs << run;
+        }
+      }
+    } else if (xml.isEndElement() && xml.name() == QLatin1String("TextObject")) {
+      inTextObject = false;
+    }
+  }
+  return !xml.hasError();
+}
+
+OfdReadResult extractOfdToHtmlAndText(const QString &ofdPath, QString &htmlOut, QString &plainOut) {
+  QMap<QString, QByteArray> entries;
+  if (!ZipMini::readAllEntries(ofdPath, entries))
+    return OfdReadResult::NotOfd;
+  for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+    if (isOfdEncryptionMarker(it.key()))
+      return OfdReadResult::Encrypted;
+  }
+
+  const QString ofdXmlName = findOfdEntry(entries, QStringLiteral("OFD.xml"));
+  if (ofdXmlName.isEmpty())
+    return OfdReadResult::NotOfd;
+
+  QStringList docRoots;
+  {
+    QXmlStreamReader xml(entries.value(ofdXmlName));
+    while (!xml.atEnd()) {
+      xml.readNext();
+      if (xml.isStartElement() && xml.name() == QLatin1String("DocRoot")) {
+        const QString root = xml.readElementText().trimmed();
+        if (!root.isEmpty())
+          docRoots << resolveOfdPart(ofdXmlName, root);
+      }
+    }
+    if (xml.hasError())
+      return OfdReadResult::Corrupt;
+  }
+  if (docRoots.isEmpty())
+    return OfdReadResult::Corrupt;
+
+  QString allPlain;
+  QStringList pageHtml;
+  bool sawTextObject = false;
+  bool sawTextCode = false;
+  bool sawPage = false;
+  for (const QString &docRoot : std::as_const(docRoots)) {
+    const QString documentName = findOfdEntry(entries, docRoot);
+    if (documentName.isEmpty())
+      continue;
+    QStringList pageParts;
+    {
+      QXmlStreamReader xml(entries.value(documentName));
+      while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isStartElement() && xml.name() == QLatin1String("Page")) {
+          const QString baseLoc = localAttribute(xml, "BaseLoc");
+          const QString part = resolveOfdPart(documentName, baseLoc);
+          if (!part.isEmpty())
+            pageParts << part;
+        }
+      }
+      if (xml.hasError())
+        return OfdReadResult::Corrupt;
+    }
+    for (const QString &pagePart : std::as_const(pageParts)) {
+      const QString pageName = findOfdEntry(entries, pagePart);
+      if (pageName.isEmpty())
+        continue;
+      QList<OfdTextRun> runs;
+      if (!parseOfdPageRuns(entries.value(pageName), runs, sawTextObject, sawTextCode))
+        return OfdReadResult::Corrupt;
+      sawPage = true;
+      const QString pageText = ofdRunsToText(runs);
+      if (!pageText.trimmed().isEmpty()) {
+        allPlain += pageText;
+        allPlain += QStringLiteral("\n\n");
+        QString escaped = pageText.toHtmlEscaped();
+        escaped.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+        pageHtml << QStringLiteral("<p>%1</p>").arg(escaped);
+      }
+    }
+  }
+  if (!sawPage)
+    return OfdReadResult::Corrupt;
+  if (allPlain.trimmed().isEmpty())
+    return sawTextObject && !sawTextCode ? OfdReadResult::GlyphOnly : OfdReadResult::NoText;
+
+  plainOut = allPlain.trimmed() + QLatin1Char('\n');
+  htmlOut = QStringLiteral("<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+                           "<style>body{font-family:sans-serif;line-height:1.7;padding:24px;}"
+                           "p{margin:8px 0;}</style></head><body>%1</body></html>")
+                .arg(pageHtml.join(QLatin1Char('\n')));
+  return OfdReadResult::Ok;
+}
+
+// Distinguishes a real text layer from an image-only (scanned) PDF before the expensive
+// Office/LibreOffice engines are launched. Returns Unknown when no probe is available so
+// callers keep the previous behaviour instead of blocking a convertible file.
+enum class PdfTextLayerState { HasText, NoText, Encrypted, Unknown };
+
+PdfTextLayerState probePdfTextLayer(const QString &filePath) {
+  bool qtLoadedWithoutText = false;
+#ifdef FFCHAN_HAS_QT_PDF
+  {
+    QPdfDocument pdf;
+    const QPdfDocument::Error loadError = pdf.load(filePath);
+    if (loadError == QPdfDocument::Error::IncorrectPassword ||
+        loadError == QPdfDocument::Error::UnsupportedSecurityScheme) {
+      return PdfTextLayerState::Encrypted;
+    }
+    if (loadError == QPdfDocument::Error::None && pdf.pageCount() > 0) {
+      const int samplePages = qMin(3, pdf.pageCount());
+      QString text;
+      for (int i = 0; i < samplePages; ++i) {
+        text += pdf.getAllText(i).text();
+        if (text.trimmed().size() >= 24)
+          break;
+      }
+      if (!text.trimmed().isEmpty())
+        return PdfTextLayerState::HasText;
+      qtLoadedWithoutText = true;
+    }
+  }
+#endif
+
+  const QString pdftotext = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
+  if (!pdftotext.isEmpty()) {
+    QProcess proc;
+    proc.start(pdftotext, QStringList() << QStringLiteral("-f") << QStringLiteral("1") << QStringLiteral("-l")
+                                        << QStringLiteral("3") << QStringLiteral("-enc") << QStringLiteral("UTF-8")
+                                        << filePath << QStringLiteral("-"));
+    if (proc.waitForFinished(10000) && proc.exitCode() == 0) {
+      const QString text = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+      return text.isEmpty() ? PdfTextLayerState::NoText : PdfTextLayerState::HasText;
+    }
+  }
+  // PDFium opened the file and found no text at all on the sampled pages: treat that as a
+  // scanned document even when pdftotext is not installed (the Windows builds have none).
+  if (qtLoadedWithoutText)
+    return PdfTextLayerState::NoText;
+  return PdfTextLayerState::Unknown;
 }
 
 bool extractDocxToHtmlAndText(const QString &docxPath, QString &htmlOut, QString &plainOut, bool includeImages = true) {
@@ -3258,8 +3542,14 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
     return {"pdf", "xps", "png", "jpg",  "webp", "docx", "doc", "xlsx", "xlsm", "xltx", "xltm", "xlsb", "xls",
             "xlt", "ods", "ots", "fods", "et",   "ett",  "csv", "tsv",  "html", "md",   "txt",  "json", "yaml"};
   }
+  if (ext == QLatin1String("ofd")) {
+    // Fixed-layout OFD packages: the native reader extracts Real Unicode text, but it cannot
+    // render the layout, so only editable/text targets are useful. PDF/PNG still need an OFD
+    // reader (WPS etc.) and are listed last so the default target stays DOCX.
+    return {"docx", "doc", "rtf", "txt", "md", "html", "pdf"};
+  }
   if (isWordOoxml(ext) || ext == "doc" || ext == "dot" || isOdfWord(ext) || ext == "rtf" || ext == "wps" ||
-      ext == "wpt" || ext == "ofd") {
+      ext == "wpt") {
     return {"pdf", "xps",  "png", "jpg", "webp", "docx", "docm", "dotx", "dotm", "doc",  "dot", "odt",
             "ott", "fodt", "wps", "wpt", "ofd",  "rtf",  "html", "md",   "txt",  "epub", "rst", "tex"};
   }
@@ -3468,6 +3758,15 @@ QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIn
         res["text"] = truncateText(plain);
       }
       return res;
+    }
+    return res;
+  }
+
+  if (ext == QLatin1String("ofd")) {
+    QString html, plain;
+    if (extractOfdToHtmlAndText(filePath, html, plain) == OfdReadResult::Ok && !plain.trimmed().isEmpty()) {
+      res["mode"] = QStringLiteral("plain");
+      res["text"] = truncateText(plain);
     }
     return res;
   }
@@ -4130,6 +4429,46 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
     }
   }
 
+  // Native OFD text extraction (GB/T 33190 fixed-layout packages). Layout rendering needs a
+  // dedicated OFD engine, but invoices/government letters keep real Unicode in TextCode, so
+  // TXT/Markdown/HTML/DOCX/DOC/RTF work fully offline.
+  if (inExt == QLatin1String("ofd")) {
+    QString html, plain;
+    switch (extractOfdToHtmlAndText(inPath, html, plain)) {
+    case OfdReadResult::Ok:
+      if (outExt == "html")
+        return writeAllText(html);
+      if (outExt == "txt" || outExt == "md")
+        return writeAllText(plain);
+      if (outExt == "docx")
+        return writeMinimalDocx(outPath, plain);
+      if (outExt == "doc" || outExt == "rtf")
+        return writeMinimalRtfDoc(outPath, plain);
+      errorOut = QStringLiteral("OFD 暂不支持转换为 .%1（版式渲染需要专用 OFD 引擎）；可先转为 DOCX/TXT/"
+                                "Markdown/HTML，或使用 WPS 等 OFD 阅读器导出 PDF/图片")
+                     .arg(outExt);
+      return false;
+    case OfdReadResult::Encrypted:
+      errorOut =
+          QStringLiteral("该 OFD 已加密（口令/证书保护），无法读取内容；请先用 OFD 阅读器打开并另存为未加密文件");
+      return false;
+    case OfdReadResult::GlyphOnly:
+      errorOut = QStringLiteral("该 OFD 的文字以字形索引存储（不含 Unicode 文本），暂无法提取文字");
+      return false;
+    case OfdReadResult::NoText:
+      errorOut = QStringLiteral("该 OFD 不含可提取的文字（纯图片/矢量版式），暂无法转换为文本；"
+                                "可使用 WPS 等 OFD 阅读器导出 PDF 后再处理");
+      return false;
+    case OfdReadResult::NotOfd:
+      errorOut = QStringLiteral("不是有效的 OFD 文件（ZIP 容器损坏、被截断或缺少 OFD.xml）");
+      return false;
+    case OfdReadResult::Corrupt:
+      errorOut = QStringLiteral("无法解析 OFD 结构（Document.xml/页面部件缺失或 XML 损坏）");
+      return false;
+    }
+    return false;
+  }
+
   // Native pure-C++ OOXML (.docx/.docm/.dotx/.pptx/.pptm/.ppsx/.potx), ODF (.odt/.odp), EPUB & Legacy 97-2003 fallback
   if (isWordOoxml(inExt) || isPptOoxml(inExt) || inExt == "odt" || inExt == "odp" || inExt == "epub" ||
       isLegacyOffice(inExt)) {
@@ -4491,11 +4830,10 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
 
   const bool preferWps = inExt == QLatin1String("wps") || inExt == QLatin1String("wpt") ||
                          inExt == QLatin1String("et") || inExt == QLatin1String("ett") ||
-                         inExt == QLatin1String("dps") || inExt == QLatin1String("dpt") ||
-                         inExt == QLatin1String("ofd");
+                         inExt == QLatin1String("dps") || inExt == QLatin1String("dpt");
 
   const bool wordFamily = isWordOoxml(inExt) || inExt == "doc" || inExt == "dot" || inExt == "rtf" ||
-                          isOdfWord(inExt) || inExt == "wps" || inExt == "wpt" || inExt == "ofd" ||
+                          isOdfWord(inExt) || inExt == "wps" || inExt == "wpt" ||
                           (inExt == "pdf" && (isWordOoxml(outExt) || outExt == "doc" || outExt == "rtf"));
   const bool excelFamily = isExcelOoxml(inExt) || inExt == "xls" || inExt == "xlsb" || inExt == "xlt" ||
                            isOdfExcel(inExt) || inExt == "et" || inExt == "ett";
@@ -4588,14 +4926,19 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
     errorOut = QStringLiteral("无法启动 PowerShell: %1").arg(proc.errorString());
     return false;
   }
-  if (!proc.waitForFinished(60000)) {
+  // PDF Reflow and long Word documents legitimately need more than one minute; keep the
+  // generic Office budget at 60 s but give PDF import 3 minutes before killing it.
+  const int comTimeoutMs = (inExt == QLatin1String("pdf")) ? 180000 : 60000;
+  if (!proc.waitForFinished(comTimeoutMs)) {
     proc.kill();
     proc.waitForFinished(2000);
-    errorOut = QStringLiteral("Office COM 转换超时（60 秒），已终止进程");
+    errorOut = QStringLiteral("Office COM 转换超时（%1 秒），已终止进程").arg(comTimeoutMs / 1000);
     return false;
   }
   if (proc.exitCode() != 0 || !QFileInfo::exists(outPath) || QFileInfo(outPath).size() == 0) {
-    const QString output = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+    // PowerShell writes a CLIXML document to redirected stderr; decode it into a readable
+    // message instead of dumping the XML into the task details pane.
+    const QString output = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardOutput()));
     errorOut = output.isEmpty() ? QStringLiteral("Office COM 转换失败 (exit=%1)").arg(proc.exitCode()) : output;
     return false;
   }
@@ -4627,8 +4970,7 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
 
   const bool isKingsoftFormat = inExt == QLatin1String("wps") || inExt == QLatin1String("wpt") ||
                                 inExt == QLatin1String("et") || inExt == QLatin1String("ett") ||
-                                inExt == QLatin1String("dps") || inExt == QLatin1String("dpt") ||
-                                inExt == QLatin1String("ofd");
+                                inExt == QLatin1String("dps") || inExt == QLatin1String("dpt");
   if (isKingsoftFormat && !wineOfficeName.contains(QStringLiteral("WPS"), Qt::CaseInsensitive)) {
     return false;
   }
@@ -4637,7 +4979,7 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
   // text.
   const bool wordFamily = isWordOoxml(inExt) || inExt == QLatin1String("doc") || inExt == QLatin1String("dot") ||
                           inExt == QLatin1String("rtf") || isOdfWord(inExt) || inExt == QLatin1String("wps") ||
-                          inExt == QLatin1String("wpt") || inExt == QLatin1String("ofd");
+                          inExt == QLatin1String("wpt");
   const bool excelFamily = isExcelOoxml(inExt) || inExt == QLatin1String("xls") || inExt == QLatin1String("xlsb") ||
                            inExt == QLatin1String("xlt") || isOdfExcel(inExt) || inExt == QLatin1String("et") ||
                            inExt == QLatin1String("ett");
@@ -4935,7 +5277,7 @@ bool DocumentService::tryLinuxWpsConvert(const QString &inPath, const QString &i
 
   const bool wordFamily = isWordOoxml(inExt) || inExt == QLatin1String("doc") || inExt == QLatin1String("dot") ||
                           inExt == QLatin1String("rtf") || isOdfWord(inExt) || inExt == QLatin1String("wps") ||
-                          inExt == QLatin1String("wpt") || inExt == QLatin1String("ofd");
+                          inExt == QLatin1String("wpt");
   const bool excelFamily = isExcelOoxml(inExt) || inExt == QLatin1String("xls") || inExt == QLatin1String("xlsb") ||
                            inExt == QLatin1String("xlt") || isOdfExcel(inExt) || inExt == QLatin1String("et") ||
                            inExt == QLatin1String("ett");
@@ -5153,6 +5495,26 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return res;
   }
 
+  // Scanned / image-only PDFs contain no text layer: Word/WPS "PDF Reflow" then stalls until the
+  // 60 s COM timeout and LibreOffice imports hundreds of page images for nothing. Probe once and
+  // fail fast with an actionable message instead of burning minutes in the queue.
+  const bool pdfTextTarget = inExt == QLatin1String("pdf") && (outExt == "txt" || outExt == "md" || outExt == "html" ||
+                                                               outExt == "docx" || outExt == "doc" || outExt == "rtf");
+  if (pdfTextTarget) {
+    const PdfTextLayerState textLayer = probePdfTextLayer(inputPath);
+    if (textLayer == PdfTextLayerState::Encrypted) {
+      res["message"] = QStringLiteral(
+          "该 PDF 已加密或受权限保护，无法读取内容；请先用 PDF 阅读器解除保护并「另存为」无密码文件后重试");
+      return res;
+    }
+    if (textLayer == PdfTextLayerState::NoText) {
+      res["message"] = QStringLiteral(
+          "该 PDF 没有文本层（扫描件或纯图片），Word/WPS 也提取不到文字。可先把目标格式改为图片（PNG/JPG）导出"
+          "页面，再用 OCR 工具识别；或使用带 OCR 的 PDF 软件处理后重试");
+      return res;
+    }
+  }
+
   // Every document engine writes to a staging file next to the target; it is validated (magic /
   // minimum structure) and only then atomically renamed over the target. A failed or garbage
   // conversion therefore never truncates an existing user file (docs review D6/D16/R3-P1-04).
@@ -5184,11 +5546,11 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
       hasPandoc() && inExt != outExt && pandocFriendly.contains(inExt) && pandocFriendly.contains(outExt) &&
       outExt != QLatin1String("txt") &&
       !((inExt == QLatin1String("md") || inExt == QLatin1String("markdown")) && outExt == QLatin1String("html"));
-  static const QStringList loFriendlyIn = {
-      "docx", "docm", "dotx", "dotm", "doc",  "dot",  "odt",  "ott",  "fodt", "rtf",  "wps",  "wpt",
-      "ofd",  "pptx", "pptm", "ppsx", "ppsm", "potx", "potm", "ppam", "sldx", "sldm", "ppt",  "pps",
-      "pot",  "odp",  "otp",  "fodp", "dps",  "dpt",  "xlsx", "xlsm", "xltx", "xltm", "xlam", "xlsb",
-      "xls",  "xlt",  "ods",  "ots",  "fods", "et",   "ett",  "pdf",  "html", "htm"};
+  static const QStringList loFriendlyIn = {"docx", "docm", "dotx", "dotm", "doc",  "dot",  "odt",  "ott",  "fodt",
+                                           "rtf",  "wps",  "wpt",  "pptx", "pptm", "ppsx", "ppsm", "potx", "potm",
+                                           "ppam", "sldx", "sldm", "ppt",  "pps",  "pot",  "odp",  "otp",  "fodp",
+                                           "dps",  "dpt",  "xlsx", "xlsm", "xltx", "xltm", "xlam", "xlsb", "xls",
+                                           "xlt",  "ods",  "ots",  "fods", "et",   "ett",  "pdf",  "html", "htm"};
   const bool loPreferredPair = hasLibreOffice() && loFriendlyIn.contains(inExt) && outExt != QLatin1String("md") &&
                                outExt != QLatin1String("json") && outExt != QLatin1String("yaml");
 
@@ -5309,6 +5671,20 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     }
     return false;
   };
+
+  // OFD is a fixed-layout package that only the native reader understands: Word/WPS COM
+  // cannot open it and LibreOffice cannot read it, so skip those engines entirely (they used
+  // to fail with a 60 s COM timeout and a wall of CLIXML).
+  if (inExt == QLatin1String("ofd")) {
+    if (runNative()) {
+      res["message"] = QStringLiteral("转换完成 · 内置引擎（仅提取文字，版式不保留）");
+      return res;
+    }
+    if (!traceLog.isEmpty())
+      res["log"] = traceLog.join(QLatin1Char('\n'));
+    res["message"] = err.isEmpty() ? QStringLiteral("OFD 转换失败") : err;
+    return res;
+  }
 
   // Honor user-selected engine priority when not in pure structured-data fast path
   if (pureDataPair && runNative())

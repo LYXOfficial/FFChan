@@ -116,6 +116,11 @@ public:
                                     const QString &cpuPriority = QStringLiteral("normal"));
   Q_INVOKABLE int enqueueImageTask(const QString &title, const QString &inputPath, const QString &outputPath,
                                    const QVariantMap &imageOpts);
+  // Conversion-only image export (sources above the editable pixel budget).
+  // Runs as a real FFmpeg child process so the queue can show live stats,
+  // cancel/pause it, and keep the full-resolution bitmap out of this process.
+  Q_INVOKABLE int enqueueImageFfmpegTask(const QString &title, const QString &inputPath, const QString &outputPath,
+                                         const QStringList &arguments);
   Q_INVOKABLE int enqueueDocumentTask(const QString &title, const QString &inputPath, const QString &outputPath,
                                       const QVariantMap &docOpts = {});
 

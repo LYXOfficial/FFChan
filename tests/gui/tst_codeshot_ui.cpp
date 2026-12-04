@@ -67,6 +67,7 @@ private slots:
   void pageLoadsWithPaginationControls();
   void pageModeDrivesPageCount();
   void wrapToggleChangesLayout();
+  void fallbackFontOptionReachesService();
   void exportFlowWritesPages();
   void cleanupTestCase();
 
@@ -186,6 +187,9 @@ void TestCodeShotUi::pageLoadsWithPaginationControls() {
   QVERIFY2(childByName("maxLineWidthSpin"), "max line width AppSpinBox missing");
   QVERIFY2(childByName("pageBadge"), "page count badge missing");
   QVERIFY2(childByName("codeFontPicker"), "shared FontPicker missing");
+  QVERIFY2(childByName("fallbackFontSwitch"), "fallback font toggle missing");
+  QVERIFY2(childByName("codeFallbackFontPicker"), "fallback FontPicker missing");
+  QCOMPARE(m_page->property("fallbackFontFamily").toString(), QString());
 
   QCOMPARE(m_page->property("pageMode").toString(), QStringLiteral("off"));
   QCOMPARE(m_page->property("wrapMode").toString(), QStringLiteral("wrap"));
@@ -277,6 +281,31 @@ void TestCodeShotUi::cleanupTestCase() {
   qInstallMessageHandler(nullptr);
   s_instance = nullptr;
   m_page = nullptr;
+}
+
+
+void TestCodeShotUi::fallbackFontOptionReachesService() {
+  QObject *editor = childByName("codeEditor");
+  QVERIFY(editor);
+  QVERIFY(editor->setProperty("text", QStringLiteral("// 中文注释\nint value = 42;\n")));
+
+  QVERIFY(m_page->setProperty("fallbackFontFamily", QStringLiteral("none")));
+  QVERIFY(renderNow());
+  QCOMPARE(m_page->property("resolvedFallbackFont").toString(), QString());
+
+  QVariant options;
+  QVERIFY(QMetaObject::invokeMethod(m_page, "buildOptions", Qt::DirectConnection, Q_RETURN_ARG(QVariant, options)));
+  QCOMPARE(options.toMap().value(QStringLiteral("fallbackFontFamily")).toString(), QStringLiteral("none"));
+
+  const QString resolved = m_codeShotService.fallbackFontFor(m_codeShotService.defaultFontFamily());
+  if (!resolved.isEmpty()) {
+    QVERIFY(m_page->setProperty("fallbackFontFamily", QString()));
+    QVERIFY(renderNow());
+    QCOMPARE(m_page->property("resolvedFallbackFont").toString(), resolved);
+    QVERIFY(QMetaObject::invokeMethod(m_page, "buildOptions", Qt::DirectConnection, Q_RETURN_ARG(QVariant, options)));
+    QCOMPARE(options.toMap().value(QStringLiteral("fallbackFontFamily")).toString(), QString());
+  }
+  verifyNoQmlIssues(QStringLiteral("CodeShotPage fallback font option"));
 }
 
 QTEST_MAIN(TestCodeShotUi)
