@@ -158,7 +158,12 @@ export LINUXDEPLOY_PLUGIN_QT="$CACHE_DIR/linuxdeploy-plugin-qt"
 # backend is deployed. linuxdeploy reads the list in both the main process and the
 # Qt plugin, and the Qt plugin deployer skips blacklisted plugin files before
 # tracing their dependencies.
-export LINUXDEPLOY_EXCLUDED_LIBRARIES="libgstreamermediaplugin.so${LINUXDEPLOY_EXCLUDED_LIBRARIES:+;$LINUXDEPLOY_EXCLUDED_LIBRARIES}"
+# VA-API drivers are host-specific and libva looks for them under the host's
+# driver path. Bundling libva (as linuxdeploy does for the bundled ffmpeg) makes
+# every VA-API init fail inside the AppImage with "unknown libva error", so the
+# wizard reports no hardware encoder even though the host ffmpeg works. Keep
+# host libva/libva-drm/libva-x11 and only bundle FFmpeg itself.
+export LINUXDEPLOY_EXCLUDED_LIBRARIES="libgstreamermediaplugin.so;libva.so.2;libva-drm.so.2;libva-x11.so.2${LINUXDEPLOY_EXCLUDED_LIBRARIES:+;$LINUXDEPLOY_EXCLUDED_LIBRARIES}"
 
 note "deploying Qt runtime + FFmpeg into $APPDIR"
 "$CACHE_DIR/linuxdeploy" --appdir "$APPDIR" \
@@ -208,6 +213,9 @@ prune_appdir() {
   # stack that the AppImage does not ship.
   rm -f "$plugins"/multimedia/libgstreamermediaplugin.so
   rm -f "$APPDIR"/usr/lib/libQt6MultimediaGstTools.so* "$APPDIR"/usr/lib/libgst*.so*
+  # Defensive cleanup for cached linuxdeploy versions that ignore the exclude
+  # list: bundled libva cannot find the host's GPU drivers (see above).
+  rm -f "$APPDIR"/usr/lib/libva.so* "$APPDIR"/usr/lib/libva-drm.so* "$APPDIR"/usr/lib/libva-x11.so*
   # KDE imageformat extras are not part of the Qt imageformats set.
   rm -f "$plugins"/imageformats/kimg_*.so
   rm -f "$APPDIR"/usr/lib/libQt6VirtualKeyboard*.so*

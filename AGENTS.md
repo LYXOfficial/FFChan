@@ -254,6 +254,7 @@ make check         # lint + test
 - **「不推荐」原因**：编码器/容器的 `uncommon` 徽标必须带悬浮原因（`qml/components/UncommonReason.js` 的 `codecReason/containerReason` → `uncommon.*`）。后端对「技术合法但与当前容器少见搭配」的编码器（MP4 的 MPEG-1/2、MJPEG、Opus/MP3/FLAC/PCM 等）在 option 里带 `uncommonReason: "container"`，工具提示用 `uncommon.containerMismatch`（「该编码通常不搭配当前容器使用」），不要笼统说「非主流编码」。
 - **MP4 网页快启（faststart）**：开关位于视频编码器设置区（仅 MP4 容器显示），旁边问号 tooltip 解释 `-movflags +faststart`（moov 前置、边下边播、不影响画质）。
 - **下拉框边界**：`AppComboBox` 的 Popup 右对齐字段并夹在窗口宽度内，空间不足时自动向上展开，避免在右侧窄栏里溢出屏幕。
+- **AppImage 与硬件加速**：AppImage 不能打包 `libva.so.2` / `libva-drm.so.2` / `libva-x11.so.2`——libva 需要按宿主路径加载 GPU 驱动，打包后 VA-API 初始化会报 `unknown libva error`，向导就会显示“未检测到可用硬件编码器”。`build-appimage.sh` 通过 `LINUXDEPLOY_EXCLUDED_LIBRARIES` 排除并在 `prune_appdir` 兜底清理，使用宿主 libva + 驱动。
 - **图片清除元数据**：图片导出提供「清除元数据」开关（默认开），经 `stripMetadata` 传入 ImageService；FFmpeg 编码加 `-map_metadata -1`，jpegtran 用 `-copy none`。
 
 ---
