@@ -99,14 +99,6 @@ RowLayout {
     property bool stitchLongImage: true
     property int stitchCols: 1
     property int stitchRows: 0
-    readonly property var dpiPresets: [100, 150, 200, 300, 450, 600]
-    readonly property var gridPresets: [
-        { c: 1, r: 0, label: "1×N" },
-        { c: 2, r: 0, label: "2×N" },
-        { c: 3, r: 0, label: "3×N" },
-        { c: 2, r: 2, label: "2×2" },
-        { c: 3, r: 3, label: "3×3" }
-    ]
 
     function currentTargetExt() {
         if (targetFormats.length === 0) return "pdf"

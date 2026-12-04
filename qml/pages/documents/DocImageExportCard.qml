@@ -5,6 +5,16 @@ import "../../components"
 
 ColumnLayout {
     property var page: null
+
+    // Export presets used only by this card (moved out of the page shell).
+    readonly property var dpiPresets: [100, 150, 200, 300, 450, 600]
+    readonly property var gridPresets: [
+        { c: 1, r: 0, label: "1×N" },
+        { c: 2, r: 0, label: "2×N" },
+        { c: 3, r: 0, label: "3×N" },
+        { c: 2, r: 2, label: "2×2" },
+        { c: 3, r: 3, label: "3×3" }
+    ]
     spacing: 12
 
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
@@ -98,7 +108,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 6
             Repeater {
-                model: page.gridPresets
+                model: gridPresets
                 delegate: PillButton {
                     text: modelData.label
                     active: page.stitchCols === modelData.c && page.stitchRows === modelData.r
@@ -150,7 +160,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 6
             Repeater {
-                model: page.dpiPresets
+                model: dpiPresets
                 delegate: PillButton {
                     text: modelData + " DPI"
                     active: page.renderDpi === modelData
