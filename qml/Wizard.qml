@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "components/HwAccelLabels.js" as HwAccelLabels
 import "components"
 
 ApplicationWindow {
@@ -35,6 +36,15 @@ ApplicationWindow {
             selectedFFmpeg = scannedPaths[0]
         }
         verifyCurrent()
+        docService.detectEngines()
+    }
+
+    // Re-run the engine probe whenever the document-engine step is entered so
+    // the LibreOffice/Pandoc indicators reflect an install done in another
+    // window instead of staying grey.
+    onStepChanged: {
+        if (step === 3)
+            docService.detectEngines()
     }
 
     function verifyCurrent() {
@@ -503,12 +513,25 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Label { text: (i18n.locale, i18n.tr("docs.engines")); color: theme.textColor; font.pixelSize: 16; font.weight: Font.Bold }
                     Item { Layout.fillWidth: true }
-                    Label {
-                        text: (docService.hasLibreOffice ? "● LibreOffice  " : "○ LibreOffice  ")
-                              + (docService.hasPandoc ? "● Pandoc" : "○ Pandoc")
-                        color: theme.mutedTextColor
-                        font.pixelSize: 11
-                        elide: Text.ElideRight
+                    RowLayout {
+                        spacing: 8
+                        Label {
+                            text: (docService.hasLibreOffice ? "● LibreOffice" : "○ LibreOffice")
+                            color: docService.hasLibreOffice ? "#2EB872" : theme.mutedTextColor
+                            font.pixelSize: 11
+                        }
+                        Label {
+                            text: (docService.hasPandoc ? "● Pandoc" : "○ Pandoc")
+                            color: docService.hasPandoc ? "#2EB872" : theme.mutedTextColor
+                            font.pixelSize: 11
+                        }
+                        PillButton {
+                            iconName: "sync-alt"
+                            text: (i18n.locale, i18n.tr("docs.wizardRescan"))
+                            verticalPadding: 3
+                            horizontalPadding: 8
+                            onClicked: docService.detectEngines()
+                        }
                     }
                 }
 
@@ -593,8 +616,17 @@ ApplicationWindow {
                     visible: ffmpeg.hwEncoders.length > 0
                     Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.hwApiSelect")); color: theme.textColor; font.pixelSize: 13 }
                     AppComboBox {
-                        Layout.preferredWidth: 220
-                        model: ffmpeg.hwAccelModes()
+                        Layout.preferredWidth: 260
+                        model: {
+                            void i18n.locale
+                            const modes = ffmpeg.hwAccelModes()
+                            for (let i = 0; i < modes.length; i++) {
+                                const key = HwAccelLabels.key(modes[i].id)
+                                if (key.length > 0)
+                                    modes[i].label = i18n.tr(key)
+                            }
+                            return modes
+                        }
                         textRole: "label"
                         Component.onCompleted: {
                             const saved = settings.get("ffmpeg/hwaccel", "auto")
@@ -611,7 +643,7 @@ ApplicationWindow {
                     visible: Qt.platform.os === "linux"
                     Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.vaapiDevice")); color: theme.textColor; font.pixelSize: 13 }
                     AppTextField {
-                        Layout.preferredWidth: 220
+                        Layout.preferredWidth: 260
                         text: settings.get("ffmpeg/vaapi-device", "/dev/dri/renderD128")
                         onEditingFinished: {
                             settings.set("ffmpeg/vaapi-device", text)

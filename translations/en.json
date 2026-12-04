@@ -861,5 +861,13 @@
   "common.close": "Close",
   "uncommon.containerMismatch": "This codec is seldom paired with the current container. It works, but some players and editing tools may not recognise the combination.",
   "pictures.stripMetadata": "Strip metadata",
-  "pictures.help.stripMetadata": "Removes EXIF, GPS location, camera model, XMP and other hidden metadata from the exported image. Recommended when sharing online; it does not change the pixels."
+  "pictures.help.stripMetadata": "Removes EXIF, GPS location, camera model, XMP and other hidden metadata from the exported image. Recommended when sharing online; it does not change the pixels.",
+  "settings.hwApi.vaapi": "VA-API · AMD / Intel",
+  "settings.hwApi.amf": "AMD AMF",
+  "settings.hwApi.cuda": "NVIDIA CUDA / NVENC",
+  "settings.hwApi.qsv": "Intel Quick Sync · QSV",
+  "settings.hwApi.d3d11va": "Direct3D 11 · Windows",
+  "settings.hwApi.videotoolbox": "Apple VideoToolbox",
+  "ffmpegSource.jellyfin": "Jellyfin FFmpeg · LZU mirror",
+  "ffmpegSource.jellyfinHint": "Portable Jellyfin FFmpeg 8.1.3 from the Lanzhou University mirror (fast in mainland China; static Windows build, portable Linux tarball)."
 }

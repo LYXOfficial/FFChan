@@ -53,7 +53,8 @@ void TestLinuxFFmpegSetup::inspectEnvironment_detectsLinuxFields() {
   QVERIFY(!info.value(QStringLiteral("drmFixCommand")).toString().isEmpty());
 
   QCOMPARE(info.value(QStringLiteral("binarySources")).toStringList(),
-           (QStringList{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast")}));
+           (QStringList{QStringLiteral("github"), QStringLiteral("jellyfin"), QStringLiteral("ghproxy"),
+                        QStringLiteral("ghfast")}));
 
   const QString sysFFmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
   if (!sysFFmpeg.isEmpty()) {
@@ -249,6 +250,20 @@ void TestLinuxFFmpegSetup::binaryDownloadUrlForSource_buildsPerSourceUrls_data()
   const QString linuxArm = base + QStringLiteral("ffmpeg-master-latest-linuxarm64-gpl.tar.xz");
 
   QTest::newRow("github-win64") << "github" << "x86_64" << true << win64;
+  QTest::newRow("jellyfin-win64") << "jellyfin" << "x86_64" << true
+                                  << QStringLiteral("https://mirror.lzu.edu.cn/jellyfin/ffmpeg/windows/8.x/8.1.3-2/"
+                                                    "win64/jellyfin-ffmpeg_8.1.3-2_portable_win64-clang-gpl.zip");
+  QTest::newRow("jellyfin-winarm64") << "jellyfin" << "arm64" << true
+                                     << QStringLiteral(
+                                            "https://mirror.lzu.edu.cn/jellyfin/ffmpeg/windows/8.x/8.1.3-2/"
+                                            "winarm64/jellyfin-ffmpeg_8.1.3-2_portable_winarm64-clang-gpl.zip");
+  QTest::newRow("jellyfin-linux64") << "jellyfin" << "x86_64" << false
+                                    << QStringLiteral("https://mirror.lzu.edu.cn/jellyfin/ffmpeg/linux/8.x/8.1.3-2/"
+                                                      "amd64/jellyfin-ffmpeg_8.1.3-2_portable_linux64-gpl.tar.xz");
+  QTest::newRow("jellyfin-linuxarm64") << "jellyfin" << "aarch64" << false
+                                       << QStringLiteral(
+                                              "https://mirror.lzu.edu.cn/jellyfin/ffmpeg/linux/8.x/8.1.3-2/"
+                                              "arm64/jellyfin-ffmpeg_8.1.3-2_portable_linuxarm64-gpl.tar.xz");
   QTest::newRow("ghproxy-winarm64") << "ghproxy" << "aarch64" << true
                                     << QStringLiteral("https://gh-proxy.com/") + winArm;
   QTest::newRow("ghfast-linux64") << "ghfast" << "x86_64" << false << QStringLiteral("https://ghfast.top/") + linux64;
@@ -275,10 +290,11 @@ void TestLinuxFFmpegSetup::binaryDownloadUrlForSource_buildsPerSourceUrls() {
 
 void TestLinuxFFmpegSetup::binarySourceCatalogue_matchesPlatform() {
   const QStringList windows = LinuxFFmpegSetup::binarySourceIds(true);
-  QCOMPARE(windows, (QStringList{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast"),
-                                 QStringLiteral("gyan")}));
+  QCOMPARE(windows, (QStringList{QStringLiteral("github"), QStringLiteral("jellyfin"), QStringLiteral("ghproxy"),
+                                 QStringLiteral("ghfast"), QStringLiteral("gyan")}));
   QCOMPARE(LinuxFFmpegSetup::binarySourceIds(false),
-           (QStringList{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast")}));
+           (QStringList{QStringLiteral("github"), QStringLiteral("jellyfin"), QStringLiteral("ghproxy"),
+                        QStringLiteral("ghfast")}));
   QVERIFY2(!windows.contains(QStringLiteral("winget")),
            "winget is a separate package-manager track, not a binary source id");
 
@@ -291,8 +307,8 @@ void TestLinuxFFmpegSetup::binarySourceCatalogue_matchesPlatform() {
 
   LinuxFFmpegSetup setup;
 #if defined(Q_OS_LINUX)
-  QCOMPARE(setup.binarySources(),
-           (QStringList{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast")}));
+  QCOMPARE(setup.binarySources(), (QStringList{QStringLiteral("github"), QStringLiteral("jellyfin"),
+                                               QStringLiteral("ghproxy"), QStringLiteral("ghfast")}));
 #elif defined(Q_OS_WIN)
   QCOMPARE(setup.binarySources(), windows);
 #endif
@@ -306,6 +322,8 @@ void TestLinuxFFmpegSetup::sourceAvailability_matrix_data() {
 
   QTest::newRow("github-win") << "github" << true << "x86_64" << true;
   QTest::newRow("ghproxy-linux") << "ghproxy" << false << "x86_64" << true;
+  QTest::newRow("jellyfin-linux") << "jellyfin" << false << "x86_64" << true;
+  QTest::newRow("jellyfin-winarm64") << "jellyfin" << true << "arm64" << true;
   QTest::newRow("ghfast-linux-arm") << "ghfast" << false << "arm64" << true;
   QTest::newRow("gyan-win64") << "gyan" << true << "x86_64" << true;
   QTest::newRow("gyan-winarm64") << "gyan" << true << "arm64" << false;
@@ -330,6 +348,7 @@ void TestLinuxFFmpegSetup::sourceTrack_classifiesTracks() {
   QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("github")), QStringLiteral("binary"));
   QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("ghproxy")), QStringLiteral("binary"));
   QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("ghfast")), QStringLiteral("binary"));
+  QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("jellyfin")), QStringLiteral("binary"));
   QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("gyan")), QStringLiteral("binary"));
   QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("winget")), QStringLiteral("winget"));
   QCOMPARE(LinuxFFmpegSetup::sourceTrack(QStringLiteral("system")), QStringLiteral("system"));

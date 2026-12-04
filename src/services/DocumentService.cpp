@@ -2699,6 +2699,11 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
     const QString sysPy3 = QStandardPaths::findExecutable(QStringLiteral("python3"));
     if (!sysPy3.isEmpty())
       pyCandidates << sysPy3;
+    for (const QString &extra : {QStringLiteral("/usr/bin/python3"), QStringLiteral("/usr/local/bin/python3")}) {
+      if (QFileInfo::exists(extra))
+        pyCandidates << extra;
+    }
+    pyCandidates.removeDuplicates();
     if (heavyProbe) { // 3 s QProcess probe; skip during the startup fast path (D18)
       for (const QString &py : pyCandidates) {
         QProcess pyCheck;
@@ -2905,21 +2910,66 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
   }
 #elif defined(Q_OS_LINUX)
   if (isPyWpsRpc) {
-    const QString py3 = QStandardPaths::findExecutable(QStringLiteral("python3"));
+    // Pick a Python interpreter that actually has the ssl module. Distro or
+    // PATH python3 builds without _ssl cannot talk to PyPI over HTTPS (the
+    // old script died with "The 'ssl' module is unavailable"), while the
+    // system /usr/bin/python3 usually can.
+    QStringList pyCandidates;
+    const QString pathPy = QStandardPaths::findExecutable(QStringLiteral("python3"));
+    if (!pathPy.isEmpty())
+      pyCandidates << pathPy;
+    for (const QString &candidate : {QStringLiteral("/usr/bin/python3"), QStringLiteral("/usr/local/bin/python3"),
+                                     QStringLiteral("/usr/bin/python3.12"), QStringLiteral("/usr/bin/python3.11"),
+                                     QStringLiteral("/usr/bin/python3.13")}) {
+      if (QFileInfo::exists(candidate))
+        pyCandidates << candidate;
+    }
+    pyCandidates.removeDuplicates();
+
+    QString py3;
+    bool pyHasSsl = false;
+    for (const QString &candidate : pyCandidates) {
+      QProcess probe;
+      probe.start(candidate, QStringList() << QStringLiteral("-c") << QStringLiteral("import ssl"));
+      if (probe.waitForFinished(2500) && probe.exitStatus() == QProcess::NormalExit && probe.exitCode() == 0) {
+        py3 = candidate;
+        pyHasSsl = true;
+        break;
+      }
+    }
+    if (py3.isEmpty() && !pyCandidates.isEmpty())
+      py3 = pyCandidates.first();
+
     if (!py3.isEmpty()) {
       const QString venvDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("pywpsrpc-venv"));
       const QString mirrorFlag =
           useChinaMirror ? QStringLiteral(" -i https://pypi.tuna.tsinghua.edu.cn/simple") : QString();
-      const QString cmd = QStringLiteral("set -e\n"
-                                         "VENV=%1\n"
-                                         "echo 'Creating isolated venv:' \"$VENV\"\n"
-                                         "if [ ! -x \"$VENV/bin/python\" ]; then %2 -m venv \"$VENV\"; fi\n"
-                                         "echo 'Installing pywpsrpc...'\n"
-                                         "\"$VENV/bin/pip\" install%3 --upgrade pip pywpsrpc\n"
-                                         "echo 'pywpsrpc ready.'\n")
-                              .arg(shellSingleQuote(venvDir), shellSingleQuote(py3), mirrorFlag);
+      const QString sslNote =
+          pyHasSsl ? QStringLiteral("echo 'Python has ssl: %1'\n").arg(py3)
+                   : QStringLiteral("echo 'Warning: %1 has no ssl module; will try the HTTP mirror.'\n").arg(py3);
+      const QString cmd =
+          QStringLiteral("set -e\n"
+                         "VENV=%1\n"
+                         "PY=%2\n"
+                         "%3"
+                         "echo 'Creating isolated venv:' \"$VENV\"\n"
+                         "if [ ! -x \"$VENV/bin/python\" ]; then \"$PY\" -m venv \"$VENV\"; fi\n"
+                         "echo 'Installing pywpsrpc...'\n"
+                         "if \"$VENV/bin/python\" -c 'import ssl' 2>/dev/null; then\n"
+                         "  \"$VENV/bin/pip\" install%4 --upgrade pip pywpsrpc\n"
+                         "else\n"
+                         "  echo 'SSL module missing; retrying over HTTP mirror...'\n"
+                         "  \"$VENV/bin/pip\" install --index-url http://pypi.tuna.tsinghua.edu.cn/simple "
+                         "--trusted-host pypi.tuna.tsinghua.edu.cn --upgrade pip pywpsrpc\n"
+                         "fi\n"
+                         "echo 'pywpsrpc ready.'\n")
+              .arg(shellSingleQuote(venvDir), shellSingleQuote(py3), sslNote, mirrorFlag);
       program = QStringLiteral("/bin/sh");
       args << QStringLiteral("-c") << cmd;
+    } else {
+      program = QStringLiteral("/bin/sh");
+      args << QStringLiteral("-c")
+           << QStringLiteral("echo 'No python3 found. Install python3 and python3-venv first.'; exit 1");
     }
   } else if (pm == QLatin1String("pacman")) {
     program = QStringLiteral("pkexec");

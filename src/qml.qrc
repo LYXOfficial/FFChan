@@ -25,6 +25,7 @@
     <file alias="qml/components/HelpTip.qml">../qml/components/HelpTip.qml</file>
     <file alias="qml/components/HelpToolTip.qml">../qml/components/HelpToolTip.qml</file>
     <file alias="qml/components/UncommonReason.js">../qml/components/UncommonReason.js</file>
+    <file alias="qml/components/HwAccelLabels.js">../qml/components/HwAccelLabels.js</file>
     <file alias="qml/components/QueueFlyout.qml">../qml/components/QueueFlyout.qml</file>
     <file alias="qml/components/TextContextMenuArea.qml">../qml/components/TextContextMenuArea.qml</file>
     <file alias="qml/pages/HomePage.qml">../qml/pages/HomePage.qml</file>

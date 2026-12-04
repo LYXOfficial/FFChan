@@ -40,6 +40,25 @@ QString normalizedSourceId(const QString &source) {
   return id;
 }
 
+// Jellyfin publishes portable FFmpeg builds (static for Windows, portable
+// tarballs for Linux) and LZU mirrors them inside China. Layout:
+// jellyfin/ffmpeg/<os>/8.x/<version>/<arch>/...
+QString jellyfinPortableUrl(const QString &cpuArch, bool windows) {
+  const QString version = QStringLiteral("8.1.3-2");
+  const bool arm64 = LinuxFFmpegSetup::binaryArchPart(cpuArch, windows).endsWith(QStringLiteral("arm64"));
+  if (windows) {
+    const QString archDir = arm64 ? QStringLiteral("winarm64") : QStringLiteral("win64");
+    return QStringLiteral("https://mirror.lzu.edu.cn/jellyfin/ffmpeg/windows/8.x/%1/%2/"
+                          "jellyfin-ffmpeg_%1_portable_%2-clang-gpl.zip")
+        .arg(version, archDir);
+  }
+  const QString archDir = arm64 ? QStringLiteral("arm64") : QStringLiteral("amd64");
+  const QString fileArch = arm64 ? QStringLiteral("linuxarm64") : QStringLiteral("linux64");
+  return QStringLiteral("https://mirror.lzu.edu.cn/jellyfin/ffmpeg/linux/8.x/%1/%2/"
+                        "jellyfin-ffmpeg_%1_portable_%3-gpl.tar.xz")
+      .arg(version, archDir, fileArch);
+}
+
 QString btbNOriginUrl(const QString &cpuArch, bool windows) {
   return QStringLiteral("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
                         "ffmpeg-master-latest-%1-gpl.%2")
@@ -352,6 +371,8 @@ QString LinuxFFmpegSetup::binaryDownloadUrl(const QString &cpuArch, bool windows
 
 QString LinuxFFmpegSetup::binaryDownloadUrlForSource(const QString &source, const QString &cpuArch, bool windows) {
   QString id = normalizedSourceId(source);
+  if (id == QLatin1String("jellyfin"))
+    return jellyfinPortableUrl(cpuArch, windows);
   if (id == QLatin1String("gyan")) {
     const bool arm64 = binaryArchPart(cpuArch, windows).endsWith(QStringLiteral("arm64"));
     if (windows && !arm64)
@@ -369,7 +390,8 @@ QString LinuxFFmpegSetup::binaryDownloadUrlForSource(const QString &source, cons
 }
 
 QStringList LinuxFFmpegSetup::binarySourceIds(bool windows) {
-  QStringList ids{QStringLiteral("github"), QStringLiteral("ghproxy"), QStringLiteral("ghfast")};
+  QStringList ids{QStringLiteral("github"), QStringLiteral("jellyfin"), QStringLiteral("ghproxy"),
+                  QStringLiteral("ghfast")};
   if (windows)
     ids << QStringLiteral("gyan");
   return ids;
@@ -378,6 +400,8 @@ QStringList LinuxFFmpegSetup::binarySourceIds(bool windows) {
 bool LinuxFFmpegSetup::sourceAvailable(const QString &source, bool windows, const QString &cpuArch) {
   const QString id = normalizedSourceId(source);
   if (id == QLatin1String("github") || id == QLatin1String("ghproxy") || id == QLatin1String("ghfast"))
+    return true;
+  if (id == QLatin1String("jellyfin"))
     return true;
   if (id == QLatin1String("gyan"))
     return windows && !binaryArchPart(cpuArch, windows).endsWith(QStringLiteral("arm64"));
@@ -528,7 +552,10 @@ try {
   } else {
     Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
   }
+  # BtbN archives keep the binaries under ...\bin; Jellyfin's portable ZIP is
+  # flat (ffmpeg.exe at the archive root), so fall back to any match.
   $src = Get-ChildItem -Path $extract -Recurse -Filter 'ffmpeg.exe' | Where-Object { $_.DirectoryName -like '*\bin' } | Select-Object -First 1
+  if (-not $src) { $src = Get-ChildItem -Path $extract -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1 }
   if (-not $src) { throw 'ffmpeg.exe was not found inside the downloaded archive' }
   $binDir = $src.DirectoryName
   Copy-Item -Force (Join-Path $binDir 'ffmpeg.exe') $target
@@ -796,6 +823,7 @@ bool LinuxFFmpegSetup::startBinaryInstallFrom(const QString &source, bool useChi
   if (m_installing)
     return false;
   const bool gyanFallback = effective == QLatin1String("gyan");
+  const bool jellyfin = effective == QLatin1String("jellyfin");
   const QString urlSource = gyanFallback ? QStringLiteral("github") : effective;
   const QString cpuArch = QSysInfo::currentCpuArchitecture();
   const QString archPart = binaryArchPart(cpuArch, false);
@@ -804,10 +832,20 @@ bool LinuxFFmpegSetup::startBinaryInstallFrom(const QString &source, bool useChi
   auto sourceNote = [](const QString &src) -> QString {
     if (src == QLatin1String("ghproxy"))
       return QStringLiteral(", CN mirror");
+    if (src == QLatin1String("jellyfin"))
+      return QStringLiteral(", LZU mirror");
     if (src != QLatin1String("github"))
       return QStringLiteral(", ") + src;
     return {};
   };
+
+  // BtbN archives are <top>/bin/ffmpeg; Jellyfin portable tarballs put ffmpeg
+  // and ffprobe at the archive root.
+  const QString extractLine =
+      jellyfin ? QStringLiteral("tar -xJf \"$TMP_ARC\" -C '%1' ffmpeg ffprobe\n").arg(targetDir)
+               : QStringLiteral("tar -xJf \"$TMP_ARC\" -C '%1' --strip-components=2 --wildcards '*/bin/ffmpeg' "
+                                "'*/bin/ffprobe'\n")
+                     .arg(targetDir);
 
   const QString script =
       QStringLiteral("set -e\n"
@@ -817,11 +855,11 @@ bool LinuxFFmpegSetup::startBinaryInstallFrom(const QString &source, bool useChi
                      "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar '%2' -o \"$TMP_ARC\"; "
                      "else wget -O \"$TMP_ARC\" '%2'; fi\n"
                      "echo 'Extracting ffmpeg & ffprobe to %1 ...'\n"
-                     "tar -xJf \"$TMP_ARC\" -C '%1' --strip-components=2 --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'\n"
+                     "%3"
                      "rm -f \"$TMP_ARC\"\n"
                      "chmod +x '%1/ffmpeg' '%1/ffprobe'\n"
                      "echo 'Done.'\n")
-          .arg(targetDir, url);
+          .arg(targetDir, url, extractLine);
 
   clearLog();
   m_cancelRequested = false;

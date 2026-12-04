@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../components/HwAccelLabels.js" as HwAccelLabels
 import "../components"
 
 ScrollView {
@@ -27,11 +28,8 @@ ScrollView {
         let out = []
         for (let i = 0; i < modes.length; i++) {
             const item = modes[i]
-            // Only the generic "auto" entry needs translated copy; the rest are
-            // product names (VA-API / AMF / QSV / ...).
-            out.push(item.id === "auto"
-                     ? ({ id: item.id, label: i18n.tr("settings.hwApi.auto") })
-                     : item)
+            const key = HwAccelLabels.key(item.id)
+            out.push({ id: item.id, label: key.length > 0 ? i18n.tr(key) : item.label })
         }
         return out
     }

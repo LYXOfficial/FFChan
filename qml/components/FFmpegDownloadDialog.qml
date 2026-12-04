@@ -7,8 +7,8 @@ import QtQuick.Layouts
 //   supported / installing / installStatus / installLog / installFinished /
 //   startBinaryInstallFrom(source, useChinaMirror) / wingetAvailable() /
 //   startWingetInstall() / startPackageInstall() / cancelInstall() / clearLog()
-// Source ids: Windows "winget" | "github" | "ghproxy" | "ghfast" | "gyan";
-//             Linux  "pkgman" | "github" | "ghproxy" | "ghfast".
+// Source ids: Windows "winget" | "github" | "jellyfin" | "ghproxy" | "ghfast" | "gyan";
+//             Linux  "pkgman" | "github" | "jellyfin" | "ghproxy" | "ghfast".
 Popup {
     id: dlg
 
@@ -52,6 +52,7 @@ Popup {
 
     function sourceLabel(id) {
         if (id === "github") return (i18n.locale, i18n.tr("ffmpegSource.github"))
+        if (id === "jellyfin") return (i18n.locale, i18n.tr("ffmpegSource.jellyfin"))
         if (id === "ghproxy") return (i18n.locale, i18n.tr("ffmpegSource.ghproxy"))
         if (id === "ghfast") return (i18n.locale, i18n.tr("ffmpegSource.ghfast"))
         if (id === "gyan") return (i18n.locale, i18n.tr("ffmpegSource.gyan"))
@@ -60,6 +61,7 @@ Popup {
 
     function sourceHint(id) {
         if (id === "gyan") return (i18n.locale, i18n.tr("ffmpegSource.gyanHint"))
+        if (id === "jellyfin") return (i18n.locale, i18n.tr("ffmpegSource.jellyfinHint"))
         return ""
     }
 
@@ -74,8 +76,8 @@ Popup {
             }
         }
         return Qt.platform.os === "windows"
-                ? ["github", "ghproxy", "ghfast", "gyan"]
-                : ["github", "ghproxy", "ghfast"]
+                ? ["github", "jellyfin", "ghproxy", "ghfast", "gyan"]
+                : ["github", "jellyfin", "ghproxy", "ghfast"]
     }
 
     readonly property var binarySources: {

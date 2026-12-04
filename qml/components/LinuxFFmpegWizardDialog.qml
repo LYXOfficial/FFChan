@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "HwAccelLabels.js" as HwAccelLabels
 
 Popup {
     id: wizardDialog
@@ -786,8 +787,17 @@ Popup {
                                 font.pixelSize: 12
                             }
                             AppComboBox {
-                                Layout.preferredWidth: 220
-                                model: ffmpeg.hwAccelModes()
+                                Layout.preferredWidth: 260
+                                model: {
+                                    void i18n.locale
+                                    const modes = ffmpeg.hwAccelModes()
+                                    for (let i = 0; i < modes.length; i++) {
+                                        const key = HwAccelLabels.key(modes[i].id)
+                                        if (key.length > 0)
+                                            modes[i].label = i18n.tr(key)
+                                    }
+                                    return modes
+                                }
                                 textRole: "label"
                                 currentIndex: {
                                     const modes = model || []

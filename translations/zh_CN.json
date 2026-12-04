@@ -861,5 +861,13 @@
   "common.close": "关闭",
   "uncommon.containerMismatch": "该编码通常不搭配当前容器使用：能正常编码，但部分播放器或剪辑工具可能不识别这种组合。",
   "pictures.stripMetadata": "清除元数据",
-  "pictures.help.stripMetadata": "导出时移除 EXIF、GPS 定位、相机型号、XMP 等隐藏信息，适合发到网上前保护隐私；不会改变画面像素。"
+  "pictures.help.stripMetadata": "导出时移除 EXIF、GPS 定位、相机型号、XMP 等隐藏信息，适合发到网上前保护隐私；不会改变画面像素。",
+  "settings.hwApi.vaapi": "VA-API · AMD / Intel",
+  "settings.hwApi.amf": "AMD AMF",
+  "settings.hwApi.cuda": "NVIDIA CUDA / NVENC",
+  "settings.hwApi.qsv": "Intel 快速同步 · QSV",
+  "settings.hwApi.d3d11va": "Direct3D 11 · Windows",
+  "settings.hwApi.videotoolbox": "Apple VideoToolbox",
+  "ffmpegSource.jellyfin": "Jellyfin FFmpeg · 兰大镜像",
+  "ffmpegSource.jellyfinHint": "兰州大学镜像的 Jellyfin FFmpeg 8.1.3 便携包（国内直连较快；Windows 静态单文件、Linux 便携 tar.xz）。"
 }
