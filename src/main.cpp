@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QByteArray>
 #include <QDir>
+#include <QFileInfo>
 #include <QFont>
 #include <QIcon>
 #include <QLockFile>
@@ -49,8 +50,15 @@ int main(int argc, char *argv[]) {
   const bool enforceSingleInstance = qEnvironmentVariable("QT_QPA_PLATFORM") != QLatin1String("offscreen") &&
                                      !qEnvironmentVariableIsSet("FFCHAN_ALLOW_MULTI_INSTANCE");
   const QString dataDir = FFChan::AppPaths::dataDirectory();
+  // Keep the lock out of QDir::temp(): two launchers with different TMPDIR
+  // values (shell vs. systemd PrivateTmp) would otherwise take different locks
+  // and open two windows. The data directory is already the per-copy namespace;
+  // fall back to the system temp dir only when it is not writable.
+  QString lockDir = dataDir;
+  if (!QFileInfo(lockDir).isWritable())
+    lockDir = QDir::tempPath();
   QLockFile instanceLock(
-      QDir::temp().filePath(QStringLiteral("ffchan_instance_%1.lock").arg(static_cast<qulonglong>(qHash(dataDir)))));
+      QDir(lockDir).filePath(QStringLiteral("ffchan_instance_%1.lock").arg(static_cast<qulonglong>(qHash(dataDir)))));
   // 30s is long enough that a live instance is never considered stale, but a
   // crashed process cannot leave a lock that blocks every future launch.
   instanceLock.setStaleLockTime(30000);

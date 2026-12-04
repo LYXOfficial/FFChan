@@ -955,5 +955,7 @@
   "pictures.cropResultNote": "Cropped area size only; final output dimensions update proportionally with rotation or resize (your scale ratio stays fixed).",
   "pictures.help.cropResultNote": "Whether crop is on or off, output dimensions in Format & Scale update proportionally after rotation or crop changes while keeping your entered scale ratio.",
   "pictures.cropFinalOutput": "Current output",
-  "pictures.largeMode.rotateTitle": "Rotate & Flip"
+  "pictures.largeMode.rotateTitle": "Rotate & Flip",
+  "drop.unsupportedType": "Unsupported file type: %1",
+  "pictures.loadWarning.animTruncated": "Too many animation frames: only the first %1 of %2 frames were loaded (memory limit %3 MB)"
 }

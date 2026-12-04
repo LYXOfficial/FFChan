@@ -79,7 +79,7 @@ ComboBox {
             Text {
                 id: notRecCurrent
                 anchors.centerIn: parent
-                text: i18n.tr("common.notRecommended")
+                text: (i18n.locale, i18n.tr("common.notRecommended"))
                 color: theme.accentTextColor
                 font.pixelSize: 8
                 font.weight: Font.DemiBold
@@ -169,7 +169,7 @@ ComboBox {
                     Text {
                         id: notRecDelegate
                         anchors.centerIn: parent
-                        text: i18n.tr("common.notRecommended")
+                        text: (i18n.locale, i18n.tr("common.notRecommended"))
                         color: theme.accentTextColor
                         font.pixelSize: 8
                         font.weight: Font.DemiBold

@@ -2158,6 +2158,10 @@ void TestImageService::loadImage_animFrameBudgetTruncates() {
            qPrintable(QStringLiteral("1 MB 预算下加载了 %1 帧").arg(svc.frameCount())));
   QVERIFY2(!svc.loadWarning().isEmpty(), "截断动图没有给出警告");
   QVERIFY2(svc.lastMessage().contains(QStringLiteral("仅加载")), qPrintable(svc.lastMessage()));
+  // The QML banner renders the localized key; the raw string stays ASCII-safe
+  // diagnostics (see ImageService::loadWarningKey).
+  QCOMPARE(svc.loadWarningKey(), QStringLiteral("pictures.loadWarning.animTruncated"));
+  QCOMPARE(svc.loadWarningArgs().size(), 3);
 
   const QVariantMap info = svc.sourceInfo();
   QCOMPARE(info.value(QStringLiteral("framesTruncated")).toBool(), true);

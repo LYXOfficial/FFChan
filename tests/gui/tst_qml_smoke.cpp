@@ -125,6 +125,7 @@ private slots:
   void picturesPage_cropAndRotateTab();
   void documentsPage_loadsMarkdownFixture();
   void routeDroppedCodeFile_opensCodeShotPage();
+  void routeDroppedUnknownFile_isIgnored();
   void themeAndLanguage_switchWithoutQmlErrors();
   void settingsPage_showsQueueConcurrency();
   void queueFlyout_opens();
@@ -1772,6 +1773,38 @@ void TestQmlSmoke::routeDroppedCodeFile_opensCodeShotPage() {
 
   QVERIFY2(checkpoint(QStringLiteral("drag-and-drop code/file routing")),
            "QML warnings/errors after dropping code and document files");
+}
+
+// An unrecognized extension must not be routed to the media page: that path used
+// to ask to clear media parameters (even from the pictures page) and jump pages.
+// It now stays put and shows a transient "unsupported file type" hint.
+void TestQmlSmoke::routeDroppedUnknownFile_isIgnored() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString junkPath = dir.filePath(QStringLiteral("junk.xyz"));
+  {
+    QFile file(junkPath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("not a media, image, code or document file\n");
+  }
+
+  const QString mediaPath = readProperty(m_convertPage, "inputPath").toString();
+  const QString picturesPath = readProperty(m_picturesPage, "inputPath").toString();
+  QVERIFY(m_window->setProperty("currentTab", 2));
+  QTest::qWait(150);
+  QVERIFY2(invokeQmlFunction(m_window, "routeDroppedFile", junkPath),
+           "routeDroppedFile is not invokable");
+  QTest::qWait(250);
+
+  QCOMPARE(readProperty(m_window, "currentTab").toInt(), 2);
+  QCOMPARE(readProperty(m_convertPage, "inputPath").toString(), mediaPath);
+  QCOMPARE(readProperty(m_picturesPage, "inputPath").toString(), picturesPath);
+
+  QObject *toast = m_window->findChild<QObject *>(QStringLiteral("dropRejectToast"));
+  QVERIFY2(toast, "MainWindow has no dropRejectToast");
+  QTRY_VERIFY_WITH_TIMEOUT(!toast->property("message").toString().isEmpty(), 2000);
+  QVERIFY2(checkpoint(QStringLiteral("drag-and-drop unknown file")),
+           "QML warnings/errors after dropping an unknown extension");
 }
 
 void TestQmlSmoke::themeAndLanguage_switchWithoutQmlErrors() {

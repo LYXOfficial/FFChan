@@ -1645,6 +1645,10 @@ void ImageService::activateLargeMode(const QString &filePath, const QSize &decla
           .arg(m_sourceWidth)
           .arg(m_sourceHeight)
           .arg((static_cast<qint64>(m_sourceWidth) * m_sourceHeight) / 10000);
+  // The pictures page shows the localized `pictures.largeMode.notice` for this
+  // mode; a keyed duplicate banner would only repeat it in another language.
+  m_loadWarningKey.clear();
+  m_loadWarningArgs.clear();
   m_lastSuccess = true;
   m_lastMessage = m_loadWarning;
 
@@ -1730,6 +1734,12 @@ bool ImageService::loadImage(const QString &filePath) {
                                                 .arg(totalFrameCount)
                                                 .arg(animFrameBudgetBytes() / (1024 * 1024))
                                           : QString();
+  m_loadWarningKey = framesTruncated ? QStringLiteral("pictures.loadWarning.animTruncated") : QString();
+  m_loadWarningArgs =
+      framesTruncated
+          ? QVariantList{static_cast<qlonglong>(animFrames.size()), totalFrameCount,
+                         static_cast<qlonglong>(animFrameBudgetBytes() / (1024 * 1024))}
+          : QVariantList();
 
   m_animTimer.stop();
   m_animPlaying = false;
@@ -1813,6 +1823,8 @@ void ImageService::clearImage() {
   m_previewRevision++;
   m_lastMessage.clear();
   m_loadWarning.clear();
+  m_loadWarningKey.clear();
+  m_loadWarningArgs.clear();
   m_lastSuccess = true;
   emit strokesChanged();
   emit sourceChanged();

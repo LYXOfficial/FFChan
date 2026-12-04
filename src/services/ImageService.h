@@ -42,8 +42,12 @@ class ImageService : public QObject {
   Q_PROPERTY(QString lastMessage READ lastMessage NOTIFY statusChanged)
   Q_PROPERTY(bool lastSuccess READ lastSuccess NOTIFY statusChanged)
   // Non-fatal notice for the last successful load (e.g. an animation that was
-  // truncated by the frame memory budget). Empty when nothing is wrong.
+  // truncated by the frame memory budget). Empty when nothing is wrong. The
+  // key/args pair lets the QML layer render the notice in the active language;
+  // `loadWarning` stays the composed diagnostic string used in logs/stdout.
   Q_PROPERTY(QString loadWarning READ loadWarning NOTIFY sourceChanged)
+  Q_PROPERTY(QString loadWarningKey READ loadWarningKey NOTIFY sourceChanged)
+  Q_PROPERTY(QVariantList loadWarningArgs READ loadWarningArgs NOTIFY sourceChanged)
   // True when the loaded frame actually contains non-opaque pixels (a format
   // may carry an alpha channel while every pixel is still fully opaque).
   Q_PROPERTY(bool sourceHasAlphaPixels READ sourceHasAlphaPixels NOTIFY sourceChanged)
@@ -65,6 +69,8 @@ public:
   QString lastMessage() const { return m_lastMessage; }
   bool lastSuccess() const { return m_lastSuccess; }
   QString loadWarning() const { return m_loadWarning; }
+  QString loadWarningKey() const { return m_loadWarningKey; }
+  QVariantList loadWarningArgs() const { return m_loadWarningArgs; }
   bool sourceHasAlphaPixels() const { return m_sourceHasAlphaPixels; }
 
   Q_INVOKABLE QStringList availableFormats() const;
@@ -174,6 +180,8 @@ private:
   int m_previewRevision = 0;
   QString m_lastMessage;
   QString m_loadWarning;
+  QString m_loadWarningKey;
+  QVariantList m_loadWarningArgs;
   bool m_lastSuccess = true;
 };
 

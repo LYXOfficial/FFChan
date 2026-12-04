@@ -955,5 +955,7 @@
   "pictures.cropResultNote": "此为裁剪区域大小；叠加旋转或输出缩放后，最终尺寸会按比例同步更新（缩放比例不变）。",
   "pictures.help.cropResultNote": "无论裁剪开启或关闭，「格式与缩放」里的输出宽高都会按当前旋转与裁剪后的比例同步更新，已输入的缩放比例保持不变。",
   "pictures.cropFinalOutput": "当前输出",
-  "pictures.largeMode.rotateTitle": "旋转与翻转"
+  "pictures.largeMode.rotateTitle": "旋转与翻转",
+  "drop.unsupportedType": "不支持的文件类型：%1",
+  "pictures.loadWarning.animTruncated": "动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）"
 }

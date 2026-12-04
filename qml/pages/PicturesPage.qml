@@ -1738,17 +1738,21 @@ RowLayout {
                 }
             }
 
-            // Source load warning (truncated / oversized animation, fallback decode).
+            // Source load warning (truncated animation, fallback decode). Large
+            // images use the localized inspector notice instead of a second banner.
             Rectangle {
                 visible: picturesPage.inputPath.length > 0 && imageService.loadWarning.length > 0
+                         && !picturesPage.largeImageMode
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.leftMargin: 18
                 anchors.rightMargin: 18
                 anchors.bottom: parent.bottom
+                // Sit above the floating zoom pill (bottomMargin 60 + height 36)
+                // so the two never overlap and the warning tail stays readable.
                 anchors.bottomMargin: picturesPage.batchMode
-                                      ? (parent.height - picturesBatchStrip.top + 8)
-                                      : 62
+                                      ? (parent.height - picturesBatchStrip.top + 44)
+                                      : 104
                 height: picturesLoadWarning.implicitHeight + 14
                 radius: 10
                 z: 6
@@ -1761,7 +1765,17 @@ RowLayout {
                     anchors.fill: parent
                     anchors.margins: 7
                     wrapMode: Text.WordWrap
-                    text: imageService.loadWarning
+                    text: {
+                        const key = imageService.loadWarningKey
+                        if (key.length === 0)
+                            return imageService.loadWarning
+                        i18n.locale // re-evaluate when the interface language changes
+                        let out = i18n.tr(key)
+                        const args = imageService.loadWarningArgs
+                        for (let i = 0; i < args.length; ++i)
+                            out = out.replace("%" + String(i + 1), String(args[i]))
+                        return out
+                    }
                     color: theme.textColor
                     font.pixelSize: 11
                 }
