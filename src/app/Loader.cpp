@@ -92,7 +92,8 @@ void raiseMainWindow(QQmlApplicationEngine &engine) {
   window->requestActivate();
 }
 
-// Server is declared after the engine by the caller so it is destroyed first.
+// The server acknowledges the raise so the second process knows whether it
+// should stay silent or show the "already running" dialog (never both).
 void startActivationServer(QLocalServer &server, QQmlApplicationEngine &engine) {
   if (!singleInstanceEnabled())
     return;
@@ -107,6 +108,7 @@ void startActivationServer(QLocalServer &server, QQmlApplicationEngine &engine) 
       QObject::connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
       socket->readAll();
       raiseMainWindow(engine);
+      socket->disconnectFromServer();
     }
   });
 }
@@ -139,6 +141,20 @@ void applyTheme(ThemeManager &themeManager, Sysfetch &sysfetch) {
 }
 
 } // namespace
+
+bool activateRunningInstance() {
+  if (!singleInstanceEnabled())
+    return false;
+  QLocalSocket socket;
+  socket.connectToServer(instanceServerName());
+  if (!socket.waitForConnected(500))
+    return false;
+  socket.write("activate\n");
+  socket.flush();
+  socket.waitForBytesWritten(300);
+  socket.disconnectFromServer();
+  return true;
+}
 
 bool prepareSettings(const QString &cfgPath) {
   const bool existed = QFile::exists(cfgPath);
@@ -240,20 +256,6 @@ int initializeAndRunEngine() {
     exitCode = QCoreApplication::exec();
   }
   return exitCode;
-}
-
-bool activateRunningInstance() {
-  if (!singleInstanceEnabled())
-    return false;
-  QLocalSocket socket;
-  socket.connectToServer(instanceServerName());
-  if (!socket.waitForConnected(500))
-    return false;
-  socket.write("activate\n");
-  socket.flush();
-  socket.waitForBytesWritten(300);
-  socket.disconnectFromServer();
-  return true;
 }
 
 int runSingleInstanceDialog() {

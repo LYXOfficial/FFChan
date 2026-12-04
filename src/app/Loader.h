@@ -16,7 +16,7 @@ bool prepareSettings(const QString &cfgPath);
 int initializeAndRunEngine();
 
 // Ask the already-running instance (same config directory) to raise its window.
-// Returns true when the activation request was delivered.
+// Returns true when the activation request was delivered to the running instance.
 bool activateRunningInstance();
 
 // Show a styled QML dialog informing the user that FFChan is already running.

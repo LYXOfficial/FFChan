@@ -2808,16 +2808,18 @@ QVariantMap DocumentService::inspectInstallOptions() const {
   info[QStringLiteral("pandocManualPath")] = getSetting("doc/pandoc-path");
   info[QStringLiteral("libreOfficeDiskEst")] = QStringLiteral("~600–800 MB");
   info[QStringLiteral("pandocDiskEst")] = QStringLiteral("~100–150 MB");
-  info[QStringLiteral("libreOfficeWebsite")] =
-      QStringLiteral("https://www.libreoffice.org/download/download-libreoffice/");
-  info[QStringLiteral("pandocWebsite")] = QStringLiteral("https://pandoc.org/installing.html");
-#if defined(Q_OS_LINUX)
+  // Direct users to the China mirrors instead of the upstream project pages;
+  // these are the same downloads, just cached locally.
+  info[QStringLiteral("libreOfficeWebsite")] = QStringLiteral("https://mirrors.tuna.tsinghua.edu.cn/libreoffice/");
+  info[QStringLiteral("pandocWebsite")] = QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/");
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
   info[QStringLiteral("canBinaryInstallPandoc")] = true;
-  info[QStringLiteral("canBinaryInstallLibreOffice")] = !isArm64;
 #else
   info[QStringLiteral("canBinaryInstallPandoc")] = false;
-  info[QStringLiteral("canBinaryInstallLibreOffice")] = false;
 #endif
+  // LibreOffice is package-manager only now (deb/rpm/winget); no portable
+  // AppImage download button.
+  info[QStringLiteral("canBinaryInstallLibreOffice")] = false;
 
   QString pmName;
   QString loCmd;
@@ -3057,77 +3059,106 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
 void DocumentService::installBinaryEngine(const QString &engineId, bool useChinaMirror) {
   if (m_installProc)
     return;
-#if defined(Q_OS_LINUX)
-  const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
-  const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
-  const QString portableRoot = AppPaths::dataDirectory();
-  QString script;
-
-  if (engineId == QLatin1String("pandoc")) {
-    const QString archSuffix = isArm64 ? QStringLiteral("arm64") : QStringLiteral("amd64");
-    const QString ver = QStringLiteral("3.6.4");
-    const QString originUrl =
-        QStringLiteral("https://github.com/jgm/pandoc/releases/download/%1/pandoc-%1-linux-%2.tar.gz")
-            .arg(ver, archSuffix);
-    const QString url = useChinaMirror ? (QStringLiteral("https://gh-proxy.com/") + originUrl) : originUrl;
-    const QString targetDir = QDir(portableRoot).filePath(QStringLiteral("pandoc"));
-    script = QStringLiteral("set -e\n"
-                            "TARGET_DIR=%1\n"
-                            "mkdir -p \"$TARGET_DIR\"\n"
-                            "TMP_TGZ=\"$TARGET_DIR/pandoc.tar.gz\"\n"
-                            "echo 'Downloading pandoc ...'\n"
-                            "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar %2 -o \"$TMP_TGZ\"; "
-                            "else wget -O \"$TMP_TGZ\" %2; fi\n"
-                            "echo 'Extracting pandoc ...'\n"
-                            "tar -xzf \"$TMP_TGZ\" -C \"$TARGET_DIR\" --strip-components=1\n"
-                            "rm -f \"$TMP_TGZ\"\n"
-                            "chmod +x \"$TARGET_DIR/bin/pandoc\" 2>/dev/null || true\n"
-                            "echo 'Done.'\n")
-                 .arg(shellSingleQuote(targetDir), shellSingleQuote(url));
-  } else if (engineId == QLatin1String("libreoffice")) {
-    if (isArm64) {
-      emit installFinished(false,
-                           QStringLiteral("LibreOffice 便携二进制包目前仅提供 x64 版本，ARM64 请使用系统包管理器"));
-      return;
-    }
-    const QString targetDir = QDir(portableRoot).filePath(QStringLiteral("libreoffice"));
-    const QString url =
-        useChinaMirror ? QStringLiteral("https://mirrors.tuna.tsinghua.edu.cn/libreoffice/libreoffice/stable/24.8.4/"
-                                        "rpm/x86_64/LibreOffice_24.8.4_Linux_x86-64_rpm.tar.gz")
-                       : QStringLiteral("https://appimages.libreitalia.org/LibreOffice-fresh.basic-x86_64.AppImage");
-    if (useChinaMirror) {
-      // Prefer portable AppImage via GitHub/LibreItalia mirror, fallback to official AppImage
-      const QString appImgUrl =
-          QStringLiteral("https://appimages.libreitalia.org/LibreOffice-fresh.basic-x86_64.AppImage");
-      script = QStringLiteral("set -e\n"
-                              "TARGET_DIR=%1\n"
-                              "mkdir -p \"$TARGET_DIR\"\n"
-                              "OUT=\"$TARGET_DIR/libreoffice.AppImage\"\n"
-                              "echo 'Downloading LibreOffice portable AppImage...'\n"
-                              "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar %2 -o \"$OUT\"; "
-                              "else wget -O \"$OUT\" %2; fi\n"
-                              "chmod +x \"$OUT\"\n"
-                              "echo 'Done.'\n")
-                   .arg(shellSingleQuote(targetDir), shellSingleQuote(appImgUrl));
-    } else {
-      script = QStringLiteral("set -e\n"
-                              "TARGET_DIR=%1\n"
-                              "mkdir -p \"$TARGET_DIR\"\n"
-                              "OUT=\"$TARGET_DIR/libreoffice.AppImage\"\n"
-                              "echo 'Downloading LibreOffice portable AppImage...'\n"
-                              "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar %2 -o \"$OUT\"; "
-                              "else wget -O \"$OUT\" %2; fi\n"
-                              "chmod +x \"$OUT\"\n"
-                              "echo 'Done.'\n")
-                   .arg(shellSingleQuote(targetDir), shellSingleQuote(url));
-    }
-  } else {
+  if (engineId == QLatin1String("libreoffice")) {
+    // LibreOffice is maintained by the distro/winget package manager now; the
+    // portable AppImage zipped inside the app is not a supported install path.
+    emit installFinished(false, QStringLiteral("LibreOffice 请使用包管理器安装"));
     return;
   }
+  if (engineId != QLatin1String("pandoc"))
+    return;
+  Q_UNUSED(useChinaMirror);
 
-  m_installLog = QStringLiteral("> Portable binary install (%1, %2%3)\n")
-                     .arg(engineId, isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"),
-                          useChinaMirror ? QStringLiteral(", CN mirror") : QString());
+  const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
+  const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
+  const QString targetDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("pandoc"));
+  QString program;
+  QStringList args;
+  QString stdinScript;
+  QString logHeader;
+
+#if defined(Q_OS_WIN)
+  const QString url = QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/pandoc%203.14/"
+                                     "pandoc-3.14-windows-x86_64.zip");
+  const auto psQuote = [](QString value) {
+    value.replace(QLatin1Char('\''), QStringLiteral("''"));
+    return value;
+  };
+  stdinScript = QStringLiteral(R"PS1($ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$url = '__URL__'
+$zip = Join-Path $env:TEMP 'ffchan-pandoc.zip'
+$extract = Join-Path $env:TEMP 'ffchan-pandoc-extract'
+$target = '__TARGET__'
+Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $extract
+New-Item -ItemType Directory -Force -Path $target, $extract | Out-Null
+Write-Output "Downloading pandoc ..."
+if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+  & curl.exe -fL --retry 2 --progress-bar -o $zip $url
+  if ($LASTEXITCODE -ne 0) { throw "curl.exe failed with exit code $LASTEXITCODE" }
+} else {
+  Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+}
+Write-Output "Extracting pandoc to $target ..."
+if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
+  & tar.exe -xf $zip -C $extract
+  if ($LASTEXITCODE -ne 0) { throw "tar.exe failed with exit code $LASTEXITCODE" }
+} else {
+  Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+}
+$src = Get-ChildItem -Path $extract -Recurse -Filter 'pandoc.exe' | Select-Object -First 1
+if (-not $src) { throw 'pandoc.exe was not found inside the downloaded archive' }
+Copy-Item -Force $src.FullName (Join-Path $target 'pandoc.exe')
+foreach ($name in @('pandoc-server.exe', 'pandoc-lua.exe')) {
+  $extra = Get-ChildItem -Path $extract -Recurse -Filter $name | Select-Object -First 1
+  if ($extra) { Copy-Item -Force $extra.FullName (Join-Path $target $name) }
+}
+Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $extract
+Remove-Item -Force -ErrorAction SilentlyContinue $zip
+& (Join-Path $target 'pandoc.exe') --version | Select-Object -First 1 | Write-Output
+)PS1");
+  stdinScript.replace(QStringLiteral("__URL__"), psQuote(url));
+  stdinScript.replace(QStringLiteral("__TARGET__"), psQuote(targetDir));
+  program = QStandardPaths::findExecutable(QStringLiteral("powershell"));
+  if (program.isEmpty())
+    program = QStringLiteral("powershell.exe");
+  args << QStringLiteral("-NoProfile") << QStringLiteral("-NonInteractive") << QStringLiteral("-ExecutionPolicy")
+       << QStringLiteral("Bypass") << QStringLiteral("-Command") << QStringLiteral("-");
+  logHeader = QStringLiteral("Windows · portable Pandoc 3.14 (%1, LZU mirror)")
+                  .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"));
+#elif defined(Q_OS_LINUX)
+  const QString archSuffix = isArm64 ? QStringLiteral("arm64") : QStringLiteral("amd64");
+  const QString ver = QStringLiteral("3.14");
+  // LZU mirrors GitHub releases; the version directory contains a space, which
+  // must stay percent-encoded when passed to curl/wget.
+  const QString url =
+      QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/pandoc%203.14/pandoc-%1-linux-%2.tar.gz")
+          .arg(ver, archSuffix);
+  QString script =
+      QStringLiteral("set -e\n"
+                     "TARGET_DIR=%1\n"
+                     "mkdir -p \"$TARGET_DIR\"\n"
+                     "TMP_TGZ=\"$TARGET_DIR/pandoc.tar.gz\"\n"
+                     "echo 'Downloading pandoc ...'\n"
+                     "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar %2 -o \"$TMP_TGZ\"; "
+                     "else wget -O \"$TMP_TGZ\" %2; fi\n"
+                     "echo 'Extracting pandoc ...'\n"
+                     "tar -xzf \"$TMP_TGZ\" -C \"$TARGET_DIR\" --strip-components=1\n"
+                     "rm -f \"$TMP_TGZ\"\n"
+                     "chmod +x \"$TARGET_DIR/bin/pandoc\" 2>/dev/null || true\n"
+                     "echo 'Done.'\n")
+          .arg(shellSingleQuote(targetDir), shellSingleQuote(url));
+  program = QStringLiteral("/bin/sh");
+  args << QStringLiteral("-c") << script;
+  logHeader = QStringLiteral("Linux · portable Pandoc 3.14 (LZU mirror, %1)")
+                  .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"));
+#else
+  Q_UNUSED(useChinaMirror);
+  emit installFinished(false, QStringLiteral("当前系统不支持便携安装，请使用包管理器"));
+  return;
+#endif
+
+  m_installLog = QStringLiteral("> Portable binary install: %1\n").arg(logHeader);
   emit installLogChanged();
 
   m_installProc = new QProcess(this);
@@ -3172,13 +3203,16 @@ void DocumentService::installBinaryEngine(const QString &engineId, bool useChina
               detectEngines();
             emit installFinished(ok, ok ? QStringLiteral("便携包解压安装完成") : QStringLiteral("下载或解压失败"));
           });
+  if (!stdinScript.isEmpty()) {
+    connect(m_installProc, &QProcess::started, this, [this, stdinScript]() {
+      if (!m_installProc)
+        return;
+      m_installProc->write(stdinScript.toUtf8());
+      m_installProc->closeWriteChannel();
+    });
+  }
   emit installingChanged();
-  m_installProc->start(QStringLiteral("/bin/sh"), QStringList() << QStringLiteral("-c") << script);
-#else
-  Q_UNUSED(engineId);
-  Q_UNUSED(useChinaMirror);
-  emit installFinished(false, QStringLiteral("当前系统请使用一键安装或官网安装包"));
-#endif
+  m_installProc->start(program, args);
 }
 
 QStringList DocumentService::allTargetFormats() const {

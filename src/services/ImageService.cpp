@@ -1181,9 +1181,56 @@ QImage ImageService::applyBoxBlur(const QImage &src, int radius) const {
   return out;
 }
 
+QImage applyMotionBlur(const QImage &src, int radius) {
+  if (radius <= 0 || src.isNull())
+    return src;
+  const QImage img = src.convertToFormat(QImage::Format_ARGB32);
+  const int w = img.width();
+  const int h = img.height();
+  const int r = qBound(1, radius, 40);
+  QImage out(w, h, QImage::Format_ARGB32);
+
+  for (int y = 0; y < h; ++y) {
+    const QRgb *inLine = reinterpret_cast<const QRgb *>(img.constScanLine(y));
+    QRgb *outLine = reinterpret_cast<QRgb *>(out.scanLine(y));
+    int sr = 0, sg = 0, sb = 0, sa = 0, cnt = 0;
+    for (int i = 0; i <= r && i < w; ++i) {
+      const QRgb px = inLine[i];
+      sr += qRed(px);
+      sg += qGreen(px);
+      sb += qBlue(px);
+      sa += qAlpha(px);
+      ++cnt;
+    }
+    for (int x = 0; x < w; ++x) {
+      outLine[x] = qRgba(sr / cnt, sg / cnt, sb / cnt, sa / cnt);
+      const int addX = x + r + 1;
+      const int dropX = x - r;
+      if (addX < w) {
+        const QRgb px = inLine[addX];
+        sr += qRed(px);
+        sg += qGreen(px);
+        sb += qBlue(px);
+        sa += qAlpha(px);
+        ++cnt;
+      }
+      if (dropX >= 0) {
+        const QRgb px = inLine[dropX];
+        sr -= qRed(px);
+        sg -= qGreen(px);
+        sb -= qBlue(px);
+        sa -= qAlpha(px);
+        --cnt;
+      }
+    }
+  }
+  return out;
+}
+
 QImage ImageService::applyFilters(const QImage &src, const QVariantMap &opts) const {
   const QString preset = opts.value("filterPreset", "none").toString();
   const int blurRadius = qBound(0, opts.value("blurRadius", 0).toInt(), 25);
+  const QString blurAlgo = opts.value("blurAlgo", "gaussian").toString();
   const int sharpen = qBound(0, opts.value("sharpen", 0).toInt(), 100);
   const QColor tintColor(opts.value("tintColor", "#ff9ec4").toString());
   const int tintStrength = qBound(0, opts.value("tintStrength", 0).toInt(), 100);
@@ -1197,7 +1244,14 @@ QImage ImageService::applyFilters(const QImage &src, const QVariantMap &opts) co
 
   // 1. Blur
   if (blurRadius > 0) {
-    img = applyBoxBlur(img, blurRadius);
+    if (blurAlgo == QStringLiteral("box")) {
+      img = applyBoxBlur(img, blurRadius);
+    } else if (blurAlgo == QStringLiteral("motion")) {
+      img = applyMotionBlur(img, blurRadius);
+    } else {
+      const int r = qMax(1, (blurRadius + 1) / 2);
+      img = applyBoxBlur(applyBoxBlur(applyBoxBlur(img, r), r), r);
+    }
   }
 
   // 2. Unsharp mask sharpen

@@ -39,10 +39,13 @@ int main(int argc, char *argv[]) {
   const QString dataDir = FFChan::AppPaths::dataDirectory();
   QLockFile instanceLock(
       QDir::temp().filePath(QStringLiteral("ffchan_instance_%1.lock").arg(static_cast<qulonglong>(qHash(dataDir)))));
-  instanceLock.setStaleLockTime(0);
+  // 30s is long enough that a live instance is never considered stale, but a
+  // crashed process cannot leave a lock that blocks every future launch.
+  instanceLock.setStaleLockTime(30000);
   if (enforceSingleInstance && !instanceLock.tryLock(100)) {
-    // Raise the window of the running instance when it is reachable; otherwise
-    // fall back to the informational dialog.
+    // Second launch: ask the running instance to raise its window. Only when
+    // that handshake fails (stale server, different session, ...) fall back to
+    // the informational dialog, so the user never gets raise + dialog together.
     if (FFChan::activateRunningInstance())
       return 0;
     return FFChan::runSingleInstanceDialog();

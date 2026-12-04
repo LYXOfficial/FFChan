@@ -12,12 +12,27 @@ layout(std140, binding = 0) uniform buf {
     float uFilterMode;
     float uBlur;
     float uSharpen;
+    float uBlurMode;
     vec2 uTexelSize;
 };
 
 layout(binding = 1) uniform sampler2D source;
 
-vec3 sampleBlurred(vec2 uv, float radius, vec2 texel) {
+vec3 sampleBlurred(vec2 uv, float radius, vec2 texel, float mode) {
+    if (mode >= 0.5) {
+        vec2 stepUv = texel * max(1.0, radius * 0.9);
+        vec3 sum = texture(source, uv).rgb;
+        sum += texture(source, uv + vec2( stepUv.x,  0.0)).rgb;
+        sum += texture(source, uv + vec2(-stepUv.x,  0.0)).rgb;
+        sum += texture(source, uv + vec2( 0.0,  stepUv.y)).rgb;
+        sum += texture(source, uv + vec2( 0.0, -stepUv.y)).rgb;
+        sum += texture(source, uv + vec2( stepUv.x,  stepUv.y)).rgb;
+        sum += texture(source, uv + vec2(-stepUv.x,  stepUv.y)).rgb;
+        sum += texture(source, uv + vec2( stepUv.x, -stepUv.y)).rgb;
+        sum += texture(source, uv + vec2(-stepUv.x, -stepUv.y)).rgb;
+        return sum / 9.0;
+    }
+
     vec3 acc = texture(source, uv).rgb * 0.20;
     vec2 r1 = texel * (radius * 0.85);
     vec2 r2 = texel * (radius * 1.70);
@@ -44,9 +59,9 @@ void main() {
     float alpha = baseSample.a;
     vec3 rgb = (alpha > 0.0001) ? (baseSample.rgb / alpha) : vec3(0.0);
 
-    // 1. Gaussian-like Blur
+    // 1. Spatial Blur (Gaussian or Box/Avg)
     if (uBlur > 0.01) {
-        rgb = sampleBlurred(qt_TexCoord0, uBlur, uTexelSize);
+        rgb = sampleBlurred(qt_TexCoord0, uBlur, uTexelSize, uBlurMode);
     }
 
     // 2. Unsharp Mask Sharpen

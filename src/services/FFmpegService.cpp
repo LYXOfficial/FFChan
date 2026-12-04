@@ -2201,19 +2201,10 @@ QVariantList FFmpegService::compatibleVideoCodecs(const QString &container) cons
          << makeOption("librav1e", "AV1 · librav1e") << makeOption("libvvenc", "H.266 / VVC · libvvenc")
          << makeOption("libvpx-vp9", "VP9 · libvpx-vp9");
     if (c == "mp4") {
-      // Legacy MPEG-1/2 and Motion JPEG can be tagged inside MP4, but players
-      // rarely expect them there; keep them available, flagged as an unusual
-      // pairing for this container (not as a generally non-mainstream codec).
+      // Legacy MPEG-1/2 and Motion JPEG can still be muxed into MP4, so keep
+      // them available as legacy codec options rather than container mismatches.
       list << makeUncommonOption("mpeg2video", "MPEG-2") << makeUncommonOption("mpeg1video", "MPEG-1")
            << makeUncommonOption("mjpeg", "Motion JPEG");
-      for (int i = 0; i < list.size(); ++i) {
-        QVariantMap option = list.at(i).toMap();
-        const QString id = option.value(QStringLiteral("id")).toString();
-        if (id == QStringLiteral("mpeg2video") || id == QStringLiteral("mpeg1video") || id == QStringLiteral("mjpeg")) {
-          option[QStringLiteral("uncommonReason")] = QStringLiteral("container");
-          list[i] = option;
-        }
-      }
     }
     if (m_apvOutputAvailable)
       list << makeOption("apv_vulkan", "APV · apv_vulkan · HW");
@@ -2784,7 +2775,15 @@ QStringList FFmpegService::buildVideoFilters(const QVariantMap &opts, bool forPr
 
   const int vBlur = opts.value("blurRadius", 0).toInt();
   if (vBlur > 0) {
-    vfilters << QStringLiteral("gblur=sigma=%1").arg(qBound(1, vBlur, 20));
+    const int r = qBound(1, vBlur, 20);
+    const QString blurAlgo = opts.value("blurAlgo", "gaussian").toString();
+    if (blurAlgo == QStringLiteral("box")) {
+      vfilters << QStringLiteral("boxblur=luma_radius='min(%1,max(1,trunc(min(iw,ih)/2)-1))':luma_power=1").arg(r);
+    } else if (blurAlgo == QStringLiteral("avg")) {
+      vfilters << QStringLiteral("avgblur=sizeX=%1:sizeY=%1").arg(r);
+    } else {
+      vfilters << QStringLiteral("gblur=sigma=%1").arg(r);
+    }
   }
   const int vSharpen = opts.value("sharpen", 0).toInt();
   if (vSharpen > 0) {

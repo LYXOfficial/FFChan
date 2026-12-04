@@ -85,7 +85,7 @@ ComboBox {
                 font.weight: Font.DemiBold
             }
 
-            HoverHandler { id: notRecCurrentHover; cursorShape: Qt.WhatHandCursor }
+            HoverHandler { id: notRecCurrentHover; cursorShape: Qt.WhatsThisCursor }
             HelpToolTip { visible: notRecCurrentHover.hovered; text: notRecCurrentBadge.reasonText }
         }
     }
@@ -175,7 +175,7 @@ ComboBox {
                         font.weight: Font.DemiBold
                     }
 
-                    HoverHandler { id: notRecDelegateHover; cursorShape: Qt.WhatHandCursor }
+                    HoverHandler { id: notRecDelegateHover; cursorShape: Qt.WhatsThisCursor }
                     HelpToolTip { visible: notRecDelegateHover.hovered; text: notRecDelegateBadge.reasonText }
                 }
             }

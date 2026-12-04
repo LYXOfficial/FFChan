@@ -120,18 +120,11 @@ ScrollView {
                 Layout.margins: 18
                 spacing: 12
 
-                RowLayout {
-                    spacing: 6
-                    Label {
-                        text: (i18n.locale, i18n.tr("wizard.theme.mode"))
-                        color: theme.textColor
-                        font.pixelSize: 14
-                        font.weight: Font.DemiBold
-                    }
-                    HelpTip {
-                        Layout.alignment: Qt.AlignVCenter
-                        text: (i18n.locale, i18n.tr("settings.help.themeMode"))
-                    }
+                Label {
+                    text: (i18n.locale, i18n.tr("wizard.theme.mode"))
+                    color: theme.textColor
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
                 }
 
                 RowLayout {
@@ -205,18 +198,11 @@ ScrollView {
                     Layout.fillWidth: true
                     spacing: 2
 
-                    RowLayout {
-                        spacing: 6
-                        Label {
-                            text: (i18n.locale, i18n.tr("wizard.theme.color"))
-                            color: theme.textColor
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
-                        }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.themeColor"))
-                        }
+                    Label {
+                        text: (i18n.locale, i18n.tr("wizard.theme.color"))
+                        color: theme.textColor
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
                     }
                     Label {
                         text: theme.color.toString().toUpperCase()
@@ -392,17 +378,10 @@ ScrollView {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
-                    RowLayout {
-                        spacing: 6
-                        Label {
-                            text: (i18n.locale, i18n.tr("settings.useBundledFfmpeg"))
-                            color: theme.textColor
-                            font.pixelSize: 13
-                        }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.useBundled"))
-                        }
+                    Label {
+                        text: (i18n.locale, i18n.tr("settings.useBundledFfmpeg"))
+                        color: theme.textColor
+                        font.pixelSize: 13
                     }
                     Label {
                         Layout.fillWidth: true
@@ -510,10 +489,6 @@ ScrollView {
                     verticalPadding: 5
                     horizontalPadding: 10
                     onClicked: docService.detectEngines()
-                }
-                HelpTip {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: (i18n.locale, i18n.tr("settings.help.rescanEngines"))
                 }
                 PillButton {
                     iconName: "magic"
@@ -700,15 +675,10 @@ ScrollView {
                 spacing: 12
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 2
-                    RowLayout {
-                        spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.historyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.history"))
-                        }
-                    }
+                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.historyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.historyDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
                 }
                 AppSwitch {
@@ -727,15 +697,10 @@ ScrollView {
                 spacing: 12
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 2
-                    RowLayout {
-                        spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.overwriteWarnTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.overwrite"))
-                        }
-                    }
+                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.overwriteWarnTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.overwriteWarnDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
                 }
                 AppSwitch {
@@ -754,15 +719,10 @@ ScrollView {
                 spacing: 12
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 2
-                    RowLayout {
-                        spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.concurrencyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.concurrency"))
-                        }
-                    }
+                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.concurrencyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.concurrencyDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
                 }
                 AppComboBox {
@@ -870,10 +830,12 @@ ScrollView {
                 spacing: 8
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 2
                     RowLayout {
                         spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.namingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Label { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("settings.namingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
                         HelpTip {
                             Layout.alignment: Qt.AlignVCenter
                             text: (i18n.locale, i18n.tr("settings.help.naming"))
@@ -904,18 +866,14 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 4
-                    RowLayout {
-                        spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.namingPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.namingPattern"))
-                        }
-                    }
+                    Label { text: (i18n.locale, i18n.tr("settings.namingPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
                     AppTextField {
                         id: namePatternField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: namingCard.namePattern
                         placeholderText: "(.+)"
                         onTextEdited: {
@@ -927,18 +885,14 @@ ScrollView {
 
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 4
-                    RowLayout {
-                        spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.namingReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.namingReplace"))
-                        }
-                    }
+                    Label { text: (i18n.locale, i18n.tr("settings.namingReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
                     AppTextField {
                         id: nameReplaceField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: namingCard.nameReplace
                         placeholderText: "\\1_out"
                         onTextEdited: {
@@ -978,10 +932,12 @@ ScrollView {
                 spacing: 8
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 2
                     RowLayout {
                         spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.indexNamingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
+                        Label { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("settings.indexNamingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
                         HelpTip {
                             Layout.alignment: Qt.AlignVCenter
                             text: (i18n.locale, i18n.tr("settings.help.indexNaming"))
@@ -1009,18 +965,14 @@ ScrollView {
                 spacing: 10
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 4
-                    RowLayout {
-                        spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.indexPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.indexPattern"))
-                        }
-                    }
+                    Label { text: (i18n.locale, i18n.tr("settings.indexPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
                     AppTextField {
                         id: indexPatternField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: indexedNamingCard.indexPattern
                         placeholderText: "(.+)"
                         onTextEdited: {
@@ -1031,18 +983,14 @@ ScrollView {
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
                     spacing: 4
-                    RowLayout {
-                        spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("settings.indexReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("settings.help.indexReplace"))
-                        }
-                    }
+                    Label { text: (i18n.locale, i18n.tr("settings.indexReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
                     AppTextField {
                         id: indexReplaceField
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         text: indexedNamingCard.indexReplace
                         placeholderText: "\\1_{n}"
                         onTextEdited: {

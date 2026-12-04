@@ -1311,10 +1311,6 @@ RowLayout {
                                 color: theme.mutedTextColor
                                 font.pixelSize: 12
                             }
-                            HelpTip {
-                                Layout.alignment: Qt.AlignVCenter
-                                text: (i18n.locale, i18n.tr("docs.help.targetFormat"))
-                            }
                             Item { Layout.fillWidth: true }
                             PillButton {
                                 visible: docsPage.formatPartitions.extra.length > 0

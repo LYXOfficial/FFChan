@@ -5,15 +5,15 @@ import QtQuick.Controls
 ToolTip {
     id: root
 
-    property int maxTextWidth: 260
+    property int maxTextWidth: 250
 
     delay: 350
     timeout: 10000
     margins: 8
-    leftPadding: 12
-    rightPadding: 12
-    topPadding: 8
-    bottomPadding: 8
+    leftPadding: 11
+    rightPadding: 11
+    topPadding: 7
+    bottomPadding: 7
 
     enter: Transition {
         NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
@@ -23,21 +23,10 @@ ToolTip {
     }
 
     background: Rectangle {
-        radius: 8
-        color: theme.dark ? "#242933" : "#FFFFFF"
+        radius: 6
+        color: theme.dark ? "#252B34" : "#FFFFFF"
         border.width: 1
-        border.color: theme.dark ? "#3D4655" : "#D6DCE5"
-
-        Rectangle {
-            anchors.fill: parent
-            anchors.leftMargin: -1
-            anchors.rightMargin: -1
-            anchors.topMargin: 0
-            anchors.bottomMargin: -2
-            z: -1
-            radius: 9
-            color: theme.dark ? "#40000000" : "#14000000"
-        }
+        border.color: theme.dark ? "#3D4655" : "#D0D7DE"
     }
 
     contentItem: Item {
@@ -50,7 +39,6 @@ ToolTip {
             text: root.text
             color: theme.dark ? "#F0F2F5" : "#1F2329"
             font.pixelSize: 12
-            lineHeight: 1.35
             wrapMode: Text.Wrap
         }
 

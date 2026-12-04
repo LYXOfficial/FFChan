@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtMultimedia
 import QtQml.Models
 import "../components"
+import "../components/ScaleAlgoLabels.js" as ScaleAlgoLabels
 import "../components/UncommonReason.js" as UncommonReason
 
 ColumnLayout {
@@ -108,6 +109,7 @@ ColumnLayout {
     property int vSaturation: 0
     property string vFilterPreset: "none"
     property int vBlurRadius: 0
+    property string vBlurAlgo: "gaussian"
     property int vSharpen: 0
     property string aspectMode: "pad"
     property color padColor: "#000000"
@@ -218,7 +220,18 @@ ColumnLayout {
     }
     property var videoCodecOptions: []
     property var audioCodecOptions: []
-    property var scaleAlgoOptions: ffmpeg.scalingAlgorithms()
+    readonly property var scaleAlgoOptions: {
+        const localeTick = i18n.locale
+        void localeTick
+        const raw = ffmpeg.scalingAlgorithms()
+        let out = []
+        for (let i = 0; i < raw.length; i++) {
+            const item = raw[i]
+            const key = ScaleAlgoLabels.key(item.id)
+            out.push({ id: item.id, label: key.length > 0 ? i18n.tr(key) : item.label })
+        }
+        return out
+    }
     property bool syncingCodecs: false
 
     readonly property bool allowVideoTools: batchMode ? batchHasVideo : (!mediaInfo.valid || mediaInfo.hasVideo === true)
@@ -1476,6 +1489,7 @@ ColumnLayout {
             saturation: vSaturation,
             filterPreset: vFilterPreset,
             blurRadius: vBlurRadius,
+            blurAlgo: vBlurAlgo,
             sharpen: vSharpen,
             volumeDb: convertPage.masterVolumeDb,
             eqBands: eqBands,
@@ -1945,7 +1959,7 @@ ColumnLayout {
             vRotateDeg = 0; vFlipH = false; vFlipV = false
             reverseVideo = false; reverseAudio = false
             vBrightness = 0; vContrast = 0; vSaturation = 0
-            vFilterPreset = "none"; vBlurRadius = 0; vSharpen = 0
+            vFilterPreset = "none"; vBlurRadius = 0; vBlurAlgo = "gaussian"; vSharpen = 0
             eqBands = [0, 0, 0, 0, 0]
             volumeSlider.value = 0
             reverbPreset = "none"; reverbWet = 35; reverbDelayMs = 60; reverbDecay = 0.40
@@ -2259,6 +2273,7 @@ ColumnLayout {
             saturation: vSaturation,
             filterPreset: vFilterPreset,
             blurRadius: vBlurRadius,
+            blurAlgo: vBlurAlgo,
             sharpen: vSharpen,
             fps: fpsVal,
             pixFmt: (pixFmtBox.currentIndex >= 0 && pixFmtBox.currentIndex < pixFmtOptions.length)
@@ -2470,6 +2485,7 @@ ColumnLayout {
                 saturation: vSaturation,
                 filterPreset: vFilterPreset,
                 blurRadius: vBlurRadius,
+            blurAlgo: vBlurAlgo,
                 sharpen: vSharpen,
                 fps: resolvedFps(),
                 pixFmt: (pixFmtBox.currentIndex >= 0 && pixFmtBox.currentIndex < pixFmtOptions.length)
@@ -3201,6 +3217,7 @@ ColumnLayout {
                                     property real uSaturation: convertPage.bypassVisualFx ? 1.0 : Math.max(0.0, 1.0 + convertPage.vSaturation / 100.0)
                                     property real uFilterMode: convertPage.bypassVisualFx ? 0 : convertPage.vFilterModeInt
                                     property real uBlur: convertPage.bypassVisualFx ? 0.0 : convertPage.vBlurRadius
+                                    property real uBlurMode: convertPage.vBlurAlgo === "gaussian" ? 0.0 : 1.0
                                     property real uSharpen: convertPage.bypassVisualFx ? 0.0 : (convertPage.vSharpen / 100.0)
                                     property size uTexelSize: Qt.size(1.0 / Math.max(1, videoStage.baseW), 1.0 / Math.max(1, videoStage.baseH))
                                 }
@@ -3223,6 +3240,7 @@ ColumnLayout {
                                     property real uSaturation: convertPage.bypassVisualFx ? 1.0 : Math.max(0.0, 1.0 + convertPage.vSaturation / 100.0)
                                     property real uFilterMode: convertPage.bypassVisualFx ? 0 : convertPage.vFilterModeInt
                                     property real uBlur: convertPage.bypassVisualFx ? 0.0 : convertPage.vBlurRadius
+                                    property real uBlurMode: convertPage.vBlurAlgo === "gaussian" ? 0.0 : 1.0
                                     property real uSharpen: convertPage.bypassVisualFx ? 0.0 : (convertPage.vSharpen / 100.0)
                                     property size uTexelSize: Qt.size(1.0 / Math.max(1, videoStage.baseW), 1.0 / Math.max(1, videoStage.baseH))
                                 }
@@ -4243,6 +4261,10 @@ ColumnLayout {
                                             font.pixelSize: 12
                                             font.weight: Font.DemiBold
                                         }
+                                        HelpTip {
+                                            Layout.alignment: Qt.AlignVCenter
+                                            text: (i18n.locale, i18n.tr("convert.subtitleHint"))
+                                        }
                                         Item { Layout.fillWidth: true }
                                         Label {
                                             visible: convertPage.subtitlePanelActive && convertPage.subtitleTrackCount > 0
@@ -4892,14 +4914,6 @@ ColumnLayout {
                                             }
                                         }
                                     }
-
-                                    Label {
-                                        Layout.fillWidth: true
-                                        wrapMode: Text.WordWrap
-                                        text: (i18n.locale, i18n.tr("convert.subtitleHint"))
-                                        color: theme.mutedTextColor
-                                        font.pixelSize: 10
-                                    }
                                 }
 
                                 Popup {
@@ -5219,7 +5233,11 @@ ColumnLayout {
 
                                 ColumnLayout {
                                     visible: parent.encodingVideo && resPresetBox.currentIndex > 0; Layout.fillWidth: true; spacing: 5
-                                    Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    RowLayout {
+                                        spacing: 4
+                                        Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("common.help.scaleAlgo")) }
+                                    }
                                     AppComboBox { id: scaleAlgoBox; Layout.fillWidth: true; model: convertPage.scaleAlgoOptions; textRole: "label" }
                                 }
 
@@ -5988,7 +6006,7 @@ ColumnLayout {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         spacing: 4
-                                        Label { text: (i18n.locale, i18n.tr("pictures.tab.transform")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                        Label { text: (i18n.locale, i18n.tr("convert.transform")); color: theme.mutedTextColor; font.pixelSize: 12 }
                                         HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.transform")) }
                                     }
                                     Flow {
@@ -6099,6 +6117,25 @@ ColumnLayout {
                                         Label { text: convertPage.vBlurRadius; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                                     }
                                     AppSlider { Layout.fillWidth: true; from: 0; to: 20; stepSize: 1; value: convertPage.vBlurRadius; onMoved: { convertPage.vBlurRadius = Math.round(value); convertPage.hasUnsavedChanges = true } }
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 8
+                                        enabled: convertPage.vBlurRadius > 0
+                                        Label { text: (i18n.locale, i18n.tr("common.blurAlgo")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                        AppComboBox {
+                                            Layout.fillWidth: true
+                                            textRole: "label"
+                                            model: [
+                                                { id: "gaussian", label: (i18n.locale, i18n.tr("blurAlgo.gaussian")) },
+                                                { id: "box", label: (i18n.locale, i18n.tr("blurAlgo.box")) },
+                                                { id: "avg", label: (i18n.locale, i18n.tr("blurAlgo.avg")) }
+                                            ]
+                                            currentIndex: convertPage.vBlurAlgo === "box" ? 1 : (convertPage.vBlurAlgo === "avg" ? 2 : 0)
+                                            onActivated: (idx) => {
+                                                convertPage.vBlurAlgo = model[idx].id
+                                                convertPage.hasUnsavedChanges = true
+                                            }
+                                        }
+                                    }
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 4
@@ -6246,7 +6283,11 @@ ColumnLayout {
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 5
-                                Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                RowLayout {
+                                    spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("common.help.scaleAlgo")) }
+                                }
                                 AppComboBox { id: frameScaleBox; Layout.fillWidth: true; model: convertPage.scaleAlgoOptions; textRole: "label" }
                             }
                         }
@@ -6301,7 +6342,11 @@ ColumnLayout {
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true; spacing: 5
-                                Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                RowLayout {
+                                    spacing: 4
+                                    Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                    HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("common.help.scaleAlgo")) }
+                                }
                                 AppComboBox { id: gifScaleBox; Layout.fillWidth: true; model: convertPage.scaleAlgoOptions; textRole: "label" }
                             }
                         }

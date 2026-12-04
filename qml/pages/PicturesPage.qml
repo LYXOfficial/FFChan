@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
+import "../components/ScaleAlgoLabels.js" as ScaleAlgoLabels
 
 RowLayout {
     id: picturesPage
@@ -73,6 +74,7 @@ RowLayout {
     // Filters
     property string filterPreset: "none"
     property int blurRadius: 0
+    property string blurAlgo: "gaussian"
     property int sharpen: 0
     property color tintColor: "#f5b1c3"
     property int tintStrength: 0
@@ -89,7 +91,18 @@ RowLayout {
     property bool userEditedExportSize: false
     property bool exportAnimated: true
     property var formatModel: imageService.availableFormats()
-    property var scaleAlgoOptions: ffmpeg.scalingAlgorithms()
+    readonly property var scaleAlgoOptions: {
+        const localeTick = i18n.locale
+        void localeTick
+        const raw = ffmpeg.scalingAlgorithms()
+        let out = []
+        for (let i = 0; i < raw.length; i++) {
+            const item = raw[i]
+            const key = ScaleAlgoLabels.key(item.id)
+            out.push({ id: item.id, label: key.length > 0 ? i18n.tr(key) : item.label })
+        }
+        return out
+    }
     property var icoSizesList: [16, 32, 48, 64, 128, 256]
 
     // GIF color palette & dithering options
@@ -351,6 +364,7 @@ RowLayout {
             alphaFillColor: alphaFillColor.toString(),
             filterPreset: filterPreset,
             blurRadius: blurRadius,
+            blurAlgo: blurAlgo,
             sharpen: sharpen,
             tintColor: tintColor.toString(),
             tintStrength: tintStrength,
@@ -610,7 +624,7 @@ RowLayout {
         regionX = 0.08; regionY = 0.08; regionW = 0.84; regionH = 0.84
         keyColor = "#ffffff"; mattingTolerance = 22; mattingFeather = 10
         alphaFillMode = "color"; alphaFillColor = "#ffffff"
-        filterPreset = "none"; blurRadius = 0; sharpen = 0; tintStrength = 0; vignette = 0
+        filterPreset = "none"; blurRadius = 0; blurAlgo = "gaussian"; sharpen = 0; tintStrength = 0; vignette = 0
         brightness = 0; contrast = 0; saturation = 0; hueShift = 0
         canvasTool = "none"
         imageService.clearStrokes()
@@ -1825,7 +1839,6 @@ RowLayout {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label { text: (i18n.locale, i18n.tr("pictures.quality")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.quality")) }
                                 Item { Layout.fillWidth: true }
                                 Label { text: Math.round(qualitySlider.value) + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                             }
@@ -1933,7 +1946,11 @@ RowLayout {
 
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 5
-                            Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                            RowLayout {
+                                spacing: 4
+                                Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
+                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("common.help.scaleAlgo")) }
+                            }
                             AppComboBox { id: scaleAlgoBox; Layout.fillWidth: true; model: picturesPage.scaleAlgoOptions; textRole: "label" }
                         }
                     }
@@ -1963,12 +1980,7 @@ RowLayout {
 
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 6
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                Label { text: (i18n.locale, i18n.tr("pictures.cropRatios")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.cropRatios")) }
-                            }
+                            Label { text: (i18n.locale, i18n.tr("pictures.cropRatios")); color: theme.mutedTextColor; font.pixelSize: 12 }
                             Flow {
                                 Layout.fillWidth: true; spacing: 6
                                 PillButton { text: (i18n.locale, i18n.tr("pictures.cropNone")); active: !picturesPage.cropEnabled; horizontalPadding: 10; verticalPadding: 4; onClicked: picturesPage.applyCropRatio(0) }
@@ -2067,7 +2079,6 @@ RowLayout {
                         RowLayout {
                             Layout.fillWidth: true
                             Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.regionBox")); color: theme.textColor; font.pixelSize: 13 }
-                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.regionBox")) }
                             AppSwitch { checked: picturesPage.useRegionBox; onToggled: { picturesPage.useRegionBox = checked; picturesPage.schedulePreview(true) } }
                         }
 
@@ -2083,7 +2094,6 @@ RowLayout {
                             PillButton { iconName: "eraser"; text: (i18n.locale, i18n.tr("pictures.brushRemove")); active: picturesPage.canvasTool === "removeBrush"; horizontalPadding: 10; verticalPadding: 5; onClicked: picturesPage.canvasTool = (picturesPage.canvasTool === "removeBrush") ? "none" : "removeBrush" }
                             PillButton { iconName: "undo"; enabled: imageService.strokeCount > 0; text: (i18n.locale, i18n.tr("pictures.undoStroke")); horizontalPadding: 10; verticalPadding: 5; onClicked: { imageService.undoStroke(); picturesPage.schedulePreview(true) } }
                             PillButton { iconName: "trash"; enabled: imageService.strokeCount > 0; text: (i18n.locale, i18n.tr("pictures.clearStrokes")); horizontalPadding: 10; verticalPadding: 5; onClicked: { imageService.clearStrokes(); picturesPage.schedulePreview(true) } }
-                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.brushes")) }
                         }
 
                         ColumnLayout {
@@ -2100,7 +2110,6 @@ RowLayout {
                         RowLayout {
                             Layout.fillWidth: true; spacing: 8
                             Label { text: (i18n.locale, i18n.tr("pictures.keyColor")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.keyColor")) }
                             Rectangle {
                                 Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 6
                                 color: picturesPage.keyColor; border.width: 1; border.color: theme.borderColor
@@ -2172,6 +2181,25 @@ RowLayout {
                                 Label { text: picturesPage.blurRadius; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
                             }
                             AppSlider { Layout.fillWidth: true; from: 0; to: 20; stepSize: 1; value: picturesPage.blurRadius; onMoved: { picturesPage.blurRadius = Math.round(value); picturesPage.schedulePreview(true) } }
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 8
+                                enabled: picturesPage.blurRadius > 0
+                                Label { text: (i18n.locale, i18n.tr("common.blurAlgo")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                                AppComboBox {
+                                    Layout.fillWidth: true
+                                    textRole: "label"
+                                    model: [
+                                        { id: "gaussian", label: (i18n.locale, i18n.tr("blurAlgo.gaussian")) },
+                                        { id: "box", label: (i18n.locale, i18n.tr("blurAlgo.box")) },
+                                        { id: "motion", label: (i18n.locale, i18n.tr("blurAlgo.motion")) }
+                                    ]
+                                    currentIndex: picturesPage.blurAlgo === "box" ? 1 : (picturesPage.blurAlgo === "motion" ? 2 : 0)
+                                    onActivated: (idx) => {
+                                        picturesPage.blurAlgo = model[idx].id
+                                        picturesPage.schedulePreview(true)
+                                    }
+                                }
+                            }
                         }
 
                         ColumnLayout {

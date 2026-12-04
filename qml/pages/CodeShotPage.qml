@@ -490,10 +490,6 @@ RowLayout {
                             color: theme.mutedTextColor
                             font.pixelSize: 12
                         }
-                        HelpTip {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: (i18n.locale, i18n.tr("codeShot.help.tabSize"))
-                        }
 
 
                         AppComboBox {
@@ -802,18 +798,10 @@ RowLayout {
                             Layout.fillWidth: true
                             spacing: 6
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                Label {
-                                    text: (i18n.locale, i18n.tr("codeShot.theme"))
-                                    color: theme.mutedTextColor
-                                    font.pixelSize: 12
-                                }
-                                HelpTip {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: (i18n.locale, i18n.tr("codeShot.help.theme"))
-                                }
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.theme"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
                             }
 
                             AppComboBox {
@@ -854,18 +842,10 @@ RowLayout {
                             Layout.fillWidth: true
                             spacing: 6
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                Label {
-                                    text: (i18n.locale, i18n.tr("codeShot.frame"))
-                                    color: theme.mutedTextColor
-                                    font.pixelSize: 12
-                                }
-                                HelpTip {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: (i18n.locale, i18n.tr("codeShot.help.frame"))
-                                }
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.frame"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
                             }
 
                             AppComboBox {
@@ -885,18 +865,10 @@ RowLayout {
                             spacing: 6
                             visible: codeShotPage.currentFrameId === "window"
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                Label {
-                                    text: (i18n.locale, i18n.tr("codeShot.windowTitle"))
-                                    color: theme.mutedTextColor
-                                    font.pixelSize: 12
-                                }
-                                HelpTip {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: (i18n.locale, i18n.tr("codeShot.help.windowTitle"))
-                                }
+                            Label {
+                                text: (i18n.locale, i18n.tr("codeShot.windowTitle"))
+                                color: theme.mutedTextColor
+                                font.pixelSize: 12
                             }
 
                             AppTextField {
@@ -920,11 +892,6 @@ RowLayout {
                                 color: theme.textColor
                                 font.pixelSize: 13
                             }
-                            HelpTip {
-                                Layout.alignment: Qt.AlignVCenter
-                                text: (i18n.locale, i18n.tr("codeShot.help.lineNumbers"))
-                            }
-
 
                             AppSwitch {
                                 id: lineNumbersSwitch
@@ -946,11 +913,6 @@ RowLayout {
                                 color: theme.textColor
                                 font.pixelSize: 13
                             }
-                            HelpTip {
-                                Layout.alignment: Qt.AlignVCenter
-                                text: (i18n.locale, i18n.tr("codeShot.help.highlight"))
-                            }
-
 
                             AppSwitch {
                                 id: highlightSwitch
@@ -1004,11 +966,6 @@ RowLayout {
                                     color: theme.mutedTextColor
                                     font.pixelSize: 12
                                 }
-                                HelpTip {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: (i18n.locale, i18n.tr("codeShot.help.pageHeight"))
-                                }
-
 
                                 AppSpinBox {
                                     id: pageHeightSpin
@@ -1037,11 +994,6 @@ RowLayout {
                                     color: theme.mutedTextColor
                                     font.pixelSize: 12
                                 }
-                                HelpTip {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: (i18n.locale, i18n.tr("codeShot.help.pageLines"))
-                                }
-
 
                                 AppSpinBox {
                                     id: pageLinesSpin
@@ -1069,11 +1021,6 @@ RowLayout {
                                 color: theme.textColor
                                 font.pixelSize: 13
                             }
-                            HelpTip {
-                                Layout.alignment: Qt.AlignVCenter
-                                text: (i18n.locale, i18n.tr("codeShot.help.wrap"))
-                            }
-
 
                             AppSwitch {
                                 id: wrapSwitch
@@ -1163,11 +1110,6 @@ RowLayout {
                                     color: theme.mutedTextColor
                                     font.pixelSize: 12
                                 }
-                                HelpTip {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: (i18n.locale, i18n.tr("codeShot.help.fontSize"))
-                                }
-
 
                                 Label {
                                     text: codeShotPage.fontSize + " px"
@@ -1204,11 +1146,6 @@ RowLayout {
                                     color: theme.mutedTextColor
                                     font.pixelSize: 12
                                 }
-                                HelpTip {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: (i18n.locale, i18n.tr("codeShot.help.padding"))
-                                }
-
 
                                 Label {
                                     text: codeShotPage.padding + " px"
@@ -1287,25 +1224,20 @@ RowLayout {
 
                             ColumnLayout {
                                 Layout.fillWidth: true
+                                Layout.preferredWidth: 0
+                                Layout.minimumWidth: 0
                                 spacing: 6
 
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    Label {
-                                        text: (i18n.locale, i18n.tr("codeShot.width")) + " (px)"
-                                        color: theme.mutedTextColor
-                                        font.pixelSize: 12
-                                    }
-                                    HelpTip {
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: (i18n.locale, i18n.tr("codeShot.help.width"))
-                                    }
+                                Label {
+                                    text: (i18n.locale, i18n.tr("codeShot.width")) + " (px)"
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
                                 }
 
                                 AppTextField {
                                     id: widthField
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     text: codeShotPage.widthText
                                     placeholderText: (i18n.locale, i18n.tr("codeShot.auto"))
                                     validator: IntValidator { bottom: 0; top: 5120 }
@@ -1328,25 +1260,20 @@ RowLayout {
 
                             ColumnLayout {
                                 Layout.fillWidth: true
+                                Layout.preferredWidth: 0
+                                Layout.minimumWidth: 0
                                 spacing: 6
 
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    Label {
-                                        text: (i18n.locale, i18n.tr("codeShot.height")) + " (px)"
-                                        color: theme.mutedTextColor
-                                        font.pixelSize: 12
-                                    }
-                                    HelpTip {
-                                        Layout.alignment: Qt.AlignVCenter
-                                        text: (i18n.locale, i18n.tr("codeShot.help.height"))
-                                    }
+                                Label {
+                                    text: (i18n.locale, i18n.tr("codeShot.height")) + " (px)"
+                                    color: theme.mutedTextColor
+                                    font.pixelSize: 12
                                 }
 
                                 AppTextField {
                                     id: heightField
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     text: codeShotPage.heightText
                                     placeholderText: (i18n.locale, i18n.tr("codeShot.auto"))
                                     validator: IntValidator { bottom: 0; top: 5120 }
