@@ -47,6 +47,14 @@
     <file alias="qml/pages/documents/DocSheetPreview.qml">../qml/pages/documents/DocSheetPreview.qml</file>
     <file alias="qml/pages/documents/DocTargetFormatCard.qml">../qml/pages/documents/DocTargetFormatCard.qml</file>
     <file alias="qml/pages/documents/DocTextPreview.qml">../qml/pages/documents/DocTextPreview.qml</file>
+    <file alias="qml/pages/settings/SettingsAboutCard.qml">../qml/pages/settings/SettingsAboutCard.qml</file>
+    <file alias="qml/pages/settings/SettingsAppearanceCard.qml">../qml/pages/settings/SettingsAppearanceCard.qml</file>
+    <file alias="qml/pages/settings/SettingsBehaviorCards.qml">../qml/pages/settings/SettingsBehaviorCards.qml</file>
+    <file alias="qml/pages/settings/SettingsCheckerCard.qml">../qml/pages/settings/SettingsCheckerCard.qml</file>
+    <file alias="qml/pages/settings/SettingsDocEngineCard.qml">../qml/pages/settings/SettingsDocEngineCard.qml</file>
+    <file alias="qml/pages/settings/SettingsFfmpegCard.qml">../qml/pages/settings/SettingsFfmpegCard.qml</file>
+    <file alias="qml/pages/settings/SettingsHwAccelCard.qml">../qml/pages/settings/SettingsHwAccelCard.qml</file>
+    <file alias="qml/pages/settings/SettingsNamingCards.qml">../qml/pages/settings/SettingsNamingCards.qml</file>
     <file alias="icon.png">../icon.png</file>
     <file alias="translations/en.json">../translations/en.json</file>
     <file alias="translations/zh_CN.json">../translations/zh_CN.json</file>
