@@ -1,0 +1,27 @@
+# Files that still exceed the file-length budget (tools/lint/run_lint.py:size).
+#
+# This is a ratchet, not an excuse: each modularization commit removes the
+# entries for the files it splits, and the list is expected to reach zero.
+# Do not add new files here — split them, or declare an inline exception:
+#     // lint:allow-long-file: <reason>
+#
+# Limits: .cpp/.cc/.cxx/.h/.hpp <= 600 lines, .qml <= 400 lines.
+src/app/Settings.cpp
+src/core/Sysfetch.cpp
+src/core/TaskQueueManager.cpp
+src/services/CodeShotService.cpp
+src/services/DocumentService.cpp
+src/services/FFmpegService.cpp
+src/services/ImageService.cpp
+src/services/LinuxFFmpegSetup.cpp
+qml/MainWindow.qml
+qml/Wizard.qml
+qml/components/DocEngineWizardDialog.qml
+qml/components/FFmpegDownloadDialog.qml
+qml/components/LinuxFFmpegWizardDialog.qml
+qml/components/QueueFlyout.qml
+qml/pages/CodeShotPage.qml
+qml/pages/ConvertPage.qml
+qml/pages/DocumentsPage.qml
+qml/pages/PicturesPage.qml
+qml/pages/SettingsPage.qml
