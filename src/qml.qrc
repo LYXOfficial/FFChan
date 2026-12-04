@@ -55,6 +55,13 @@
     <file alias="qml/pages/settings/SettingsFfmpegCard.qml">../qml/pages/settings/SettingsFfmpegCard.qml</file>
     <file alias="qml/pages/settings/SettingsHwAccelCard.qml">../qml/pages/settings/SettingsHwAccelCard.qml</file>
     <file alias="qml/pages/settings/SettingsNamingCards.qml">../qml/pages/settings/SettingsNamingCards.qml</file>
+    <file alias="qml/pages/codeshot/CodeShotCanvasSection.qml">../qml/pages/codeshot/CodeShotCanvasSection.qml</file>
+    <file alias="qml/pages/codeshot/CodeShotEditorOptions.qml">../qml/pages/codeshot/CodeShotEditorOptions.qml</file>
+    <file alias="qml/pages/codeshot/CodeShotEditorPane.qml">../qml/pages/codeshot/CodeShotEditorPane.qml</file>
+    <file alias="qml/pages/codeshot/CodeShotExportFooter.qml">../qml/pages/codeshot/CodeShotExportFooter.qml</file>
+    <file alias="qml/pages/codeshot/CodeShotFontSection.qml">../qml/pages/codeshot/CodeShotFontSection.qml</file>
+    <file alias="qml/pages/codeshot/CodeShotLightbox.qml">../qml/pages/codeshot/CodeShotLightbox.qml</file>
+    <file alias="qml/pages/codeshot/CodeShotPreviewPane.qml">../qml/pages/codeshot/CodeShotPreviewPane.qml</file>
     <file alias="icon.png">../icon.png</file>
     <file alias="translations/en.json">../translations/en.json</file>
     <file alias="translations/zh_CN.json">../translations/zh_CN.json</file>
