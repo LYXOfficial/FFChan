@@ -8,7 +8,6 @@
 # Limits: .cpp/.cc/.cxx/.h/.hpp <= 600 lines, .qml <= 400 lines.
 src/app/Settings.cpp
 src/core/Sysfetch.cpp
-src/core/TaskQueueManager.cpp
 src/services/CodeShotService.cpp
 src/services/DocumentService.cpp
 src/services/FFmpegService.cpp

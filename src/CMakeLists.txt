@@ -11,6 +11,11 @@ set(FFCHAN_CORE_SOURCES
   core/Sysfetch.h
   core/TaskQueueManager.cpp
   core/TaskQueueManager.h
+  core/queue/QueueApi.cpp
+  core/queue/QueueHistory.cpp
+  core/queue/QueueJobs.cpp
+  core/queue/QueueLimits.h
+  core/queue/QueueOutput.cpp
   core/ThemeManager.cpp
   core/ThemeManager.h
   core/Translator.cpp
