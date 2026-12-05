@@ -51,7 +51,6 @@
 | P2-6 | 队列/服务内部长等待不可中断 | P2 | 未修（部分） | `archive/round4/FIX_ROUND4.md` §2.3（L124）、§4 第 4 条；`REGRESSION_ROUND6.md` §5.1（L321） | `src/core/TaskQueueManager.cpp:80`（`waitForDone(2000)` 循环）；`document/DocumentServiceCore.cpp:104`（`waitForDone(120000)`） | 软取消后同步服务内部无法中断。 |
 | P2-10 | `previewDocument()` 仍在 GUI 线程同步调用 | P2 | 未修（部分） | `archive/round4/FIX_ROUND4.md` §2.4（L152）、§4 第 5 条；`REGRESSION_ROUND6.md` §5.1（L323） | `qml/pages/documents/DocPreviewApi.js:104` | 已有 90 ms 防抖 + loading + 解析缓存；注释仍写「still synchronous」。 |
 | M-11 | 多文件 XDND 偶发整批丢失或只进 1 个 | P3 | 存疑（待复测） | `REGRESSION_ROUND6.md` §3.2（L151）；`r6-findings/media.md` 一 | `qml/MainWindow.qml:244` 调 `sysfetch.urlToLocalPath(drop.urls[i])` | 已加空过滤；单文件 100% 成功，多文件疑注入器问题，非确证产品缺陷。 |
-| FIX4-07 | [工程] clang-format 未做全仓库格式化 | P3 | 未修（任务） | `archive/round4/FIX_ROUND4.md` §4 第 7 条（L201） | `.clang-format` | 会产生数千行噪音 diff，建议单独 formatting-only 提交。 |
 
 ## 3. 待用户拍板 / 权衡
 
@@ -136,6 +135,7 @@
 | M-9 | 窄窗顶栏：隐藏标题、动作按钮改图标态 | 2026-12-05 |
 | DOC-02 | 素材生成器已随 `.agents/r6-tools` 删除，条目作废 | 2026-12-05 |
 | HANDOFF-01 | 常驻/托盘改动已提交并跑构建+冒烟；lint/全量测试按新流程不强制 | 2026-12-05 |
+| FIX4-07 | 全仓库 clang-format → 50 文件纯格式提交 `5334d21`，并加 `.git-blame-ignore-revs` | 2026-12-05 |
 | WIN-09 | `tests/win` 未接入 CTest → 按设计保持独立宿主（MinGW + Wine） | 设计如此（AGENTS §3） |
 | D1 / R3-P0-01 | ZipMini 解压越界 → 换 vendored miniz + 预算 | Round-4 |
 | Round-3 P0/P1（21 条） | 文档/编解码/队列 P0-P1 全部修复并验证 | Round-4（`archive/round4/FIX_ROUND4.md` §3） |
