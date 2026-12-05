@@ -66,6 +66,11 @@
     <file alias="qml/pages/pictures/PicturesViewMath.js">../qml/pages/pictures/PicturesViewMath.js</file>
     <file alias="qml/pages/pictures/PicturesViewport.qml">../qml/pages/pictures/PicturesViewport.qml</file>
     <file alias="qml/pages/pictures/PicturesZoomToolbar.qml">../qml/pages/pictures/PicturesZoomToolbar.qml</file>
+    <file alias="qml/components/SidebarRail.qml">../qml/components/SidebarRail.qml</file>
+    <file alias="qml/components/QueueTriggerButton.qml">../qml/components/QueueTriggerButton.qml</file>
+    <file alias="qml/components/DropToast.qml">../qml/components/DropToast.qml</file>
+    <file alias="qml/components/DropHintOverlay.qml">../qml/components/DropHintOverlay.qml</file>
+    <file alias="qml/components/queue/QueueTaskRow.qml">../qml/components/queue/QueueTaskRow.qml</file>
     <file alias="qml/pages/documents/DocBinaryCard.qml">../qml/pages/documents/DocBinaryCard.qml</file>
     <file alias="qml/pages/documents/DocEmptyState.qml">../qml/pages/documents/DocEmptyState.qml</file>
     <file alias="qml/pages/documents/DocExportFooter.qml">../qml/pages/documents/DocExportFooter.qml</file>

@@ -9,10 +9,8 @@
 src/services/CodeShotService.cpp
 src/services/ImageService.cpp
 src/services/LinuxFFmpegSetup.cpp
-qml/MainWindow.qml
 qml/Wizard.qml
 qml/components/DocEngineWizardDialog.qml
 qml/components/FFmpegDownloadDialog.qml
 qml/components/LinuxFFmpegWizardDialog.qml
-qml/components/QueueFlyout.qml
 qml/pages/ConvertPage.qml
