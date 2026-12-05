@@ -26,7 +26,7 @@ enum class Backend {
 
 struct BackendInfo {
   Backend backend = Backend::Kde;
-  QString key;         // stable id for QML: "kde", "gnome", "nemo", "thunar", "caja"
+  QString key; // stable id for QML: "kde", "gnome", "nemo", "thunar", "caja"
   bool detected = false;
   bool installed = false;
 };

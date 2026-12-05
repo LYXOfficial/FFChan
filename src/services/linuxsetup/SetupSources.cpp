@@ -80,10 +80,8 @@ QStringList binaryDownloadFallbackUrls(const QString &source, const QString &cpu
   if (id == QLatin1String("ghproxy")) {
     const QString origin = btbNOriginUrl(cpuArch, windows);
     return {
-        QStringLiteral("https://gh-proxy.org/") + origin,
-        QStringLiteral("https://ghfast.top/") + origin,
-        QStringLiteral("https://ghproxy.net/") + origin,
-        QStringLiteral("https://githubproxy.cc/") + origin,
+        QStringLiteral("https://gh-proxy.org/") + origin, QStringLiteral("https://ghfast.top/") + origin,
+        QStringLiteral("https://ghproxy.net/") + origin,  QStringLiteral("https://githubproxy.cc/") + origin,
         QStringLiteral("https://gh-proxy.com/") + origin,
     };
   }

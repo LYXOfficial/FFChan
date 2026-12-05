@@ -96,8 +96,8 @@ public:
   Q_INVOKABLE QColor pickColorAt(double normX, double normY) const;
 
   // PPT-style interactive matting brush API
-  Q_INVOKABLE void beginStroke(bool keep, double normX, double normY, double radiusNorm,
-                               bool smart = true, double sensitivity = 0.5);
+  Q_INVOKABLE void beginStroke(bool keep, double normX, double normY, double radiusNorm, bool smart = true,
+                               double sensitivity = 0.5);
   Q_INVOKABLE void addStrokePoint(double normX, double normY);
   Q_INVOKABLE void undoStroke();
   Q_INVOKABLE void clearStrokes();

@@ -51,7 +51,7 @@ struct IExplorerCommand : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray *psiItemArray, LPWSTR *ppszInfotip) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID *pguidCommandName) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetState(IShellItemArray *psiItemArray, BOOL fOkToBeSlow,
-                                              EXPCMDSTATE *pCmdState) = 0;
+                                             EXPCMDSTATE *pCmdState) = 0;
   virtual HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray *psiItemArray, IBindCtx *pbc) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS *pFlags) = 0;
   virtual HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand **ppEnum) = 0;
@@ -68,7 +68,8 @@ struct IEnumExplorerCommand : public IUnknown {
 constexpr GUID kIID_IUnknown = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr GUID kIID_IClassFactory = {0x00000001, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr GUID kIID_IExplorerCommand = {0xa08ce4d0, 0xfa25, 0x44ab, {0xb5, 0x7c, 0xc7, 0xb1, 0xc3, 0x23, 0xe0, 0xb9}};
-constexpr GUID kIID_IEnumExplorerCommand = {0xa88826f8, 0x186f, 0x4987, {0xaa, 0xde, 0xea, 0x0c, 0xef, 0x8f, 0xbf, 0xe8}};
+constexpr GUID kIID_IEnumExplorerCommand = {
+    0xa88826f8, 0x186f, 0x4987, {0xaa, 0xde, 0xea, 0x0c, 0xef, 0x8f, 0xbf, 0xe8}};
 
 // Raw vtable slots used by the test host to build fake selection objects
 // without linking against the shell itself.

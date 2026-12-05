@@ -345,9 +345,10 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
     return false;
   }
 
-  errorOut = outText.isEmpty()
-                 ? localizeText(QStringLiteral("Wine Office 转换失败 (exit=%1, prefix=%2)")).arg(exitCode).arg(winePrefix)
-                 : localizeText(QStringLiteral("Wine Office 转换失败 (exit=%1): %2")).arg(exitCode).arg(outText);
+  errorOut =
+      outText.isEmpty()
+          ? localizeText(QStringLiteral("Wine Office 转换失败 (exit=%1, prefix=%2)")).arg(exitCode).arg(winePrefix)
+          : localizeText(QStringLiteral("Wine Office 转换失败 (exit=%1): %2")).arg(exitCode).arg(outText);
   return false;
 #else
   Q_UNUSED(inPath);

@@ -114,9 +114,6 @@ bool TaskQueueManager::setProcessSuspended(qint64 pid, bool suspend) {
 #endif
 }
 
-
-
-
 void TaskQueueManager::setMaxConcurrency(int value) {
   const int clamped = qBound(1, value, 8);
   if (clamped == m_maxConcurrency)
@@ -133,7 +130,6 @@ int TaskQueueManager::findTaskIndex(int id) const {
   }
   return -1;
 }
-
 
 void TaskQueueManager::pauseTask(int id) {
   const int idx = findTaskIndex(id);
@@ -300,7 +296,6 @@ void TaskQueueManager::processNext() {
   m_scheduling = false;
 }
 
-
 void TaskQueueManager::updatePlaceboProgress() {
   bool anyPlacebo = false;
   bool changed = false;
@@ -327,8 +322,5 @@ void TaskQueueManager::updatePlaceboProgress() {
   if (!anyPlacebo)
     m_placeboTimer->stop();
 }
-
-
-
 
 } // namespace FFChan

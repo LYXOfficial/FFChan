@@ -102,8 +102,8 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
                                pageIndexReplace)) {
         res["ok"] = true;
         res["engine"] = QStringLiteral("PDF Render");
-        res["message"] =
-            stitch ? localizeText(QStringLiteral("已导出为长图 · PDF Render")) : localizeText(QStringLiteral("已按页导出为图片 · PDF Render"));
+        res["message"] = stitch ? localizeText(QStringLiteral("已导出为长图 · PDF Render"))
+                                : localizeText(QStringLiteral("已按页导出为图片 · PDF Render"));
         return res;
       }
       res["message"] = err;
@@ -115,8 +115,8 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
                                pageIndexReplace)) {
         res["ok"] = true;
         res["engine"] = QStringLiteral("OFD Render");
-        res["message"] =
-            stitch ? localizeText(QStringLiteral("已导出为长图 · OFD Render")) : localizeText(QStringLiteral("已按页导出为图片 · OFD Render"));
+        res["message"] = stitch ? localizeText(QStringLiteral("已导出为长图 · OFD Render"))
+                                : localizeText(QStringLiteral("已按页导出为图片 · OFD Render"));
         return res;
       }
       res["message"] = err;
@@ -139,8 +139,9 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
           const QString eng = pdfRes.value("engine").toString() + QStringLiteral(" + Render");
           res["ok"] = true;
           res["engine"] = eng;
-          res["message"] = QStringLiteral("%1 · %2").arg(
-              stitch ? localizeText(QStringLiteral("已导出为长图")) : localizeText(QStringLiteral("已按页导出为图片")), eng);
+          res["message"] = QStringLiteral("%1 · %2").arg(stitch ? localizeText(QStringLiteral("已导出为长图"))
+                                                                : localizeText(QStringLiteral("已按页导出为图片")),
+                                                         eng);
           return res;
         }
       } else {

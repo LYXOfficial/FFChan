@@ -354,15 +354,15 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
       errorOut = localizeText(QStringLiteral("暂不支持从 .%1 直接转换到 .%2")).arg(inExt, outExt);
       return false;
     case OfdReadResult::Encrypted:
-      errorOut =
-          localizeText(QStringLiteral("该 OFD 已加密（口令/证书保护），无法读取内容；请先用 OFD 阅读器打开并另存为未加密文件"));
+      errorOut = localizeText(
+          QStringLiteral("该 OFD 已加密（口令/证书保护），无法读取内容；请先用 OFD 阅读器打开并另存为未加密文件"));
       return false;
     case OfdReadResult::GlyphOnly:
       errorOut = localizeText(QStringLiteral("该 OFD 的文字以字形索引存储（不含 Unicode 文本），暂无法提取文字"));
       return false;
     case OfdReadResult::NoText:
       errorOut = localizeText(QStringLiteral("该 OFD 不含可提取的文字（纯图片/矢量版式），暂无法转换为文本；"
-                                "可使用 WPS 等 OFD 阅读器导出 PDF 后再处理"));
+                                             "可使用 WPS 等 OFD 阅读器导出 PDF 后再处理"));
       return false;
     case OfdReadResult::NotOfd:
       errorOut = localizeText(QStringLiteral("不是有效的 OFD 文件（ZIP 容器损坏、被截断或缺少 OFD.xml）"));

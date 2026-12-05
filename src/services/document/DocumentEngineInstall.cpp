@@ -337,7 +337,8 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
             const bool ok = (st == QProcess::NormalExit && code == 0);
             if (ok)
               detectEngines();
-            emit installFinished(ok, ok ? localizeText(QStringLiteral("安装完成")) : localizeText(QStringLiteral("安装未完成或已取消")));
+            emit installFinished(ok, ok ? localizeText(QStringLiteral("安装完成"))
+                                        : localizeText(QStringLiteral("安装未完成或已取消")));
           });
   emit installingChanged();
   m_installProc->start(program, args);
@@ -371,10 +372,8 @@ void DocumentService::installBinaryEngine(const QString &engineId, bool useChina
       QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/pandoc%20%1/%2").arg(ver, assetName);
   QStringList urls;
   if (useChinaMirror) {
-    urls << lzuUrl
-         << QStringLiteral("https://gh-proxy.org/") + officialUrl
-         << QStringLiteral("https://ghfast.top/") + officialUrl
-         << QStringLiteral("https://ghproxy.net/") + officialUrl
+    urls << lzuUrl << QStringLiteral("https://gh-proxy.org/") + officialUrl
+         << QStringLiteral("https://ghfast.top/") + officialUrl << QStringLiteral("https://ghproxy.net/") + officialUrl
          << QStringLiteral("https://githubproxy.cc/") + officialUrl;
   }
   urls << officialUrl;
@@ -450,10 +449,8 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
       QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/pandoc%20%1/%2").arg(ver, assetName);
   QStringList urls;
   if (useChinaMirror) {
-    urls << lzuUrl
-         << QStringLiteral("https://gh-proxy.org/") + officialUrl
-         << QStringLiteral("https://ghfast.top/") + officialUrl
-         << QStringLiteral("https://ghproxy.net/") + officialUrl
+    urls << lzuUrl << QStringLiteral("https://gh-proxy.org/") + officialUrl
+         << QStringLiteral("https://ghfast.top/") + officialUrl << QStringLiteral("https://ghproxy.net/") + officialUrl
          << QStringLiteral("https://githubproxy.cc/") + officialUrl;
   }
   urls << officialUrl;
@@ -461,36 +458,37 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
   QString downloadChain;
   for (const QString &candidate : urls) {
     const QString quoted = shellSingleQuote(candidate);
-    downloadChain += QStringLiteral(
-                         "if [ \"$DOWNLOADED\" -eq 0 ]; then\n"
-                         "  echo 'Downloading '%1' ...'\n"
-                         "  if command -v curl >/dev/null 2>&1; then\n"
-                         "    if curl -fL --connect-timeout 15 --retry 1 --progress-bar %1 -o \"$TMP_TGZ\"; then\n"
-                         "      DOWNLOADED=1\n"
-                         "    fi\n"
-                         "  else\n"
-                         "    if wget --timeout=15 -O \"$TMP_TGZ\" %1; then\n"
-                         "      DOWNLOADED=1\n"
-                         "    fi\n"
-                         "  fi\n"
-                         "fi\n")
-                         .arg(quoted);
+    downloadChain +=
+        QStringLiteral("if [ \"$DOWNLOADED\" -eq 0 ]; then\n"
+                       "  echo 'Downloading '%1' ...'\n"
+                       "  if command -v curl >/dev/null 2>&1; then\n"
+                       "    if curl -fL --connect-timeout 15 --retry 1 --progress-bar %1 -o \"$TMP_TGZ\"; then\n"
+                       "      DOWNLOADED=1\n"
+                       "    fi\n"
+                       "  else\n"
+                       "    if wget --timeout=15 -O \"$TMP_TGZ\" %1; then\n"
+                       "      DOWNLOADED=1\n"
+                       "    fi\n"
+                       "  fi\n"
+                       "fi\n")
+            .arg(quoted);
   }
 
   QString script =
-      QStringLiteral("set -e\n"
-                     "TARGET_DIR=%1\n"
-                     "mkdir -p \"$TARGET_DIR\"\n"
-                     "TMP_TGZ=\"$TARGET_DIR/pandoc.tar.gz\"\n"
-                     "rm -f \"$TMP_TGZ\"\n"
-                     "DOWNLOADED=0\n"
-                     "%2"
-                     "if [ \"$DOWNLOADED\" -ne 1 ]; then echo 'All download mirrors failed.' >&2; rm -f \"$TMP_TGZ\"; exit 1; fi\n"
-                     "echo 'Extracting pandoc ...'\n"
-                     "tar -xzf \"$TMP_TGZ\" -C \"$TARGET_DIR\" --strip-components=1\n"
-                     "rm -f \"$TMP_TGZ\"\n"
-                     "chmod +x \"$TARGET_DIR/bin/pandoc\" 2>/dev/null || true\n"
-                     "echo 'Done.'\n")
+      QStringLiteral(
+          "set -e\n"
+          "TARGET_DIR=%1\n"
+          "mkdir -p \"$TARGET_DIR\"\n"
+          "TMP_TGZ=\"$TARGET_DIR/pandoc.tar.gz\"\n"
+          "rm -f \"$TMP_TGZ\"\n"
+          "DOWNLOADED=0\n"
+          "%2"
+          "if [ \"$DOWNLOADED\" -ne 1 ]; then echo 'All download mirrors failed.' >&2; rm -f \"$TMP_TGZ\"; exit 1; fi\n"
+          "echo 'Extracting pandoc ...'\n"
+          "tar -xzf \"$TMP_TGZ\" -C \"$TARGET_DIR\" --strip-components=1\n"
+          "rm -f \"$TMP_TGZ\"\n"
+          "chmod +x \"$TARGET_DIR/bin/pandoc\" 2>/dev/null || true\n"
+          "echo 'Done.'\n")
           .arg(shellSingleQuote(targetDir), downloadChain);
   program = QStringLiteral("/bin/sh");
   args << QStringLiteral("-c") << script;
@@ -546,7 +544,8 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
             const bool ok = (st == QProcess::NormalExit && code == 0);
             if (ok)
               detectEngines();
-            emit installFinished(ok, ok ? localizeText(QStringLiteral("便携包解压安装完成")) : localizeText(QStringLiteral("下载或解压失败")));
+            emit installFinished(ok, ok ? localizeText(QStringLiteral("便携包解压安装完成"))
+                                        : localizeText(QStringLiteral("下载或解压失败")));
           });
   if (!stdinScript.isEmpty()) {
     connect(m_installProc, &QProcess::started, this, [this, stdinScript]() {

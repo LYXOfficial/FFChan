@@ -95,8 +95,8 @@ QBrush makeOfdBrush(const OfdColor &raw, const OfdDoc &doc) {
     return QBrush(grad);
   }
   if (c.shading == OfdColor::ShadingKind::Radial && !c.stops.isEmpty()) {
-    QRadialGradient grad(c.endPoint * kUnitsPerMm, qMax(1.0, c.endRadius * kUnitsPerMm),
-                         c.startPoint * kUnitsPerMm, qMax(0.0, c.startRadius * kUnitsPerMm));
+    QRadialGradient grad(c.endPoint * kUnitsPerMm, qMax(1.0, c.endRadius * kUnitsPerMm), c.startPoint * kUnitsPerMm,
+                         qMax(0.0, c.startRadius * kUnitsPerMm));
     for (const OfdShadingStop &s : c.stops) {
       QColor sc = s.color;
       sc.setAlpha(qRound(sc.alpha() * (c.alpha / 255.0)));
@@ -179,15 +179,13 @@ QString pickSystemFontFamily(const OfdFont &fontInfo) {
              joined.contains(QStringLiteral("yahei")) || joined.contains(QStringLiteral("雅黑"))) {
     tries << QStringLiteral("SimHei") << QStringLiteral("Microsoft YaHei") << QStringLiteral("Noto Sans CJK SC")
           << QStringLiteral("WenQuanYi Micro Hei") << QStringLiteral("WenQuanYi Zen Hei");
-  } else if (joined.contains(QStringLiteral("宋")) || joined.contains(QStringLiteral("song")) ||
-             fontInfo.serif) {
+  } else if (joined.contains(QStringLiteral("宋")) || joined.contains(QStringLiteral("song")) || fontInfo.serif) {
     tries << QStringLiteral("SimSun") << QStringLiteral("NSimSun") << QStringLiteral("Noto Serif CJK SC")
           << QStringLiteral("Songti SC") << QStringLiteral("Noto Sans CJK SC");
   }
 
   tries << QStringLiteral("Noto Sans CJK SC") << QStringLiteral("Source Han Sans SC")
-        << QStringLiteral("Microsoft YaHei") << QStringLiteral("WenQuanYi Micro Hei")
-        << QStringLiteral("DejaVu Sans");
+        << QStringLiteral("Microsoft YaHei") << QStringLiteral("WenQuanYi Micro Hei") << QStringLiteral("DejaVu Sans");
 
   QString hit = findMatch(tries);
   if (!hit.isEmpty())
@@ -238,8 +236,7 @@ QImage resolveImage(RenderContext &ctx, int resourceId) {
 
 QTransform mmTransformToPainter(const QTransform &mmTr) {
   // Scale translation components (dx, dy) from mm to kUnitsPerMm while keeping linear part.
-  return QTransform(mmTr.m11(), mmTr.m12(), mmTr.m21(), mmTr.m22(), mmTr.dx() * kUnitsPerMm,
-                    mmTr.dy() * kUnitsPerMm);
+  return QTransform(mmTr.m11(), mmTr.m12(), mmTr.m21(), mmTr.m22(), mmTr.dx() * kUnitsPerMm, mmTr.dy() * kUnitsPerMm);
 }
 
 void applyClips(QPainter &painter, const QList<OfdClip> &clips) {
@@ -318,8 +315,8 @@ void renderImageObject(RenderContext &ctx, const OfdObject &obj, QPainter &paint
 
   painter.save();
   if (obj.boundary.valid) {
-    painter.setClipRect(QRectF(obj.boundary.x * kUnitsPerMm, obj.boundary.y * kUnitsPerMm,
-                               obj.boundary.w * kUnitsPerMm, obj.boundary.h * kUnitsPerMm),
+    painter.setClipRect(QRectF(obj.boundary.x * kUnitsPerMm, obj.boundary.y * kUnitsPerMm, obj.boundary.w * kUnitsPerMm,
+                               obj.boundary.h * kUnitsPerMm),
                         Qt::IntersectClip);
     painter.translate(obj.boundary.x * kUnitsPerMm, obj.boundary.y * kUnitsPerMm);
   }
@@ -389,8 +386,8 @@ void renderTextObject(RenderContext &ctx, const OfdObject &obj, const OfdDrawPar
         continue;
       }
 
-      if (code.deltaX.isEmpty() && code.deltaY.isEmpty() && qFuzzyCompare(obj.hScale, 1.0) &&
-          obj.charDirection == 0 && obj.readingDirection == 0) {
+      if (code.deltaX.isEmpty() && code.deltaY.isEmpty() && qFuzzyCompare(obj.hScale, 1.0) && obj.charDirection == 0 &&
+          obj.readingDirection == 0) {
         painter.drawText(QPointF(originMm.x() * kUnitsPerMm, curLineY * kUnitsPerMm), line);
       } else {
         const QList<uint> cps = utf8ToCodePoints(line);
@@ -484,9 +481,8 @@ void renderStampAnnotations(const OfdDoc &doc, const OfdPageContent &page, QPain
       continue;
     painter.save();
     if (st.clip.valid && st.clip.w > 0.0 && st.clip.h > 0.0) {
-      painter.setClipRect(QRectF((st.boundary.x + st.clip.x) * kUnitsPerMm,
-                                 (st.boundary.y + st.clip.y) * kUnitsPerMm, st.clip.w * kUnitsPerMm,
-                                 st.clip.h * kUnitsPerMm),
+      painter.setClipRect(QRectF((st.boundary.x + st.clip.x) * kUnitsPerMm, (st.boundary.y + st.clip.y) * kUnitsPerMm,
+                                 st.clip.w * kUnitsPerMm, st.clip.h * kUnitsPerMm),
                           Qt::IntersectClip);
     }
     if (st.isOfdSeal) {
@@ -507,8 +503,8 @@ void renderStampAnnotations(const OfdDoc &doc, const OfdPageContent &page, QPain
     } else {
       const QImage sealImg = QImage::fromData(st.sealImageBytes);
       if (!sealImg.isNull()) {
-        painter.drawImage(QRectF(st.boundary.x * kUnitsPerMm, st.boundary.y * kUnitsPerMm,
-                                 st.boundary.w * kUnitsPerMm, st.boundary.h * kUnitsPerMm),
+        painter.drawImage(QRectF(st.boundary.x * kUnitsPerMm, st.boundary.y * kUnitsPerMm, st.boundary.w * kUnitsPerMm,
+                                 st.boundary.h * kUnitsPerMm),
                           sealImg);
       }
     }

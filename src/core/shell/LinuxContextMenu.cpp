@@ -23,9 +23,7 @@ void setError(QString *error, const QString &message) {
 
 QString dataHome() { return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation); }
 
-bool hasExecutable(const char *name) {
-  return !QStandardPaths::findExecutable(QLatin1String(name)).isEmpty();
-}
+bool hasExecutable(const char *name) { return !QStandardPaths::findExecutable(QLatin1String(name)).isEmpty(); }
 
 QString sessionDesktops() {
   QStringList parts;
@@ -122,9 +120,7 @@ QString backendKey(Backend backend) {
   return QString();
 }
 
-QVector<Backend> allBackends() {
-  return {Backend::Kde, Backend::Gnome, Backend::Nemo, Backend::Thunar, Backend::Caja};
-}
+QVector<Backend> allBackends() { return {Backend::Kde, Backend::Gnome, Backend::Nemo, Backend::Thunar, Backend::Caja}; }
 
 QVector<Backend> detectedBackends() {
   QVector<Backend> out;
@@ -225,9 +221,7 @@ bool installedFor(const QString &exePath, const ShellMenuLabels &labels) {
   return true;
 }
 
-QString iconPath() {
-  return QDir(dataHome()).filePath(QStringLiteral("icons/hicolor/256x256/apps/ffchan.png"));
-}
+QString iconPath() { return QDir(dataHome()).filePath(QStringLiteral("icons/hicolor/256x256/apps/ffchan.png")); }
 
 QString menuIcon() { return QFileInfo::exists(iconPath()) ? iconPath() : QStringLiteral("video-x-generic"); }
 

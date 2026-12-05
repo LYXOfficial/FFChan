@@ -84,36 +84,37 @@ bool LinuxFFmpegSetup::startBinaryInstallFrom(const QString &source, bool useChi
   QString downloadChain;
   for (const QString &candidate : urls) {
     const QString quoted = shQuote(candidate);
-    downloadChain += QStringLiteral(
-                         "if [ \"$DOWNLOADED\" -eq 0 ]; then\n"
-                         "  echo 'Downloading '%1' ...'\n"
-                         "  if command -v curl >/dev/null 2>&1; then\n"
-                         "    if curl -fL --connect-timeout 15 --retry 1 --progress-bar %1 -o \"$TMP_ARC\"; then\n"
-                         "      DOWNLOADED=1\n"
-                         "    fi\n"
-                         "  else\n"
-                         "    if wget --timeout=15 -O \"$TMP_ARC\" %1; then\n"
-                         "      DOWNLOADED=1\n"
-                         "    fi\n"
-                         "  fi\n"
-                         "fi\n")
-                         .arg(quoted);
+    downloadChain +=
+        QStringLiteral("if [ \"$DOWNLOADED\" -eq 0 ]; then\n"
+                       "  echo 'Downloading '%1' ...'\n"
+                       "  if command -v curl >/dev/null 2>&1; then\n"
+                       "    if curl -fL --connect-timeout 15 --retry 1 --progress-bar %1 -o \"$TMP_ARC\"; then\n"
+                       "      DOWNLOADED=1\n"
+                       "    fi\n"
+                       "  else\n"
+                       "    if wget --timeout=15 -O \"$TMP_ARC\" %1; then\n"
+                       "      DOWNLOADED=1\n"
+                       "    fi\n"
+                       "  fi\n"
+                       "fi\n")
+            .arg(quoted);
   }
 
   const QString script =
-      QStringLiteral("set -e\n"
-                     "TARGET_DIR=%1\n"
-                     "mkdir -p \"$TARGET_DIR\"\n"
-                     "TMP_ARC=\"$TARGET_DIR/ffmpeg.tar.xz\"\n"
-                     "rm -f \"$TMP_ARC\"\n"
-                     "DOWNLOADED=0\n"
-                     "%2"
-                     "if [ \"$DOWNLOADED\" -ne 1 ]; then echo 'All download mirrors failed.' >&2; rm -f \"$TMP_ARC\"; exit 1; fi\n"
-                     "echo 'Extracting ffmpeg & ffprobe to' \"$TARGET_DIR\" '...'\n"
-                     "%3"
-                     "rm -f \"$TMP_ARC\"\n"
-                     "chmod +x \"$TARGET_DIR/ffmpeg\" \"$TARGET_DIR/ffprobe\"\n"
-                     "echo 'Done.'\n")
+      QStringLiteral(
+          "set -e\n"
+          "TARGET_DIR=%1\n"
+          "mkdir -p \"$TARGET_DIR\"\n"
+          "TMP_ARC=\"$TARGET_DIR/ffmpeg.tar.xz\"\n"
+          "rm -f \"$TMP_ARC\"\n"
+          "DOWNLOADED=0\n"
+          "%2"
+          "if [ \"$DOWNLOADED\" -ne 1 ]; then echo 'All download mirrors failed.' >&2; rm -f \"$TMP_ARC\"; exit 1; fi\n"
+          "echo 'Extracting ffmpeg & ffprobe to' \"$TARGET_DIR\" '...'\n"
+          "%3"
+          "rm -f \"$TMP_ARC\"\n"
+          "chmod +x \"$TARGET_DIR/ffmpeg\" \"$TARGET_DIR/ffprobe\"\n"
+          "echo 'Done.'\n")
           .arg(shQuote(targetDir), downloadChain, extractLine);
 
   clearLog();

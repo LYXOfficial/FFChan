@@ -6,7 +6,6 @@
 #include <QPainterPath>
 #include <QVariantMap>
 
-
 namespace FFChan {
 
 namespace {

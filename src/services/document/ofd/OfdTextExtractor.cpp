@@ -165,10 +165,9 @@ QPointF resolveOfdTextCodeOrigin(const OfdObject &obj, const OfdTextCode &code, 
   }
 
   if (obj.boundary.valid) {
-    const bool alreadyAbsolute =
-        codeX >= bx - 0.01 && codeY >= by - 0.01 &&
-        (codeY > obj.boundary.h + obj.fontSize * 0.75 ||
-         (qFuzzyCompare(codeX, bx) && qFuzzyCompare(codeY, by) && (bx > 0.5 || by > 0.5)));
+    const bool alreadyAbsolute = codeX >= bx - 0.01 && codeY >= by - 0.01 &&
+                                 (codeY > obj.boundary.h + obj.fontSize * 0.75 ||
+                                  (qFuzzyCompare(codeX, bx) && qFuzzyCompare(codeY, by) && (bx > 0.5 || by > 0.5)));
     const QPointF pt = alreadyAbsolute ? QPointF(codeX, codeY) : QPointF(bx + codeX, by + codeY);
     return parentTransform.map(pt);
   }
@@ -211,7 +210,8 @@ OfdReadResult extractTextFromPackage(const OfdPackageData &pkg, QStringList &pag
     return sawTextObject && !sawTextCode ? OfdReadResult::GlyphOnly : OfdReadResult::NoText;
 
   plainOut = nonEmptyPages.join(QStringLiteral("\n\n")) + QLatin1Char('\n');
-  const QString titleTag = docTitle.isEmpty() ? QString() : QStringLiteral("<title>%1</title>").arg(docTitle.toHtmlEscaped());
+  const QString titleTag =
+      docTitle.isEmpty() ? QString() : QStringLiteral("<title>%1</title>").arg(docTitle.toHtmlEscaped());
   htmlOut = QStringLiteral("<!DOCTYPE html><html><head><meta charset=\"utf-8\">%1"
                            "<style>body{font-family:sans-serif;line-height:1.7;padding:24px;}"
                            "p{margin:8px 0;}</style></head><body>%2</body></html>")

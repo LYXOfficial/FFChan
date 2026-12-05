@@ -69,9 +69,9 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
   // per input file, not per currently-previewed image, so a batch containing a
   // small file still uses the normal Qt editing path while a large one streams
   // through FFmpeg.
-  const bool largeExport =
-      reqInput.isEmpty() ? (snap.largeSource || m_largeSource)
-                         : (isLargeImage(reqInput) || (reqInput == snap.sourcePath && snap.largeSource));
+  const bool largeExport = reqInput.isEmpty()
+                               ? (snap.largeSource || m_largeSource)
+                               : (isLargeImage(reqInput) || (reqInput == snap.sourcePath && snap.largeSource));
   QImage localStatic;
   QVector<QImage> localAnimFrames;
   QVector<int> localAnimDelays;
@@ -82,7 +82,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     if (!decodeImageFile(reqInput, localStatic, localAnimFrames, localAnimDelays, nullptr, &decodeError, nullptr,
                          nullptr)) {
       const QString detail = decodeError.isEmpty() ? QString() : QStringLiteral("（%1）").arg(decodeError);
-      return finish(false, localizeText(QStringLiteral("无法解码图片：%1%2")).arg(QFileInfo(reqInput).fileName(), detail));
+      return finish(false,
+                    localizeText(QStringLiteral("无法解码图片：%1%2")).arg(QFileInfo(reqInput).fileName(), detail));
     }
     localStatic = localStatic.convertToFormat(QImage::Format_ARGB32);
     effectiveOpts[QStringLiteral("ignoreStrokes")] = true;
@@ -124,7 +125,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
         std::make_unique<QTemporaryFile>(directory + QStringLiteral("/.ffchan_exp_XXXXXX.") + tempOutputSuffix(format));
     if (!temp->open()) {
       if (errorMessage) {
-        *errorMessage = localizeText(QStringLiteral("无法在目标目录创建临时文件：%1")).arg(QDir::toNativeSeparators(directory));
+        *errorMessage =
+            localizeText(QStringLiteral("无法在目标目录创建临时文件：%1")).arg(QDir::toNativeSeparators(directory));
       }
       return nullptr;
     }
@@ -134,7 +136,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
   auto publishTemp = [&](const QString &tempPath) -> QString {
     if (commitTempOutput(tempPath, outputPath))
       return QString();
-    return localizeText(QStringLiteral("无法写出 %1 文件：%2")).arg(formatLabel(format), QDir::toNativeSeparators(outputPath));
+    return localizeText(QStringLiteral("无法写出 %1 文件：%2"))
+        .arg(formatLabel(format), QDir::toNativeSeparators(outputPath));
   };
 
   if (largeExport) {
@@ -177,7 +180,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       if (!writeIcoFile(base, outTemp->fileName(), sizes, scaleAlgo, &icoError))
         return finish(false, icoError.isEmpty() ? localizeText(QStringLiteral("ICO 编码失败")) : icoError);
       const QString publishError = publishTemp(outTemp->fileName());
-      return finish(publishError.isEmpty(), publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
+      return finish(publishError.isEmpty(),
+                    publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
     }
 
     QStringList args = buildLargeExportArgs(effectiveOpts);
@@ -201,7 +205,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     if (proc.exitCode() != 0)
       return finish(false, processFailureMessage(proc, QStringLiteral("FFmpeg"), false));
     const QString publishError = publishTemp(outTemp->fileName());
-    return finish(publishError.isEmpty(), publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
+    return finish(publishError.isEmpty(),
+                  publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
   }
 
   // Helper to build accurate GIF palettegen + paletteuse filtergraph (solves GIF color conversion/banding!)
@@ -371,10 +376,12 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       return finish(false, tempError);
     QImageWriter writer(outTemp->fileName(), format.toUpper().toLatin1().constData());
     if (!writer.write(processed)) {
-      return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("图片保存失败")) : writer.errorString());
+      return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("图片保存失败"))
+                                                          : writer.errorString());
     }
     const QString publishError = publishTemp(outTemp->fileName());
-    return finish(publishError.isEmpty(), publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
+    return finish(publishError.isEmpty(),
+                  publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
   }
 
   if (format == "png") {
@@ -391,10 +398,12 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       const int pngQuality = (pngComp >= 9) ? 0 : qBound(0, 100 - pngComp * 11, 100);
       writer.setQuality(pngQuality);
       if (!writer.write(processed)) {
-        return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("PNG 编码失败")) : writer.errorString());
+        return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("PNG 编码失败"))
+                                                            : writer.errorString());
       }
       const QString publishError = publishTemp(outTemp->fileName());
-      return finish(publishError.isEmpty(), publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
+      return finish(publishError.isEmpty(),
+                    publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
     }
     // indexed8 falls through to FFmpeg palette quantization below!
   }
@@ -450,10 +459,12 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       writer.setQuality(quality);
       writer.setProgressiveScanWrite(true);
       if (!writer.write(processed)) {
-        return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("JPG 编码失败")) : writer.errorString());
+        return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("JPG 编码失败"))
+                                                            : writer.errorString());
       }
       const QString publishError = publishTemp(outTemp->fileName());
-      return finish(publishError.isEmpty(), publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
+      return finish(publishError.isEmpty(),
+                    publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
     }
     const int qscale = qBound(2, 31 - (quality * 29) / 100, 31);
     const QString pixFmt = (sub == "444")   ? QStringLiteral("yuvj444p")
@@ -537,7 +548,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     return finish(false, processFailureMessage(proc, QStringLiteral("FFmpeg"), false));
   }
   const QString publishError = publishTemp(outTemp->fileName());
-  return finish(publishError.isEmpty(), publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
+  return finish(publishError.isEmpty(),
+                publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
 }
 
 } // namespace FFChan

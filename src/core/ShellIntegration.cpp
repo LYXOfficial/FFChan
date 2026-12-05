@@ -40,9 +40,7 @@ bool ShellIntegration::contextMenuRegistered() const {
 #endif
 }
 
-bool ShellIntegration::contextMenuWin11Available() const {
-  return ShellRegistry::win11MenuAvailable(executablePath());
-}
+bool ShellIntegration::contextMenuWin11Available() const { return ShellRegistry::win11MenuAvailable(executablePath()); }
 
 bool ShellIntegration::contextMenuWin11Registered() const {
   return ShellRegistry::win11MenuRegisteredFor(executablePath());

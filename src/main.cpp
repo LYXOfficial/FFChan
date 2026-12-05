@@ -32,11 +32,9 @@ int main(int argc, char *argv[]) {
   // Qt Quick defaults to SDF (QtTextRendering), which renders blurry/uneven CJK
   // and small Latin glyphs on Windows displays. Use DirectWrite native rendering.
   QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
-  QFont defaultFont(
-      {"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Arial", "sans-serif"});
-  QFont::insertSubstitutions(QStringLiteral("monospace"),
-                             {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
-                              QStringLiteral("Courier New")});
+  QFont defaultFont({"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Arial", "sans-serif"});
+  QFont::insertSubstitutions(QStringLiteral("monospace"), {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
+                                                           QStringLiteral("Courier New")});
 #else
   QFont defaultFont(
       {"PingFang SC", "Noto Sans", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", "Arial", "Helvetica", "sans-serif"});

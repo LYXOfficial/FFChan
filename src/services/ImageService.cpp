@@ -114,11 +114,10 @@ void ImageService::activateLargeMode(const QString &filePath, const QSize &decla
   m_previewBase = preview;
   m_previewProcessed = preview;
   m_previewRevision++;
-  m_loadWarning =
-      localizeText(QStringLiteral("超大图片（%1×%2，%3 万像素）：已关闭编辑，仅支持格式转换与输出尺寸调整"))
-          .arg(m_sourceWidth)
-          .arg(m_sourceHeight)
-          .arg((static_cast<qint64>(m_sourceWidth) * m_sourceHeight) / 10000);
+  m_loadWarning = localizeText(QStringLiteral("超大图片（%1×%2，%3 万像素）：已关闭编辑，仅支持格式转换与输出尺寸调整"))
+                      .arg(m_sourceWidth)
+                      .arg(m_sourceHeight)
+                      .arg((static_cast<qint64>(m_sourceWidth) * m_sourceHeight) / 10000);
   // The pictures page shows the localized `pictures.largeMode.notice` for this
   // mode; a keyed duplicate banner would only repeat it in another language.
   m_loadWarningKey.clear();
@@ -203,17 +202,16 @@ bool ImageService::loadImage(const QString &filePath) {
     return false;
   }
 
-  const QString warning = framesTruncated ? localizeText(QStringLiteral("动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）"))
-                                                .arg(animFrames.size())
-                                                .arg(totalFrameCount)
-                                                .arg(animFrameBudgetBytes() / (1024 * 1024))
-                                          : QString();
+  const QString warning = framesTruncated
+                              ? localizeText(QStringLiteral("动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）"))
+                                    .arg(animFrames.size())
+                                    .arg(totalFrameCount)
+                                    .arg(animFrameBudgetBytes() / (1024 * 1024))
+                              : QString();
   m_loadWarningKey = framesTruncated ? QStringLiteral("pictures.loadWarning.animTruncated") : QString();
-  m_loadWarningArgs =
-      framesTruncated
-          ? QVariantList{static_cast<qlonglong>(animFrames.size()), totalFrameCount,
-                         static_cast<qlonglong>(animFrameBudgetBytes() / (1024 * 1024))}
-          : QVariantList();
+  m_loadWarningArgs = framesTruncated ? QVariantList{static_cast<qlonglong>(animFrames.size()), totalFrameCount,
+                                                     static_cast<qlonglong>(animFrameBudgetBytes() / (1024 * 1024))}
+                                      : QVariantList();
 
   m_animTimer.stop();
   m_animPlaying = false;
@@ -397,7 +395,8 @@ void ImageService::updatePreview(const QVariantMap &opts) {
   if (m_largeSource) {
     const double rawRot = opts.value(QStringLiteral("rotateDeg"), 0.0).toDouble();
     const double nearestQuarter = qRound(rawRot / 90.0) * 90.0;
-    const double snappedDeg = (!qFuzzyIsNull(rawRot) && std::abs(rawRot - nearestQuarter) < 1e-6) ? nearestQuarter : 0.0;
+    const double snappedDeg =
+        (!qFuzzyIsNull(rawRot) && std::abs(rawRot - nearestQuarter) < 1e-6) ? nearestQuarter : 0.0;
     const bool flipH = opts.value(QStringLiteral("flipH"), false).toBool();
     const bool flipV = opts.value(QStringLiteral("flipV"), false).toBool();
     m_previewProcessed =

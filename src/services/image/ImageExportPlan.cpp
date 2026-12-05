@@ -153,9 +153,7 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
   return parts.join(QLatin1Char(' '));
 }
 
-QStringList ImageService::largeExportArguments(const QVariantMap &opts) const {
-  return buildLargeExportArgs(opts);
-}
+QStringList ImageService::largeExportArguments(const QVariantMap &opts) const { return buildLargeExportArgs(opts); }
 
 QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
   const QString inputPath = opts.value(QStringLiteral("inputPath"), m_sourcePath).toString();
@@ -175,17 +173,15 @@ QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
   const int quality = qBound(1, opts.value(QStringLiteral("quality"), 90).toInt(), 100);
   const QString scaleAlgo = opts.value(QStringLiteral("scaleAlgo"), QStringLiteral("lanczos")).toString();
   const bool stripMetadata = opts.value(QStringLiteral("stripMetadata"), false).toBool();
-  const bool animatedOut =
-      opts.value(QStringLiteral("exportAnimated"), false).toBool() &&
-      (format == QLatin1String("gif") || format == QLatin1String("webp"));
+  const bool animatedOut = opts.value(QStringLiteral("exportAnimated"), false).toBool() &&
+                           (format == QLatin1String("gif") || format == QLatin1String("webp"));
   // Only format, output size, and axis-aligned ±90°/180° rotation/flip are
   // supported in large-image mode; ignore crop/free-angle/matting/filter edits.
   const double rawRot = opts.value(QStringLiteral("rotateDeg"), 0.0).toDouble();
   const double nearestQuarter = qRound(rawRot / 90.0) * 90.0;
-  const int quarterTurns =
-      (!qFuzzyIsNull(rawRot) && std::abs(rawRot - nearestQuarter) < 1e-6)
-          ? (((qRound(nearestQuarter / 90.0) % 4) + 4) % 4)
-          : 0;
+  const int quarterTurns = (!qFuzzyIsNull(rawRot) && std::abs(rawRot - nearestQuarter) < 1e-6)
+                               ? (((qRound(nearestQuarter / 90.0) % 4) + 4) % 4)
+                               : 0;
   const bool flipH = opts.value(QStringLiteral("flipH"), false).toBool();
   const bool flipV = opts.value(QStringLiteral("flipV"), false).toBool();
 
@@ -238,35 +234,31 @@ QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
       // Checkerboard background: white/light-grey cells, same visual as the Qt
       // preview's alpha replacement.
       const int step = qMax(8, qMin(canvas.width(), canvas.height()) / 40);
-      background =
-          QStringLiteral("color=c=white:s=%1x%2,geq=r='if(mod(floor(X/%3)+floor(Y/%3),2),255,220)'"
-                         ":g='if(mod(floor(X/%3)+floor(Y/%3),2),255,223)'"
-                         ":b='if(mod(floor(X/%3)+floor(Y/%3),2),255,230)'"
-                         ":a=255[bg]")
-              .arg(canvas.width())
-              .arg(canvas.height())
-              .arg(step);
+      background = QStringLiteral("color=c=white:s=%1x%2,geq=r='if(mod(floor(X/%3)+floor(Y/%3),2),255,220)'"
+                                  ":g='if(mod(floor(X/%3)+floor(Y/%3),2),255,223)'"
+                                  ":b='if(mod(floor(X/%3)+floor(Y/%3),2),255,230)'"
+                                  ":a=255[bg]")
+                       .arg(canvas.width())
+                       .arg(canvas.height())
+                       .arg(step);
     } else {
       const QColor fill(opts.value(QStringLiteral("alphaFillColor"), QStringLiteral("#ffffff")).toString());
       const QRgb rgb = fill.isValid() ? fill.rgb() : qRgb(255, 255, 255);
       const quint32 rgbValue = static_cast<quint32>(rgb) & 0xffffffu;
-      const QString hex =
-          QStringLiteral("0x%1").arg(QString::number(rgbValue, 16).rightJustified(6, QLatin1Char('0')));
+      const QString hex = QStringLiteral("0x%1").arg(QString::number(rgbValue, 16).rightJustified(6, QLatin1Char('0')));
       background = QStringLiteral("color=c=%1:s=%2x%3[bg]").arg(hex).arg(canvas.width()).arg(canvas.height());
     }
-    const QString foreground = filter.isEmpty() ? QStringLiteral("format=rgba[fg]")
-                                                : (filter + QStringLiteral(",format=rgba[fg]"));
-    filter = foreground + QLatin1Char(';') + background +
-             QStringLiteral(";[bg][fg]overlay=shortest=1:format=auto");
+    const QString foreground =
+        filter.isEmpty() ? QStringLiteral("format=rgba[fg]") : (filter + QStringLiteral(",format=rgba[fg]"));
+    filter = foreground + QLatin1Char(';') + background + QStringLiteral(";[bg][fg]overlay=shortest=1:format=auto");
   }
 
   QString palette;
   if (format == QLatin1String("gif")) {
     palette = gifPaletteFilterGraph(opts, animatedOut);
   } else if (format == QLatin1String("png") && pngColorMode == QLatin1String("indexed8")) {
-    palette = QStringLiteral(
-        "split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse="
-        "dither=floyd_steinberg");
+    palette = QStringLiteral("split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent=1[p];[s1][p]paletteuse="
+                             "dither=floyd_steinberg");
   }
   if (!palette.isEmpty())
     filter = filter.isEmpty() ? palette : (filter + QLatin1Char(',') + palette);
@@ -292,8 +284,7 @@ QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
   } else if (format == QLatin1String("webp")) {
     const bool lossless = opts.value(QStringLiteral("webpLossless"), false).toBool();
     const int method = qBound(0, opts.value(QStringLiteral("webpMethod"), 4).toInt(), 6);
-    args << QStringLiteral("-c:v")
-         << (animatedOut ? QStringLiteral("libwebp_anim") : QStringLiteral("libwebp"))
+    args << QStringLiteral("-c:v") << (animatedOut ? QStringLiteral("libwebp_anim") : QStringLiteral("libwebp"))
          << QStringLiteral("-lossless") << (lossless ? QStringLiteral("1") : QStringLiteral("0"))
          << QStringLiteral("-compression_level") << QString::number(method) << QStringLiteral("-quality")
          << QString::number(quality);

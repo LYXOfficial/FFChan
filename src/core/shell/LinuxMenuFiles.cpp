@@ -234,8 +234,7 @@ bool removeThunar(QString *error) {
 
 bool thunarInstalled(const QString &exePath, const ShellMenuLabels &labels, const QString &icon) {
   QString contents;
-  return readTextFile(thunarActionsPath(), &contents) &&
-         contents.contains(thunarActionBlock(exePath, labels, icon));
+  return readTextFile(thunarActionsPath(), &contents) && contents.contains(thunarActionBlock(exePath, labels, icon));
 }
 
 // --- Nautilus / Caja scripts ----------------------------------------------

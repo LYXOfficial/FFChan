@@ -89,8 +89,8 @@ void TestAppPaths::legacyConfigInAppDirIsFound() {
   const QString appDir = root.filePath(QStringLiteral("app"));
   QVERIFY(QDir().mkpath(appDir));
   // Only a legacy file that really looks like an FFChan config is migrated.
-  QVERIFY(writeFile(QDir(appDir).filePath(QStringLiteral("config.yaml")),
-                    "ffmpeg-path: /usr/bin/ffmpeg\nlanguage: en\n"));
+  QVERIFY(
+      writeFile(QDir(appDir).filePath(QStringLiteral("config.yaml")), "ffmpeg-path: /usr/bin/ffmpeg\nlanguage: en\n"));
 
   QCOMPARE(AppPaths::resolveDataDirectory(QString(), appDir, root.filePath(QStringLiteral("user"))),
            QDir::cleanPath(appDir));
@@ -269,9 +269,8 @@ void TestAppPaths::cleanupLegacyArtifactsBacksUpOldBackends() {
 
   QVERIFY2(!QFileInfo::exists(conf), "legacy FFChan.conf was not removed");
   QVERIFY2(!QFileInfo::exists(ini), "legacy FFChan.ini was not removed");
-  const QStringList backups =
-      QDir(legacyDir).entryList({QStringLiteral("FFChan.conf.legacy-*.bak"), QStringLiteral("FFChan.ini.legacy-*.bak")},
-                                QDir::Files);
+  const QStringList backups = QDir(legacyDir).entryList(
+      {QStringLiteral("FFChan.conf.legacy-*.bak"), QStringLiteral("FFChan.ini.legacy-*.bak")}, QDir::Files);
   QCOMPARE(backups.size(), 2);
 
   QDir(legacyDir).removeRecursively();

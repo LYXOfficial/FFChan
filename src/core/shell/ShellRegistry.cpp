@@ -52,8 +52,8 @@ constexpr Scope kScopes[] = {
 };
 
 QString verbKeyPath(const char *scope) {
-  return QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes\\%1\\shell\\%2").arg(QLatin1String(scope),
-                                                                                   QLatin1String(kVerbName));
+  return QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes\\%1\\shell\\%2")
+      .arg(QLatin1String(scope), QLatin1String(kVerbName));
 }
 
 QString shellKeyPath(const char *scope) {
@@ -66,9 +66,7 @@ QString entryCommand(const QString &exePath, const char *placeholder) {
   return ShellCli::buildShellCommand(exePath, {QLatin1String(placeholder)});
 }
 
-QString runKeyPath() {
-  return QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-}
+QString runKeyPath() { return QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"); }
 
 // Windows 11 menu: the COM handler FFChanShell.dll, loaded by Explorer through
 // IExplorerCommand. The localized titles are stored next to the CLSID so a

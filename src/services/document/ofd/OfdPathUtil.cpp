@@ -21,8 +21,8 @@ int clampByte(double v, double maxRange) {
 
 // Convert SVG/OFD endpoint arc parameterization to cubic Bezier curves.
 // Follows W3C SVG 1.1 Appendix F.6.5-F.6.6 so circles, rounded corners, and seals match spec.
-void appendEllipticalArc(QPainterPath &path, double x1, double y1, double rx, double ry, double phiDeg,
-                         bool largeArc, bool sweep, double x2, double y2) {
+void appendEllipticalArc(QPainterPath &path, double x1, double y1, double rx, double ry, double phiDeg, bool largeArc,
+                         bool sweep, double x2, double y2) {
   if (qFuzzyCompare(x1, x2) && qFuzzyCompare(y1, y2))
     return;
   rx = std::abs(rx);
@@ -288,8 +288,7 @@ OfdColor resolveOfdColor(const OfdColor &raw, const QMap<int, OfdColorSpace> &co
     out.color = QColor(clampByte(comps[0], maxRange), clampByte(comps[1], maxRange), clampByte(comps[2], maxRange));
   } else if (comps.size() >= 4) {
     // CMYK values in OFD are usually 0..255 (8-bit) or 0..100 if explicitly scaled; BitsPerComponent=8 -> 0..255.
-    const double cmykRange =
-        (cs.type.compare(QLatin1String("CMYK"), Qt::CaseInsensitive) == 0) ? maxRange : 255.0;
+    const double cmykRange = (cs.type.compare(QLatin1String("CMYK"), Qt::CaseInsensitive) == 0) ? maxRange : 255.0;
     out.color = QColor::fromCmyk(clampByte(comps[0], cmykRange), clampByte(comps[1], cmykRange),
                                  clampByte(comps[2], cmykRange), clampByte(comps[3], cmykRange));
   }

@@ -264,8 +264,7 @@ QString FFmpegService::detectSubtitleLanguageFromPath(const QString &path) const
       }
     }
     if (primaryTokens.size() >= 2) {
-      const QString compoundTail =
-          primaryTokens.at(lastIdx - 1) + QLatin1Char('-') + primaryTokens.at(lastIdx);
+      const QString compoundTail = primaryTokens.at(lastIdx - 1) + QLatin1Char('-') + primaryTokens.at(lastIdx);
       QString compoundMatch = mapSubtitleLanguageToken(compoundTail, true);
       if (!compoundMatch.isEmpty() && compoundMatch != QStringLiteral("und"))
         return compoundMatch;

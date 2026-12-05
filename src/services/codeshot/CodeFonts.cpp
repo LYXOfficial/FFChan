@@ -135,9 +135,8 @@ const QVector<QStringList> &cjkSansSlots() {
 
 const QVector<QStringList> &uiSansSlots() {
   static const QVector<QStringList> slotsList = {
-      {QStringLiteral("Segoe UI")},       {QStringLiteral("Inter")},
-      {QStringLiteral("Noto Sans")},      {QStringLiteral("Roboto")},
-      {QStringLiteral("SF Pro Text")},    {QStringLiteral("Arial")},
+      {QStringLiteral("Segoe UI")},        {QStringLiteral("Inter")},       {QStringLiteral("Noto Sans")},
+      {QStringLiteral("Roboto")},          {QStringLiteral("SF Pro Text")}, {QStringLiteral("Arial")},
       {QStringLiteral("Liberation Sans")}, {QStringLiteral("DejaVu Sans")},
   };
   return slotsList;
@@ -231,9 +230,7 @@ bool rawFontSupports(const QRawFont &raw, uint ucs4) { return raw.isValid() && r
 
 } // namespace
 
-bool FontSet::usesFallback(uint ucs4) const {
-  return hasFallback && primaryRaw && !rawFontSupports(*primaryRaw, ucs4);
-}
+bool FontSet::usesFallback(uint ucs4) const { return hasFallback && primaryRaw && !rawFontSupports(*primaryRaw, ucs4); }
 
 // Auto fallback uses the system sans font directly so Qt's native font merging
 // resolves CJK/symbol glyphs without probing individual installed font files.

@@ -35,8 +35,7 @@ namespace {
 // ---------------------------------------------------------------------------
 
 // One command: Explorer shows "Open with FFChan" directly, without a submenu.
-constexpr GUID kCanonicalName = {0x7c3f9a52, 0x41d8, 0x4e6b,
-                                 {0xb2, 0xa7, 0x5f, 0x0e, 0x8c, 0x1d, 0x9b, 0x34}};
+constexpr GUID kCanonicalName = {0x7c3f9a52, 0x41d8, 0x4e6b, {0xb2, 0xa7, 0x5f, 0x0e, 0x8c, 0x1d, 0x9b, 0x34}};
 
 constexpr size_t kMaxPath = 8192;
 constexpr size_t kMaxArguments = 16384;
@@ -160,8 +159,7 @@ void readTitle(const wchar_t *valueName, const wchar_t *fallback, wchar_t *out, 
     if (RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
       DWORD type = 0;
       DWORD bytes = static_cast<DWORD>(cch * sizeof(wchar_t));
-      const LSTATUS status =
-          RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<LPBYTE>(out), &bytes);
+      const LSTATUS status = RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<LPBYTE>(out), &bytes);
       RegCloseKey(key);
       if (status == ERROR_SUCCESS && type == REG_SZ && bytes >= sizeof(wchar_t)) {
         out[bytes / sizeof(wchar_t) - 1] = L'\0';
@@ -193,8 +191,7 @@ public:
   HRESULT STDMETHODCALLTYPE GetIcon(IShellItemArray *psiItemArray, LPWSTR *ppszIcon) override;
   HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray *psiItemArray, LPWSTR *ppszInfotip) override;
   HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID *pguidCommandName) override;
-  HRESULT STDMETHODCALLTYPE GetState(IShellItemArray *psiItemArray, BOOL fOkToBeSlow,
-                                     EXPCMDSTATE *pCmdState) override;
+  HRESULT STDMETHODCALLTYPE GetState(IShellItemArray *psiItemArray, BOOL fOkToBeSlow, EXPCMDSTATE *pCmdState) override;
   HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray *psiItemArray, IBindCtx *pbc) override;
   HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS *pFlags) override;
   HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand **ppEnum) override;

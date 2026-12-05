@@ -129,8 +129,8 @@ void normalizeSettings(SettingsStore &settings) {
 
   for (const CheckerColorDefault &entry : kCheckerColorDefaults) {
     const QString key = QString::fromLatin1(entry.key);
-    settings.setValue(key, normalizedCheckerColor(settings.value(key, QString::fromLatin1(entry.value)).toString(),
-                                                  entry.value));
+    settings.setValue(
+        key, normalizedCheckerColor(settings.value(key, QString::fromLatin1(entry.value)).toString(), entry.value));
   }
 
   // A configured ffmpeg path that no longer exists (config copied from another

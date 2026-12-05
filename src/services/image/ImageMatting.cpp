@@ -8,7 +8,6 @@
 #include <QVector>
 #include <QVariantMap>
 
-
 namespace FFChan {
 
 using namespace image_detail;
@@ -99,9 +98,7 @@ QVector<QRgb> sampleBorderPalette(const QImage &img, const QVector<quint8> &orig
     }
   }
 
-  std::sort(clusters.begin(), clusters.end(), [](const BgCluster &a, const BgCluster &b) {
-    return a.count > b.count;
-  });
+  std::sort(clusters.begin(), clusters.end(), [](const BgCluster &a, const BgCluster &b) { return a.count > b.count; });
 
   QVector<QRgb> palette;
   const int minSupport = qMax(2, static_cast<int>(samples.size()) * 16 / 100);
@@ -333,7 +330,8 @@ QImage ImageService::applyMatting(const QImage &src, const QVariantMap &opts,
     auto rowAt = [&img](int y) { return reinterpret_cast<const QRgb *>(img.constScanLine(y)); };
 
     const bool isPpt = (mode == "ppt");
-    const double effectiveOuter = isPpt ? (thresh + featherRange * 1.15 + (featherRange == 0.0 ? 8.0 : 0.0)) : outerThresh;
+    const double effectiveOuter =
+        isPpt ? (thresh + featherRange * 1.15 + (featherRange == 0.0 ? 8.0 : 0.0)) : outerThresh;
     const double stepLimit = qMax(20.0, thresh * 0.65);
 
     auto trySeed = [&](int x, int y) {

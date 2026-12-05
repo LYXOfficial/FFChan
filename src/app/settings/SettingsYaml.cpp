@@ -20,7 +20,6 @@
 
 #include <string>
 
-
 namespace FFChan {
 
 bool isLegacyFFChanConfig(const QString &path) {
@@ -226,7 +225,7 @@ bool SettingsManager::loadYaml(const QString &path, SettingsStore &store) {
     for (const char *axis : {"x", "y"}) {
       if (widget[axis]) {
         store.setValue(QStringLiteral("widget/") + QLatin1String(axis),
-                           normalizedWidgetPosition(sanitizedYamlScalar(widget[axis])));
+                       normalizedWidgetPosition(sanitizedYamlScalar(widget[axis])));
       }
     }
   }
@@ -321,8 +320,7 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
 
     out << YAML::Key << "history";
     out << YAML::BeginMap;
-    out << YAML::Key << "enabled" << YAML::Value
-        << store.value("history/enabled", "false").toString().toStdString();
+    out << YAML::Key << "enabled" << YAML::Value << store.value("history/enabled", "false").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "overwrite";
@@ -341,14 +339,12 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
 
     out << YAML::Key << "queue";
     out << YAML::BeginMap;
-    out << YAML::Key << "concurrency" << YAML::Value
-        << store.value("queue/concurrency", "2").toString().toStdString();
+    out << YAML::Key << "concurrency" << YAML::Value << store.value("queue/concurrency", "2").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "open";
     out << YAML::BeginMap;
-    out << YAML::Key << "behavior" << YAML::Value
-        << store.value("open/behavior", "replace").toString().toStdString();
+    out << YAML::Key << "behavior" << YAML::Value << store.value("open/behavior", "replace").toString().toStdString();
     out << YAML::Key << "clear-params" << YAML::Value
         << store.value("open/clear-params", "true").toString().toStdString();
     out << YAML::Key << "confirm-clear" << YAML::Value
@@ -364,14 +360,12 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
         << store.value("tray/close-prompted", "false").toString().toStdString();
     out << YAML::Key << "start-minimized" << YAML::Value
         << store.value("tray/start-minimized", "false").toString().toStdString();
-    out << YAML::Key << "autostart" << YAML::Value
-        << store.value("tray/autostart", "false").toString().toStdString();
+    out << YAML::Key << "autostart" << YAML::Value << store.value("tray/autostart", "false").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "widget";
     out << YAML::BeginMap;
-    out << YAML::Key << "enabled" << YAML::Value
-        << store.value("widget/enabled", "false").toString().toStdString();
+    out << YAML::Key << "enabled" << YAML::Value << store.value("widget/enabled", "false").toString().toStdString();
     out << YAML::Key << "x" << YAML::Value << store.value("widget/x", "-1").toString().toStdString();
     out << YAML::Key << "y" << YAML::Value << store.value("widget/y", "-1").toString().toStdString();
     out << YAML::EndMap;
@@ -407,8 +401,7 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
     out << YAML::BeginMap;
     // Optional font picker state (JSON-encoded list strings); empty by default.
     out << YAML::Key << "recent" << YAML::Value << store.value("font/recent", QString()).toString().toStdString();
-    out << YAML::Key << "favorites" << YAML::Value
-        << store.value("font/favorites", QString()).toString().toStdString();
+    out << YAML::Key << "favorites" << YAML::Value << store.value("font/favorites", QString()).toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "doc";
@@ -429,8 +422,7 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
       out << YAML::Key << "wine-bin" << YAML::Value << store.value("doc/wine-bin").toString().toStdString();
     }
     if (store.contains("doc/linux-wps-path")) {
-      out << YAML::Key << "linux-wps-path" << YAML::Value
-          << store.value("doc/linux-wps-path").toString().toStdString();
+      out << YAML::Key << "linux-wps-path" << YAML::Value << store.value("doc/linux-wps-path").toString().toStdString();
     }
     out << YAML::EndMap;
 
@@ -453,6 +445,5 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
     return false;
   }
 }
-
 
 } // namespace FFChan

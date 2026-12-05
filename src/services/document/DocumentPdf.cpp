@@ -296,7 +296,8 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
       estimatedPixels += w * h;
     }
     if (estimatedPixels > kMaxStitchPixels) {
-      errorOut = localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
+      errorOut =
+          localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
       return false;
     }
     for (int i = 0; i < count; ++i) {
@@ -317,8 +318,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
       proc.start(pdftoppmPath, QStringList() << QStringLiteral("-png") << QStringLiteral("-r")
                                              << QString::number(safeDpi) << pdfPath << prefix);
       if (proc.waitForStarted(10000) && proc.waitForFinished(45000) && proc.exitCode() == 0) {
-        const QStringList files =
-            QDir(tmpDir.path()).entryList(QStringList() << "page-*.png", QDir::Files, QDir::Name);
+        const QStringList files = QDir(tmpDir.path()).entryList(QStringList() << "page-*.png", QDir::Files, QDir::Name);
 
         if (!stitch) {
           for (int i = 0; i < files.size(); ++i) {
@@ -343,8 +343,8 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
             continue;
           totalPixels += static_cast<qint64>(img.width()) * img.height();
           if (totalPixels > kMaxStitchPixels) {
-            errorOut =
-                localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
+            errorOut = localizeText(
+                QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
             return false;
           }
           pages << img;

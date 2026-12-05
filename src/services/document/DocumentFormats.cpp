@@ -196,13 +196,13 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
 
   if (isPptOoxml(ext) || ext == "ppt" || ext == "pps" || ext == "pot" || isOdfPpt(ext) || ext == "dps" ||
       ext == "dpt") {
-    return {"pdf", "ofd", "xps", "png", "jpg", "webp", "pptx", "pptm", "ppsx", "ppsm", "potx", "potm",
-            "ppt", "pps", "pot", "odp", "otp",  "fodp", "dps",  "dpt",  "html", "txt"};
+    return {"pdf",  "ofd", "xps", "png", "jpg", "webp", "pptx", "pptm", "ppsx", "ppsm", "potx",
+            "potm", "ppt", "pps", "pot", "odp", "otp",  "fodp", "dps",  "dpt",  "html", "txt"};
   }
   if (isExcelOoxml(ext) || ext == "xls" || ext == "xlsb" || ext == "xlt" || isOdfExcel(ext) || ext == "et" ||
       ext == "ett") {
-    return {"pdf", "ofd", "xps", "png", "jpg",  "webp", "docx", "doc", "xlsx", "xlsm", "xltx", "xltm", "xlsb", "xls",
-            "xlt", "ods", "ots", "fods", "et",   "ett",  "csv", "tsv",  "html", "md",   "txt",  "json", "yaml"};
+    return {"pdf", "ofd", "xps", "png",  "jpg", "webp", "docx", "doc", "xlsx", "xlsm", "xltx", "xltm", "xlsb", "xls",
+            "xlt", "ods", "ots", "fods", "et",  "ett",  "csv",  "tsv", "html", "md",   "txt",  "json", "yaml"};
   }
   if (ext == QLatin1String("ofd")) {
     return {"pdf", "png", "jpg", "webp", "docx", "doc", "rtf", "txt", "md", "html", "xps"};
@@ -213,16 +213,16 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
             "ott", "fodt", "wps", "wpt", "ofd",  "rtf",  "html", "md",   "txt",  "epub", "rst", "tex"};
   }
   if (ext == "csv" || ext == "tsv") {
-    return {"csv", "tsv",  "json", "yaml", "md",   "html", "docx", "doc", "pdf", "ofd", "png",
-            "jpg", "webp", "txt",  "xlsx", "xlsm", "xltx", "xlsb", "xls", "ods"};
+    return {"csv", "tsv", "json", "yaml", "md",   "html", "docx", "doc",  "pdf", "ofd",
+            "png", "jpg", "webp", "txt",  "xlsx", "xlsm", "xltx", "xlsb", "xls", "ods"};
   }
   if (ext == "json" || ext == "yaml" || ext == "yml") {
     return {"json", "yaml", "csv", "md", "html", "pdf", "ofd", "png", "jpg", "webp", "txt"};
   }
   if (ext == "md" || ext == "markdown" || ext == "html" || ext == "htm" || ext == "txt" || ext == "rst" ||
       ext == "tex" || ext == "org" || ext == "adoc" || ext == "epub" || ext == "xml") {
-    return {"pdf",  "ofd",  "png", "jpg", "webp", "html", "md",  "txt", "docx", "docm",
-            "dotx", "doc", "odt", "rtf",  "epub", "rst", "tex", "org",  "adoc"};
+    return {"pdf",  "ofd", "png", "jpg", "webp", "html", "md",  "txt", "docx", "docm",
+            "dotx", "doc", "odt", "rtf", "epub", "rst",  "tex", "org", "adoc"};
   }
   if (ext == "pdf") {
     // R6-22: PDF -> PDF would be an identity conversion; page images are the useful default.
@@ -257,8 +257,7 @@ QString DocumentService::missingEngineFor(const QString &inputPathOrExt, const Q
                          inExt == QLatin1String("org") || inExt == QLatin1String("adoc"));
   if (!hasPandoc() &&
       (pandocOutOnly || (markupIn && outExt != QLatin1String("txt") && outExt != QLatin1String("html") &&
-                         outExt != QLatin1String("pdf") && outExt != QLatin1String("ofd") &&
-                         !isImageTarget(outExt)))) {
+                         outExt != QLatin1String("pdf") && outExt != QLatin1String("ofd") && !isImageTarget(outExt)))) {
     return QStringLiteral("pandoc");
   }
 
@@ -289,10 +288,9 @@ QString DocumentService::missingEngineFor(const QString &inputPathOrExt, const Q
        outExt == QLatin1String("docm") || outExt == QLatin1String("dotx") || outExt == QLatin1String("dotm") ||
        outExt == QLatin1String("dot") || outExt == QLatin1String("wps") || outExt == QLatin1String("wpt") ||
        isOdfWord(outExt) || isOdfExcel(outExt) || isOdfPpt(outExt));
-  const bool ofdTargetNeedsOffice =
-      (outExt == QLatin1String("ofd") &&
-       (isPptOoxml(inExt) || isExcelOoxml(inExt) || isOdfPpt(inExt) || isOdfExcel(inExt) || isLegacyOffice(inExt) ||
-        inExt == QLatin1String("xlsb")));
+  const bool ofdTargetNeedsOffice = (outExt == QLatin1String("ofd") &&
+                                     (isPptOoxml(inExt) || isExcelOoxml(inExt) || isOdfPpt(inExt) ||
+                                      isOdfExcel(inExt) || isLegacyOffice(inExt) || inExt == QLatin1String("xlsb")));
   const bool pdfToEditableOffice =
       (inExt == QLatin1String("pdf") &&
        (isWordOoxml(outExt) || outExt == QLatin1String("doc") || isOdfWord(outExt) || outExt == QLatin1String("rtf")));

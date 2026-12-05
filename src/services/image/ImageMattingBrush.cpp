@@ -9,7 +9,6 @@
 #include <QQueue>
 #include <QVector>
 
-
 namespace FFChan {
 namespace image_detail {
 
@@ -178,8 +177,7 @@ void applyBrushStrokes(const QImage &img, const QVector<quint8> &origAlpha, QVec
                                     : qBound(0.0, 1.0 - (seedDist - softStart) / softSpan, 1.0);
         const double strength = edgeSoft * (reachCov / 255.0);
         if (stroke.keep) {
-          const quint8 target =
-              static_cast<quint8>(qRound(mask[nIdx] + (origAlpha[nIdx] - mask[nIdx]) * strength));
+          const quint8 target = static_cast<quint8>(qRound(mask[nIdx] + (origAlpha[nIdx] - mask[nIdx]) * strength));
           mask[nIdx] = qMax(mask[nIdx], qMin(origAlpha[nIdx], target));
         } else {
           const quint8 target = static_cast<quint8>(qRound(mask[nIdx] * (1.0 - strength)));

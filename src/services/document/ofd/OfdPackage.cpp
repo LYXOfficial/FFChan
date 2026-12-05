@@ -76,7 +76,8 @@ OfdColor parseColorElement(QXmlStreamReader &xml) {
     if (xml.isStartElement()) {
       const QString sub = xml.name().toString();
       if (sub == QLatin1String("AxialShd") || sub == QLatin1String("RadialShd")) {
-        color.shading = (sub == QLatin1String("AxialShd")) ? OfdColor::ShadingKind::Axial : OfdColor::ShadingKind::Radial;
+        color.shading =
+            (sub == QLatin1String("AxialShd")) ? OfdColor::ShadingKind::Axial : OfdColor::ShadingKind::Radial;
         const QList<double> sp = parseOfdDoubleList(localAttribute(xml, "StartPoint"));
         const QList<double> ep = parseOfdDoubleList(localAttribute(xml, "EndPoint"));
         if (sp.size() >= 2)
@@ -191,7 +192,8 @@ void parseClipsElement(QXmlStreamReader &xml, QList<OfdClip> &clipsOut) {
 
 OfdObject parseSingleObject(QXmlStreamReader &xml, const QString &tagName, int depth);
 
-void parseObjectContainerChildren(QXmlStreamReader &xml, const QString &containerTag, QList<OfdObject> &out, int depth) {
+void parseObjectContainerChildren(QXmlStreamReader &xml, const QString &containerTag, QList<OfdObject> &out,
+                                  int depth) {
   if (depth > kMaxOfdDepth) {
     xml.skipCurrentElement();
     return;

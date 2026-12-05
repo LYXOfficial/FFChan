@@ -80,9 +80,9 @@ QVariantList FFmpegService::validateCombinationItems(const QVariantMap &opts) co
                     .arg(fallback == QStringLiteral("soft") ? QStringLiteral("soft subtitles")
                                                             : QStringLiteral("no subtitles")));
     } else if (reason.contains(QStringLiteral("no-video-stream"))) {
-      pushIssue(QStringLiteral("subtitleNoVideo"), {trackNumber},
-                QStringLiteral("subtitle track #%1 needs a video stream, but this output is audio-only")
-                    .arg(trackNumber));
+      pushIssue(
+          QStringLiteral("subtitleNoVideo"), {trackNumber},
+          QStringLiteral("subtitle track #%1 needs a video stream, but this output is audio-only").arg(trackNumber));
     } else if (reason.contains(QStringLiteral("unknown-mode"))) {
       pushIssue(QStringLiteral("subtitleUnknownMode"), {trackNumber},
                 QStringLiteral("subtitle track #%1 has an unknown mode").arg(trackNumber));
@@ -102,8 +102,7 @@ QVariantList FFmpegService::validateCombinationItems(const QVariantMap &opts) co
       pushIssue(QStringLiteral("amvSize"), {},
                 QStringLiteral("AMV is designed for up to 320x240; larger frames are not portable"));
     if (fps > 25.001)
-      pushIssue(QStringLiteral("amvFps"), {},
-                QStringLiteral("AMV forces 25 fps (the requested rate is overridden)"));
+      pushIssue(QStringLiteral("amvFps"), {}, QStringLiteral("AMV forces 25 fps (the requested rate is overridden)"));
   }
   if (videoCodec == QStringLiteral("h261")) {
     const bool validSize = (width <= 0 || height <= 0) || (width == 176 && height == 144) ||

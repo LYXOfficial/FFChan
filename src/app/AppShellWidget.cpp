@@ -143,16 +143,16 @@ void AppShell::applyWidgetWindowRules() {
   };
   call({QLatin1String(kKwinService), QLatin1String(kKwinScriptingPath), QLatin1String(kKwinScriptingInterface),
         QStringLiteral("unloadScript"), QLatin1String(kKwinPlugin)});
-  const QString idText = call({QLatin1String(kKwinService), QLatin1String(kKwinScriptingPath),
-                               QLatin1String(kKwinScriptingInterface), QStringLiteral("loadScript"), path,
-                               QLatin1String(kKwinPlugin)});
+  const QString idText =
+      call({QLatin1String(kKwinService), QLatin1String(kKwinScriptingPath), QLatin1String(kKwinScriptingInterface),
+            QStringLiteral("loadScript"), path, QLatin1String(kKwinPlugin)});
   bool ok = false;
   const int scriptId = idText.toInt(&ok);
   if (ok && scriptId >= 0) {
     call({QLatin1String(kKwinService), QStringLiteral("/Scripting/Script%1").arg(scriptId),
           QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")});
-    call({QLatin1String(kKwinService), QStringLiteral("/%1").arg(scriptId),
-          QStringLiteral("org.kde.kwin.Script"), QStringLiteral("run")});
+    call({QLatin1String(kKwinService), QStringLiteral("/%1").arg(scriptId), QStringLiteral("org.kde.kwin.Script"),
+          QStringLiteral("run")});
   }
   call({QLatin1String(kKwinService), QLatin1String(kKwinScriptingPath), QLatin1String(kKwinScriptingInterface),
         QStringLiteral("start")});

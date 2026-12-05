@@ -26,10 +26,6 @@
 
 namespace FFChan {
 
-
-
-
-
 QString Sysfetch::openFile(const QString &filter) const {
   QString start = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
   return QFileDialog::getOpenFileName(nullptr, QString(), start, filter);
@@ -80,7 +76,6 @@ QString Sysfetch::picturesDir() const {
   return dir;
 }
 
-
 QString Sysfetch::urlToLocalPath(const QUrl &url) const {
   if (url.isLocalFile()) {
     return QDir::fromNativeSeparators(url.toLocalFile());
@@ -119,7 +114,6 @@ bool Sysfetch::isValidRegex(const QString &pattern) const {
     return true;
   return QRegularExpression(pattern).isValid();
 }
-
 
 bool Sysfetch::deleteFile(const QString &path) const {
   if (path.isEmpty())
@@ -176,7 +170,6 @@ bool Sysfetch::deleteFile(const QString &path) const {
 }
 
 bool Sysfetch::pathExists(const QString &path) const { return !path.isEmpty() && QFileInfo::exists(path); }
-
 
 bool Sysfetch::openInDefaultApp(const QString &path) const {
   const QString resolved = resolveOutputPath(path);

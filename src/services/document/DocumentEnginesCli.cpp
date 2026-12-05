@@ -172,17 +172,19 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
     return false;
   }
   if (proc.exitCode() != 0) {
-    errorOut = stderrText.isEmpty()
-                   ? localizeText(QStringLiteral("LibreOffice 转换失败 (exit=%1)")).arg(proc.exitCode())
-                   : localizeText(QStringLiteral("LibreOffice 转换失败 (exit=%1): %2")).arg(proc.exitCode()).arg(stderrText);
+    errorOut =
+        stderrText.isEmpty()
+            ? localizeText(QStringLiteral("LibreOffice 转换失败 (exit=%1)")).arg(proc.exitCode())
+            : localizeText(QStringLiteral("LibreOffice 转换失败 (exit=%1): %2")).arg(proc.exitCode()).arg(stderrText);
     return false;
   }
 
   const QString expected = QDir(tmpDir.path()).filePath(QFileInfo(inPath).completeBaseName() + "." + outExt);
   if (!QFileInfo::exists(expected) || QFileInfo(expected).size() <= 0) {
     // Exit code 0 without output is what a locked/duplicate profile looks like.
-    errorOut = localizeText(QStringLiteral("LibreOffice 未生成预期输出文件（可能被已运行的 LibreOffice 实例占用），请关闭 "
-                              "LibreOffice 后重试"));
+    errorOut =
+        localizeText(QStringLiteral("LibreOffice 未生成预期输出文件（可能被已运行的 LibreOffice 实例占用），请关闭 "
+                                    "LibreOffice 后重试"));
     return false;
   }
 
@@ -323,7 +325,8 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
     // PowerShell writes a CLIXML document to redirected stderr; decode it into a readable
     // message instead of dumping the XML into the task details pane.
     const QString output = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardOutput()));
-    errorOut = output.isEmpty() ? localizeText(QStringLiteral("Office COM 转换失败 (exit=%1)")).arg(proc.exitCode()) : output;
+    errorOut =
+        output.isEmpty() ? localizeText(QStringLiteral("Office COM 转换失败 (exit=%1)")).arg(proc.exitCode()) : output;
     return false;
   }
   return true;

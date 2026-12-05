@@ -24,7 +24,6 @@
 #include <QDesktopServices>
 #include <QUrl>
 
-
 namespace FFChan {
 
 namespace {

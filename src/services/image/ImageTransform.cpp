@@ -28,8 +28,7 @@ double catmullRomWeight(double x) {
 // borders and diagonal edges anti-alias cleanly without dark fringes.
 // Supported algorithms: "supersample" (default 2x2 AA), "bicubic", "bilinear", "neighbor".
 QImage rotateAffineWithAlgo(const QImage &src, int outW, int outH, double srcCenterX, double srcCenterY,
-                            double dstCenterX, double dstCenterY, double angleDeg, double scale,
-                            const QString &algo) {
+                            double dstCenterX, double dstCenterY, double angleDeg, double scale, const QString &algo) {
   if (src.isNull() || outW <= 0 || outH <= 0 || scale <= 0.0)
     return {};
 
@@ -140,7 +139,7 @@ QImage rotateAffineWithAlgo(const QImage &src, int outW, int outH, double srcCen
     b = qBound(0.0, sumB, a);
   };
 
-  const int mode = (algo == QLatin1String("neighbor") || algo == QLatin1String("nearest")) ? 0
+  const int mode = (algo == QLatin1String("neighbor") || algo == QLatin1String("nearest"))  ? 0
                    : (algo == QLatin1String("bilinear") || algo == QLatin1String("smooth")) ? 1
                    : (algo == QLatin1String("bicubic"))                                     ? 2
                                                                                             : 3; // supersample

@@ -104,9 +104,8 @@ bool TaskQueueManager::isDirectoryOutput(const QueueTask &task) const {
 bool TaskQueueManager::isSingleFileOutput(const QueueTask &task) const {
   // Process-backed image jobs (conversion-only large sources) use the same
   // same-directory temp + atomic rename contract as media jobs.
-  const bool processBacked =
-      task.category == QStringLiteral("media") ||
-      (task.category == QStringLiteral("image") && !task.ffmpegArgs.isEmpty());
+  const bool processBacked = task.category == QStringLiteral("media") ||
+                             (task.category == QStringLiteral("image") && !task.ffmpegArgs.isEmpty());
   if (!processBacked || task.outputPath.isEmpty() || task.ffmpegArgs.isEmpty()) {
     return false;
   }
@@ -232,8 +231,9 @@ void TaskQueueManager::resolveConflict(int id, const QString &action, const QStr
       t.status = QStringLiteral("conflict");
       t.conflictReason =
           m_reservedPaths.value(normalizePath(t.outputPath), 0) > 0 ? QStringLiteral("queue") : QStringLiteral("file");
-      t.message = t.conflictReason == QStringLiteral("queue") ? localizeText(QStringLiteral("队列中已有使用同一输出路径的任务"))
-                                                              : localizeText(QStringLiteral("目标文件已存在"));
+      t.message = t.conflictReason == QStringLiteral("queue")
+                      ? localizeText(QStringLiteral("队列中已有使用同一输出路径的任务"))
+                      : localizeText(QStringLiteral("目标文件已存在"));
     } else {
       t.status = QStringLiteral("queued");
       t.conflictReason.clear();

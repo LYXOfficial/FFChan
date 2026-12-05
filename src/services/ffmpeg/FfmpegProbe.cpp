@@ -46,8 +46,8 @@ bool FFmpegService::isDocumentFile(const QString &filePath) const {
 }
 
 bool FFmpegService::isSubtitleFile(const QString &filePath) const {
-  static const QStringList subtitleExts = {QStringLiteral("srt"), QStringLiteral("ass"),   QStringLiteral("ssa"),
-                                           QStringLiteral("vtt"), QStringLiteral("sub"),   QStringLiteral("webvtt")};
+  static const QStringList subtitleExts = {QStringLiteral("srt"), QStringLiteral("ass"), QStringLiteral("ssa"),
+                                           QStringLiteral("vtt"), QStringLiteral("sub"), QStringLiteral("webvtt")};
   return subtitleExts.contains(QFileInfo(filePath).suffix().toLower());
 }
 
@@ -248,8 +248,7 @@ QVariantList FFmpegService::probeSubtitleStreams(const QString &path) const {
     entry[QStringLiteral("absoluteIndex")] = stream.value(QStringLiteral("index")).toInt(-1);
     entry[QStringLiteral("codec")] = stream.value(QStringLiteral("codec_name")).toString();
     const QString rawLanguage = tags.value(QStringLiteral("language")).toString().trimmed();
-    entry[QStringLiteral("language")] =
-        rawLanguage.isEmpty() ? QString() : normalizeSubtitleLanguageCode(rawLanguage);
+    entry[QStringLiteral("language")] = rawLanguage.isEmpty() ? QString() : normalizeSubtitleLanguageCode(rawLanguage);
     entry[QStringLiteral("title")] = tags.value(QStringLiteral("title")).toString();
     entry[QStringLiteral("default")] = disposition.value(QStringLiteral("default")).toInt() != 0;
     entry[QStringLiteral("forced")] = disposition.value(QStringLiteral("forced")).toInt() != 0;

@@ -25,7 +25,6 @@
 #include <QDesktopServices>
 #include <QUrl>
 
-
 namespace FFChan {
 
 #if !defined(Q_OS_WIN) && !defined(Q_OS_MAC)

@@ -92,8 +92,7 @@ bool exportOfdToPdf(const QString &ofdPath, const QString &outPdfPath, QString &
   writer.setPageSize(QPageSize(firstMm, QPageSize::Millimeter));
   if (!pkg.docs.first().info.title.isEmpty())
     writer.setTitle(pkg.docs.first().info.title);
-  writer.setCreator(pkg.docs.first().info.creator.isEmpty() ? QStringLiteral("FFChan")
-                                                            : pkg.docs.first().info.creator);
+  writer.setCreator(pkg.docs.first().info.creator.isEmpty() ? QStringLiteral("FFChan") : pkg.docs.first().info.creator);
 
   QPainter painter(&writer);
   if (!painter.isActive()) {
@@ -149,7 +148,8 @@ bool exportOfdToImages(const QString &ofdPath, const QString &outPath, const QSt
     estimatedPixels += w * h;
   }
   if (estimatedPixels > kMaxStitchPixels) {
-    errorOut = localizeText(QStringLiteral("OFD 页面总像素超出导出上限（约 2 亿像素），请降低 DPI、减少页数或分批导出"));
+    errorOut =
+        localizeText(QStringLiteral("OFD 页面总像素超出导出上限（约 2 亿像素），请降低 DPI、减少页数或分批导出"));
     return false;
   }
 

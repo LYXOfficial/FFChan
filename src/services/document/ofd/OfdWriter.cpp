@@ -34,8 +34,7 @@ namespace {
 QString buildOfdRootXml(const OfdDocInfo &info) {
   const QString docId = info.docId.isEmpty() ? QUuid::createUuid().toString(QUuid::Id128) : info.docId;
   const QString creator = info.creator.isEmpty() ? QStringLiteral("FFChan") : info.creator;
-  const QString dateStr =
-      info.creationDate.isEmpty() ? QDate::currentDate().toString(Qt::ISODate) : info.creationDate;
+  const QString dateStr = info.creationDate.isEmpty() ? QDate::currentDate().toString(Qt::ISODate) : info.creationDate;
   QString extra;
   if (!info.title.isEmpty())
     extra += QStringLiteral("<ofd:Title>%1</ofd:Title>").arg(xmlEscapeText(info.title));
@@ -191,8 +190,8 @@ bool writePdfToOfd(const QString &pdfPath, const QString &outOfdPath, QString &e
   QPdfDocument pdf;
   const QPdfDocument::Error err = pdf.load(pdfPath);
   if (err == QPdfDocument::Error::IncorrectPassword || err == QPdfDocument::Error::UnsupportedSecurityScheme) {
-    errorOut = localizeText(
-        QStringLiteral("该 PDF 已加密或受权限保护，无法读取内容；请先用 PDF 阅读器解除保护并「另存为」无密码文件后重试"));
+    errorOut = localizeText(QStringLiteral(
+        "该 PDF 已加密或受权限保护，无法读取内容；请先用 PDF 阅读器解除保护并「另存为」无密码文件后重试"));
     return false;
   }
   if (err == QPdfDocument::Error::None && pdf.pageCount() > 0) {
@@ -206,7 +205,8 @@ bool writePdfToOfd(const QString &pdfPath, const QString &outOfdPath, QString &e
       estimatedPixels += w * h;
     }
     if (estimatedPixels > kMaxStitchPixels) {
-      errorOut = localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
+      errorOut =
+          localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
       return false;
     }
     for (int i = 0; i < count; ++i) {
@@ -233,8 +233,8 @@ bool writePdfToOfd(const QString &pdfPath, const QString &outOfdPath, QString &e
       if (tmpDir.isValid()) {
         const QString prefix = QDir(tmpDir.path()).filePath(QStringLiteral("page"));
         QProcess proc;
-        proc.start(pdftoppm, QStringList() << QStringLiteral("-png") << QStringLiteral("-r")
-                                           << QString::number(safeDpi) << pdfPath << prefix);
+        proc.start(pdftoppm, QStringList() << QStringLiteral("-png") << QStringLiteral("-r") << QString::number(safeDpi)
+                                           << pdfPath << prefix);
         if (proc.waitForStarted(10000) && proc.waitForFinished(45000) && proc.exitCode() == 0) {
           const QStringList files =
               QDir(tmpDir.path()).entryList(QStringList() << QStringLiteral("page-*.png"), QDir::Files, QDir::Name);

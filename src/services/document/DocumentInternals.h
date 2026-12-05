@@ -76,8 +76,7 @@ OfdReadResult extractOfdToHtmlAndText(const QString &ofdPath, QString &htmlOut, 
 bool tryOfdToPdf(const QString &ofdPath, const QString &outPdfPath, QString &errorOut);
 bool tryRenderOfdToImages(const QString &ofdPath, const QString &outPath, const QString &imgFormat, int dpi,
                           bool stitchLongImage, QString &errorOut, int stitchCols = 1, int stitchRows = 0,
-                          const QString &pageIndexRegex = QString(),
-                          const QString &pageIndexReplace = QString());
+                          const QString &pageIndexRegex = QString(), const QString &pageIndexReplace = QString());
 bool renderOfdPreviewPage(const QString &ofdPath, int pageIndex, const QString &outPngPath, int &pageCountOut,
                           int &pageIndexOut, QString &pageTextOut, QString &allPlainOut);
 bool writePdfToOfd(const QString &pdfPath, const QString &outOfdPath, QString &errorOut);

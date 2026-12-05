@@ -104,8 +104,9 @@ bool startProcess(QProcess &proc, const QString &program, const QStringList &arg
   if (proc.waitForStarted(5000))
     return true;
   if (errorMessage) {
-    *errorMessage = localizeText(QStringLiteral("无法启动 %1：%2"))
-                        .arg(program, proc.errorString().isEmpty() ? localizeText(QStringLiteral("未知错误")) : proc.errorString());
+    *errorMessage =
+        localizeText(QStringLiteral("无法启动 %1：%2"))
+            .arg(program, proc.errorString().isEmpty() ? localizeText(QStringLiteral("未知错误")) : proc.errorString());
   }
   return false;
 }
@@ -226,11 +227,12 @@ bool validateExportSize(const QSize &sourceSize, const QVariantMap &opts, QStrin
   if (pixels <= kMaxExportPixels)
     return true;
   if (errorMessage) {
-    *errorMessage = localizeText(QStringLiteral("目标尺寸过大（%1×%2，约 %3 万像素），单张图片最多支持 %4 万像素，请减小导出尺寸"))
-                        .arg(estimated.width())
-                        .arg(estimated.height())
-                        .arg(pixels / 10000)
-                        .arg(kMaxExportPixels / 10000);
+    *errorMessage =
+        localizeText(QStringLiteral("目标尺寸过大（%1×%2，约 %3 万像素），单张图片最多支持 %4 万像素，请减小导出尺寸"))
+            .arg(estimated.width())
+            .arg(estimated.height())
+            .arg(pixels / 10000)
+            .arg(kMaxExportPixels / 10000);
   }
   return false;
 }
@@ -301,8 +303,7 @@ QString gifPaletteFilterGraph(const QVariantMap &opts, bool animated) {
   const int maxColors = qBound(4, opts.value(QStringLiteral("gifMaxColors"), 256).toInt(), 256);
   const bool reserveTrans = opts.value(QStringLiteral("gifReserveTransparent"), true).toBool();
   const QString statsMode =
-      animated ? opts.value(QStringLiteral("gifStatsMode"), QStringLiteral("diff")).toString()
-               : QStringLiteral("full");
+      animated ? opts.value(QStringLiteral("gifStatsMode"), QStringLiteral("diff")).toString() : QStringLiteral("full");
   const QString dither = opts.value(QStringLiteral("gifDither"), QStringLiteral("bayer")).toString();
   const int bayerScale = qBound(0, opts.value(QStringLiteral("gifBayerScale"), 3).toInt(), 5);
   QString pgen = QStringLiteral("palettegen=max_colors=%1:reserve_transparent=%2:stats_mode=%3")
