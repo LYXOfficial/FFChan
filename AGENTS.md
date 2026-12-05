@@ -39,7 +39,7 @@ cmake --build build -j4
 QT_QPA_PLATFORM=offscreen FFCHAN_ALLOW_MULTI_INSTANCE=1 timeout 2s ./build/src/FFChan; echo "EXIT=$?"
 # 期望 EXIT=124
 
-# 测试：夜间批 / 手动，不是日常
+# 自动化单测：只有 5 个纯逻辑用例；夜间批 / 发版才跑
 JOBS=4 tools/test/build_tests.sh
 ctest --test-dir build-tests -j4 --output-on-failure
 
