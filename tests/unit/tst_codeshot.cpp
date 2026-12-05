@@ -999,7 +999,8 @@ void TestCodeShot::cjkFont_needsNoFallback() {
   QString cjkFont;
   for (const QString &family : service.fontFamilies()) {
     const QRawFont raw = QRawFont::fromFont(QFont(family));
-    if (raw.isValid() && raw.supportsCharacter(QChar(0x4E2D)) && raw.supportsCharacter(QChar(0x3042)) &&
+    if (raw.isValid() && raw.supportsCharacter(QChar(0x4E2D)) && raw.supportsCharacter(QChar(0x7B80)) &&
+        raw.supportsCharacter(QChar(0x4EEC)) && raw.supportsCharacter(QChar(0x3042)) &&
         raw.supportsCharacter(QChar(0xAC00))) {
       cjkFont = family;
       break;
