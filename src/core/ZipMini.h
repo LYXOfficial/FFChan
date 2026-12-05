@@ -54,7 +54,12 @@ public:
     if (f.size() < 22 || f.size() > kMaxArchiveBytes)
       return false;
     const QByteArray raw = f.readAll();
-    if (raw.size() < 22)
+    return readAllEntriesFromBytes(raw, outEntries);
+  }
+
+  static bool readAllEntriesFromBytes(const QByteArray &raw, QMap<QString, QByteArray> &outEntries) {
+    outEntries.clear();
+    if (raw.size() < 22 || raw.size() > kMaxArchiveBytes)
       return false;
 
     mz_zip_archive zip;

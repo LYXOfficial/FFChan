@@ -89,7 +89,8 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
 
   if (inExt == "csv" || inExt == "tsv") {
     if (outExt == "csv" || outExt == "tsv" || outExt == "json" || outExt == "yaml" || outExt == "md" ||
-        outExt == "html" || outExt == "pdf" || outExt == "txt" || outExt == "xlsx" || outExt == "docx") {
+        outExt == "html" || outExt == "pdf" || outExt == "ofd" || outExt == "txt" || outExt == "xlsx" ||
+        outExt == "docx") {
       QString text;
       if (!readAllText(text))
         return false;
@@ -113,6 +114,16 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         QTextDocument doc;
         doc.setHtml(rowsToHtmlTable(rows));
         return renderTextDocToPdf(doc, outPath);
+      }
+      if (outExt == "ofd") {
+        QTextDocument doc;
+        doc.setHtml(rowsToHtmlTable(rows));
+        return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
+      }
+      if (outExt == "ofd") {
+        QTextDocument doc;
+        doc.setHtml(rowsToHtmlTable(rows));
+        return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
       }
       if (outExt == "json" || outExt == "yaml") {
         QJsonArray arr;
@@ -138,7 +149,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
 
   if (inExt == "json" || inExt == "yaml" || inExt == "yml") {
     if (outExt == "json" || outExt == "yaml" || outExt == "txt" || outExt == "md" || outExt == "html" ||
-        outExt == "pdf" || outExt == "csv") {
+        outExt == "pdf" || outExt == "ofd" || outExt == "csv") {
       QString text;
       if (!readAllText(text))
         return false;
@@ -209,13 +220,18 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         doc.setPlainText(formatted);
         return renderTextDocToPdf(doc, outPath);
       }
+      if (outExt == "ofd") {
+        QTextDocument doc;
+        doc.setPlainText(formatted);
+        return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
+      }
     }
   }
 
   if (inExt == "md" || inExt == "markdown" || inExt == "html" || inExt == "htm" || inExt == "txt" || inExt == "xml" ||
       inExt == "rtf" || inExt == "tex" || inExt == "rst" || inExt == "org" || inExt == "adoc") {
     if (outExt == "md" || outExt == "markdown" || outExt == "html" || outExt == "htm" || outExt == "pdf" ||
-        outExt == "txt" || outExt == "docx" || outExt == "doc" || outExt == "rtf") {
+        outExt == "ofd" || outExt == "txt" || outExt == "docx" || outExt == "doc" || outExt == "rtf") {
       QString text;
       if (!readAllText(text))
         return false;
@@ -258,6 +274,8 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
 
       if (outExt == "pdf")
         return renderTextDocToPdf(doc, outPath);
+      if (outExt == "ofd")
+        return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
       if (outExt == "html")
         return writeAllText(doc.toHtml());
       if (outExt == "md")
@@ -275,6 +293,15 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
       if (tryXpsToPdf(inPath, outPath, errorOut))
         return true;
     }
+    if (outExt == QLatin1String("ofd")) {
+      QTemporaryFile tmpPdf(QDir::tempPath() + QStringLiteral("/ffchan_xps2ofd_XXXXXX.pdf"));
+      if (tmpPdf.open()) {
+        const QString pdfPath = tmpPdf.fileName();
+        tmpPdf.close();
+        if (tryXpsToPdf(inPath, pdfPath, errorOut) && writePdfToOfd(pdfPath, outPath, errorOut))
+          return true;
+      }
+    }
     QString html, plain;
     if (extractXpsToHtmlAndText(inPath, html, plain)) {
       if (outExt == QLatin1String("txt") || outExt == QLatin1String("md"))
@@ -290,6 +317,11 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         doc.setHtml(html);
         return renderTextDocToPdf(doc, outPath);
       }
+      if (outExt == QLatin1String("ofd")) {
+        QTextDocument doc;
+        doc.setHtml(html);
+        return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
+      }
     }
     // If converting XPS to docx/odt/etc. and xpstopdf + LibreOffice are available, bridge via temp PDF
     if (hasLibreOffice()) {
@@ -304,10 +336,11 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
     }
   }
 
-  // Native OFD text extraction (GB/T 33190 fixed-layout packages). Layout rendering needs a
-  // dedicated OFD engine, but invoices/government letters keep real Unicode in TextCode, so
-  // TXT/Markdown/HTML/DOCX/DOC/RTF work fully offline.
+  // Native OFD (GB/T 33190) full layout PDF rendering + template-aware Unicode text extraction.
   if (inExt == QLatin1String("ofd")) {
+    if (outExt == QLatin1String("pdf")) {
+      return tryOfdToPdf(inPath, outPath, errorOut);
+    }
     QString html, plain;
     switch (extractOfdToHtmlAndText(inPath, html, plain)) {
     case OfdReadResult::Ok:
@@ -319,9 +352,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         return writeMinimalDocx(outPath, plain);
       if (outExt == "doc" || outExt == "rtf")
         return writeMinimalRtfDoc(outPath, plain);
-      errorOut = localizeText(QStringLiteral("OFD 暂不支持转换为 .%1（版式渲染需要专用 OFD 引擎）；可先转为 DOCX/TXT/"
-                                "Markdown/HTML，或使用 WPS 等 OFD 阅读器导出 PDF/图片"))
-                     .arg(outExt);
+      errorOut = localizeText(QStringLiteral("暂不支持从 .%1 直接转换到 .%2")).arg(inExt, outExt);
       return false;
     case OfdReadResult::Encrypted:
       errorOut =
@@ -373,6 +404,11 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         QTextDocument doc;
         doc.setHtml(html);
         return renderTextDocToPdf(doc, outPath);
+      }
+      if (outExt == "ofd") {
+        QTextDocument doc;
+        doc.setHtml(html);
+        return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
       }
     } else {
       errorOut = localizeText(QStringLiteral("无法解析文档内容（文件可能已损坏、被截断或已加密）"));
@@ -442,6 +478,11 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         doc.setHtml(rowsToHtmlTable(rows));
         return renderTextDocToPdf(doc, outPath);
       }
+      if (outExt == "ofd") {
+        QTextDocument doc;
+        doc.setHtml(rowsToHtmlTable(rows));
+        return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
+      }
       if (outExt == "json" || outExt == "yaml") {
         QJsonArray arr;
         for (const auto &sheet : sheets) {
@@ -470,6 +511,10 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
     } else {
       errorOut = localizeText(QStringLiteral("无法解析表格内容（文件可能已损坏或已加密）"));
     }
+  }
+
+  if (inExt == "pdf" && outExt == "ofd") {
+    return writePdfToOfd(inPath, outPath, errorOut);
   }
 
 #ifdef FFCHAN_HAS_QT_PDF

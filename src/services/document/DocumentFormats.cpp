@@ -197,19 +197,16 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
 
   if (isPptOoxml(ext) || ext == "ppt" || ext == "pps" || ext == "pot" || isOdfPpt(ext) || ext == "dps" ||
       ext == "dpt") {
-    return {"pdf", "xps", "png", "jpg", "webp", "pptx", "pptm", "ppsx", "ppsm", "potx", "potm",
+    return {"pdf", "ofd", "xps", "png", "jpg", "webp", "pptx", "pptm", "ppsx", "ppsm", "potx", "potm",
             "ppt", "pps", "pot", "odp", "otp",  "fodp", "dps",  "dpt",  "html", "txt"};
   }
   if (isExcelOoxml(ext) || ext == "xls" || ext == "xlsb" || ext == "xlt" || isOdfExcel(ext) || ext == "et" ||
       ext == "ett") {
-    return {"pdf", "xps", "png", "jpg",  "webp", "docx", "doc", "xlsx", "xlsm", "xltx", "xltm", "xlsb", "xls",
+    return {"pdf", "ofd", "xps", "png", "jpg",  "webp", "docx", "doc", "xlsx", "xlsm", "xltx", "xltm", "xlsb", "xls",
             "xlt", "ods", "ots", "fods", "et",   "ett",  "csv", "tsv",  "html", "md",   "txt",  "json", "yaml"};
   }
   if (ext == QLatin1String("ofd")) {
-    // Fixed-layout OFD packages: the native reader extracts Real Unicode text, but it cannot
-    // render the layout, so only editable/text targets are useful. PDF/PNG still need an OFD
-    // reader (WPS etc.) and are listed last so the default target stays DOCX.
-    return {"docx", "doc", "rtf", "txt", "md", "html", "pdf"};
+    return {"pdf", "png", "jpg", "webp", "docx", "doc", "rtf", "txt", "md", "html", "xps"};
   }
   if (isWordOoxml(ext) || ext == "doc" || ext == "dot" || isOdfWord(ext) || ext == "rtf" || ext == "wps" ||
       ext == "wpt") {
@@ -217,22 +214,22 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
             "ott", "fodt", "wps", "wpt", "ofd",  "rtf",  "html", "md",   "txt",  "epub", "rst", "tex"};
   }
   if (ext == "csv" || ext == "tsv") {
-    return {"csv", "tsv",  "json", "yaml", "md",   "html", "docx", "doc", "pdf", "png",
+    return {"csv", "tsv",  "json", "yaml", "md",   "html", "docx", "doc", "pdf", "ofd", "png",
             "jpg", "webp", "txt",  "xlsx", "xlsm", "xltx", "xlsb", "xls", "ods"};
   }
   if (ext == "json" || ext == "yaml" || ext == "yml") {
-    return {"json", "yaml", "csv", "md", "html", "pdf", "png", "jpg", "webp", "txt"};
+    return {"json", "yaml", "csv", "md", "html", "pdf", "ofd", "png", "jpg", "webp", "txt"};
   }
   if (ext == "md" || ext == "markdown" || ext == "html" || ext == "htm" || ext == "txt" || ext == "rst" ||
       ext == "tex" || ext == "org" || ext == "adoc" || ext == "epub" || ext == "xml") {
-    return {"pdf",  "png", "jpg", "webp", "html", "md",  "txt", "docx", "docm",
+    return {"pdf",  "ofd",  "png", "jpg", "webp", "html", "md",  "txt", "docx", "docm",
             "dotx", "doc", "odt", "rtf",  "epub", "rst", "tex", "org",  "adoc"};
   }
   if (ext == "pdf") {
-    return {"xps", "png", "jpg", "webp", "docx", "docm", "dotx", "doc", "odt", "rtf", "html", "md", "txt"};
+    return {"ofd", "xps", "png", "jpg", "webp", "docx", "docm", "dotx", "doc", "odt", "rtf", "html", "md", "txt"};
   }
   if (ext == "xps" || ext == "oxps") {
-    return {"pdf", "png", "jpg", "webp", "docx", "doc", "odt", "rtf", "html", "md", "txt"};
+    return {"pdf", "ofd", "png", "jpg", "webp", "docx", "doc", "odt", "rtf", "html", "md", "txt"};
   }
   return allTargetFormats();
 }
@@ -246,7 +243,9 @@ QString DocumentService::missingEngineFor(const QString &inputPathOrExt, const Q
   if (inExt.isEmpty() || outExt.isEmpty())
     return QString();
 
-  if (isImageTarget(outExt) && !hasPdfRender()) {
+  if (((isImageTarget(outExt) && inExt != QLatin1String("ofd")) ||
+       (inExt == QLatin1String("pdf") && outExt == QLatin1String("ofd"))) &&
+      !hasPdfRender()) {
     return QStringLiteral("pdfrender");
   }
 
@@ -258,7 +257,8 @@ QString DocumentService::missingEngineFor(const QString &inputPathOrExt, const Q
                          inExt == QLatin1String("org") || inExt == QLatin1String("adoc"));
   if (!hasPandoc() &&
       (pandocOutOnly || (markupIn && outExt != QLatin1String("txt") && outExt != QLatin1String("html") &&
-                         outExt != QLatin1String("pdf") && !isImageTarget(outExt)))) {
+                         outExt != QLatin1String("pdf") && outExt != QLatin1String("ofd") &&
+                         !isImageTarget(outExt)))) {
     return QStringLiteral("pandoc");
   }
 
@@ -288,7 +288,11 @@ QString DocumentService::missingEngineFor(const QString &inputPathOrExt, const Q
        outExt == QLatin1String("dps") || outExt == QLatin1String("dpt") || isPptOoxml(outExt) ||
        outExt == QLatin1String("docm") || outExt == QLatin1String("dotx") || outExt == QLatin1String("dotm") ||
        outExt == QLatin1String("dot") || outExt == QLatin1String("wps") || outExt == QLatin1String("wpt") ||
-       outExt == QLatin1String("ofd") || isOdfWord(outExt) || isOdfExcel(outExt) || isOdfPpt(outExt));
+       isOdfWord(outExt) || isOdfExcel(outExt) || isOdfPpt(outExt));
+  const bool ofdTargetNeedsOffice =
+      (outExt == QLatin1String("ofd") &&
+       (isPptOoxml(inExt) || isExcelOoxml(inExt) || isOdfPpt(inExt) || isOdfExcel(inExt) || isLegacyOffice(inExt) ||
+        inExt == QLatin1String("xlsb")));
   const bool pdfToEditableOffice =
       (inExt == QLatin1String("pdf") &&
        (isWordOoxml(outExt) || outExt == QLatin1String("doc") || isOdfWord(outExt) || outExt == QLatin1String("rtf")));
@@ -302,7 +306,8 @@ QString DocumentService::missingEngineFor(const QString &inputPathOrExt, const Q
       (isWordOoxml(inExt) || isPptOoxml(inExt) || isExcelOoxml(inExt) || isOdfWord(inExt) || isOdfExcel(inExt) ||
        isOdfPpt(inExt) || inExt == QLatin1String("rtf") || isLegacyOffice(inExt));
 
-  if (!hasCapableOffice && (officeOutOnly || pdfToEditableOffice || legacyNeedsOffice || pdfTargetNeedsOffice)) {
+  if (!hasCapableOffice &&
+      (officeOutOnly || ofdTargetNeedsOffice || pdfToEditableOffice || legacyNeedsOffice || pdfTargetNeedsOffice)) {
     return QStringLiteral("office");
   }
 

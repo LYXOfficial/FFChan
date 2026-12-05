@@ -73,6 +73,18 @@ bool extractEpubToHtmlAndText(const QString &epubPath, QString &htmlOut, QString
 bool extractLegacyOfficeText(const QString &filePath, const QString &ext, QString &htmlOut, QString &plainOut);
 bool extractXpsToHtmlAndText(const QString &filePath, QString &htmlOut, QString &plainOut);
 OfdReadResult extractOfdToHtmlAndText(const QString &ofdPath, QString &htmlOut, QString &plainOut);
+bool tryOfdToPdf(const QString &ofdPath, const QString &outPdfPath, QString &errorOut);
+bool tryRenderOfdToImages(const QString &ofdPath, const QString &outPath, const QString &imgFormat, int dpi,
+                          bool stitchLongImage, QString &errorOut, int stitchCols = 1, int stitchRows = 0,
+                          const QString &pageIndexRegex = QString(),
+                          const QString &pageIndexReplace = QString());
+bool renderOfdPreviewPage(const QString &ofdPath, int pageIndex, const QString &outPngPath, int &pageCountOut,
+                          int &pageIndexOut, QString &pageTextOut, QString &allPlainOut);
+bool writePdfToOfd(const QString &pdfPath, const QString &outOfdPath, QString &errorOut);
+bool writeTextDocToOfd(const QTextDocument &doc, const QString &title, const QString &outOfdPath, QString &errorOut);
+QString indexedPageStem(const QString &baseStem, int index, const QString &pattern, const QString &replacement);
+bool saveImageWithFormat(const QImage &img, const QString &outPath, const QString &fmt);
+QImage stitchPagesGrid(const QList<QImage> &pages, int cols);
 bool writeMinimalDocx(const QString &outPath, const QString &plainText);
 bool writeTableDocx(const QString &outPath, const QList<QStringList> &rows);
 bool writeTableRtfDoc(const QString &outPath, const QList<QStringList> &rows);

@@ -118,7 +118,7 @@ bool validateConvertedOutput(const QString &path, const QString &outExt, QString
   static const QStringList zipTargets = {"docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm",
                                          "xlam", "xlsb", "pptx", "pptm", "ppsx", "ppsm", "potx", "potm",
                                          "ppam", "sldx", "sldm", "odt",  "ott",  "fodt", "ods",  "ots",
-                                         "fods", "odp",  "otp",  "fodp", "epub", "xps",  "oxps"};
+                                         "fods", "odp",  "otp",  "fodp", "epub", "xps",  "oxps", "ofd"};
   if (ext == QLatin1String("pdf")) {
     if (!looksLikePdfDocument(readFilePrefix(path, 16), readFileSuffix(path, 2048))) {
       errorOut = localizeText(QStringLiteral("输出不是有效的 PDF 文件（可能被截断或引擎未真正写入）"));
@@ -133,8 +133,7 @@ bool validateConvertedOutput(const QString &path, const QString &outExt, QString
     }
     return true;
   }
-  if (ext == QLatin1String("doc") || ext == QLatin1String("rtf") || ext == QLatin1String("wps") ||
-      ext == QLatin1String("ofd")) {
+  if (ext == QLatin1String("doc") || ext == QLatin1String("rtf") || ext == QLatin1String("wps")) {
     if (!looksLikeRtfDocument(readFilePrefix(path, 16))) {
       errorOut = localizeText(QStringLiteral("输出不是有效的 RTF/OLE 文档"));
       return false;

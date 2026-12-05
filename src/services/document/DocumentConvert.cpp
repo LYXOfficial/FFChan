@@ -111,6 +111,19 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
       return res;
     }
 
+    if (inExt == "ofd") {
+      if (tryRenderOfdToImages(inputPath, outputPath, outExt, dpi, stitch, err, stitchCols, stitchRows, pageIndexRegex,
+                               pageIndexReplace)) {
+        res["ok"] = true;
+        res["engine"] = QStringLiteral("OFD Render");
+        res["message"] =
+            stitch ? localizeText(QStringLiteral("已导出为长图 · OFD Render")) : localizeText(QStringLiteral("已按页导出为图片 · OFD Render"));
+        return res;
+      }
+      res["message"] = err;
+      return res;
+    }
+
     // For non-PDF docs: convert to intermediate temp PDF first, then render to images!
     QTemporaryFile tmpPdf(QDir::tempPath() + "/ffchan_doc2img_XXXXXX.pdf");
     if (tmpPdf.open()) {
@@ -196,7 +209,8 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
                                            "dps",  "dpt",  "xlsx", "xlsm", "xltx", "xltm", "xlam", "xlsb", "xls",
                                            "xlt",  "ods",  "ots",  "fods", "et",   "ett",  "pdf",  "html", "htm"};
   const bool loPreferredPair = hasLibreOffice() && loFriendlyIn.contains(inExt) && outExt != QLatin1String("md") &&
-                               outExt != QLatin1String("json") && outExt != QLatin1String("yaml");
+                               outExt != QLatin1String("json") && outExt != QLatin1String("yaml") &&
+                               outExt != QLatin1String("ofd");
 
   QStringList traceLog;
   QString preferredFailNote;
@@ -316,12 +330,29 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
 
-  // OFD is a fixed-layout package that only the native reader understands: Word/WPS COM
-  // cannot open it and LibreOffice cannot read it, so skip those engines entirely (they used
-  // to fail with a 60 s COM timeout and a wall of CLIXML).
+  // OFD is a fixed-layout package handled by our native OFD parser + vector/raster renderer:
+  // Word/WPS COM cannot open it and LibreOffice cannot read it, so handle it natively without
+  // burning 60 s on Office COM timeouts.
   if (inExt == QLatin1String("ofd")) {
+    if (outExt == QLatin1String("xps")) {
+      QTemporaryFile tmpPdf(QDir::tempPath() + QStringLiteral("/ffchan_ofd2xps_XXXXXX.pdf"));
+      if (tmpPdf.open()) {
+        const QString pdfPath = tmpPdf.fileName();
+        tmpPdf.close();
+        if (tryOfdToPdf(inputPath, pdfPath, err) && writePdfToXps(pdfPath, workPath, err) && publish()) {
+          res["ok"] = true;
+          res["engine"] = QStringLiteral("Native OFD + XPS");
+          res["message"] = localizeText(QStringLiteral("转换完成 · Native OFD + XPS"));
+          return res;
+        }
+      }
+      res["message"] = err.isEmpty() ? localizeText(QStringLiteral("OFD 转换失败")) : err;
+      return res;
+    }
     if (runNative()) {
-      res["message"] = localizeText(QStringLiteral("转换完成 · 内置引擎（仅提取文字，版式不保留）"));
+      if (outExt != QLatin1String("pdf")) {
+        res["message"] = localizeText(QStringLiteral("转换完成 · 内置引擎（仅提取文字，版式不保留）"));
+      }
       return res;
     }
     if (!traceLog.isEmpty())
@@ -332,6 +363,8 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
 
   // Honor user-selected engine priority when not in pure structured-data fast path
   if (pureDataPair && runNative())
+    return res;
+  if (outExt == QLatin1String("ofd") && runNative())
     return res;
 
   if (enginePriority == QLatin1String("native")) {
@@ -445,6 +478,32 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   // Final LibreOffice catch-all
   if (runLibre(true))
     return res;
+
+  // Native PDF -> OFD or Any Document -> temp PDF -> OFD pipeline
+  if (outExt == QLatin1String("ofd")) {
+    if (inExt == QLatin1String("pdf")) {
+      if (writePdfToOfd(inputPath, workPath, err) && publish()) {
+        res["ok"] = true;
+        res["engine"] = QStringLiteral("Native OFD");
+        res["message"] = localizeText(QStringLiteral("转换完成 · Native OFD"));
+        return res;
+      }
+    } else {
+      QTemporaryFile tmpPdf(QDir::tempPath() + QStringLiteral("/ffchan_doc2ofd_XXXXXX.pdf"));
+      if (tmpPdf.open()) {
+        const QString pdfPath = tmpPdf.fileName();
+        tmpPdf.close();
+        const QVariantMap pdfRes = convertDocument(inputPath, pdfPath, {});
+        if (pdfRes.value(QStringLiteral("ok")).toBool() && writePdfToOfd(pdfPath, workPath, err) && publish()) {
+          const QString eng = pdfRes.value(QStringLiteral("engine")).toString() + QStringLiteral(" + OFD");
+          res["ok"] = true;
+          res["engine"] = eng;
+          res["message"] = localizeText(QStringLiteral("转换完成 · %1")).arg(eng);
+          return res;
+        }
+      }
+    }
+  }
 
   // Native PDF -> XPS or Any Document -> temp PDF -> XPS pipeline (works on Linux & Windows without Office!)
   if (outExt == QLatin1String("xps")) {

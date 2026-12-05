@@ -169,10 +169,25 @@ QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIn
   }
 
   if (ext == QLatin1String("ofd")) {
-    QString html, plain;
-    if (extractOfdToHtmlAndText(filePath, html, plain) == OfdReadResult::Ok && !plain.trimmed().isEmpty()) {
-      res["mode"] = QStringLiteral("plain");
-      res["text"] = truncateText(plain);
+    const QString previewDir =
+        (m_previewTempDir && m_previewTempDir->isValid()) ? m_previewTempDir->path() : QDir::tempPath();
+    const QString previewPath = QDir(previewDir)
+                                    .filePath(QStringLiteral("ofd_preview_%1_%2.png")
+                                                  .arg(QString::number(static_cast<qulonglong>(qHash(filePath))))
+                                                  .arg(qMax(0, pageIndex)));
+    int pageCount = 0;
+    int actualPage = 0;
+    QString pageText;
+    QString allPlain;
+    if (renderOfdPreviewPage(filePath, pageIndex, previewPath, pageCount, actualPage, pageText, allPlain)) {
+      res["mode"] = QStringLiteral("image");
+      res["imageUrl"] = QUrl::fromLocalFile(previewPath).toString();
+      res["pageCount"] = pageCount;
+      res["pageIndex"] = actualPage;
+      res["pageText"] = pageText;
+      if (!allPlain.isEmpty())
+        res["text"] = truncateText(allPlain);
+      return res;
     }
     return res;
   }

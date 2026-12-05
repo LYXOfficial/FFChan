@@ -55,6 +55,19 @@ set(FFCHAN_CORE_SOURCES
   services/document/DocumentNative.cpp
   services/document/DocumentOdfEpub.cpp
   services/document/DocumentOfd.cpp
+  services/document/ofd/OfdExport.cpp
+  services/document/ofd/OfdModel.h
+  services/document/ofd/OfdPackage.cpp
+  services/document/ofd/OfdPackage.h
+  services/document/ofd/OfdPackageInternal.h
+  services/document/ofd/OfdPackageRes.cpp
+  services/document/ofd/OfdPathUtil.cpp
+  services/document/ofd/OfdRenderer.cpp
+  services/document/ofd/OfdRenderer.h
+  services/document/ofd/OfdTextExtractor.cpp
+  services/document/ofd/OfdTextExtractor.h
+  services/document/ofd/OfdWriter.cpp
+  services/document/ofd/OfdWriter.h
   services/document/DocumentOoxml.cpp
   services/document/DocumentOoxmlSheet.cpp
   services/document/DocumentPdf.cpp

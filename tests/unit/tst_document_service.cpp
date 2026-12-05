@@ -271,10 +271,12 @@ private slots:
   void pdf_scannedFailsFastBeforeOffice();
   void pdf_textLayerStillConverts();
 
-  // OFD (GB/T 33190) native reader + PowerShell CLIXML cleanup
+  // OFD (GB/T 33190) native reader, renderer, writer + PowerShell CLIXML cleanup
   void ofd_nativeTextConversion();
   void ofd_previewReadsText();
   void ofd_rejectsImageOnlyAndEncrypted();
+  void ofd_renderPdfAndImagesWithTemplatesAndSeals();
+  void ofd_roundTripFromTextAndPdf();
   void toolOutput_cleansPowerShellClixml();
 
   // Failures
@@ -1969,12 +1971,38 @@ void TestDocumentService::ofd_previewReadsText() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
   const QString ofd = dir.filePath(QStringLiteral("preview.ofd"));
-  QVERIFY(ZipMini::writeAllEntries(
-      ofd, minimalOfdPackage(ofdTextObject(10, 20.0, 30.0, QStringLiteral("OFD 预览文本")))));
+  QMap<QString, QByteArray> files = minimalOfdPackage(ofdTextObject(10, 20.0, 30.0, QStringLiteral("OFD 预览文本")));
+  files.insert(QStringLiteral("Doc_0/Document.xml"),
+               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                 "<ofd:Document xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                                 "<ofd:CommonData><ofd:MaxUnitID>100</ofd:MaxUnitID>"
+                                 "<ofd:PageArea><ofd:PhysicalBox>0 0 210 297</ofd:PhysicalBox></ofd:PageArea>"
+                                 "</ofd:CommonData><ofd:Pages>"
+                                 "<ofd:Page ID=\"1\" BaseLoc=\"Pages/Page_0/Content.xml\"/>"
+                                 "<ofd:Page ID=\"2\" BaseLoc=\"Pages/Page_1/Content.xml\"/>"
+                                 "</ofd:Pages></ofd:Document>"));
+  files.insert(QStringLiteral("Doc_0/Pages/Page_1/Content.xml"),
+               QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                              "<ofd:Page xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                              "<ofd:Content><ofd:Layer>%1</ofd:Layer></ofd:Content></ofd:Page>")
+                   .arg(ofdTextObject(11, 20.0, 30.0, QStringLiteral("第二页内容")))
+                   .toUtf8());
+  QVERIFY(ZipMini::writeAllEntries(ofd, files));
+
   DocumentService svc;
-  const QVariantMap preview = svc.previewDocument(ofd, 0, 2000);
-  QCOMPARE(preview.value("mode").toString(), QStringLiteral("plain"));
-  QVERIFY(preview.value("text").toString().contains(QStringLiteral("OFD 预览文本")));
+  const QVariantMap preview0 = svc.previewDocument(ofd, 0, 2000);
+  QCOMPARE(preview0.value("mode").toString(), QStringLiteral("image"));
+  QCOMPARE(preview0.value("pageCount").toInt(), 2);
+  QCOMPARE(preview0.value("pageIndex").toInt(), 0);
+  const QString png0 = QUrl(preview0.value("imageUrl").toString()).toLocalFile();
+  QVERIFY2(QFileInfo::exists(png0) && QFileInfo(png0).size() > 0, qPrintable(png0));
+  QVERIFY(preview0.value("pageText").toString().contains(QStringLiteral("OFD 预览文本")));
+  QVERIFY(preview0.value("text").toString().contains(QStringLiteral("OFD 预览文本")));
+
+  const QVariantMap preview1 = svc.previewDocument(ofd, 1, 2000);
+  QCOMPARE(preview1.value("mode").toString(), QStringLiteral("image"));
+  QCOMPARE(preview1.value("pageIndex").toInt(), 1);
+  QVERIFY(preview1.value("pageText").toString().contains(QStringLiteral("第二页内容")));
 }
 
 void TestDocumentService::ofd_rejectsImageOnlyAndEncrypted() {
@@ -2004,7 +2032,7 @@ void TestDocumentService::ofd_rejectsImageOnlyAndEncrypted() {
   QVERIFY2(glyphRes.value("message").toString().contains(QStringLiteral("字形索引")),
            qPrintable(glyphRes.value("message").toString()));
 
-  // Encrypted packages: GM/T 0099 markers must be rejected before XML parsing.
+  // Encrypted packages: GM/T 0099 markers must be rejected before XML parsing (text & render targets).
   const QString encrypted = dir.filePath(QStringLiteral("encrypted.ofd"));
   QMap<QString, QByteArray> extra;
   extra.insert(QStringLiteral("decryptseed.dat"), QByteArrayLiteral("\x00\x01"));
@@ -2014,6 +2042,10 @@ void TestDocumentService::ofd_rejectsImageOnlyAndEncrypted() {
   QVERIFY(!encRes.value("ok").toBool());
   QVERIFY2(encRes.value("message").toString().contains(QStringLiteral("加密")),
            qPrintable(encRes.value("message").toString()));
+  const QVariantMap encPdf = svc.convertDocument(encrypted, dir.filePath(QStringLiteral("enc.pdf")), {});
+  QVERIFY(!encPdf.value("ok").toBool());
+  QVERIFY2(encPdf.value("message").toString().contains(QStringLiteral("加密")),
+           qPrintable(encPdf.value("message").toString()));
 
   // A ZIP without OFD.xml is not an OFD at all (previously it fell through to Office COM).
   const QString notOfd = dir.filePath(QStringLiteral("notofd.ofd"));
@@ -2025,13 +2057,235 @@ void TestDocumentService::ofd_rejectsImageOnlyAndEncrypted() {
   QVERIFY2(junkRes.value("message").toString().contains(QStringLiteral("不是有效的 OFD")),
            qPrintable(junkRes.value("message").toString()));
 
-  // Rendering targets still need a real OFD engine: fail fast instead of trying Word COM.
+  // Valid OFD now renders natively to PDF without Office/WPS.
   const QString ofd = dir.filePath(QStringLiteral("render.ofd"));
-  QVERIFY(ZipMini::writeAllEntries(ofd, minimalOfdPackage(ofdTextObject(10, 20.0, 30.0, QStringLiteral("x")))));
-  const QVariantMap pdfRes = svc.convertDocument(ofd, dir.filePath(QStringLiteral("render.pdf")), {});
-  QVERIFY(!pdfRes.value("ok").toBool());
-  QVERIFY2(pdfRes.value("message").toString().contains(QStringLiteral("OFD")),
-           qPrintable(pdfRes.value("message").toString()));
+  QVERIFY(ZipMini::writeAllEntries(ofd, minimalOfdPackage(ofdTextObject(10, 20.0, 30.0, QStringLiteral("OFD PDF 渲染")))));
+  const QString pdfPath = dir.filePath(QStringLiteral("render.pdf"));
+  const QVariantMap pdfRes = svc.convertDocument(ofd, pdfPath, {});
+  QVERIFY2(pdfRes.value("ok").toBool(), qPrintable(pdfRes.value("message").toString()));
+  QVERIFY(QFileInfo(pdfPath).size() > 0);
+}
+
+void TestDocumentService::ofd_renderPdfAndImagesWithTemplatesAndSeals() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString ofd = dir.filePath(QStringLiteral("rich_invoice.ofd"));
+
+  // Build an embedded blue PNG for ImageObject and a red PNG wrapped in DER for StampAnnot seal.
+  QImage blueImg(32, 32, QImage::Format_RGB32);
+  blueImg.fill(QColor(20, 90, 220));
+  QByteArray bluePng;
+  {
+    QBuffer b(&bluePng);
+    b.open(QIODevice::WriteOnly);
+    QVERIFY(blueImg.save(&b, "PNG"));
+  }
+
+  QImage sealImg(40, 40, QImage::Format_ARGB32);
+  sealImg.fill(QColor(215, 25, 25, 220));
+  QByteArray sealPng;
+  {
+    QBuffer b(&sealPng);
+    b.open(QIODevice::WriteOnly);
+    QVERIFY(sealImg.save(&b, "PNG"));
+  }
+  // Wrap sealPng in a valid ASN.1 DER SEQUENCE -> OCTET STRING (like GM/T 0031 SignedValue).
+  auto derLen = [](int len) {
+    QByteArray out;
+    if (len < 128) {
+      out.append(static_cast<char>(len));
+    } else if (len < 256) {
+      out.append(static_cast<char>(0x81));
+      out.append(static_cast<char>(len));
+    } else {
+      out.append(static_cast<char>(0x82));
+      out.append(static_cast<char>((len >> 8) & 0xFF));
+      out.append(static_cast<char>(len & 0xFF));
+    }
+    return out;
+  };
+  QByteArray octet;
+  octet.append(static_cast<char>(0x04));
+  octet.append(derLen(sealPng.size()));
+  octet.append(sealPng);
+  QByteArray derSeal;
+  derSeal.append(static_cast<char>(0x30));
+  derSeal.append(derLen(octet.size()));
+  derSeal.append(octet);
+
+  QMap<QString, QByteArray> files;
+  files.insert(QStringLiteral("OFD.xml"),
+               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                 "<ofd:OFD xmlns:ofd=\"http://www.ofdspec.org/2016\" Version=\"1.0\" DocType=\"OFD\">"
+                                 "<ofd:DocBody><ofd:DocInfo><ofd:DocID>INV2026</ofd:DocID>"
+                                 "<ofd:Title>电子发票样例</ofd:Title></ofd:DocInfo>"
+                                 "<ofd:DocRoot>Doc_0/Document.xml</ofd:DocRoot>"
+                                 "<ofd:Signatures>Doc_0/Signs/Signatures.xml</ofd:Signatures>"
+                                 "</ofd:DocBody></ofd:OFD>"));
+  files.insert(QStringLiteral("Doc_0/Document.xml"),
+               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                 "<ofd:Document xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                                 "<ofd:CommonData><ofd:MaxUnitID>500</ofd:MaxUnitID>"
+                                 "<ofd:PageArea><ofd:PhysicalBox>0 0 210 140</ofd:PhysicalBox></ofd:PageArea>"
+                                 "<ofd:PublicRes>PublicRes.xml</ofd:PublicRes>"
+                                 "<ofd:DocumentRes>DocumentRes.xml</ofd:DocumentRes>"
+                                 "<ofd:TemplatePage ID=\"50\" BaseLoc=\"Templates/Tpl_0/Content.xml\"/>"
+                                 "</ofd:CommonData><ofd:Pages>"
+                                 "<ofd:Page ID=\"1\" BaseLoc=\"Pages/Page_0/Content.xml\"/>"
+                                 "<ofd:Page ID=\"2\" BaseLoc=\"Pages/Page_1/Content.xml\"/>"
+                                 "</ofd:Pages></ofd:Document>"));
+  files.insert(QStringLiteral("Doc_0/PublicRes.xml"),
+               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                 "<ofd:Res xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                                 "<ofd:ColorSpaces><ofd:ColorSpace ID=\"1\" Type=\"RGB\"/></ofd:ColorSpaces>"
+                                 "<ofd:DrawParams>"
+                                 "<ofd:DrawParam ID=\"10\" LineWidth=\"0.8\"><ofd:StrokeColor Value=\"180 40 20\"/></ofd:DrawParam>"
+                                 "<ofd:DrawParam ID=\"11\" Relative=\"10\"><ofd:FillColor Value=\"245 245 245\"/></ofd:DrawParam>"
+                                 "</ofd:DrawParams>"
+                                 "<ofd:Fonts><ofd:Font ID=\"3\" FontName=\"Noto Sans CJK SC\"/></ofd:Fonts>"
+                                 "</ofd:Res>"));
+  files.insert(QStringLiteral("Doc_0/DocumentRes.xml"),
+               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                 "<ofd:Res xmlns:ofd=\"http://www.ofdspec.org/2016\" BaseLoc=\"Res\">"
+                                 "<ofd:MultiMedias><ofd:MultiMedia ID=\"30\" Type=\"Image\" Format=\"PNG\">"
+                                 "<ofd:MediaFile>logo.png</ofd:MediaFile></ofd:MultiMedia></ofd:MultiMedias>"
+                                 "</ofd:Res>"));
+  files.insert(QStringLiteral("Doc_0/Res/logo.png"), bluePng);
+  files.insert(QStringLiteral("Doc_0/Templates/Tpl_0/Content.xml"),
+               QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                              "<ofd:Page xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                              "<ofd:Content><ofd:Layer ID=\"51\">"
+                              "<ofd:PathObject ID=\"52\" Boundary=\"10 10 190 120\" DrawParam=\"11\" Fill=\"true\" Stroke=\"true\">"
+                              "<ofd:AbbreviatedData>M 0 0 L 190 0 L 190 120 L 0 120 C</ofd:AbbreviatedData></ofd:PathObject>"
+                              "<ofd:TextObject ID=\"53\" Boundary=\"50 15 110 10\" Font=\"3\" Size=\"6\">"
+                              "<ofd:TextCode X=\"0\" Y=\"6\">增值税电子普通发票</ofd:TextCode></ofd:TextObject>"
+                              "</ofd:Layer></ofd:Content></ofd:Page>")
+                   .toUtf8());
+  files.insert(QStringLiteral("Doc_0/Pages/Page_0/Content.xml"),
+               QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                              "<ofd:Page xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                              "<ofd:Template TemplateID=\"50\" ZOrder=\"Background\"/>"
+                              "<ofd:Content><ofd:Layer ID=\"100\">"
+                              "<ofd:ImageObject ID=\"101\" Boundary=\"15 15 20 20\" CTM=\"20 0 0 20 0 0\" ResourceID=\"30\"/>"
+                              "<ofd:PageBlock ID=\"102\" CTM=\"1 0 0 1 15 45\">"
+                              "<ofd:TextObject ID=\"103\" Boundary=\"0 0 120 8\" Font=\"3\" Size=\"4.5\">"
+                              "<ofd:TextCode X=\"0\" Y=\"4.5\" DeltaX=\"g 3 4.5\">金额合计</ofd:TextCode>"
+                              "</ofd:TextObject></ofd:PageBlock>"
+                              "</ofd:Layer></ofd:Content></ofd:Page>")
+                   .toUtf8());
+  files.insert(QStringLiteral("Doc_0/Pages/Page_1/Content.xml"),
+               QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                              "<ofd:Page xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                              "<ofd:Content><ofd:Layer ID=\"200\">"
+                              "<ofd:TextObject ID=\"201\" Boundary=\"20 20 100 8\" Font=\"3\" Size=\"5\">"
+                              "<ofd:TextCode X=\"0\" Y=\"5\">附件明细页</ofd:TextCode></ofd:TextObject>"
+                              "<ofd:TextObject ID=\"202\" Boundary=\"20 50 6 30\" Font=\"3\" Size=\"4\">"
+                              "<ofd:TextCode X=\"0\" Y=\"4\" DeltaY=\"8 8\">购买方</ofd:TextCode></ofd:TextObject>"
+                              "</ofd:Layer></ofd:Content></ofd:Page>")
+                   .toUtf8());
+  files.insert(QStringLiteral("Doc_0/Signs/Signatures.xml"),
+               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                 "<ofd:Signatures xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                                 "<ofd:Signature ID=\"1\" Type=\"Seal\" BaseLoc=\"Sign_0/Signature.xml\"/>"
+                                 "</ofd:Signatures>"));
+  files.insert(QStringLiteral("Doc_0/Signs/Sign_0/Signature.xml"),
+               QByteArrayLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                                 "<ofd:Signature xmlns:ofd=\"http://www.ofdspec.org/2016\">"
+                                 "<ofd:SignedInfo>"
+                                 "<ofd:StampAnnot ID=\"1\" PageRef=\"1\" Boundary=\"140 80 35 35\"/>"
+                                 "</ofd:SignedInfo>"
+                                 "<ofd:SignedValue>SignedValue.dat</ofd:SignedValue>"
+                                 "</ofd:Signature>"));
+  files.insert(QStringLiteral("Doc_0/Signs/Sign_0/SignedValue.dat"), derSeal);
+  QVERIFY(ZipMini::writeAllEntries(ofd, files));
+
+  DocumentService svc;
+  // Text extraction must include template text as well as PageBlock text.
+  const QString txtPath = dir.filePath(QStringLiteral("rich.txt"));
+  QVERIFY2(svc.convertDocument(ofd, txtPath, {}).value("ok").toBool(), "OFD 模板文本提取失败");
+  const QString extracted = readFileText(txtPath);
+  QVERIFY2(extracted.contains(QStringLiteral("增值税电子普通发票")), qPrintable(extracted));
+  QVERIFY2(extracted.contains(QStringLiteral("金额合计")), qPrintable(extracted));
+  QVERIFY2(extracted.contains(QStringLiteral("附件明细页")), qPrintable(extracted));
+
+  // Export OFD -> PDF (multi-page vector+text+image+seal PDF)
+  const QString pdfPath = dir.filePath(QStringLiteral("rich.pdf"));
+  const QVariantMap pdfRes = svc.convertDocument(ofd, pdfPath, {});
+  QVERIFY2(pdfRes.value("ok").toBool(), qPrintable(pdfRes.value("message").toString()));
+  QVERIFY(QFileInfo(pdfPath).size() > 0);
+#ifdef FFCHAN_HAS_QT_PDF
+  {
+    QPdfDocument pdf;
+    QCOMPARE(pdf.load(pdfPath), QPdfDocument::Error::None);
+    QCOMPARE(pdf.pageCount(), 2);
+  }
+#endif
+
+  // Export OFD -> per-page PNG with custom indexed naming
+  const QVariantMap imgRes = svc.convertDocument(
+      ofd, dir.filePath(QStringLiteral("page.png")),
+      {{QStringLiteral("dpi"), 150},
+       {QStringLiteral("stitchLongImage"), false},
+       {QStringLiteral("pageIndexRegex"), QStringLiteral("$")},
+       {QStringLiteral("pageIndexReplace"), QStringLiteral("_{n:02d}")}});
+  QVERIFY2(imgRes.value("ok").toBool(), qPrintable(imgRes.value("message").toString()));
+  const QImage p1(dir.filePath(QStringLiteral("page_01.png")));
+  const QImage p2(dir.filePath(QStringLiteral("page_02.png")));
+  QVERIFY(!p1.isNull() && p1.width() > 200);
+  QVERIFY(!p2.isNull() && p2.width() > 200);
+  // Check that the blue logo ImageObject (around x=15..35mm, y=15..35mm) and red seal (x=140..175mm, y=80..115mm) rendered.
+  const QRgb logoPx = p1.pixel(qRound(25.0 * 150.0 / 25.4), qRound(25.0 * 150.0 / 25.4));
+  QVERIFY2(qBlue(logoPx) > qRed(logoPx) + 50, "ImageObject CTM 区域未渲染出蓝色图标");
+  const QRgb sealPx = p1.pixel(qRound(157.0 * 150.0 / 25.4), qRound(97.0 * 150.0 / 25.4));
+  QVERIFY2(qRed(sealPx) > qBlue(sealPx) + 50, "StampAnnot 电子印章未渲染出红色印章");
+
+  // Vertical DeltaY-only text ("购买方" at x=20..25, y=50..72) must stack vertically without horizontal drift.
+  auto hasDarkInk = [&](const QImage &img, double x0Mm, double x1Mm, double y0Mm, double y1Mm) {
+    const int x0 = qMax(0, qRound(x0Mm * 150.0 / 25.4));
+    const int x1 = qMin(img.width() - 1, qRound(x1Mm * 150.0 / 25.4));
+    const int y0 = qMax(0, qRound(y0Mm * 150.0 / 25.4));
+    const int y1 = qMin(img.height() - 1, qRound(y1Mm * 150.0 / 25.4));
+    for (int y = y0; y <= y1; ++y) {
+      for (int x = x0; x <= x1; ++x) {
+        const QRgb c = img.pixel(x, y);
+        if (qRed(c) < 200 || qGreen(c) < 200 || qBlue(c) < 200)
+          return true;
+      }
+    }
+    return false;
+  };
+  QVERIFY2(hasDarkInk(p2, 20.0, 25.5, 65.0, 72.0), "垂直 DeltaY 文字第三字未在正下方渲染");
+  QVERIFY2(!hasDarkInk(p2, 27.5, 36.0, 65.0, 72.0), "垂直 DeltaY 文字发生水平漂移");
+}
+
+void TestDocumentService::ofd_roundTripFromTextAndPdf() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  DocumentService svc;
+
+  // Markdown -> OFD -> Preview + TXT + PDF
+  const QString mdOfd = dir.filePath(QStringLiteral("from_md.ofd"));
+  const QVariantMap mdRes = svc.convertDocument(fixture("sample.md"), mdOfd, {});
+  QVERIFY2(mdRes.value("ok").toBool(), qPrintable(mdRes.value("message").toString()));
+  QVERIFY(looksLikeZip(mdOfd));
+  const QVariantMap prev = svc.previewDocument(mdOfd, 0, 2000);
+  QCOMPARE(prev.value("mode").toString(), QStringLiteral("image"));
+  QVERIFY(prev.value("pageText").toString().contains(QStringLiteral("FFChan")));
+
+  const QString backTxt = dir.filePath(QStringLiteral("from_md_back.txt"));
+  QVERIFY(svc.convertDocument(mdOfd, backTxt, {}).value("ok").toBool());
+  QVERIFY(readFileText(backTxt).contains(QStringLiteral("中文段落测试")));
+
+  // PDF -> OFD -> PNG
+  const QString srcPdf = dir.filePath(QStringLiteral("src.pdf"));
+  writePdfForProbe(srcPdf, true);
+  const QString pdfOfd = dir.filePath(QStringLiteral("from_pdf.ofd"));
+  const QVariantMap pdf2ofd = svc.convertDocument(srcPdf, pdfOfd, {});
+  QVERIFY2(pdf2ofd.value("ok").toBool(), qPrintable(pdf2ofd.value("message").toString()));
+  QVERIFY(looksLikeZip(pdfOfd));
+  const QString ofdPng = dir.filePath(QStringLiteral("from_pdf_ofd.png"));
+  QVERIFY(svc.convertDocument(pdfOfd, ofdPng, {{QStringLiteral("dpi"), 120}}).value("ok").toBool());
+  QVERIFY(!QImage(ofdPng).isNull());
 }
 
 void TestDocumentService::pdf_scannedFailsFastBeforeOffice() {
