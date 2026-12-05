@@ -89,8 +89,8 @@ ColumnLayout {
                     if (page.fallbackFontFamily === "") {
                         const resolved = page.resolvedFallbackFont
                         return resolved.length > 0
-                                ? i18n.tr("codeShot.fallbackFont.auto") + " · " + resolved
-                                : i18n.tr("codeShot.fallbackFont.auto")
+                                ? (i18n.locale, i18n.tr("codeShot.fallbackFont.auto")) + " · " + resolved
+                                : (i18n.locale, i18n.tr("codeShot.fallbackFont.auto"))
                     }
                     return page.fallbackFontFamily
                 }

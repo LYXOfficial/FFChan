@@ -139,6 +139,7 @@ QString mapSubtitleLanguageToken(const QString &raw, bool allowShortCodes) {
       {QStringLiteral("zh-hk"), QStringLiteral("zho")},      {QStringLiteral("zh-sg"), QStringLiteral("zho")},
       {QStringLiteral("zh-mo"), QStringLiteral("zho")},      {QStringLiteral("zh-hans"), QStringLiteral("zho")},
       {QStringLiteral("zh-hant"), QStringLiteral("zho")},    {QStringLiteral("chinese"), QStringLiteral("zho")},
+      {QStringLiteral("cmn"), QStringLiteral("zho")},        {QStringLiteral("mandarin"), QStringLiteral("zho")},
       {QStringLiteral("中文"), QStringLiteral("zho")},       {QStringLiteral("简中"), QStringLiteral("zho")},
       {QStringLiteral("繁中"), QStringLiteral("zho")},       {QStringLiteral("简体"), QStringLiteral("zho")},
       {QStringLiteral("繁体"), QStringLiteral("zho")},       {QStringLiteral("双语"), QStringLiteral("zho")},

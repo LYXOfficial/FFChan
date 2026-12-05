@@ -194,14 +194,14 @@ ColumnLayout {
                                 readonly property string reasonText: {
                                     void i18n.locale
                                     return parent.uncommonCont
-                                           ? i18n.tr(UncommonReason.containerReason(parent.modelData))
+                                           ? (i18n.locale, i18n.tr(UncommonReason.containerReason(parent.modelData)))
                                            : ""
                                 }
 
                                 Text {
                                     id: vContBadgeText
                                     anchors.centerIn: parent
-                                    text: i18n.tr("common.notRecommendedShort")
+                                    text: (i18n.locale, i18n.tr("common.notRecommendedShort"))
                                     color: theme.accentTextColor
                                     font.pixelSize: 8; font.weight: Font.DemiBold
                                 }
@@ -298,14 +298,14 @@ ColumnLayout {
                                 readonly property string reasonText: {
                                     void i18n.locale
                                     return parent.uncommonCont
-                                           ? i18n.tr(UncommonReason.containerReason(parent.modelData))
+                                           ? (i18n.locale, i18n.tr(UncommonReason.containerReason(parent.modelData)))
                                            : ""
                                 }
 
                                 Text {
                                     id: aContBadgeText
                                     anchors.centerIn: parent
-                                    text: i18n.tr("common.notRecommendedShort")
+                                    text: (i18n.locale, i18n.tr("common.notRecommendedShort"))
                                     color: theme.accentTextColor
                                     font.pixelSize: 8; font.weight: Font.DemiBold
                                 }

@@ -30,10 +30,10 @@ ColumnLayout {
     // Literal i18n keys (the lint pass verifies every key exists); C++ only sends
     // stable tokens such as "autoCanvasExpanded".
     function warningCopy(code) {
-        if (code === "autoCanvasExpanded") return i18n.tr("codeShot.warning.autoCanvasExpanded")
-        if (code === "longEdgeClamped") return i18n.tr("codeShot.warning.longEdgeClamped")
-        if (code === "singleSideClamped") return i18n.tr("codeShot.warning.singleSideClamped")
-        if (code === "pixelBudgetClamped") return i18n.tr("codeShot.warning.pixelBudgetClamped")
+        if (code === "autoCanvasExpanded") return (i18n.locale, i18n.tr("codeShot.warning.autoCanvasExpanded"))
+        if (code === "longEdgeClamped") return (i18n.locale, i18n.tr("codeShot.warning.longEdgeClamped"))
+        if (code === "singleSideClamped") return (i18n.locale, i18n.tr("codeShot.warning.singleSideClamped"))
+        if (code === "pixelBudgetClamped") return (i18n.locale, i18n.tr("codeShot.warning.pixelBudgetClamped"))
         return ""
     }
 

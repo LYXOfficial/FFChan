@@ -45,9 +45,16 @@ ComboBox {
         Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
     }
 
+    // Optional full text for the hover tooltip; falls back to the displayed value.
+    property string toolTipText: ""
+    // Some fields (e.g. subtitle language codes) explain their value on hover
+    // even when it is not visually truncated.
+    property bool toolTipWhenNotElided: false
+
     contentItem: RowLayout {
         spacing: 6
         Text {
+            id: contentText
             Layout.fillWidth: true
             text: control.displayText
             font: control.font
@@ -277,5 +284,12 @@ ComboBox {
                 }
             }
         }
+    }
+
+    // Long option labels are elided in the closed field; show the full value on
+    // hover so a truncated label is still readable.
+    HelpToolTip {
+        visible: control.hovered && (contentText.truncated || control.toolTipWhenNotElided)
+        text: control.toolTipText.length > 0 ? control.toolTipText : control.displayText
     }
 }

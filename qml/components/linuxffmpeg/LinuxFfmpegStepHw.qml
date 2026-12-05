@@ -188,7 +188,7 @@ ColumnLayout {
                     for (let i = 0; i < modes.length; i++) {
                         const key = HwAccelLabels.key(modes[i].id)
                         if (key.length > 0)
-                            modes[i].label = i18n.tr(key)
+                            modes[i].label = (i18n.locale, i18n.tr(key))
                     }
                     return modes
                 }

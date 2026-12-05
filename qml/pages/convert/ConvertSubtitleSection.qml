@@ -61,7 +61,7 @@ ColumnLayout {
             onClicked: {
                 const chosen = sysfetch.openFile(
                     "Subtitle Files (*.srt *.ass *.ssa *.vtt *.sub);;All Files (*)",
-                    i18n.tr("convert.subtitleAddFile"))
+                    (i18n.locale, i18n.tr("convert.subtitleAddFile")))
                 if (chosen && chosen.length > 0) {
                     page.addSubtitleTrack({
                         source: "external",

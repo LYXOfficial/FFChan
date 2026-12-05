@@ -32,6 +32,7 @@
     <file alias="qml/pages/HomePage.qml">../qml/pages/HomePage.qml</file>
     <file alias="qml/pages/ConvertPage.qml">../qml/pages/ConvertPage.qml</file>
     <file alias="qml/pages/convert/ConvertArgsLogic.js">../qml/pages/convert/ConvertArgsLogic.js</file>
+    <file alias="qml/pages/convert/ConvertLanguageCodes.js">../qml/pages/convert/ConvertLanguageCodes.js</file>
     <file alias="qml/pages/convert/ConvertAudioSection.qml">../qml/pages/convert/ConvertAudioSection.qml</file>
     <file alias="qml/pages/convert/ConvertCodecLocalizedLogic.qml">../qml/pages/convert/ConvertCodecLocalizedLogic.qml</file>
     <file alias="qml/pages/convert/ConvertCodecLogic.js">../qml/pages/convert/ConvertCodecLogic.js</file>

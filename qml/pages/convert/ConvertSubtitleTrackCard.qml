@@ -127,6 +127,8 @@ Rectangle {
                 id: languageBox
                 Layout.preferredWidth: 126
                 textRole: "label"
+                toolTipText: page.subtitleLanguageAliases(language)
+                toolTipWhenNotElided: true
                 model: trackCard.languageOptions
                 onModelChanged: currentIndex = page.subtitleLanguageIndex(language, trackCard.languageOptions)
                 onActivated: {
@@ -145,7 +147,7 @@ Rectangle {
                 Layout.preferredWidth: 70
                 visible: trackCard.customLanguage
                 text: language
-                placeholderText: "ISO 639-2"
+                placeholderText: "zh / chi / zho"
                 onEditingFinished: {
                     const code = text.trim().toLowerCase()
                     if (code.length > 0)

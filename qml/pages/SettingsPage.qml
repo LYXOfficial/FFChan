@@ -30,7 +30,7 @@ ScrollView {
         for (let i = 0; i < modes.length; i++) {
             const item = modes[i]
             const key = HwAccelLabels.key(item.id)
-            out.push({ id: item.id, label: key.length > 0 ? i18n.tr(key) : item.label })
+            out.push({ id: item.id, label: key.length > 0 ? (i18n.locale, i18n.tr(key)) : item.label })
         }
         return out
     }

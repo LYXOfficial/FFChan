@@ -70,7 +70,7 @@ ApplicationWindow {
         } else {
             // Unrecognized drop: never route it to the media page. That used to
             // ask to clear media parameters and jump pages for unrelated files.
-            showDropToast(i18n.tr("drop.unsupportedType").replace("%1", sysfetch.fileName(localPath)))
+            showDropToast((i18n.locale, i18n.tr("drop.unsupportedType")).replace("%1", sysfetch.fileName(localPath)))
         }
     }
 

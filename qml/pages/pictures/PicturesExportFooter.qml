@@ -69,6 +69,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 6
         Label {
+            id: commandLabel
             Layout.fillWidth: true
             text: page.exportCommand().length > 0
                   ? page.exportCommand()
@@ -77,6 +78,9 @@ ColumnLayout {
             font.family: "monospace"
             font.pixelSize: 11
             elide: Text.ElideMiddle
+
+            HoverHandler { id: commandHover }
+            HelpToolTip { visible: commandHover.hovered && commandLabel.truncated; text: commandLabel.text }
         }
         PillButton {
             visible: page.exportCommand().length > 0

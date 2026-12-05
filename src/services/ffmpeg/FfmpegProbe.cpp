@@ -247,7 +247,9 @@ QVariantList FFmpegService::probeSubtitleStreams(const QString &path) const {
     entry[QStringLiteral("index")] = relativeIndex++;
     entry[QStringLiteral("absoluteIndex")] = stream.value(QStringLiteral("index")).toInt(-1);
     entry[QStringLiteral("codec")] = stream.value(QStringLiteral("codec_name")).toString();
-    entry[QStringLiteral("language")] = tags.value(QStringLiteral("language")).toString();
+    const QString rawLanguage = tags.value(QStringLiteral("language")).toString().trimmed();
+    entry[QStringLiteral("language")] =
+        rawLanguage.isEmpty() ? QString() : normalizeSubtitleLanguageCode(rawLanguage);
     entry[QStringLiteral("title")] = tags.value(QStringLiteral("title")).toString();
     entry[QStringLiteral("default")] = disposition.value(QStringLiteral("default")).toInt() != 0;
     entry[QStringLiteral("forced")] = disposition.value(QStringLiteral("forced")).toInt() != 0;

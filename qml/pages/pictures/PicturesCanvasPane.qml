@@ -124,7 +124,7 @@ Item {
                     if (key.length === 0)
                         return imageService.loadWarning
                     i18n.locale // re-evaluate when the interface language changes
-                    let out = i18n.tr(key)
+                    let out = (i18n.locale, i18n.tr(key))
                     const args = imageService.loadWarningArgs
                     for (let i = 0; i < args.length; ++i)
                         out = out.replace("%" + String(i + 1), String(args[i]))

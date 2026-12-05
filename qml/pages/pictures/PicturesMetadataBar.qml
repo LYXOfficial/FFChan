@@ -21,13 +21,18 @@ Rectangle {
         spacing: 8
 
         Label {
+            id: metadataNameLabel
             Layout.fillWidth: true
             text: sysfetch.fileName(page.inputPath)
             color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold
             elide: Text.ElideMiddle
+
+            HoverHandler { id: metadataNameHover }
+            HelpToolTip { visible: metadataNameHover.hovered && metadataNameLabel.truncated; text: metadataNameLabel.text }
         }
 
         Label {
+            id: metadataInfoLabel
             text: {
                 const m = page.imageMeta || {}
                 let parts = []
@@ -45,6 +50,9 @@ Rectangle {
             }
             color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.Medium
             elide: Text.ElideRight
+
+            HoverHandler { id: metadataInfoHover }
+            HelpToolTip { visible: metadataInfoHover.hovered && metadataInfoLabel.truncated; text: metadataInfoLabel.text }
         }
 
         PillButton {

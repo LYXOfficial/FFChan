@@ -1,4 +1,5 @@
 import QtQuick
+import "ConvertLanguageCodes.js" as LanguageCodes
 
 // Localized (i18n) helper logic for the Convert page; kept in QML so i18n keys stay visible to lint.
 QtObject {
@@ -26,6 +27,21 @@ QtObject {
                 if (c === "vie") return i18n.tr("convert.subtitleLang.vie")
                 if (c === "und") return i18n.tr("convert.subtitleLang.und")
                 return c
+
+        }
+    }
+
+    // Tooltip text listing the ISO 639-1 / 639-2B / 639-2T spellings (the table
+    // lives in ConvertLanguageCodes.js so this logic file stays under the line
+    // budget).
+    function subtitleLanguageAliases(code) {
+        with (page) {
+                const _locale = i18n.locale
+                void _locale
+                const list = LanguageCodes.aliasesFor(code)
+                if (list.length === 0)
+                    return ""
+                return i18n.tr("convert.subtitleLanguageCodes").replace("%1", list)
 
         }
     }

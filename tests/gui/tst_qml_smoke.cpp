@@ -2628,6 +2628,21 @@ void TestQmlSmoke::convertPage_subtitleTrackEditor() {
           QStringLiteral("font/recent did not record the chosen family: %1").arg(recents.join(QStringLiteral(", ")))));
   QVERIFY(m_settingsBridge.get(QStringLiteral("font/recent")).contains(QStringLiteral("DejaVu Sans")));
 
+  // Subtitle language picker shows the common ISO 639-1 code and the tooltip
+  // exposes the other notations (639-2B / 639-2T).
+  QVariant label;
+  QVERIFY2(QMetaObject::invokeMethod(m_convertPage, "subtitleLanguageLabel", Q_RETURN_ARG(QVariant, label),
+                                     Q_ARG(QVariant, QVariant(QStringLiteral("zho")))),
+           "subtitleLanguageLabel is not invokable");
+  QVERIFY2(label.toString().contains(QStringLiteral("zh")) && !label.toString().contains(QStringLiteral("zho")),
+           qPrintable(QStringLiteral("unexpected language label: %1").arg(label.toString())));
+  QVariant aliases;
+  QVERIFY2(QMetaObject::invokeMethod(m_convertPage, "subtitleLanguageAliases", Q_RETURN_ARG(QVariant, aliases),
+                                     Q_ARG(QVariant, QVariant(QStringLiteral("zho")))),
+           "subtitleLanguageAliases is not invokable");
+  QVERIFY2(aliases.toString().contains(QStringLiteral("chi")) && aliases.toString().contains(QStringLiteral("zho")),
+           qPrintable(QStringLiteral("unexpected language aliases: %1").arg(aliases.toString())));
+
   QVERIFY2(invokeQmlFunction(m_convertPage, "removeSubtitleTrack", 0), "removeSubtitleTrack not invokable");
   QCOMPARE(readProperty(m_convertPage, "subtitleTrackCount").toInt(), 0);
   QVERIFY2(checkpoint(QStringLiteral("ConvertPage subtitle track editor")),

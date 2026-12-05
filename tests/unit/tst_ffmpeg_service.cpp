@@ -2938,6 +2938,10 @@ void TestFFmpegService::subtitlePlan_reportsFallbacksAndLimits() {
   QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("en")), QStringLiteral("eng"));
   QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("fre")), QStringLiteral("fra"));
   QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("ger")), QStringLiteral("deu"));
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("cmn")), QStringLiteral("zho"));
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("mandarin")), QStringLiteral("zho"));
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("ja")), QStringLiteral("jpn"));
+  QCOMPARE(m_service->normalizeSubtitleLanguageCode(QStringLiteral("EN")), QStringLiteral("eng"));
   QCOMPARE(m_service->detectSubtitleLanguageFromPath(QStringLiteral("/tmp/movie.zh-CN.srt")), QStringLiteral("zho"));
   QCOMPARE(m_service->detectSubtitleLanguageFromPath(QStringLiteral("/tmp/ep01[CHS].ass")), QStringLiteral("zho"));
   QCOMPARE(m_service->detectSubtitleLanguageFromPath(QStringLiteral("/tmp/show.en-US.vtt")), QStringLiteral("eng"));
@@ -3124,7 +3128,9 @@ void TestFFmpegService::probeSubtitleStreams_embeddedMkvTracks() {
   QCOMPARE(first.value(QStringLiteral("index")).toInt(), 0);
   QCOMPARE(first.value(QStringLiteral("absoluteIndex")).toInt(), 2);
   QCOMPARE(first.value(QStringLiteral("codec")).toString(), QStringLiteral("subrip"));
-  QCOMPARE(first.value(QStringLiteral("language")).toString(), QStringLiteral("chi"));
+  // The probe normalizes container spellings (chi / zh / zh-CN) to the canonical
+  // ISO 639-2/T code the UI and the metadata writer use.
+  QCOMPARE(first.value(QStringLiteral("language")).toString(), QStringLiteral("zho"));
   QCOMPARE(first.value(QStringLiteral("title")).toString(), QStringLiteral("Chinese"));
   QCOMPARE(first.value(QStringLiteral("default")).toBool(), true);
   QCOMPARE(first.value(QStringLiteral("forced")).toBool(), false);
