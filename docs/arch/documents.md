@@ -105,6 +105,34 @@
 - `src/services/document/ofd/` 已能**原生渲染页面**并导出 PDF/PNG/JPG/WebP/XPS 等目标，**不再需要外部 OFD 阅读器**。旧结论「版式渲染必须用 WPS」已过期，不要再加这类提示。
 - 加密包（`encryptions.xml` / `decryptseed.dat` / `entriesmap.dat`）和不含 Unicode 的纯字形 OFD 仍分别报错，不要假装能处理。
 - OFD 输入必须在 Office/WPS/LibreOffice 之前走原生分支：COM 打不开 OFD，只会超时并吐 CLIXML。
+- **可编辑 Word 目标走 PDF 桥**：`docx` / `doc` / `rtf` 需要流式文档，而原生写入器只输出纯文本。`DocumentConvert.cpp` 的 OFD 分支先判 `enginePriority != native` 且本机有 Office/WPS/Wine/LibreOffice，再用 `tryOfdToPdf` 渲染无损 PDF，然后**递归调用 `convertDocument(pdf, out)`** 复用整条 PDF→Word 链（引擎优先级、文本层探测、180 s COM 超时、staging/原子替换全部继承）。桥接前必须先 `extractOfdToHtmlAndText()` 确认有 Unicode 文本：纯图 OFD 否则会白渲染一遍再产出空 Word。没有重排引擎时保持原有纯文本提取，不白渲染。
+- 桥接失败（引擎超时/崩溃）会回退到原生纯文本提取，日志里有 `[OFD → PDF → Word]` 记录；`enginePriority=native` 时**永不桥接**（用户显式要求只用内置引擎）。
+- 已知取舍：LibreOffice 的 `writer_pdf_import` 会把每行文字变成整页文本框，并把部分中日韩字形映射到康熙部首/兼容汉字（如 `一` → `⼀`，视觉一致但搜索/复制会失配）；Word 的 PDF 重排没有这个问题。这是引擎侧行为，不要在本项目里写清洗补丁。
+
+### 3.7.1 XPS / OXPS 的同类桥接
+
+- XPS 同样是固定版式：内置读取器只从 `.fpage` 抽 `<Glyphs>`，每页拼成**一个段落**，比 OFD 还粗。
+- `DocumentNative.cpp` 里原有「XPS→PDF→LibreOffice」桥接**永远走不到**：文本提取成功就先 `return writeMinimalDocx(plain)` 了；且它直接调 `tryLibreOfficeConvert`，绕过引擎优先级。
+- 现在与 OFD 一致：`DocumentConvert.cpp` 的判断在引擎链之前——`docx`/`doc`/`rtf` 目标先 `extractXpsToHtmlAndText()` 探一次文本，有文本且本机有重排引擎时 `tryXpsToPdf` → 递归 `convertDocument(pdf, out)`；无工具或无引擎才回退纯文本，并明确提示「仅提取文字，版式不保留」。
+- 图像型 XPS（例如本项目 `writePdfToXps` 的产物，整页是 PNG）**不进桥**：转出来的 PDF 没有文本层，PDF→Word 链的文本层探测会拒绝它；这种文件继续走原生读取器里的 LibreOffice 整页图片桥，版式仍然是保留的。
+- 桥接一律写在 `convertDocument`（外层），不要写进 `tryNativeConvert`：外层负责 `workPath` staging 与 `publish()`，在里层再递归一次会把两套 staging/引擎标签搅在一起。
+
+### 3.7.2 Markdown / EPUB → Word 的 HTML 桥与 OFD 目标顺序
+
+- Markdown / EPUB 没有能直接打开它们的引擎：Pandoc 在时由 `pandocRichPair` 接管；没有 Pandoc 时内置只输出纯文本。
+- 引擎链之前多一步统一的 **HTML 桥**：目标 `docx/docm/dotx/doc/rtf/odt` + 本机有 LibreOffice / Office / WPS / Wine 任一 + `enginePriority != native` + **Pandoc 写不了该目标**（没装 Pandoc，或目标不在 `pandocFriendly` 里，如 `doc/docm/dotx`）时，内置先出结构化 HTML，再 `convertDocument(html, out)` 递归；引擎按正常优先级选，标签 `Native HTML + <engine>`。失败则照旧回退纯文本（带「仅提取文字，版式不保留」提示）。
+  - 判断条件必须是「Pandoc 能不能写这个目标」，不能写成「有没有装 Pandoc」：装了就跳过桥会让 `md→doc` 落到内置的 RTF 伪装 `.doc`（325 B、无标题无表格），而 LO/WPS/Office 本来就能原生输出真正的 Word 97 `.doc`。
+- 因此 **Word / WPS / Wine Office 的 `wordFamily` 必须接受 `html`/`htm` 输入**（`DocumentEnginesCli.cpp` 的 Windows COM、`DocumentEnginesWineWps.cpp` 的 Wine 与 Linux WPS 三处）。
+- Linux 原生 WPS 走 pywpsrpc：需要数据目录下的 `pywpsrpc-venv`（`AppPaths::dataDirectory()/pywpsrpc-venv/bin/python` 能 import `pywpsrpc`），否则 `hasLinuxWps()` 为 false、设置页显示灰色 chip。实测 WPS 导入 HTML 会**保留内联 `data:` 图片**（写进 `word/media/`），比 Wine Word 强；首次调用有约 10 s 的 WPS 启动开销。
+- **PDF 不能喂给 Wine Word**：实测 `Documents.Open(pdf)` 会把原始 `%PDF-1.7` 字节当正文，导出的 docx 全是二进制垃圾；`tryWineOfficeConvert()` 里对 PDF 的拒绝是有意为之，不要为了“PDF 重排”放开。原生 Windows Word 的 PDF Reflow 反而可用（COM 路径保留 PDF 输入）。
+- **Wine Word 的 HTML 导入不嵌图**：`data:` URI 会被写成外部链接，同目录相对路径的 `<img>` 也不会进 `word/media`。文字/标题/列表/表格正常，这是 Wine 侧限制，不要在本项目里再补图片注入。
+- **LibreOffice 的 HTML 导入必须带 `--infilter=HTML (StarWriter)`**：默认走 `HTML (StarWriter/Web)` 模块，该模块没有 Word 导出过滤器，`--convert-to docx` 直接报 `no export filter`，`html→docx` 会静默退回纯文本。同理 PDF 用 `writer_pdf_import`，两者都在 `tryLibreOfficeConvert()` 里按「输入格式 + Writer 目标」判断。
+- **OFD 目标顺序**：`outExt == ofd` 的原生快捷路径原本排在引擎链之前，而 `writeTextDocToOfd()` 只写文字片段——docx/xlsx/epub→ofd 会**丢图片和分页**。现在 Office/EPUB 类输入先 `convertDocument(input, tmpPdf)` 再 `writePdfToOfd()` 整页封包（200 DPI 页面图，版式完整、文字不可选）；文本/表格类输入仍走文字版 OFD（体积小、可选中）。`enginePriority=native` 时不桥接。
+- **内置 HTML→PDF 渲染器（`renderTextDocToPdf`）的两个坑**：
+  - 不要用 `QTextDocument::print()`：它会叠加自己的一套页边距，正文被挤进约 138 mm 宽、居中、左右各空 36 mm。现在手动 `clone → setTextWidth(页面净宽) → 逐页 drawContents`，单位统一按 pt 缩放。
+  - **`QTextDocument::clone()` 不复制 `baseUrl`**，而 Markdown/HTML 的相对 `<img src="...">` 依赖 baseUrl 解析。克隆后必须 `setBaseUrl(doc.baseUrl())`，否则图片全是 16×16 破图占位符。
+
+
 
 ### 3.8 ZIP / OOXML 容器（ZipMini + miniz）
 
@@ -120,7 +148,11 @@
 - **大小判定用正文，不用压缩包大小**：压缩包里可能全是图片。违反症状：100 MB 图片型 PPTX 被误判超大变慢，或 26 MB 的 docx 被 60 秒掐断。
 - **不因为文档大就跳过引擎**：能处理异常文档的引擎不可预测。违反症状：明明装了 WPS 能转，却被静默跳过，用户只看到失败。
 - **原生解析超限要报「内容过大」而不是「损坏/加密」**：错误信息决定用户下一步动作。违反症状：用户以为文件坏了去重下，实际只是超了内置上限。
-- **OFD 必须先走原生分支**：COM 打不开 OFD。违反症状：每次转 OFD 都要等一个超时，然后吐一堆 CLIXML。
+- **OFD 必须先走原生分支**：COM 打不开 OFD。违反症状：每次转 OFD 都要等一个超时，然后吐一堆 CLIXML。唯一例外是 Word 类目标：先原生渲染 PDF，再把 **PDF** 交给外部引擎重排，绝不能把 `.ofd` 直接丢给 COM。
+- **Office 文档 → OFD 必须走 PDF 封包，不能用文字 OFD 省体积**：`writeTextDocToOfd()` 不写图片。违反症状：docx 里的图、表格底板、页眉页脚在 OFD 里全部消失。
+- **Pandoc 必须带 `--standalone`**：不带时模板型 writer（rtf/latex/rst/org/html）只输出片段——RTF 连 `{\rtf1` 头都没有，`validateConvertedOutput()` 会判定「不是有效的 RTF/OLE 文档」并退回纯文本。
+- **HTML → Word 的 LibreOffice 调用必须带 `--infilter=HTML (StarWriter)`**：否则 LO 用 `HTML (StarWriter/Web)` 模块打开，该模块没有 Word 导出过滤器，`--convert-to docx` 报 `no export filter`。违反症状：HTML 桥和 `html→docx` 静默退回纯文本。
+- **原生写 Word 时不许静默**：内置 Word 写入器只出段落。`runNative()` 对结构化输入（非 txt/csv/json/表格）输出 `docx/doc/rtf/odt` 时，消息必须是「仅提取文字，版式不保留」。违反症状：裸机（无 Pandoc / Office / LibreOffice）用户以为版式保住了。
 - **遗留表格禁止走 OLE 文本抽取**：会把样式流当正文。违反症状：`.xls` 转出「愁爀椀愀…」乱码。
 - **ZipMini 必须 fail closed 且只用内存 API**：解包的是不可信输入；`MINIZ_NO_STDIO` 下没有 `*_file` 符号，Windows 非 ASCII 路径需要 `QFile`。违反症状：压缩比炸弹或坏 CRC 把内存打爆，或把半截内容交给上层解析。
 - **新增引擎两处都接**：`missingEngineFor()` 管提示，`runXxx()` 管执行。违反症状：设置页说可用，转换却永远走不到它。

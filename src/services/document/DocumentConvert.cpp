@@ -232,7 +232,20 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     QFile::remove(workPath); // never let a previous engine's leftovers count as success
     QString e;
     if (tryNativeConvert(inputPath, inExt, workPath, outExt, e)) {
-      return finalizeSuccess(QStringLiteral("Native"), localizeText(QStringLiteral("转换完成 · 内置引擎")));
+      // The native Word writers only emit paragraphs: when a structured input had to fall back
+      // to them (no Pandoc / Office / LibreOffice installed), say so instead of reporting a
+      // silent success. Plain-text and table inputs are expected to lose layout.
+      const bool wordFlowOut = outExt == QLatin1String("docx") || outExt == QLatin1String("doc") ||
+                               outExt == QLatin1String("rtf") || outExt == QLatin1String("odt");
+      const bool plainSource = inExt == QLatin1String("txt") || inExt == QLatin1String("csv") ||
+                               inExt == QLatin1String("tsv") || inExt == QLatin1String("json") ||
+                               inExt == QLatin1String("yaml") || inExt == QLatin1String("yml") ||
+                               inExt == QLatin1String("xml") || isSpreadsheetExt(inExt);
+      const QString doneMsg =
+          (wordFlowOut && !plainSource)
+              ? localizeText(QStringLiteral("转换完成 · 内置引擎（仅提取文字，版式不保留）"))
+              : localizeText(QStringLiteral("转换完成 · 内置引擎"));
+      return finalizeSuccess(QStringLiteral("Native"), doneMsg);
     }
     if (!e.isEmpty()) {
       err = e;
@@ -330,9 +343,11 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
 
-  // OFD is a fixed-layout package handled by our native OFD parser + vector/raster renderer:
-  // Word/WPS COM cannot open it and LibreOffice cannot read it, so handle it natively without
-  // burning 60 s on Office COM timeouts.
+  // OFD is a fixed-layout package handled by our native OFD parser + vector/raster renderer.
+  // Office/WPS COM and LibreOffice cannot open .ofd directly, so it never enters the normal
+  // engine chain. Editable Word targets still need a *flow* document, which no native writer
+  // produces: render once to a lossless vector PDF, then re-enter the ordinary PDF -> Word
+  // chain (Word "PDF Reflow", WPS, or LibreOffice writer_pdf_import) to rebuild layout.
   if (inExt == QLatin1String("ofd")) {
     if (outExt == QLatin1String("xps")) {
       QTemporaryFile tmpPdf(QDir::tempPath() + QStringLiteral("/ffchan_ofd2xps_XXXXXX.pdf"));
@@ -349,6 +364,55 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
       res["message"] = err.isEmpty() ? localizeText(QStringLiteral("OFD 转换失败")) : err;
       return res;
     }
+
+    // Fixed-layout -> flow bridge for editable Word targets. With no reflow engine installed
+    // the render below would only waste time and land on the same plain-text writer, so it is
+    // gated on an actual engine being available (and on the user not forcing "native only").
+    const bool flowWordTarget = outExt == QLatin1String("docx") || outExt == QLatin1String("doc") ||
+                                outExt == QLatin1String("rtf");
+    const bool reflowEngineAvailable =
+        enginePriority != QLatin1String("native") &&
+        (hasOfficeCom() || hasWineOffice() || hasLinuxWps() || hasLibreOffice());
+    if (flowWordTarget && reflowEngineAvailable) {
+      // Only bridge documents that actually carry Unicode text: a scanned/image OFD would
+      // render into a PDF with no text layer, wasting a full render and producing an empty
+      // Word file. Falling through to runNative() reports the precise reason instead
+      // (encrypted / glyph-only / no text).
+      QString probeHtml;
+      QString probePlain;
+      if (extractOfdToHtmlAndText(inputPath, probeHtml, probePlain) == OfdReadResult::Ok) {
+        QTemporaryFile tmpPdf(QDir::tempPath() + QStringLiteral("/ffchan_ofd2word_XXXXXX.pdf"));
+        if (tmpPdf.open()) {
+          const QString pdfPath = tmpPdf.fileName();
+          tmpPdf.close();
+          QString pdfErr;
+          if (tryOfdToPdf(inputPath, pdfPath, pdfErr)) {
+            // Reuse the whole PDF -> Word chain (engine priority, text-layer probe, 180 s COM
+            // timeout, staging + atomic publish) instead of duplicating it here.
+            const QVariantMap bridged = convertDocument(pdfPath, outputPath, {});
+            if (bridged.value(QStringLiteral("ok")).toBool()) {
+              const QString eng =
+                  QStringLiteral("Native OFD + %1").arg(bridged.value(QStringLiteral("engine")).toString());
+              res["ok"] = true;
+              res["engine"] = eng;
+              res["message"] = localizeText(QStringLiteral("转换完成 · %1")).arg(eng);
+              const QString bridgeLog = bridged.value(QStringLiteral("log")).toString();
+              if (!bridgeLog.isEmpty())
+                res["log"] = bridgeLog;
+              return res;
+            }
+            const QString bridgeErr = bridged.value(QStringLiteral("message")).toString();
+            if (!bridgeErr.isEmpty()) {
+              err = bridgeErr;
+              traceLog << QStringLiteral("[OFD → PDF → Word] %1").arg(bridgeErr);
+            }
+          } else {
+            err = pdfErr;
+          }
+        }
+      }
+    }
+
     if (runNative()) {
       if (outExt != QLatin1String("pdf")) {
         res["message"] = localizeText(QStringLiteral("转换完成 · 内置引擎（仅提取文字，版式不保留）"));
@@ -359,6 +423,140 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
       res["log"] = traceLog.join(QLatin1Char('\n'));
     res["message"] = err.isEmpty() ? localizeText(QStringLiteral("OFD 转换失败")) : err;
     return res;
+  }
+
+  // XPS/OXPS is fixed-layout too: no office engine can open it and the native reader only
+  // extracts text (one flat paragraph per page). For editable Word targets, go through a real
+  // PDF first (xpstopdf/mutool/gxps) and re-enter the PDF -> Word chain, exactly like OFD.
+  // The native XPS branch also has a LibreOffice bridge, but its text extraction returns
+  // first, so it never runs for text-bearing XPS.
+  if ((inExt == QLatin1String("xps") || inExt == QLatin1String("oxps")) &&
+      (outExt == QLatin1String("docx") || outExt == QLatin1String("doc") || outExt == QLatin1String("rtf"))) {
+    // Probe once: a text-bearing XPS is the only case where the bridge can help (an image-only
+    // XPS renders into a PDF without a text layer, which the PDF -> Word chain rejects anyway).
+    QString probeHtml;
+    QString probePlain;
+    const bool hasTextLayer = extractXpsToHtmlAndText(inputPath, probeHtml, probePlain);
+    const bool reflowEngineAvailable =
+        enginePriority != QLatin1String("native") &&
+        (hasOfficeCom() || hasWineOffice() || hasLinuxWps() || hasLibreOffice());
+    if (hasTextLayer && reflowEngineAvailable) {
+      QTemporaryFile tmpPdf(QDir::tempPath() + QStringLiteral("/ffchan_xps2word_XXXXXX.pdf"));
+      if (tmpPdf.open()) {
+        const QString pdfPath = tmpPdf.fileName();
+        tmpPdf.close();
+        QString pdfErr;
+        if (tryXpsToPdf(inputPath, pdfPath, pdfErr)) {
+          const QVariantMap bridged = convertDocument(pdfPath, outputPath, {});
+          if (bridged.value(QStringLiteral("ok")).toBool()) {
+            const QString eng =
+                QStringLiteral("Native XPS + %1").arg(bridged.value(QStringLiteral("engine")).toString());
+            res["ok"] = true;
+            res["engine"] = eng;
+            res["message"] = localizeText(QStringLiteral("转换完成 · %1")).arg(eng);
+            const QString bridgeLog = bridged.value(QStringLiteral("log")).toString();
+            if (!bridgeLog.isEmpty())
+              res["log"] = bridgeLog;
+            return res;
+          }
+          const QString bridgeErr = bridged.value(QStringLiteral("message")).toString();
+          if (!bridgeErr.isEmpty()) {
+            err = bridgeErr;
+            traceLog << QStringLiteral("[XPS → PDF → Word] %1").arg(bridgeErr);
+          }
+        } else {
+          err = pdfErr;
+          traceLog << QStringLiteral("[XPS → PDF] %1").arg(pdfErr);
+        }
+      }
+    }
+    // No xpstopdf/mutool/gxps or no reflow engine: text extraction is the only route left for a
+    // text-bearing XPS, so say so instead of silently returning a flat paragraph. Image-only XPS
+    // still keeps its layout through the LibreOffice page-image bridge inside the native reader,
+    // so drop the warning runNative() would add for that case.
+    if (runNative()) {
+      res["message"] = hasTextLayer
+                           ? localizeText(QStringLiteral("转换完成 · 内置引擎（仅提取文字，版式不保留）"))
+                           : localizeText(QStringLiteral("转换完成 · 内置引擎"));
+      return res;
+    }
+    if (!traceLog.isEmpty())
+      res["log"] = traceLog.join(QLatin1Char('\n'));
+    res["message"] = err.isEmpty() ? localizeText(QStringLiteral("XPS 转换失败")) : err;
+    return res;
+  }
+
+  // Markdown and EPUB: no engine opens them directly except Pandoc, and both native readers
+  // flatten to plain text. Every Word-class engine can import HTML (LibreOffice through its
+  // Writer HTML filter, Word/WPS through their HTML importer), so hand them the structured HTML
+  // the native extractor already produces and let the normal engine priority pick the winner.
+  // Targets Pandoc cannot write (doc/docm/dotx/rtf-without-standalone) come here too.
+  const bool htmlBridgeTarget =
+      outExt == QLatin1String("docx") || outExt == QLatin1String("docm") || outExt == QLatin1String("dotx") ||
+      outExt == QLatin1String("doc") || outExt == QLatin1String("rtf") || outExt == QLatin1String("odt");
+  const bool htmlBridgeInput =
+      inExt == QLatin1String("md") || inExt == QLatin1String("markdown") || inExt == QLatin1String("epub");
+  // Skip the bridge only when Pandoc can actually write this target (docx/odt/rtf); for
+  // doc/docm/dotx Pandoc has no writer, so the HTML bridge has to cover those too.
+  const bool pandocWritesTarget = hasPandoc() && pandocFriendly.contains(outExt);
+  if (htmlBridgeTarget && htmlBridgeInput && !pandocWritesTarget && enginePriority != QLatin1String("native") &&
+      (hasLibreOffice() || hasOfficeCom() || hasWineOffice() || hasLinuxWps())) {
+    QTemporaryFile tmpHtml(QDir::tempPath() + QStringLiteral("/ffchan_markup2word_XXXXXX.html"));
+    if (tmpHtml.open()) {
+      const QString htmlPath = tmpHtml.fileName();
+      tmpHtml.close();
+      QString nativeErr;
+      if (tryNativeConvert(inputPath, inExt, htmlPath, QStringLiteral("html"), nativeErr)) {
+        const QVariantMap bridged = convertDocument(htmlPath, outputPath, {});
+        if (bridged.value(QStringLiteral("ok")).toBool()) {
+          const QString eng =
+              QStringLiteral("Native HTML + %1").arg(bridged.value(QStringLiteral("engine")).toString());
+          res["ok"] = true;
+          res["engine"] = eng;
+          res["message"] = localizeText(QStringLiteral("转换完成 · %1")).arg(eng);
+          const QString bridgeLog = bridged.value(QStringLiteral("log")).toString();
+          if (!bridgeLog.isEmpty())
+            res["log"] = bridgeLog;
+          return res;
+        }
+        const QString bridgeErr = bridged.value(QStringLiteral("message")).toString();
+        if (!bridgeErr.isEmpty()) {
+          err = bridgeErr;
+          traceLog << QStringLiteral("[Markup → HTML → Word] %1").arg(bridgeErr);
+        }
+      } else if (!nativeErr.isEmpty()) {
+        err = nativeErr;
+      }
+    }
+  }
+
+  // OFD target: structured text inputs keep the native text-based OFD (small, selectable).
+  // Office/EPUB inputs must be wrapped from a real PDF: writeTextDocToOfd only emits text
+  // fragments, so the native shortcut silently dropped every image and the page layout.
+  const bool ofdRichInput =
+      isWordOoxml(inExt) || isPptOoxml(inExt) || isExcelOoxml(inExt) || isOdfWord(inExt) ||
+      isOdfExcel(inExt) || isOdfPpt(inExt) || isLegacyOffice(inExt) || inExt == QLatin1String("epub") ||
+      inExt == QLatin1String("xlsb");
+  if (outExt == QLatin1String("ofd") && ofdRichInput && enginePriority != QLatin1String("native")) {
+    QTemporaryFile tmpPdf(QDir::tempPath() + QStringLiteral("/ffchan_ofdwrap_XXXXXX.pdf"));
+    if (tmpPdf.open()) {
+      const QString pdfPath = tmpPdf.fileName();
+      tmpPdf.close();
+      const QVariantMap pdfRes = convertDocument(inputPath, pdfPath, {});
+      if (pdfRes.value(QStringLiteral("ok")).toBool() && writePdfToOfd(pdfPath, workPath, err) && publish()) {
+        const QString eng = pdfRes.value(QStringLiteral("engine")).toString() + QStringLiteral(" + OFD");
+        res["ok"] = true;
+        res["engine"] = eng;
+        res["message"] = localizeText(QStringLiteral("转换完成 · %1")).arg(eng);
+        const QString pdfLog = pdfRes.value(QStringLiteral("log")).toString();
+        if (!pdfLog.isEmpty())
+          res["log"] = pdfLog;
+        return res;
+      }
+      const QString pdfErr = pdfRes.value(QStringLiteral("message")).toString();
+      if (!pdfErr.isEmpty())
+        traceLog << QStringLiteral("[%1 → PDF → OFD] %2").arg(inExt, pdfErr);
+    }
   }
 
   // Honor user-selected engine priority when not in pure structured-data fast path

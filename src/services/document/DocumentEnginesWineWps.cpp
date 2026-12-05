@@ -79,7 +79,8 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
   // text.
   const bool wordFamily = isWordOoxml(inExt) || inExt == QLatin1String("doc") || inExt == QLatin1String("dot") ||
                           inExt == QLatin1String("rtf") || isOdfWord(inExt) || inExt == QLatin1String("wps") ||
-                          inExt == QLatin1String("wpt");
+                          inExt == QLatin1String("wpt") || inExt == QLatin1String("html") ||
+                          inExt == QLatin1String("htm");
   const bool excelFamily = isExcelOoxml(inExt) || inExt == QLatin1String("xls") || inExt == QLatin1String("xlsb") ||
                            inExt == QLatin1String("xlt") || isOdfExcel(inExt) || inExt == QLatin1String("et") ||
                            inExt == QLatin1String("ett");
@@ -378,7 +379,8 @@ bool DocumentService::tryLinuxWpsConvert(const QString &inPath, const QString &i
 
   const bool wordFamily = isWordOoxml(inExt) || inExt == QLatin1String("doc") || inExt == QLatin1String("dot") ||
                           inExt == QLatin1String("rtf") || isOdfWord(inExt) || inExt == QLatin1String("wps") ||
-                          inExt == QLatin1String("wpt");
+                          inExt == QLatin1String("wpt") || inExt == QLatin1String("html") ||
+                          inExt == QLatin1String("htm");
   const bool excelFamily = isExcelOoxml(inExt) || inExt == QLatin1String("xls") || inExt == QLatin1String("xlsb") ||
                            inExt == QLatin1String("xlt") || isOdfExcel(inExt) || inExt == QLatin1String("et") ||
                            inExt == QLatin1String("ett");

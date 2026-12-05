@@ -38,6 +38,7 @@
 #include <QXmlStreamReader>
 #include <QtMath>
 #include <algorithm>
+#include <memory>
 #include <atomic>
 #include <utility>
 #include <yaml-cpp/yaml.h>
@@ -143,11 +144,46 @@ QString resolvedFFmpegPath() {
   return p.isEmpty() ? QStringLiteral("ffmpeg") : p;
 }
 bool renderTextDocToPdf(const QTextDocument &doc, const QString &outputPath) {
+  // QTextDocument::print() adds its own margins on top of the writer's page margins, which used
+  // to squeeze the text into a ~138 mm column centred on the page. Render manually instead:
+  // clone -> exact content width in points -> paint page by page with a pt-based transform.
+  constexpr double kMarginMm = 16.0;
+  constexpr int kDpi = 150;
+  constexpr double kPtPerMm = 72.0 / 25.4;
+
   QPdfWriter writer(outputPath);
   writer.setPageSize(QPageSize(QPageSize::A4));
-  writer.setPageMargins(QMarginsF(16, 16, 16, 16), QPageLayout::Millimeter);
-  writer.setResolution(150);
-  doc.print(&writer);
+  writer.setPageMargins(QMarginsF(0, 0, 0, 0));
+  writer.setResolution(kDpi);
+
+  const QSizeF pageMm = QPageSize(QPageSize::A4).size(QPageSize::Millimeter);
+  const double contentW = (pageMm.width() - 2.0 * kMarginMm) * kPtPerMm;
+  const double contentH = (pageMm.height() - 2.0 * kMarginMm) * kPtPerMm;
+  if (contentW <= 0.0 || contentH <= 0.0)
+    return false;
+
+  std::unique_ptr<QTextDocument> render(doc.clone());
+  // clone() drops the base URL, which makes relative <img src="..."/> resolve to nothing and
+  // render as the broken-image placeholder.
+  render->setBaseUrl(doc.baseUrl());
+  render->setDocumentMargin(0.0);
+  render->setTextWidth(contentW);
+  render->setPageSize(QSizeF(contentW, contentH));
+
+  QPainter painter(&writer);
+  if (!painter.isActive())
+    return false;
+  const int pageCount = qMax(1, render->pageCount());
+  for (int i = 0; i < pageCount; ++i) {
+    if (i > 0)
+      writer.newPage();
+    painter.save();
+    painter.scale(kDpi / 72.0, kDpi / 72.0); // painter unit = point
+    painter.translate(kMarginMm * kPtPerMm, kMarginMm * kPtPerMm - i * contentH);
+    render->drawContents(&painter, QRectF(0.0, i * contentH, contentW, contentH));
+    painter.restore();
+  }
+  painter.end();
   return QFileInfo::exists(outputPath) && QFileInfo(outputPath).size() > 0;
 }
 QString stripLatexMathExpr(const QString &expr) {

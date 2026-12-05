@@ -31,7 +31,7 @@
 | **有文字层的 PDF 提取文本或转 Word** | `.txt` / `.md` / `.docx` | 内置 PDF 引擎 / Office / LibreOffice | 转纯文本/Markdown 时优先走内置快速提取；转可编辑 `.docx` 建议配合 Office/WPS 或 LibreOffice。 |
 | **扫描件 / 纯图片 PDF 提取文字** | `.png` / `.jpg`（先导图） | PDF 渲染器 + 外部 OCR | FFChan 会提前探测 PDF 是否含文本层；纯扫描件会直接拦截并提示先导图再 OCR，避免干等超时。 |
 | **Excel 多工作表提取为表格或数据** | `.csv` / `.json` / `.yaml` / `.md` | 内置表格引擎 | 内置引擎会**合并所有工作表**导出，避免部分外部引擎只导出第一个工作表导致丢数据。 |
-| **Markdown / LaTeX / EPUB 等互转** | `.docx` / `.epub` / `.tex` / `.html` | Pandoc（兜底内置） | 装有 Pandoc 时保留标题、列表、代码块、引用等富文本结构。 |
+| **Markdown / LaTeX / EPUB 等互转** | `.docx` / `.epub` / `.tex` / `.html` | Pandoc（兜底内置 + Word 桥） | 装有 Pandoc 时保留标题、列表、代码块、引用等富文本结构；没装 Pandoc 时，会把内置解析出的 HTML 直接交给 LibreOffice / Word / WPS 导入（保留标题、列表、表格结构），不会只剩纯文字；Wine 下的 Word 导入不保留图片。 |
 
 ---
 
@@ -87,7 +87,7 @@
   - 若当前构建已链接 **`Qt6::Pdf`（PDFium）**，则**内置开箱即用，不需要安装任何外部工具**。
   - 未内置 Qt PDF 的构建（如部分系统发行版打包）会自动调用 **`pdftoppm`**（来自 `poppler` / `poppler-utils`），并在向导与设置中提供一键安装或命令复制。
 - **PDF 文本提取**：优先使用 `pdftotext`（如果系统有装，可避免部分 PDF 生成器产生逐字断行问题），否则使用内置 `Qt6::Pdf` 提取。
-- **XPS / OXPS 转换**：优先探测并使用 `xpstopdf` / `mutool` / `gxps` 将版式高保真转为 PDF（进而可导出图片或 OFD）；若系统无这些工具，内置引擎仍可解析 `.fpage` 提取文本与 HTML。
+- **XPS / OXPS 转换**：优先探测并使用 `xpstopdf` / `mutool` / `gxps` 将版式高保真转为 PDF（进而可导出图片、OFD 或 Word）；转 Word 类（`docx` / `doc` / `rtf`）时会先转 PDF 再交给 Word/WPS/LibreOffice 重排，没有这些引擎时才退回提取文字。若系统无这些工具，内置引擎仍可解析 `.fpage` 提取文本与 HTML。
 
 ### 4.3 引擎优先级怎么决定？
 
@@ -96,7 +96,7 @@
 在默认的 **`auto`** 模式下，FFChan 会做以下智能调度：
 
 1. **纯结构化数据直通**：`csv` / `tsv` / `json` / `yaml` 之间互转，直接走内置引擎秒出结果。
-2. **OFD 输入直通**：Office COM 和 LibreOffice 都打不开 OFD，因此 OFD 输入**直接走内置 OFD 引擎**，不会白等外部引擎超时。
+2. **OFD 输入直通**：Office COM 和 LibreOffice 都打不开 OFD，因此 OFD 输入**直接走内置 OFD 引擎**，不会白等外部引擎超时；只有目标是 Word 类（`docx` / `doc` / `rtf`）且本机有重排引擎时，才「先原生转 PDF，再交给该引擎重排」。
 3. **表格/文本提取优先走内置**：把 Excel/ODF 表格导出为 `csv` / `tsv` / `json` / `yaml` / `md` / `html` / `txt`，或把 Word/PPT/PDF 导出为纯文本类目标时，优先用内置引擎提取（速度更快，且多工作表 Excel 不会只导出一页）。
 4. **其他常规转换顺序**：本机 Office/WPS（含 Linux WPS、Wine Office） → Pandoc（富文本对） → LibreOffice → 内置引擎兜底 → `Pandoc + HTML → PDF` 兜底 → 目标为 `ofd` / `xps` 时自动「先转临时 PDF 再封包」。
 
@@ -116,7 +116,9 @@
 FFChan 内置了完整的 OFD 包解析器与页面渲染器（`OFD.xml → DocRoot → Document.xml → Pages`）：
 
 - **版式还原**：可直接将 OFD 矢量/栅格渲染为 **PDF**，或直接导出为 **PNG / JPG / WebP**，也可经临时 PDF 转为 **XPS**。
-- **文字提取**：支持合并基线文字行（含模板页），导出为 `.txt` / `.md` / `.html` / `.docx` / `.doc` / `.rtf`（转这些可编辑/文本格式时不保留原固定版式）。
+- **转 Word（`.docx` / `.doc` / `.rtf`）**：先原生渲染成无损 PDF，再交给本机 Word（PDF 重排）、WPS 或 LibreOffice 重建为可编辑文档，**保留原版式**；没有这些引擎时自动退回纯文字提取（提示「仅提取文字，版式不保留」）。纯图片 OFD 会直接提示无法提取文字，不会白跑一次渲染。
+- **文字提取**：支持合并基线文字行（含模板页），导出为 `.txt` / `.md` / `.html`。
+- **转成 OFD**：Office / EPUB 等带版式的文档会先转临时 PDF，再整页封包成 OFD（**图片与版式完整保留**）；纯文本、Markdown、表格类输入仍生成文字版 OFD（可选中、体积小）。
 - **已知报错区分**：能明确区分「容器损坏/非 OFD」「加密 OFD（含 `encryptions.xml` 等）」「纯字形索引不含 Unicode 文本」「纯图无文字」等情况并给出对应提示。
 
 ### 5.3 导出图片（PNG / JPG / WebP）选项

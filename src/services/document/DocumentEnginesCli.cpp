@@ -159,7 +159,10 @@ bool DocumentService::tryPandocConvert(const QString &inPath, const QString &out
   const QString inDir = QFileInfo(inPath).absolutePath();
 
   QStringList args;
-  args << inPath << QStringLiteral("-o") << outPath;
+  // --standalone is required for template-based writers (rtf/latex/rst/org/html): without it
+  // Pandoc emits a body fragment (an RTF without the {\rtf1 header, for example) that cannot be
+  // opened as a document and that validateConvertedOutput() rightly rejects.
+  args << inPath << QStringLiteral("-o") << outPath << QStringLiteral("--standalone");
   // Make Pandoc actually land external resources instead of referencing files it never wrote
   // (docs review R3-P1-06/DOCE3-03).
   // The conversion writes to a hidden staging file; derive the media directory from the
@@ -241,10 +244,16 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
   args << QStringLiteral("--headless") << QStringLiteral("--norestore") << QStringLiteral("--nolockcheck")
        << QStringLiteral("--nofirststartwizard");
   // PDF -> Word/Writer formats require writer_pdf_import so LibreOffice opens PDF in Writer instead of Draw
-  if (inExt == QLatin1String("pdf") &&
-      (isWordOoxml(outExt) || outExt == QLatin1String("doc") || outExt == QLatin1String("dot") || isOdfWord(outExt) ||
-       outExt == QLatin1String("rtf"))) {
+  const bool writerTarget = isWordOoxml(outExt) || outExt == QLatin1String("doc") || outExt == QLatin1String("dot") ||
+                            isOdfWord(outExt) || outExt == QLatin1String("rtf");
+  if (inExt == QLatin1String("pdf") && writerTarget) {
     args << QStringLiteral("--infilter=writer_pdf_import");
+  }
+  // HTML -> Word/Writer has the same trap: the default "HTML (StarWriter/Web)" module has no
+  // Word export filter, so the conversion dies with "no export filter". Force Writer's own
+  // HTML import (it also keeps inline data: images).
+  if ((inExt == QLatin1String("html") || inExt == QLatin1String("htm")) && writerTarget) {
+    args << QStringLiteral("--infilter=HTML (StarWriter)");
   }
   args << QStringLiteral("-env:UserInstallation=%1").arg(profileUrl);
   args << QStringLiteral("--convert-to") << outExt << QStringLiteral("--outdir") << tmpDir.path() << inPath;
@@ -319,7 +328,8 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
                          inExt == QLatin1String("dps") || inExt == QLatin1String("dpt");
 
   const bool wordFamily = isWordOoxml(inExt) || inExt == "doc" || inExt == "dot" || inExt == "rtf" ||
-                          isOdfWord(inExt) || inExt == "wps" || inExt == "wpt" ||
+                          isOdfWord(inExt) || inExt == "wps" || inExt == "wpt" || inExt == "html" ||
+                          inExt == "htm" ||
                           (inExt == "pdf" && (isWordOoxml(outExt) || outExt == "doc" || outExt == "rtf"));
   const bool excelFamily = isExcelOoxml(inExt) || inExt == "xls" || inExt == "xlsb" || inExt == "xlt" ||
                            isOdfExcel(inExt) || inExt == "et" || inExt == "ett";

@@ -274,6 +274,9 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
       }
 
       QTextDocument doc;
+      // Relative <img src="..."/> (Markdown / HTML next to the source file) must resolve against
+      // the document's own directory, otherwise the PDF gets broken-image placeholders.
+      doc.setBaseUrl(QUrl::fromLocalFile(QFileInfo(inPath).absolutePath() + QLatin1Char('/')));
       if (inExt == "md" || inExt == "markdown")
         doc.setMarkdown(text);
       else if (inExt == "html" || inExt == "htm")
