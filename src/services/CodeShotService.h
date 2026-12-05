@@ -91,8 +91,8 @@ public:
   // truncation and page splitting) without pixel comparisons.
   Q_INVOKABLE QVariantMap layoutMetrics(const QVariantMap &options) const;
 
-  // Full-resolution render used by exportImage(), copyToClipboard() and the
-  // unit tests. Never returns a null image for non-empty input.
+  // Full-resolution render used by copyToClipboard(): keeps the whole long
+  // image even when page mode is on. Never returns null for non-empty input.
   QImage renderImage(const QVariantMap &options) const;
 
   // Current preview bitmap for CodeShotPreviewProvider (max 1600 px long edge).

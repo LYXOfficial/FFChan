@@ -253,20 +253,20 @@ QImage renderWithPreviewLimit(const QVariantMap &options, int maxDimension, QSiz
   if (warningCodesOut)
     *warningCodesOut = std::move(warningCodes);
 
+  // Copy / full-resolution render keeps the whole long image; only the preview
+  // (maxDimension > 0) is reduced to the first page and reports the page count.
+  if (maxDimension <= 0)
+    return paintPlan(plan, canvas, contentScale);
+
   if (pages.pageCount > 1) {
     QImage pageImage = renderCodePage(plan, pages.slices.first(), pages, contentScale, true);
     if (pageImage.isNull())
       return QImage();
-    if (maxDimension > 0) {
-      const int longest = qMax(pageImage.width(), pageImage.height());
-      if (longest > maxDimension)
-        pageImage = pageImage.scaled(maxDimension, maxDimension, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
+    const int longest = qMax(pageImage.width(), pageImage.height());
+    if (longest > maxDimension)
+      pageImage = pageImage.scaled(maxDimension, maxDimension, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     return pageImage;
   }
-
-  if (maxDimension <= 0)
-    return paintPlan(plan, canvas, contentScale);
 
   const int longest = qMax(canvas.width(), canvas.height());
   double previewScale = 1.0;
