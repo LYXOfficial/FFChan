@@ -12,7 +12,7 @@ make check         # lint + test
 ```
 
 - 自动化只保留 **5 个纯逻辑单测**（`tests/unit/`）：`tst_core_utils`、`tst_zipmini`、`tst_app_paths`、`tst_task_queue`、`tst_output_naming`。
-- 手动清单、夜间批与发版门禁见 [`.agents/TEST_METHODOLOGY.md`](../.agents/TEST_METHODOLOGY.md)。
+- 手动慢测方法论（场景库、环境陷阱、判定标准）见 [`.agents/TEST_METHODOLOGY.md`](../.agents/TEST_METHODOLOGY.md)。
 - `tests/fixtures/generate_fixtures.sh` 生成确定性素材；`tests/support/ffchan_test.h` 是公共辅助。
 - `build-tests/` 用 `tools/test/build_tests.sh`（内部 `flock`）构建；单测用 `tools/test/run_test.sh <正则>`。
 

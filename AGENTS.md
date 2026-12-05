@@ -6,7 +6,7 @@
 
 - **并发 ≤4，重型任务串行**：构建 / ctest / lint 不同时跑；禁 `-j$(nproc)`、裸 `--parallel`。
 - **交付前只做两件事**：`cmake --build build -j4`，再跑 `QT_QPA_PLATFORM=offscreen timeout 2s ./build/src/FFChan`（期望 `EXIT=124`）。**不跑全量测试、不跑 lint**。
-- **测试不是开发步骤**：自动化只保留 5 个纯逻辑单测；其余靠手动清单（`.agents/TEST_METHODOLOGY.md`）。测试红了记台账，第二天再修，不阻塞当天开发。
+- **测试不是开发步骤**：自动化只保留 5 个纯逻辑单测（命令见 `docs/BUILD_AND_CI.md`）；夜间手动慢测看 `.agents/TEST_METHODOLOGY.md`。测试红了记台账，第二天再修。
 - **问题只记一处**：`.agents/OPEN_ISSUES.md`。不写轮次报告、不存归档截图。
 - **行为变了改对应文档**：`AGENTS.md` 或 `docs/arch/<主题>.md`；不写 changelog。
 - **跨平台同时成立**：Linux 与 Windows（x64 & ARM64）；进程暂停/恢复、路径、硬编探测、着色器尤其注意。
