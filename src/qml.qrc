@@ -83,6 +83,7 @@
     <file alias="qml/components/linuxffmpeg/LinuxFfmpegStepInstall.qml">../qml/components/linuxffmpeg/LinuxFfmpegStepInstall.qml</file>
     <file alias="qml/components/docengine/DocEngineNativeCards.qml">../qml/components/docengine/DocEngineNativeCards.qml</file>
     <file alias="qml/components/docengine/DocEngineOfficeCards.qml">../qml/components/docengine/DocEngineOfficeCards.qml</file>
+    <file alias="qml/components/ffmpegdl/FFmpegDownloadBody.qml">../qml/components/ffmpegdl/FFmpegDownloadBody.qml</file>
     <file alias="qml/pages/documents/DocBinaryCard.qml">../qml/pages/documents/DocBinaryCard.qml</file>
     <file alias="qml/pages/documents/DocEmptyState.qml">../qml/pages/documents/DocEmptyState.qml</file>
     <file alias="qml/pages/documents/DocExportFooter.qml">../qml/pages/documents/DocExportFooter.qml</file>

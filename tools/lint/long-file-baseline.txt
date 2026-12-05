@@ -9,5 +9,4 @@
 src/services/CodeShotService.cpp
 src/services/ImageService.cpp
 src/services/LinuxFFmpegSetup.cpp
-qml/components/FFmpegDownloadDialog.qml
 qml/pages/ConvertPage.qml
