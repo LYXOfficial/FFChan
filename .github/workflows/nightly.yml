@@ -82,7 +82,7 @@ jobs:
 
   # Release gate: the nightly may build and upload artifacts on its own, but a
   # formal release is only published when the lean test suite passes for the
-  # commit. Push CI stays build-only (see TEST_METHODOLOGY.md §0).
+  # commit. Push CI already runs the lean suite + lint (see TEST_METHODOLOGY.md §0).
   quality:
     name: Quality gate (lean tests)
     needs: check-changes

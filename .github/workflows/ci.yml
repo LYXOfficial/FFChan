@@ -15,7 +15,7 @@ env:
 
 jobs:
   build-linux:
-    name: Linux · build
+    name: Linux · build + tests + lint
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -59,10 +59,19 @@ jobs:
       - name: Build
         run: cmake --build build-tests --parallel
 
-      # Full ctest + lint moved to nightly.yml's `quality` job and manual runs
-      # (see .agents/TEST_METHODOLOGY.md §0). Push CI stays build-only so feature
-      # work is not blocked by the full suite. The Windows job still runs the one
-      # platform-independent core test because it is cheap and catches MSVC issues.
+      # The suite is intentionally lean (5 pure-logic tests), so push CI runs it
+      # together with lint. Manual/night testing still covers the UI and media
+      # matrix; see .agents/TEST_METHODOLOGY.md §0.
+      - name: Run test suite (lean)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_FORCE_STDERR_LOGGING: "1"
+        run: ctest --test-dir build-tests --output-on-failure -j4
+
+      - name: Lint (QML / i18n / qrc / shell / C++)
+        env:
+          QT_QML_IMPORT_PATH: ${{ env.QT_ROOT_DIR }}/qml
+        run: python3 tools/lint/run_lint.py --all --jobs 4
 
   build-windows:
     name: Windows · build + unit tests

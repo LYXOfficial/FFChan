@@ -24,7 +24,7 @@ make check         # lint + test
 
 ## CI
 
-- `ci.yml`：push/PR **只构建**（Linux + Windows）；Windows 额外跑 `tst_core_utils` 与 NSIS 脚本冒烟。
+- `ci.yml`：push/PR 跑 **构建 + 5 个纯逻辑测试 + lint**（Linux）；Windows 构建 + `tst_core_utils` 与 NSIS 脚本冒烟。
 - `nightly.yml`：`quality` job 跑全量 ctest；`publish-nightly` 依赖它，**只有质检通过才发版**。
 - `packages.yml`：debian / fedora / arch 容器里打 `.deb` / `.rpm` / pacman 包，并真实安装 + 离屏启动冒烟。
 - 版本号：`-DFFCHAN_VERSION=vYY.MM.DD.N` 或 `make VERSION=...`；`tools/version.sh` 按 HEAD 日期生成。
