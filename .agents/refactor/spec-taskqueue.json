@@ -1,0 +1,15 @@
+{
+  "source": "src/core/TaskQueueManager.cpp",
+  "include_ranges": [[1, 19], [29, 35]],
+  "extra_includes": ["core/queue/QueueLimits.h"],
+  "namespace": "FFChan",
+  "targets": [
+    {"file": "core/queue/QueueApi.cpp", "ranges": [[574, 758], [777, 873]]},
+    {"file": "core/queue/QueueOutput.cpp", "ranges": [[299, 572], [1275, 1336]]},
+    {"file": "core/queue/QueueJobs.cpp", "ranges": [[1040, 1121], [1150, 1273], [1338, 1584]]},
+    {"file": "core/queue/QueueHistory.cpp", "ranges": [[122, 297]]}
+  ],
+  "delete_ranges": [[21, 28]],
+  "keep_extra_includes": ["core/queue/QueueLimits.h"],
+  "write_keep": true
+}

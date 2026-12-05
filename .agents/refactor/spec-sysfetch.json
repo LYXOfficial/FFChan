@@ -1,0 +1,11 @@
+{
+  "source": "src/core/Sysfetch.cpp",
+  "include_ranges": [[1, 27]],
+  "namespace": "FFChan",
+  "targets": [
+    {"file": "core/sysfetch/OutputNaming.cpp", "ranges": [[564, 652], [710, 728]]},
+    {"file": "core/sysfetch/FFmpegDiscovery.cpp", "ranges": [[30, 47], [259, 408]]},
+    {"file": "core/sysfetch/SystemAppearance.cpp", "ranges": [[49, 120], [122, 257], [460, 523]]}
+  ],
+  "write_keep": true
+}

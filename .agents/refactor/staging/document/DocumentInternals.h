@@ -1,0 +1,85 @@
+// Internal declarations shared by the DocumentService translation units.
+//
+// The public API lives in services/DocumentService.h; this header only exposes
+// the stateless helpers and native backends that were split out of the single
+// 5.8k-line implementation. Every declaration is defined exactly once; only
+// the linkage changed (anonymous namespace -> FFChan::document).
+#pragma once
+
+#include <QByteArray>
+#include <QJsonValue>
+#include <QList>
+#include <QMap>
+#include <QPair>
+#include <QString>
+#include <QStringList>
+
+class QImage;
+class QTextDocument;
+class QXmlStreamReader;
+
+namespace YAML {
+class Node;
+}
+
+namespace FFChan {
+namespace document {
+
+// Input/export budgets shared by the native backends.
+constexpr qint64 kMaxTextInputBytes = 64LL * 1024 * 1024;
+constexpr qint64 kMaxXlsxCollectedRows = 200000;
+constexpr int kMaxXlsxColumns = 16384;           // XFD is the last usable xlsx column
+constexpr qint64 kMaxXlsxDeclaredRows = 1048576; // xlsx row limit
+constexpr qint64 kMaxStitchPixels = 200LL * 1000 * 1000;
+
+enum class OfdReadResult { Ok, NotOfd, Encrypted, GlyphOnly, NoText, Corrupt };
+
+// Distinguishes a real text layer from an image-only (scanned) PDF before the
+// expensive Office/LibreOffice engines are launched.
+enum class PdfTextLayerState { HasText, NoText, Encrypted, Unknown };
+
+QString xmlEscapeText(const QString &text);
+QString localAttribute(const QXmlStreamReader &xml, const char *localName);
+QString stripRtfToPlainText(const QString &rtf);
+QString stripMarkdownToPlainText(const QString &md);
+QString stripLatexToPlainText(const QString &tex);
+QString stripMarkupToPlainText(const QString &text, const QString &ext);
+bool renderTextDocToPdf(const QTextDocument &doc, const QString &outputPath);
+QList<QStringList> parseDelimited(const QString &text, QChar delim);
+QString serializeDelimited(const QList<QStringList> &rows, QChar delim);
+QString rowsToHtmlTableFragment(const QList<QStringList> &rows);
+QString rowsToHtmlTable(const QList<QStringList> &rows);
+QString rowsToMarkdownTable(const QList<QStringList> &rows);
+QJsonValue yamlToJson(const YAML::Node &node);
+YAML::Node jsonToYaml(const QJsonValue &val);
+QString mimeForImagePath(const QString &path);
+bool isWordOoxml(const QString &ext);
+bool isPptOoxml(const QString &ext);
+bool isExcelOoxml(const QString &ext);
+bool isOdfWord(const QString &ext);
+bool isOdfPpt(const QString &ext);
+bool isOdfExcel(const QString &ext);
+bool isLegacyOffice(const QString &ext);
+bool isSpreadsheetExt(const QString &ext);
+int wordComFormatId(const QString &outExt);
+int excelComFormatId(const QString &outExt);
+int pptComFormatId(const QString &outExt);
+bool extractDocxToHtmlAndText(const QString &docxPath, QString &htmlOut, QString &plainOut, bool includeImages = true);
+bool extractPptxToHtmlAndText(const QString &pptxPath, QString &htmlOut, QString &plainOut);
+bool extractXlsxSheets(const QString &xlsxPath, QList<QPair<QString, QList<QStringList>>> &sheetsOut);
+bool extractXlsxToRows(const QString &xlsxPath, QList<QStringList> &rowsOut);
+bool extractOdfToHtmlAndText(const QString &odfPath, QString &htmlOut, QString &plainOut);
+bool extractEpubToHtmlAndText(const QString &epubPath, QString &htmlOut, QString &plainOut, bool includeImages = true);
+bool extractLegacyOfficeText(const QString &filePath, const QString &ext, QString &htmlOut, QString &plainOut);
+bool extractXpsToHtmlAndText(const QString &filePath, QString &htmlOut, QString &plainOut);
+OfdReadResult extractOfdToHtmlAndText(const QString &ofdPath, QString &htmlOut, QString &plainOut);
+bool writeMinimalDocx(const QString &outPath, const QString &plainText);
+bool writeTableDocx(const QString &outPath, const QList<QStringList> &rows);
+bool writeTableRtfDoc(const QString &outPath, const QList<QStringList> &rows);
+bool writeMinimalXlsx(const QString &outPath, const QList<QStringList> &rows);
+bool tryXpsToPdf(const QString &inPath, const QString &outPdfPath, QString &errorOut);
+bool writePdfToXps(const QString &pdfPath, const QString &outXpsPath, QString &errorOut);
+PdfTextLayerState probePdfTextLayer(const QString &filePath);
+
+} // namespace document
+} // namespace FFChan

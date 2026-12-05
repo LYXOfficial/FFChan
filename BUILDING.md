@@ -164,7 +164,7 @@ cmake --build build --parallel
 - **离线环境配置报错**：首次配置会通过 `FetchContent` 下载 `QtAwesome`（以及 Windows 下的 `zlib`/`yaml-cpp`）。后续断网重新配置请加上 `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON`（或 `make OFFLINE=1`）。
 - **Linux 视频预览无画面/无声**：确认已安装 Qt6 Multimedia 的 FFmpeg 后端（如 Arch 的 `qt6-multimedia-ffmpeg`）以及 `ffmpeg` 命令行工具。
 - **Linux 硬件加速不生效**：AMD / Intel 核显使用 VA-API，确认 `/dev/dri/renderD128` 存在且当前用户在 `video` / `render` 组内，并安装了对应的 Mesa VA-API 驱动。
-- **自动发布**：仓库内置 [nightly.yml](.github/workflows/nightly.yml)，有新提交时自动构建 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64`，并发布带版本号的正式 Release：Windows 双 ZIP（精简 / `_with_ffmpeg`）+ Linux `.AppImage` 与精简 `.tar.gz`。
+- **自动发布**：仓库内置 [nightly.yml](.github/workflows/nightly.yml)，有新提交时自动构建 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64`，并发布带版本号的正式 Release：Windows 双 ZIP（精简 / `_with_ffmpeg`）+ Linux `.AppImage` 与精简 `.tar.gz`。发布前必须先通过同仓 CI 质检（`quality` job：全量 `ctest` + `lint`）；质检不通过时只编译并上传构建 artifact，不创建 Release。
 
 
 ---

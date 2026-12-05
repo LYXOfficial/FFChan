@@ -40,3 +40,15 @@
 - 测试时工作树包含**用户并发未提交改动**（`src/`、`qml/`、`translations/` 等）。**不要 revert 这些改动**；行号以当前工作树为准，找不到时按符号名定位。
 - 本目录只记录问题与测试，不包含产品修复。
 - 测试基础设施（`tests/`、`tools/lint/`、`Makefile` 的 test/lint/check、`.github/workflows/ci.yml`）的说明已写入根目录 `AGENTS.md` 的「自动化测试与 lint 体系」。
+
+## Round-6（2026-12-05，只测不修，基线 `30bd329` = `a4a5e09` + Qt 6.8 CI 兼容修复）
+
+31. **[`REGRESSION_ROUND6.md`](REGRESSION_ROUND6.md) — 本轮总报告（先读这份）**：自动化基线（ctest 23/23、lint 7/7、离屏冒烟 124）、
+    图片工坊 `cropAngle` 全角度矩阵与预览/导出一致性、媒体字幕双语/内嵌/trim、文档 OFD/扫描件 PDF/CodeShot fallbackFont/单实例、
+    UI/i18n 热切换与窄窗；**P0=0、P1=1 类、P2=11、P3=20**，含待用户拍板 12 项与 Windows 未测 9 项。
+32. `.agents/r6-findings/{lead,img,media,doc,ui}.md` — 五个测试流的逐条记录（行号、复现、实际/期望、截图路径）。
+33. `.agents/screenshots/r6/{lead,img,media,doc,doc2,ui,ui2,rot}/` — 本轮约 640 张证据截图。
+34. `.agents/r6-tools/` — 可复用工具：`gui_lib.sh`（隔离 Xvfb 会话/文件对话框/截图）、`xdnd_drop.c`（真实 X11 拖放注入）、
+    `make_assets.py`（确定性素材，含 150MP/409MP 图与 OFD/扫描 PDF）、`imgcheck.py`（像素核验）。
+35. 说明：本轮唯一源码改动是 `30bd329`（`QImage::flipped` 的 Qt 6.8 兼容，已 push）；其余全部问题只记录、未修复。
+    报告行号基于 `30bd329`；`ImageService.cpp` 中 271 行之后的行号比 `a4a5e09` 大 11（兼容修复插入了 11 行）。

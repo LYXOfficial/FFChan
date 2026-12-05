@@ -35,7 +35,7 @@ jobs:
             build-essential cmake ninja-build ccache git python3 \
             ffmpeg clang-tidy clang-format poppler-utils libjpeg-turbo-progs \
             libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
-            libyaml-cpp-dev zlib1g-dev libpulse-dev xvfb xauth
+            libyaml-cpp-dev zlib1g-dev libpulse-dev xvfb xauth fonts-noto-cjk
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4

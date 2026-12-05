@@ -171,7 +171,7 @@ cmake --build build --parallel
 - **Offline configure fails**: The first configure downloads `QtAwesome` (and `zlib`/`yaml-cpp` on Windows) via `FetchContent`. Pass `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON` (or `make OFFLINE=1`) for offline reconfigures.
 - **No video/audio playback on Linux**: Ensure the Qt6 Multimedia FFmpeg plugin (e.g. `qt6-multimedia-ffmpeg` on Arch) and the `ffmpeg` CLI are installed.
 - **Linux VA-API not detected**: Verify `/dev/dri/renderD128` exists, your user belongs to the `video`/`render` groups, and Mesa VA-API drivers are installed.
-- **Automated releases**: [nightly.yml](.github/workflows/nightly.yml) builds `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64` whenever new commits land and publishes a formal versioned release: two Windows ZIPs (slim / `_with_ffmpeg`) plus Linux `.AppImage` and a minimal `.tar.gz`.
+- **Automated releases**: [nightly.yml](.github/workflows/nightly.yml) builds `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64` whenever new commits land and publishes a formal versioned release: two Windows ZIPs (slim / `_with_ffmpeg`) plus Linux `.AppImage` and a minimal `.tar.gz`. A release is gated on the CI quality job (full `ctest` + `lint`); when it fails the matrix still builds and uploads artifacts, but no release is created.
 
 
 ---

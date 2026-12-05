@@ -75,6 +75,77 @@ jobs:
             echo "No code changes since the last release; skipping build."
           fi
 
+  # Release gate: the nightly may build and upload artifacts on its own, but a
+  # formal release is only published when the same quality checks as
+  # .github/workflows/ci.yml (full ctest suite + lint) pass for this commit.
+  # Keep this job in sync with ci.yml's `test-linux` job.
+  quality:
+    name: CI quality gate (tests + lint)
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system build and quality dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -o Acquire::Retries=3 \
+            -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+          sudo timeout 900 apt-get install -y --no-install-recommends \
+            -o Dpkg::Options::=--force-confnew \
+            build-essential cmake ninja-build ccache git python3 \
+            ffmpeg clang-tidy clang-format poppler-utils libjpeg-turbo-progs \
+            libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
+            libyaml-cpp-dev zlib1g-dev libpulse-dev xvfb xauth fonts-noto-cjk
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          modules: qtmultimedia qtpdf qtshadertools qtimageformats
+          cache: true
+
+      - name: Configure test build
+        run: |
+          cmake -B build-tests -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DFFCHAN_BUILD_TESTS=ON \
+            -DFFCHAN_ENABLE_LTO=OFF \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build tests
+        run: cmake --build build-tests --parallel
+
+      - name: Run test suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_FORCE_STDERR_LOGGING: "1"
+        run: ctest --test-dir build-tests --output-on-failure
+
+      - name: Lint (QML / i18n / qrc / shell / C++)
+        env:
+          QT_QML_IMPORT_PATH: ${{ env.QT_ROOT_DIR }}/qml
+        run: python3 tools/lint/run_lint.py --all --jobs 4
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-quality-logs
+          path: |
+            build-tests/Testing
+            build-tests/test-fixtures
+          if-no-files-found: ignore
+          retention-days: 14
+
   build-windows:
     name: Windows ${{ matrix.label }} (MSVC)
     needs: check-changes
@@ -279,8 +350,10 @@ jobs:
 
   publish-nightly:
     name: Publish Rolling Nightly Release
-    needs: [check-changes, build-windows, build-linux]
-    if: always() && needs.check-changes.outputs.should_build == 'true' && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
+    needs: [check-changes, quality, build-windows, build-linux]
+    # Publishing is gated on the quality job: a failing test/lint run still lets
+    # the build matrix upload its artifacts, but no tag/release is created.
+    if: always() && needs.check-changes.outputs.should_build == 'true' && needs.quality.result == 'success' && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

@@ -1,0 +1,9 @@
+{
+  "source": "src/app/Settings.cpp",
+  "include_ranges": [[1, 21]],
+  "namespace": "FFChan",
+  "targets": [
+    {"file": "app/settings/SettingsYaml.cpp", "ranges": [[154, 523]]}
+  ],
+  "write_keep": true
+}

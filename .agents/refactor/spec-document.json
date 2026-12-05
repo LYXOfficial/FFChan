@@ -1,0 +1,510 @@
+{
+ "source": "src/services/DocumentService.cpp",
+ "include_ranges": [
+  [
+   1,
+   49
+  ]
+ ],
+ "extra_includes": [
+  "services/document/DocumentInternals.h"
+ ],
+ "namespace": "FFChan",
+ "targets": [
+  {
+   "file": "document/DocumentServiceCore.cpp",
+   "using_helper_namespace": true,
+   "member_ranges": [
+    [
+     2592,
+     2609
+    ],
+    [
+     2611,
+     2618
+    ],
+    [
+     2620,
+     2636
+    ],
+    [
+     2638,
+     2660
+    ],
+    [
+     2662,
+     2669
+    ],
+    [
+     2671,
+     2671
+    ],
+    [
+     2673,
+     2681
+    ],
+    [
+     3157,
+     3162
+    ],
+    [
+     3164,
+     3168
+    ],
+    [
+     3170,
+     3174
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentEngineProbe.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     138,
+     147
+    ]
+   ],
+   "member_ranges": [
+    [
+     2683,
+     3041
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentEngineInstall.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     66,
+     70
+    ]
+   ],
+   "member_ranges": [
+    [
+     3043,
+     3155
+    ],
+    [
+     3176,
+     3341
+    ],
+    [
+     3343,
+     3500
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentFormats.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     340,
+     343
+    ],
+    [
+     654,
+     669
+    ],
+    [
+     671,
+     753
+    ],
+    [
+     944,
+     947
+    ]
+   ],
+   "member_ranges": [
+    [
+     3502,
+     3513
+    ],
+    [
+     3515,
+     3521
+    ],
+    [
+     3523,
+     3526
+    ],
+    [
+     3528,
+     3575
+    ],
+    [
+     3577,
+     3648
+    ],
+    [
+     4025,
+     4032
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentTextUtil.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     74,
+     84
+    ],
+    [
+     86,
+     86
+    ],
+    [
+     92,
+     125
+    ],
+    [
+     129,
+     136
+    ],
+    [
+     309,
+     338
+    ],
+    [
+     345,
+     348
+    ],
+    [
+     521,
+     528
+    ],
+    [
+     2037,
+     2085
+    ],
+    [
+     2087,
+     2227
+    ],
+    [
+     2388,
+     2503
+    ],
+    [
+     2505,
+     2541
+    ],
+    [
+     2543,
+     2588
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentTableUtil.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     350,
+     394
+    ],
+    [
+     396,
+     411
+    ],
+    [
+     413,
+     425
+    ],
+    [
+     427,
+     433
+    ],
+    [
+     435,
+     460
+    ],
+    [
+     462,
+     495
+    ],
+    [
+     497,
+     519
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentOoxml.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     617,
+     627
+    ],
+    [
+     629,
+     641
+    ],
+    [
+     643,
+     652
+    ],
+    [
+     1418,
+     1593
+    ],
+    [
+     1595,
+     1643
+    ],
+    [
+     1844,
+     1872
+    ],
+    [
+     1874,
+     1929
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentOoxmlSheet.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     1647,
+     1698
+    ],
+    [
+     1700,
+     1746
+    ],
+    [
+     1748,
+     1768
+    ],
+    [
+     1772,
+     1803
+    ],
+    [
+     1805,
+     1820
+    ],
+    [
+     1989,
+     2035
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentOdfEpub.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     949,
+     964
+    ],
+    [
+     966,
+     981
+    ],
+    [
+     1822,
+     1842
+    ],
+    [
+     2229,
+     2386
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentRtfLegacy.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     983,
+     1012
+    ],
+    [
+     1014,
+     1134
+    ],
+    [
+     1931,
+     1987
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentXps.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     755,
+     792
+    ],
+    [
+     794,
+     888
+    ],
+    [
+     890,
+     942
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentOfd.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     1136,
+     1368
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentPdf.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     1370,
+     1416
+    ],
+    [
+     151,
+     169
+    ],
+    [
+     174,
+     187
+    ],
+    [
+     345,
+     348
+    ],
+    [
+     530,
+     559
+    ],
+    [
+     561,
+     613
+    ]
+   ],
+   "member_ranges": [
+    [
+     4034,
+     4180
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentEnginesCli.cpp",
+   "using_helper_namespace": true,
+   "member_ranges": [
+    [
+     4670,
+     4738
+    ],
+    [
+     4740,
+     4810
+    ],
+    [
+     4812,
+     4954
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentEnginesWineWps.cpp",
+   "using_helper_namespace": true,
+   "member_ranges": [
+    [
+     4956,
+     5260
+    ],
+    [
+     5262,
+     5411
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentPreview.cpp",
+   "using_helper_namespace": true,
+   "member_ranges": [
+    [
+     3650,
+     3665
+    ],
+    [
+     3667,
+     3915
+    ],
+    [
+     3917,
+     4023
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentNative.cpp",
+   "using_helper_namespace": true,
+   "member_ranges": [
+    [
+     4182,
+     4668
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentConvert.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [],
+   "member_ranges": [
+    [
+     5413,
+     5842
+    ]
+   ]
+  },
+  {
+   "file": "document/DocumentStaging.cpp",
+   "using_helper_namespace": true,
+   "helper_ranges": [
+    [
+     189,
+     200
+    ],
+    [
+     202,
+     220
+    ],
+    [
+     222,
+     238
+    ],
+    [
+     243,
+     288
+    ],
+    [
+     293,
+     307
+    ]
+   ],
+   "member_ranges": []
+  }
+ ],
+ "delete_ranges": [
+  [
+   58,
+   62
+  ]
+ ],
+ "write_keep": true
+}

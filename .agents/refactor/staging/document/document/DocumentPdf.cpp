@@ -1,0 +1,376 @@
+#include "services/DocumentService.h"
+#include "app/Settings.h"
+#include "core/AppPaths.h"
+#include "core/ToolOutputCleanup.h"
+#include "core/ZipMini.h"
+
+#include <QBuffer>
+#include <QClipboard>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPointer>
+#include <QStringConverter>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QSysInfo>
+#include <QTemporaryDir>
+#include <QTemporaryFile>
+#include <QTextDocument>
+#include <QTextStream>
+#include <QThreadPool>
+#include <QTimer>
+#include <QUrl>
+#include <QXmlStreamReader>
+#include <QtMath>
+#include <algorithm>
+#include <atomic>
+#include <utility>
+#include <yaml-cpp/yaml.h>
+
+#ifdef FFCHAN_HAS_QT_PDF
+#include <QPdfDocument>
+#include <QPdfSelection>
+#endif
+#include "services/document/DocumentInternals.h"
+
+namespace FFChan {
+
+using namespace document;
+
+namespace document {
+
+// Distinguishes a real text layer from an image-only (scanned) PDF before the expensive
+// Office/LibreOffice engines are launched. Returns Unknown when no probe is available so
+// callers keep the previous behaviour instead of blocking a convertible file.
+enum class PdfTextLayerState { HasText, NoText, Encrypted, Unknown };
+
+PdfTextLayerState probePdfTextLayer(const QString &filePath) {
+  bool qtLoadedWithoutText = false;
+#ifdef FFCHAN_HAS_QT_PDF
+  {
+    QPdfDocument pdf;
+    const QPdfDocument::Error loadError = pdf.load(filePath);
+    if (loadError == QPdfDocument::Error::IncorrectPassword ||
+        loadError == QPdfDocument::Error::UnsupportedSecurityScheme) {
+      return PdfTextLayerState::Encrypted;
+    }
+    if (loadError == QPdfDocument::Error::None && pdf.pageCount() > 0) {
+      const int samplePages = qMin(3, pdf.pageCount());
+      QString text;
+      for (int i = 0; i < samplePages; ++i) {
+        text += pdf.getAllText(i).text();
+        if (text.trimmed().size() >= 24)
+          break;
+      }
+      if (!text.trimmed().isEmpty())
+        return PdfTextLayerState::HasText;
+      qtLoadedWithoutText = true;
+    }
+  }
+#endif
+
+  const QString pdftotext = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
+  if (!pdftotext.isEmpty()) {
+    QProcess proc;
+    proc.start(pdftotext, QStringList() << QStringLiteral("-f") << QStringLiteral("1") << QStringLiteral("-l")
+                                        << QStringLiteral("3") << QStringLiteral("-enc") << QStringLiteral("UTF-8")
+                                        << filePath << QStringLiteral("-"));
+    if (proc.waitForFinished(10000) && proc.exitCode() == 0) {
+      const QString text = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+      return text.isEmpty() ? PdfTextLayerState::NoText : PdfTextLayerState::HasText;
+    }
+  }
+  // PDFium opened the file and found no text at all on the sampled pages: treat that as a
+  // scanned document even when pdftotext is not installed (the Windows builds have none).
+  if (qtLoadedWithoutText)
+    return PdfTextLayerState::NoText;
+  return PdfTextLayerState::Unknown;
+}
+QString expandPageIndexToken(const QString &replacement, int index) {
+  static const QRegularExpression tokenRe(QStringLiteral("\\{n(?::0([0-9]+)d)?\\}"));
+  QString out;
+  int last = 0;
+  QRegularExpressionMatchIterator it = tokenRe.globalMatch(replacement);
+  while (it.hasNext()) {
+    const QRegularExpressionMatch m = it.next();
+    out += replacement.mid(last, m.capturedStart() - last);
+    if (m.captured(1).isEmpty()) {
+      out += QString::number(index);
+    } else {
+      const int width = qBound(1, m.captured(1).toInt(), 12);
+      out += QString::number(index).rightJustified(width, QLatin1Char('0'));
+    }
+    last = m.capturedEnd();
+  }
+  out += replacement.mid(last);
+  return out;
+}
+QString indexedPageStem(const QString &baseStem, int index, const QString &pattern, const QString &replacement) {
+  if (pattern.isEmpty() || replacement.isEmpty())
+    return QString();
+  const QRegularExpression re(pattern);
+  if (!re.isValid())
+    return QString();
+  const int safeIndex = index > 0 ? index : 1;
+  QString out = baseStem;
+  out.replace(re, expandPageIndexToken(replacement, safeIndex));
+  out.remove(QLatin1Char('/'));
+  out.remove(QLatin1Char('\\'));
+  out = out.trimmed();
+  return out;
+}
+QString resolvedFFmpegPath() {
+  const QString p = getSetting("ffmpeg-path");
+  return p.isEmpty() ? QStringLiteral("ffmpeg") : p;
+}
+bool saveImageWithFormat(const QImage &img, const QString &outPath, const QString &fmt) {
+  const QString low = fmt.toLower();
+  if (low == "png" || low == "bmp") {
+    return img.save(outPath, low.toUpper().toLatin1().constData());
+  }
+  if (low == "jpg" || low == "jpeg") {
+    return img.save(outPath, "JPG", 92);
+  }
+  if (low == "webp") {
+    if (img.save(outPath, "WEBP", 90))
+      return true;
+    // Fallback to FFmpeg libwebp if Qt WebP plugin isn't installed
+    QTemporaryFile tmp(QDir::tempPath() + "/ffchan_docimg_XXXXXX.png");
+    if (tmp.open()) {
+      const QString tmpName = tmp.fileName();
+      tmp.close();
+      if (img.save(tmpName, "PNG")) {
+        QProcess proc;
+        proc.start(resolvedFFmpegPath(),
+                   QStringList() << "-y" << "-i" << tmpName << "-c:v" << "libwebp" << "-quality" << "90" << outPath);
+        if (proc.waitForStarted(10000) && proc.waitForFinished(15000) && proc.exitCode() == 0 &&
+            QFileInfo(outPath).size() > 0) {
+          return true;
+        }
+        QFile::remove(outPath); // never leave a truncated/partial image behind
+      }
+    }
+  }
+  return img.save(outPath);
+}
+QImage stitchPagesGrid(const QList<QImage> &pages, int cols) {
+  if (pages.isEmpty())
+    return {};
+  if (pages.size() == 1)
+    return pages.first();
+
+  const int safeCols = qBound(1, cols, pages.size());
+  const int rows = (pages.size() + safeCols - 1) / safeCols;
+  const int gap = 16;
+
+  QList<int> colWidths(safeCols, 0);
+  QList<int> rowHeights(rows, 0);
+  for (int i = 0; i < pages.size(); ++i) {
+    const int r = i / safeCols;
+    const int c = i % safeCols;
+    colWidths[c] = qMax(colWidths[c], pages[i].width());
+    rowHeights[r] = qMax(rowHeights[r], pages[i].height());
+  }
+
+  qint64 totalW64 = static_cast<qint64>(gap) * (safeCols - 1);
+  for (int w : colWidths)
+    totalW64 += w;
+  qint64 totalH64 = static_cast<qint64>(gap) * (rows - 1);
+  for (int h : rowHeights)
+    totalH64 += h;
+  if (totalW64 <= 0 || totalH64 <= 0 || totalW64 > 32768 || totalH64 > 32768 ||
+      totalW64 * totalH64 > kMaxStitchPixels) {
+    return {};
+  }
+
+  const int totalW = static_cast<int>(totalW64);
+  const int totalH = static_cast<int>(totalH64);
+  QImage combined(totalW, totalH, QImage::Format_RGB32);
+  if (combined.isNull())
+    return {};
+  combined.fill(QColor("#E8ECF4"));
+  QPainter painter(&combined);
+  int y = 0;
+  for (int r = 0; r < rows; ++r) {
+    int x = 0;
+    for (int c = 0; c < safeCols; ++c) {
+      const int idx = r * safeCols + c;
+      if (idx < pages.size()) {
+        const QImage &p = pages[idx];
+        painter.drawImage(x + (colWidths[c] - p.width()) / 2, y + (rowHeights[r] - p.height()) / 2, p);
+      }
+      x += colWidths[c] + gap;
+    }
+    y += rowHeights[r] + gap;
+  }
+  painter.end();
+  return combined;
+}
+
+} // namespace document
+
+bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString &outPath, const QString &imgFormat,
+                                           int dpi, bool stitchLongImage, QString &errorOut, int stitchCols,
+                                           int stitchRows, const QString &pageIndexRegex,
+                                           const QString &pageIndexReplace) const {
+  const int safeDpi = qBound(72, dpi, 1200);
+  QString pdftoppmPath;
+  {
+    QMutexLocker locker(&m_engineMutex);
+    pdftoppmPath = m_pdftoppmPath;
+  }
+  QList<QImage> pages;
+
+#ifdef FFCHAN_HAS_QT_PDF
+  QPdfDocument pdf;
+  if (pdf.load(pdfPath) == QPdfDocument::Error::None && pdf.pageCount() > 0) {
+    const int count = pdf.pageCount();
+    const double scale = safeDpi / 72.0;
+    // Pre-compute the memory the export would need; a 300-page 300 DPI PDF used to allocate
+    // ~10 GB of page bitmaps before failing (docs review D9/R3-P1-10).
+    qint64 estimatedPixels = 0;
+    for (int i = 0; i < count; ++i) {
+      const QSizeF ptSize = pdf.pagePointSize(i);
+      const qint64 w = qMax<qint64>(1, qRound(ptSize.width() * scale));
+      const qint64 h = qMax<qint64>(1, qRound(ptSize.height() * scale));
+      estimatedPixels += w * h;
+    }
+    if (estimatedPixels > kMaxStitchPixels) {
+      errorOut = QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出");
+      return false;
+    }
+    for (int i = 0; i < count; ++i) {
+      const QSizeF ptSize = pdf.pagePointSize(i);
+      const QSize pxSize(qMax(1, qRound(ptSize.width() * scale)), qMax(1, qRound(ptSize.height() * scale)));
+      QImage rendered = pdf.render(i, pxSize);
+      if (!rendered.isNull()) {
+        // Ensure white paper background
+        QImage pageImg(rendered.size(), QImage::Format_RGB32);
+        pageImg.fill(Qt::white);
+        QPainter p(&pageImg);
+        p.drawImage(0, 0, rendered);
+        p.end();
+        pages << pageImg;
+      }
+    }
+  }
+#endif
+
+  if (pages.isEmpty() && !pdftoppmPath.isEmpty()) {
+    QTemporaryDir tmpDir;
+    if (tmpDir.isValid()) {
+      const QString prefix = QDir(tmpDir.path()).filePath(QStringLiteral("page"));
+      QProcess proc;
+      proc.start(pdftoppmPath, QStringList() << QStringLiteral("-png") << QStringLiteral("-r")
+                                             << QString::number(safeDpi) << pdfPath << prefix);
+      if (proc.waitForStarted(10000) && proc.waitForFinished(45000) && proc.exitCode() == 0) {
+        QStringList files = QDir(tmpDir.path()).entryList(QStringList() << "page-*.png", QDir::Files, QDir::Name);
+        qint64 totalPixels = 0;
+        for (const QString &fn : files) {
+          QImage img(QDir(tmpDir.path()).filePath(fn));
+          if (img.isNull())
+            continue;
+          totalPixels += static_cast<qint64>(img.width()) * img.height();
+          if (totalPixels > kMaxStitchPixels) {
+            errorOut = QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出");
+            return false;
+          }
+          pages << img;
+        }
+      }
+    }
+  }
+
+  if (pages.isEmpty()) {
+    errorOut = QStringLiteral("无法将 PDF 渲染为图片");
+    return false;
+  }
+
+  const QFileInfo outInfo(outPath);
+  const QDir dir = outInfo.dir();
+  const QString base = outInfo.completeBaseName();
+  const QString ext = imgFormat.toLower();
+  // 1-based indexed page/sheet naming shared by both multi-file branches. Defaults to the legacy
+  // zero-padded "<base>_pNN" when no (or an invalid) user rule was supplied.
+  auto pageStem = [&](int pageIndex) -> QString {
+    QString custom = indexedPageStem(base, pageIndex, pageIndexRegex, pageIndexReplace);
+    if (!custom.isEmpty())
+      return custom;
+    return QStringLiteral("%1_p%2").arg(base).arg(pageIndex, 2, 10, QLatin1Char('0'));
+  };
+  auto pageOutputPath = [&](int pageIndex) -> QString {
+    return dir.filePath(pageStem(pageIndex) + QLatin1Char('.') + ext);
+  };
+
+  if (stitchLongImage || pages.size() == 1) {
+    const int cols = qBound(1, stitchCols, 10);
+    const int rows = qBound(0, stitchRows, 50);
+    const int perSheet = (rows > 0) ? (cols * rows) : pages.size();
+    if (pages.size() <= perSheet) {
+      QImage finalImg = stitchPagesGrid(pages, cols);
+      if (finalImg.isNull()) {
+        errorOut = QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限");
+        return false;
+      }
+      if (!saveImageWithFormat(finalImg, outPath, imgFormat)) {
+        errorOut = QStringLiteral("图片写入失败");
+        return false;
+      }
+      return true;
+    }
+    // Fixed C x R grid across multiple sheets -> <base>_p01.<ext>, <base>_p02.<ext> ...
+    // (or the user's indexed rule, applied to the 1-based sheet index).
+    bool firstSaved = false;
+    int sheetIdx = 0;
+    for (int start = 0; start < pages.size(); start += perSheet) {
+      const QList<QImage> slice = pages.mid(start, perSheet);
+      const QImage sheetImg = stitchPagesGrid(slice, cols);
+      if (sheetImg.isNull()) {
+        errorOut = QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限");
+        return false;
+      }
+      const QString sheetPath = pageOutputPath(++sheetIdx);
+      if (saveImageWithFormat(sheetImg, sheetPath, ext)) {
+        firstSaved = true;
+      }
+    }
+    if (!firstSaved) {
+      errorOut = QStringLiteral("拼图分页保存失败");
+      return false;
+    }
+    return true;
+  }
+
+  // Multi-page export: save each page as <base>_p01.<ext>, <base>_p02.<ext> ... (default), or
+  // with the user's indexed rule (pageIndexRegex/pageIndexReplace).
+  bool firstSaved = false;
+  for (int i = 0; i < pages.size(); ++i) {
+    const QString pagePath = pageOutputPath(i + 1);
+    if (saveImageWithFormat(pages[i], pagePath, ext)) {
+      firstSaved = true;
+    }
+  }
+  if (!firstSaved) {
+    errorOut = QStringLiteral("分页图片保存失败");
+    return false;
+  }
+  return true;
+}
+
+} // namespace FFChan

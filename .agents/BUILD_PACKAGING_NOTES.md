@@ -62,5 +62,7 @@
 ## 其它 CI 调整
 
 - `7cab5f7`：Linux CI 补装 `poppler-utils`（PDF→TXT）与 `libjpeg-turbo-progs`（4:4:4 渐进 JPEG），保证测试环境与本地一致。
+- **nightly 发布质检门**：`nightly.yml` 新增 `quality` job（与 `ci.yml` 的 `test-linux` 同命令：全量 `ctest` + `run_lint.py --all`），`publish-nightly` 额外 `needs: quality` 且要求 `result == 'success'`。质检失败时四平台仍编译并上传 artifact，但不创建 tag/release。
+- **CI 字体**：GitHub runner 最初没有任何 CJK 字体，`tst_codeshot` 的 `fallbackFonts_coverCjk` / `mixedCjkUsesFallbackMetrics` / `fallbackFontCanBeDisabledOrOverridden` 因 `fallbackFontFor()` 返回空而失败。已双管齐下：`ci.yml` 与 nightly `quality` 的 apt 列表加入 `fonts-noto-cjk`；用例本身在系统无 CJK 字体时改为 `QSKIP`（与既有 `cjkFont_needsNoFallback` 一致），本地用 fontconfig 隐藏 CJK 字体验证过跳过路径。
 - CI 仍会在 push 时运行 `.github/workflows/ci.yml`；nightly 需手动 dispatch。
 - 当前未提交内容（Round-2 产品修复、测试、`.agents`）不在 nightly 构建里；如需包含，请先 commit/push。
