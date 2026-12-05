@@ -3,6 +3,8 @@ import QtQuick.Controls
 import QtQuick.Effects
 import "FloatingWidgetLogic.js" as Logic
 
+// lint:allow-long-file: the orb/panel drag-expand state machine reads as one unit and must stay in step
+
 // Always-on floating widget shown while FFChan stays resident in the
 // background: files dropped on it are routed into the main window, a click
 // expands the panel with the recent drops, dragging moves it.

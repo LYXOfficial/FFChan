@@ -6,6 +6,8 @@ import "documents"
 import "documents/DocPreviewApi.js" as DocPreviewApi
 import "documents/DocFiles.js" as DocFiles
 
+// lint:allow-long-file: document wizard page glue; split tracked with the documents page refactor
+
 RowLayout {
     id: docsPage
     spacing: 0

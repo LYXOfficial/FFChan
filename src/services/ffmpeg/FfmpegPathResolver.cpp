@@ -99,11 +99,11 @@ QString FFmpegService::ffmpegPath() const {
       return configured;
   }
   // 2) The FFmpeg shipped with the app, when present.
-  const QString bundled = bundledFfmpegPath();
+  QString bundled = bundledFfmpegPath();
   if (!bundled.isEmpty())
     return bundled;
   // 3) Auto-detected / legacy configured path, then PATH.
-  const QString configured = validatedConfiguredFfmpeg();
+  QString configured = validatedConfiguredFfmpeg();
   if (!configured.isEmpty())
     return configured;
   const QString found = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));

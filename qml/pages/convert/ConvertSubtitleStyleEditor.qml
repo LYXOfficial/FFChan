@@ -3,6 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
+// lint:allow-long-file: single-track ASS style editor; the controls are only meaningful together
+
 // Inline ASS style editor for one subtitle track (font, size, colours, outline,
 // shadow, background box, margins and numpad alignment).
 Rectangle {

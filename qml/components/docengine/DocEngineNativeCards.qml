@@ -3,6 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
 
+// lint:allow-long-file: one card per native engine, all sharing the same card contract
+
 ColumnLayout {
     property var page: null
     Layout.fillWidth: true

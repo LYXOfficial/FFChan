@@ -344,6 +344,16 @@ void AppShell::endLayerDrag(int orbX, int orbY, bool expanded, int panelX, int p
   m_widget->update();
   if (m_widget->size() == target)
     finishLayerDrag(); // nothing for the compositor to resize
+#else
+  // Without LayerShellQt the platform window is positioned directly, so the
+  // drag geometry arguments have no consumer here.
+  Q_UNUSED(orbX)
+  Q_UNUSED(orbY)
+  Q_UNUSED(expanded)
+  Q_UNUSED(panelX)
+  Q_UNUSED(panelY)
+  Q_UNUSED(panelW)
+  Q_UNUSED(panelH)
 #endif
 }
 

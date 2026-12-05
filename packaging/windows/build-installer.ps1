@@ -139,7 +139,24 @@ if (-not $MakensisPath) {
         $zip = Join-Path $env:TEMP "nsis-$NsisVersion.zip"
         $url = "https://downloads.sourceforge.net/project/nsis/NSIS%203/$NsisVersion/nsis-$NsisVersion.zip"
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+        # SourceForge answers browser user agents (Invoke-WebRequest's default
+        # UA starts with "Mozilla/5.0") with an HTML download page instead of
+        # the file, which then breaks Expand-Archive. Request with a plain
+        # downloader UA and verify the ZIP signature before unpacking.
+        $downloaded = $false
+        for ($attempt = 1; $attempt -le 3 -and -not $downloaded; $attempt++) {
+            try {
+                Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -UserAgent "curl/8.10.1" -ErrorAction Stop
+                $bytes = [System.IO.File]::ReadAllBytes($zip)
+                $downloaded = $bytes.Length -ge 4 -and $bytes[0] -eq 0x50 -and $bytes[1] -eq 0x4B
+            } catch {
+                Start-Sleep -Seconds (2 * $attempt)
+            }
+        }
+        if (-not $downloaded) {
+            Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+            Stop-Build "NSIS download did not return a zip (network or SourceForge interstitial page); retry later or pass -Makensis <path>"
+        }
         if (Test-Path -LiteralPath $extract) { Remove-Item -Recurse -Force $extract }
         Expand-Archive -Path $zip -DestinationPath $cache -Force
     }

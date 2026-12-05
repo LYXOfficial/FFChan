@@ -139,10 +139,24 @@ def lint_qml(args) -> SectionResult:
         'Member "isActionButton" not found on type "QQuickItem"',
         'Member "isBatchDir" not found on type "QQuickItem"',
         'Member "font" not found on type "QQmlApplication"',
+        # widget.screen is a QScreen (its virtualX/virtualY are real Qt 6.7+
+        # properties) but qmllint types QQuickWindow.screen as plain QObject.
+        'Member "virtualX" not found on type "QObject"',
+        'Member "virtualY" not found on type "QObject"',
+        # TextContextMenuArea.editor is an untyped Item; the actual TextArea or
+        # TextEdit it points at does have selectionStart/selectionEnd.
+        'Member "selectionStart" not found on type "QQuickItem"',
+        'Member "selectionEnd" not found on type "QQuickItem"',
     )
 
     def ignored_qmllint_warning(line: str) -> bool:
         if "[unqualified]" in line:
+            return True
+        if "[with]" in line and "qml/pages/convert/" in line:
+            # The Convert*Logic helpers deliberately bind `with (page)` so their
+            # short property names resolve against the page. qmllint warns that
+            # this style may confuse its unqualified-identifier analysis; the
+            # files are pure helpers and the warning is informational only.
             return True
         if "[Quick.layout-positioning]" in line:
             # Qt 6.8 reports this for Popups (not Items and never laid out by

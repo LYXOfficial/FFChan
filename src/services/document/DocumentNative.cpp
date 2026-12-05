@@ -1,3 +1,4 @@
+// lint:allow-long-file: native OOXML/OFD reader+writer stay together until the converter split lands
 #include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
@@ -432,7 +433,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
           QFileInfo(csvPath).size() > 0) {
         ok = true;
       } else if (!loErr.isEmpty()) {
-        csvErr = loErr;
+        csvErr = std::move(loErr);
       }
     }
     if (!ok) {
