@@ -62,7 +62,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     concurrency:
-      group: packages-${{ github.ref }}
+      # One slot per distribution. A group shared by the whole matrix makes each
+      # queued leg a "higher priority waiting request" that cancels the running
+      # one: two of the three packages built only to be thrown away and never
+      # shipped. Keep the per-format slot so duplicate runs still cancel.
+      group: packages-${{ github.ref }}-${{ matrix.format }}
       cancel-in-progress: true
     defaults:
       run:
