@@ -76,7 +76,7 @@ Item {
                 property real uSaturation: page.bypassVisualFx ? 1.0 : Math.max(0.0, 1.0 + page.vSaturation / 100.0)
                 property real uFilterMode: page.bypassVisualFx ? 0 : page.vFilterModeInt
                 property real uBlur: page.bypassVisualFx ? 0.0 : page.vBlurRadius
-                property real uBlurMode: page.vBlurAlgo === "gaussian" ? 0.0 : 1.0
+                property real uBlurMode: page.vBlurAlgo === "gaussian" ? 0.0 : (page.vBlurAlgo === "box" ? 1.0 : 2.0)
                 property real uSharpen: page.bypassVisualFx ? 0.0 : (page.vSharpen / 100.0)
                 property size uTexelSize: Qt.size(1.0 / Math.max(1, videoStage.baseW), 1.0 / Math.max(1, videoStage.baseH))
             }
@@ -99,7 +99,7 @@ Item {
                 property real uSaturation: page.bypassVisualFx ? 1.0 : Math.max(0.0, 1.0 + page.vSaturation / 100.0)
                 property real uFilterMode: page.bypassVisualFx ? 0 : page.vFilterModeInt
                 property real uBlur: page.bypassVisualFx ? 0.0 : page.vBlurRadius
-                property real uBlurMode: page.vBlurAlgo === "gaussian" ? 0.0 : 1.0
+                property real uBlurMode: page.vBlurAlgo === "gaussian" ? 0.0 : (page.vBlurAlgo === "box" ? 1.0 : 2.0)
                 property real uSharpen: page.bypassVisualFx ? 0.0 : (page.vSharpen / 100.0)
                 property size uTexelSize: Qt.size(1.0 / Math.max(1, videoStage.baseW), 1.0 / Math.max(1, videoStage.baseH))
             }

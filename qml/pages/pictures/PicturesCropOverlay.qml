@@ -90,6 +90,7 @@ Item {
             }
         }
 
+    }
         // 4 corner handles (Hold Ctrl / Shift / Alt to preserve current crop aspect ratio!)
         Repeater {
             model: [
@@ -100,8 +101,19 @@ Item {
             ]
             delegate: Rectangle {
                 width: 14; height: 14; radius: 7
-                x: (modelData.sx < 0 ? 0 : cropFrameBox.width) - 7
-                y: (modelData.sy < 0 ? 0 : cropFrameBox.height) - 7
+                readonly property real handleRad: picturesPage.cropAngle * Math.PI / 180.0
+                readonly property real hw2: cropFrameBox.width * 0.5
+                readonly property real hh2: cropFrameBox.height * 0.5
+                readonly property real cornerX: cropFrameBox.x + hw2
+                    + (modelData.sx < 0 ? -hw2 : hw2) * Math.cos(handleRad)
+                    - (modelData.sy < 0 ? -hh2 : hh2) * Math.sin(handleRad)
+                readonly property real cornerY: cropFrameBox.y + hh2
+                    + (modelData.sx < 0 ? -hw2 : hw2) * Math.sin(handleRad)
+                    + (modelData.sy < 0 ? -hh2 : hh2) * Math.cos(handleRad)
+                // R6-10: keep the grab handle inside the canvas even when a large
+                // rotated crop frame puts its mathematical corner outside the view.
+                x: Math.max(7, Math.min(cropOverlay.width - 7, cornerX)) - 7
+                y: Math.max(7, Math.min(cropOverlay.height - 7, cornerY)) - 7
                 color: theme.surfaceColor; border.width: 2; border.color: theme.accentTextColor
                 MouseArea {
                     anchors.fill: parent
@@ -165,5 +177,4 @@ Item {
                 }
             }
         }
-    }
 }

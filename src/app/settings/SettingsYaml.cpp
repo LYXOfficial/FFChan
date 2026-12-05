@@ -327,7 +327,7 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
 
     out << YAML::Key << "overwrite";
     out << YAML::BeginMap;
-    out << YAML::Key << "warn" << YAML::Value << store.value("overwrite/warn", "true").toString().toStdString();
+    out << YAML::Key << "warn" << YAML::Value << store.value("overwrite/warn", "false").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "checker";

@@ -77,7 +77,7 @@ ColumnLayout {
             color: theme.mutedTextColor
             font.family: "monospace"
             font.pixelSize: 11
-            elide: Text.ElideMiddle
+            elide: Text.ElideRight
 
             HoverHandler { id: commandHover }
             HelpToolTip { visible: commandHover.hovered && commandLabel.truncated; text: commandLabel.text }

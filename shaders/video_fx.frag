@@ -19,38 +19,51 @@ layout(std140, binding = 0) uniform buf {
 layout(binding = 1) uniform sampler2D source;
 
 vec3 sampleBlurred(vec2 uv, float radius, vec2 texel, float mode) {
-    if (mode >= 0.5) {
-        vec2 stepUv = texel * max(1.0, radius * 0.9);
-        vec3 sum = texture(source, uv).rgb;
-        sum += texture(source, uv + vec2( stepUv.x,  0.0)).rgb;
-        sum += texture(source, uv + vec2(-stepUv.x,  0.0)).rgb;
-        sum += texture(source, uv + vec2( 0.0,  stepUv.y)).rgb;
-        sum += texture(source, uv + vec2( 0.0, -stepUv.y)).rgb;
-        sum += texture(source, uv + vec2( stepUv.x,  stepUv.y)).rgb;
-        sum += texture(source, uv + vec2(-stepUv.x,  stepUv.y)).rgb;
-        sum += texture(source, uv + vec2( stepUv.x, -stepUv.y)).rgb;
-        sum += texture(source, uv + vec2(-stepUv.x, -stepUv.y)).rgb;
-        return sum / 9.0;
+    // M-27b: 0 = gaussian (gblur sigma=radius), 1 = box (boxblur radius r),
+    // 2 = avg (avgblur size r). The old code mapped box and avg to one branch.
+    if (mode > 1.5) {
+        // avgblur averages an r x r window: half-width r/2.
+        vec2 s = texel * max(0.5, radius * 0.5);
+        vec3 acc = texture(source, uv).rgb;
+        acc += texture(source, uv + vec2( s.x,  0.0)).rgb;
+        acc += texture(source, uv + vec2(-s.x,  0.0)).rgb;
+        acc += texture(source, uv + vec2( 0.0,  s.y)).rgb;
+        acc += texture(source, uv + vec2( 0.0, -s.y)).rgb;
+        acc += texture(source, uv + vec2( s.x,  s.y)).rgb;
+        acc += texture(source, uv + vec2(-s.x,  s.y)).rgb;
+        acc += texture(source, uv + vec2( s.x, -s.y)).rgb;
+        acc += texture(source, uv + vec2(-s.x, -s.y)).rgb;
+        return acc / 9.0;
     }
-
-    vec3 acc = texture(source, uv).rgb * 0.20;
-    vec2 r1 = texel * (radius * 0.85);
-    vec2 r2 = texel * (radius * 1.70);
-
-    acc += texture(source, uv + vec2( r1.x,  0.0)).rgb * 0.10;
-    acc += texture(source, uv + vec2(-r1.x,  0.0)).rgb * 0.10;
-    acc += texture(source, uv + vec2( 0.0,  r1.y)).rgb * 0.10;
-    acc += texture(source, uv + vec2( 0.0, -r1.y)).rgb * 0.10;
-
-    acc += texture(source, uv + vec2( r1.x,  r1.y)).rgb * 0.05;
-    acc += texture(source, uv + vec2(-r1.x,  r1.y)).rgb * 0.05;
-    acc += texture(source, uv + vec2( r1.x, -r1.y)).rgb * 0.05;
-    acc += texture(source, uv + vec2(-r1.x, -r1.y)).rgb * 0.05;
-
-    acc += texture(source, uv + vec2( r2.x,  0.0)).rgb * 0.05;
-    acc += texture(source, uv + vec2(-r2.x,  0.0)).rgb * 0.05;
-    acc += texture(source, uv + vec2( 0.0,  r2.y)).rgb * 0.05;
-    acc += texture(source, uv + vec2( 0.0, -r2.y)).rgb * 0.05;
+    if (mode > 0.5) {
+        // boxblur radius r: uniform 3x3 sampled across the (2r+1) box.
+        vec2 s = texel * max(1.0, radius * 0.9);
+        vec3 acc = texture(source, uv).rgb;
+        acc += texture(source, uv + vec2( s.x,  0.0)).rgb;
+        acc += texture(source, uv + vec2(-s.x,  0.0)).rgb;
+        acc += texture(source, uv + vec2( 0.0,  s.y)).rgb;
+        acc += texture(source, uv + vec2( 0.0, -s.y)).rgb;
+        acc += texture(source, uv + vec2( s.x,  s.y)).rgb;
+        acc += texture(source, uv + vec2(-s.x,  s.y)).rgb;
+        acc += texture(source, uv + vec2( s.x, -s.y)).rgb;
+        acc += texture(source, uv + vec2(-s.x, -s.y)).rgb;
+        return acc / 9.0;
+    }
+    // M-27a: 5x5 separable Gaussian with sigma = radius (matches gblur=sigma=r far
+    // better than the old 13-tap kernel whose effective sigma was ~0.76r).
+    // 1D weights at offsets 0, +/-sigma, +/-2sigma: 0.4026 / 0.2442 / 0.0545.
+    vec2 s = texel * max(0.5, radius);
+    const float w0 = 0.4026;
+    const float w1 = 0.2442;
+    const float w2 = 0.0545;
+    vec3 acc = vec3(0.0);
+    for (int y = -2; y <= 2; ++y) {
+        float wy = (y == 0) ? w0 : ((y == 1 || y == -1) ? w1 : w2);
+        for (int x = -2; x <= 2; ++x) {
+            float wx = (x == 0) ? w0 : ((x == 1 || x == -1) ? w1 : w2);
+            acc += texture(source, uv + vec2(float(x), float(y)) * s).rgb * (wx * wy);
+        }
+    }
     return acc;
 }
 

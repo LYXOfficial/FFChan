@@ -7,7 +7,11 @@ import "../../components"
 
 // Bottom metadata bar (with add + clear + replace, single-file mode).
 Rectangle {
+    id: metadataBar
     required property var page
+    // R6-15: at 960x620 the fixed-width info + three action buttons squeeze the
+    // filename to nothing; hide the info block and drop button labels first.
+    readonly property bool compact: width < 760
     visible: page.inputPath.length > 0 && !page.batchMode
     anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
     anchors.margins: 10
@@ -23,6 +27,7 @@ Rectangle {
         Label {
             id: metadataNameLabel
             Layout.fillWidth: true
+            Layout.minimumWidth: 60
             text: sysfetch.fileName(page.inputPath)
             color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold
             elide: Text.ElideMiddle
@@ -33,6 +38,8 @@ Rectangle {
 
         Label {
             id: metadataInfoLabel
+            visible: !metadataBar.compact
+            Layout.maximumWidth: 280
             text: {
                 const m = page.imageMeta || {}
                 let parts = []
@@ -57,21 +64,21 @@ Rectangle {
 
         PillButton {
             iconName: "plus"
-            text: (i18n.locale, i18n.tr("batch.addFiles"))
+            text: metadataBar.compact ? "" : (i18n.locale, i18n.tr("batch.addFiles"))
             verticalPadding: 4; horizontalPadding: 9
             onClicked: page.browseInput(true)
         }
 
         PillButton {
             iconName: "times"
-            text: (i18n.locale, i18n.tr("common.clear"))
+            text: metadataBar.compact ? "" : (i18n.locale, i18n.tr("common.clear"))
             verticalPadding: 4; horizontalPadding: 9
             onClicked: page.requestClearLoadedFile()
         }
 
         PillButton {
             iconName: "folder-open"
-            text: (i18n.locale, i18n.tr("common.replace"))
+            text: metadataBar.compact ? "" : (i18n.locale, i18n.tr("common.replace"))
             verticalPadding: 4; horizontalPadding: 9
             onClicked: page.browseInput(false)
         }

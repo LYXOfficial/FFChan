@@ -30,7 +30,7 @@ ColumnLayout {
             description: (i18n.locale, i18n.tr("settings.overwriteWarnDesc"))
 
             AppSwitch {
-                checked: settings.get("overwrite/warn", "true") === "true"
+                checked: settings.get("overwrite/warn", "false") === "true"
                 onToggled: {
                     settings.set("overwrite/warn", checked ? "true" : "false")
                     taskQueue.setOverwriteWarnEnabled(checked)

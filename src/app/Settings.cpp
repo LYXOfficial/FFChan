@@ -36,7 +36,7 @@ struct BoolSettingDefault {
 };
 constexpr BoolSettingDefault kBoolSettings[]{
     {"history/enabled", false},
-    {"overwrite/warn", true},
+    {"overwrite/warn", false},
     {"open/clear-params", true},
     {"open/confirm-clear", true},
     {"ffmpeg/use-bundled", true},
