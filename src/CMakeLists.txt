@@ -30,6 +30,17 @@ set(FFCHAN_CORE_SOURCES
   services/AudioPreviewEngine.h
   services/CodeShotService.cpp
   services/CodeShotService.h
+  services/codeshot/CodeFileTypes.cpp
+  services/codeshot/CodeFonts.cpp
+  services/codeshot/CodeHighlightLibrary.cpp
+  services/codeshot/CodeLanguage.cpp
+  services/codeshot/CodeLayout.cpp
+  services/codeshot/CodeLexer.cpp
+  services/codeshot/CodeLexerGeneric.cpp
+  services/codeshot/CodePaging.cpp
+  services/codeshot/CodeRender.cpp
+  services/codeshot/CodeShotInternal.h
+  services/codeshot/CodeTheme.cpp
   services/DocumentService.cpp
   services/DocumentService.h
   services/document/DocumentConvert.cpp
