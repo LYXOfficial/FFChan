@@ -85,7 +85,10 @@ bool removeFile(const QString &path, QString *error) {
 // --- KDE -------------------------------------------------------------------
 
 bool installKde(const QString &exePath, const ShellMenuLabels &labels, const QString &icon, QString *error) {
-  if (!writeTextFile(kdeMenuPath(), kdeServiceMenuContent(exePath, labels, icon), false, error))
+  // Plasma 6 refuses to run a service menu whose .desktop file is not
+  // executable ("You are not authorized to execute this file."), so the bit
+  // has to be set on install.
+  if (!writeTextFile(kdeMenuPath(), kdeServiceMenuContent(exePath, labels, icon), true, error))
     return false;
   // Older FFChan releases only knew the legacy Plasma directory. Remove that
   // copy so a manual cleanup never leaves a second, stale file behind; KIO

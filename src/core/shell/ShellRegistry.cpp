@@ -39,6 +39,14 @@ QString statusText(QSettings::Status status) {
 constexpr auto kVerbName = "FFChan";
 constexpr auto kAutostartValue = "FFChan";
 
+// Registry keys address their *unnamed* ("(Default)") value through the
+// literal name "Default": QSettings maps it to the empty value name, and it
+// rejects an empty key outright ("QSettings::setValue: Empty key passed").
+// Passing QString() there silently wrote nothing, which left every verb
+// without a command line and Explorer complaining that no app handles the
+// file.
+const QString kUnnamedValue = QStringLiteral("Default");
+
 // Files, folders and the folder background. The placeholder is what Explorer
 // substitutes: %1 for the clicked item, %V for the folder being displayed.
 struct Scope {
@@ -62,8 +70,13 @@ QString shellKeyPath(const char *scope) {
 
 // One plain verb: "Open with FFChan". The quick Convert presets live in the
 // app (floating widget / CLI), not in the shell context menu.
+//
+// Explorer substitutes %1 / %V verbatim and never quotes the result itself, so
+// the quotes have to be part of the registered command: unquoted, every path
+// containing a space reaches the app as several arguments.
 QString entryCommand(const QString &exePath, const char *placeholder) {
-  return ShellCli::buildShellCommand(exePath, {QLatin1String(placeholder)});
+  return ShellCli::quoteWindowsArgument(exePath) + QStringLiteral(" \"") + QLatin1String(placeholder) +
+         QLatin1Char('"');
 }
 
 QString runKeyPath() { return QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"); }
@@ -108,17 +121,17 @@ bool registerWin11Handler(const QString &exePath, const ShellMenuLabels &labels,
     setError(error, QStringLiteral("%1 not found next to the executable").arg(QLatin1String(FFCHAN_SHELL_DLL)));
     return false;
   }
-  if (!writeKey(clsidKeyPath(), {{QString(), QStringLiteral("FFChan")}}, error))
+  if (!writeKey(clsidKeyPath(), {{kUnnamedValue, QStringLiteral("FFChan")}}, error))
     return false;
   if (!writeKey(clsidKeyPath() + QStringLiteral("\\InprocServer32"),
-                {{QString(), dll}, {QStringLiteral("ThreadingModel"), QLatin1String(FFCHAN_SHELL_THREADING)}}, error)) {
+                {{kUnnamedValue, dll}, {QStringLiteral("ThreadingModel"), QLatin1String(FFCHAN_SHELL_THREADING)}}, error)) {
     return false;
   }
   const QString titles = clsidKeyPath() + QStringLiteral("\\") + QLatin1String(FFCHAN_SHELL_TITLES_SUBKEY);
   if (!writeKey(titles, {{QStringLiteral("open"), labels.open}}, error))
     return false;
   for (const Scope &scope : kScopes) {
-    if (!writeKey(handlerKeyPath(scope.key), {{QString(), QLatin1String(FFCHAN_SHELL_CLSID)}}, error))
+    if (!writeKey(handlerKeyPath(scope.key), {{kUnnamedValue, QLatin1String(FFCHAN_SHELL_CLSID)}}, error))
       return false;
   }
   return true;
@@ -187,7 +200,7 @@ ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLab
       return result;
     }
     if (!writeKey(verbKeyPath(scope.key) + QStringLiteral("\\command"),
-                  {{QString(), entryCommand(exePath, scope.placeholder)}}, &result.error)) {
+                  {{kUnnamedValue, entryCommand(exePath, scope.placeholder)}}, &result.error)) {
       return result;
     }
   }
@@ -246,7 +259,7 @@ bool win11MenuRegisteredFor(const QString &exePath) {
   if (!win11MenuAvailable(exePath))
     return false;
   QSettings inproc(clsidKeyPath() + QStringLiteral("\\InprocServer32"), QSettings::NativeFormat);
-  return QString::compare(inproc.value(QString()).toString(), shellDllPath(exePath), Qt::CaseInsensitive) == 0;
+  return QString::compare(inproc.value(kUnnamedValue).toString(), shellDllPath(exePath), Qt::CaseInsensitive) == 0;
 #else
   Q_UNUSED(exePath);
   return false;
@@ -259,7 +272,7 @@ bool contextMenuRegisteredFor(const QString &exePath) {
     return false;
   QSettings command(verbKeyPath(kScopes[0].key) + QStringLiteral("\\command"), QSettings::NativeFormat);
   const QString expected = entryCommand(exePath, kScopes[0].placeholder);
-  return command.value(QString()).toString() == expected;
+  return command.value(kUnnamedValue).toString() == expected;
 #else
   Q_UNUSED(exePath);
   return false;

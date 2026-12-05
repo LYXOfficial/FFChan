@@ -191,7 +191,7 @@ FFChan 的配置保存在 **`ffchan_config.yaml`**（如果开启任务历史记
 
 开启「添加右键菜单」后，在文件管理器中右键任意文件或文件夹，会看到 **用 FFChan 打开** 这一项（Windows 与 Linux 都只注册这一项）：
 
-- **Windows**：同时支持经典右键菜单（Win10 / Win11「显示更多选项」）和 Windows 11 新版右键菜单（依赖同目录的 `FFChanShell.dll`；若缺少该 DLL，经典菜单仍可正常使用）。
+- **Windows**：经典右键菜单（Win10 直接显示，Win11 在「显示更多选项」里）。Windows 11 的新菜单只收录带包标识的应用，注册表注册不生效（管理员也没用）；要进新菜单只能装带签名的 sparse 包，安装时需要用管理员装一次证书，当前版本未附带。同目录的 `FFChanShell.dll` 留给将来的 sparse 包，缺了不影响经典菜单。
 - **Linux**：自动检测当前桌面环境并写入用户级原生菜单，支持 **KDE Dolphin**、**GNOME 文件**（位于「脚本 → FFChan」子菜单）、**Cinnamon Nemo**、**Xfce Thunar**（修改后需重启 Thunar）与 **MATE Caja**。如果更新菜单后未立即生效，重启文件管理器即可。
 
 > 「转换为 MP4 / HEVC」「提取音频」「抽取一帧」这类快捷动作不在右键菜单里：它们由桌面悬浮控件和下面 7.4 的命令行 `--action` 提供。

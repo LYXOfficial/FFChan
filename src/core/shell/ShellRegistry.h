@@ -12,18 +12,20 @@ struct ShellMenuLabels {
 };
 
 // Per-user OS integration: Explorer context menus and "start with the
-// session" registration. Windows registers two menus: the classic one through
-// plain verbs (Windows 10, "Show more options" on Windows 11) and the modern
-// Windows 11 menu through the FFChanShell.dll COM handler. Everything is
+// session" registration. Windows registers the classic menu through plain
+// verbs (the whole menu on Windows 10, "Show more options" on Windows 11). The
+// Windows 11 compact menu additionally requires the app to have package
+// identity (an MSIX / sparse package): entries written straight into the
+// registry never reach it, with or without administrator rights. Everything is
 // written under HKCU, so no administrator rights are needed, and every function
 // is a safe no-op on platforms that do not support it.
 namespace ShellRegistry {
 
 struct ContextMenuResult {
-  bool classic = false; // legacy verbs registered
-  bool win11 = false;   // Windows 11 COM handler registered
+  bool classic = false; // classic verbs registered
+  bool win11 = false;   // Windows 11 COM handler written (see the note above)
   QString error;        // why the classic registration failed
-  QString win11Error;   // why the Windows 11 handler is missing
+  QString win11Error;   // why the Windows 11 handler could not be written
 };
 
 bool contextMenuSupported();

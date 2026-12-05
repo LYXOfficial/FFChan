@@ -25,9 +25,12 @@ ColumnLayout {
 
     Label {
         Layout.alignment: Qt.AlignHCenter
+        Layout.maximumWidth: 420
         text: (i18n.locale, i18n.tr("docs.dropSubtitle"))
         color: theme.mutedTextColor
         font.pixelSize: 12
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
     }
 
     PillButton {

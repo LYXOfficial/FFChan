@@ -60,7 +60,10 @@ QtObject {
                 picturesPage.loadInputFiles([localPath], true)
             else
                 confirmThenLoad("image", function() { mainWindow.openInPictures(localPath, "", keepParams, true) })
-        } else if (mainWindow.currentTab === 3 && isCode) {
+        } else if (isCode) {
+            // Code-shot wins over the office formats sharing the extension
+            // (Markdown / HTML / XML / JSON / YAML): the lexer knows them, so
+            // the highlighted code view is the better fit.
             appShell.recordRecentFiles([localPath])
             confirmThenLoad("codeshot", function() { mainWindow.openInCodeShot(localPath) })
         } else if (isDoc) {
@@ -113,7 +116,6 @@ QtObject {
         let codeFiles = []
         let docFiles = []
         let subtitleFiles = []
-        const preferCode = mainWindow.currentTab === 3
         for (let i = 0; i < paths.length; i++) {
             const p = paths[i]
             if (!p || p.length === 0) continue
@@ -123,12 +125,10 @@ QtObject {
                 mediaFiles.push(p)
             } else if (ffmpeg.isImageFile(p)) {
                 imageFiles.push(p)
-            } else if (preferCode && codeShot.isCodeFile(p)) {
+            } else if (codeShot.isCodeFile(p)) {
                 codeFiles.push(p)
             } else if (ffmpeg.isDocumentFile(p)) {
                 docFiles.push(p)
-            } else if (!preferCode && codeShot.isCodeFile(p)) {
-                codeFiles.push(p)
             } else if (ffmpeg.isMediaFile(p)) {
                 mediaFiles.push(p)
             }

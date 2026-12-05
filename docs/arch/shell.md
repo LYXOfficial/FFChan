@@ -83,9 +83,11 @@
 ### 3.7 Windows 系统集成
 
 - `ShellRegistry` 只写 HKCU：经典文件动词（`…\shell\FFChan`，直接一个「用 FFChan 打开」）。
-- Win11 `IExplorerCommand` COM 处理器（`FFChanShell.dll`，直接一个顶层命令，无子菜单；即 `src/CMakeLists.txt` 的 `ffchan_shell` MODULE 目标，`-fno-exceptions -fno-rtti`）。
+- 经典动词的命令里 `%1` / `%V` **必须自带引号**（`"exe" "%1"`）：Explorer 原样替换占位符、不会补引号，漏了引号时带空格的路径会被拆成多个参数。
+- Win11 新菜单（compact menu）**只有带包标识的应用能进**：靠 MSIX / sparse 包清单里的 `desktop4:FileExplorerContextMenus` 声明。纯注册表注册（`shellex\ContextMenuHandlers` + `CLSID`）在新菜单上不生效，也不需要管理员权限去试 —— 权限不是原因，包标识才是。
+- 因此 `FFChanShell.dll`（`src/CMakeLists.txt` 的 `ffchan_shell` MODULE 目标，`-fno-exceptions -fno-rtti`，实现 `IExplorerCommand`）只作为将来做带签名 sparse 包的实现留着，当前注册表注册不会让条目出现在新菜单。
 - 开机自启写 `HKCU\…\Run`。
-- 该 DLL 缺失时只有 Win11 菜单不可用，其他功能不受影响。
+- 该 DLL 缺失时只影响「新菜单」这条死路，经典菜单与其余功能不受影响。
 - Windows 侧只能真机手工验证（已无 Wine 自动化）。
 
 ### 3.8 Linux 原生菜单
@@ -94,9 +96,10 @@ Windows 与 Linux 都只注册「用 FFChan 打开」，不再生成转 MP4 / �
 
 Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 `shell/context-menu` 开关，按检测到的文件管理器写入用户级原生菜单：
 
-- **KDE**：`~/.local/share/kio/servicemenus/ffchan.desktop` 顶层单条 ServiceMenu。
-  - 必填：`Type=Service`、`ServiceTypes=KonqPopupMenu/Plugin`、`Actions=ffchan-open;`（只列这一条）。
-  - **不要**写 `X-KDE-Submenu`，否则 Dolphin 会多套一层子菜单。
+- **KDE**：`~/.local/share/kio/servicemenus/ffchan.desktop` 单条 ServiceMenu。
+  - 命令必须**同时**写在 `[Desktop Entry]` 的 `Exec=` 和 `[Desktop Action ffchan-open]` 的 `Exec=` 里：菜单项来自 action，但 KIO 实际执行的是服务本身；服务没有命令时它会退化成执行被右键的那个文件，报「您没有此文件的执行权限」（KIO: "You are not authorized to execute this file."）。
+  - 文件本身**必须带执行位**（`chmod +x`）：Plasma 6 起不认非可执行的服务菜单，点了只会报「您没有此文件的执行权限」（Dolphin 24.02 的行为变化），`writeTextFile(..., true, ...)` 负责这一点。
+  - **不要**写 `X-KDE-Priority=TopLevel`（顶层条目更容易走服务而非 action），也**不要**写 `X-KDE-Submenu`；保持在 Dolphin 的「操作」子菜单里。
   - KF5 5.85+ / KF6 都读这里，不要再写 `kservices5/ServiceMenus`。
 - **GNOME**：`~/.local/share/nautilus/scripts/<本地化菜单名>` 一个可执行脚本；GNOME Files 显示在「Scripts」子菜单里，原生脚本无法进入顶层，也不在文件夹背景菜单出现。
   - 脚本不能直接信任 argv：Nautilus/Caja 以「当前视图目录」为工作目录，argv 可能是相对路径；第二个 FFChan 实例转发后会在自己的 cwd 解析错。

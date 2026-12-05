@@ -255,15 +255,20 @@ bool ensureIcon(QString *error) {
 void removeIcon() { QFile::remove(iconPath()); }
 
 QString kdeServiceMenuContent(const QString &exePath, const ShellMenuLabels &labels, const QString &icon) {
-  // One action, and critically no X-KDE-Submenu: Dolphin then shows the item
-  // directly in the context menu instead of nesting it one level deep.
+  // The command is written twice on purpose: the service itself needs an Exec
+  // (KIO runs the service when it has no usable command and then tries to
+  // execute the clicked file, which fails with "you are not authorized to
+  // execute this file"), and the single action needs one for the menu entry
+  // Dolphin actually lists. No X-KDE-Priority=TopLevel / X-KDE-Submenu, so the
+  // entry stays in Dolphin's "Actions" submenu.
   return QStringLiteral("[Desktop Entry]\n"
                         "Type=Service\n"
                         "ServiceTypes=KonqPopupMenu/Plugin\n"
                         "X-KDE-ServiceTypes=KonqPopupMenu/Plugin\n"
                         "MimeType=all/allfiles;all/all;application/octet-stream;inode/directory;\n"
-                        "X-KDE-Priority=TopLevel\n"
                         "Icon=%1\n"
+                        "Name=%2\n"
+                        "Exec=%3 %F\n"
                         "Actions=ffchan-open;\n"
                         "\n[Desktop Action ffchan-open]\n"
                         "Name=%2\n"

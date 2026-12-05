@@ -189,16 +189,13 @@ ColumnLayout {
         SettingsRow {
             visible: shellCard.windowsHost && root.shell.contextMenuSupported
             title: (i18n.locale, i18n.tr("settings.shellWin11"))
-            description: !root.shell.contextMenuWin11Available
-                         ? (i18n.locale, i18n.tr("settings.shellWin11Missing"))
-                         : (root.shell.contextMenuWin11Error.length > 0
-                            ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.contextMenuWin11Error)
-                            : "")
+            description: (i18n.locale, i18n.tr("settings.shellWin11Hint"))
 
             SettingsChip {
-                text: (i18n.locale, i18n.tr(root.shell.contextMenuWin11Registered ? "settings.shellStatusOn"
-                                                                                  : "settings.shellStatusOff"))
-                tone: root.shell.contextMenuWin11Registered ? "ok" : "muted"
+                // Registry registration never reaches the new menu (it needs
+                // package identity), so the row is informational and greyed.
+                text: (i18n.locale, i18n.tr("settings.shellWin11Unavailable"))
+                tone: "muted"
             }
         }
 

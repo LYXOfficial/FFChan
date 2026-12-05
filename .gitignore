@@ -27,3 +27,6 @@ aqtinstall.log
 
 # Local GUI test / tooling artifacts
 xvfb.pid
+
+# Local editor/IDE configuration; per-machine, not shared
+.vscode/
