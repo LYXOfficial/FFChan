@@ -396,6 +396,15 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Drop quality-gate logs from the release payload
+        # nightly-quality-logs exists for triage on the run itself: it carries
+        # Testing/ (CTestCostData.txt, LastTest.log) and test-fixtures/ (the
+        # sample media). With merge-multiple they land next to the deliverables,
+        # and the flattening step below used to push them into the release.
+        run: |
+          set -euo pipefail
+          rm -rf artifacts/Testing artifacts/test-fixtures artifacts/nightly-quality-logs
+
       - name: Rename artifacts with the release version
         run: |
           set -euo pipefail
