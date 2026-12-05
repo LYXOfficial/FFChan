@@ -899,6 +899,7 @@
   "pictures.cropFinalOutput": "Current output",
   "pictures.largeMode.rotateTitle": "Rotate & Flip",
   "drop.unsupportedType": "Unsupported file type: %1",
+  "drop.mixedIgnored": "Added %1 file(s); ignored %2 file(s) of a different type.",
   "pictures.loadWarning.animTruncated": "Too many animation frames: only the first %1 of %2 frames were loaded (memory limit %3 MB)",
   "convert.subtitleLanguageCodes": "Language codes: %1",
   "convert.speedTitle": "Playback Speed",

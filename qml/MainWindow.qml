@@ -238,13 +238,11 @@ ApplicationWindow {
         anchors.fill: parent
         z: 100
         onDropped: (drop) => {
-            if (drop.hasUrls && drop.urls.length > 0) {
-                let paths = []
-                for (let i = 0; i < drop.urls.length; i++) {
-                    const p = sysfetch.urlToLocalPath(drop.urls[i])
-                    if (p && p.length > 0) paths.push(p)
-                }
-                mainWindow.routeDroppedFiles(paths)
+            // M-11: convert the whole URL list in C++ so one malformed entry can
+            // never throw inside QML and drop the entire batch.
+            if (drop.hasUrls) {
+                const paths = sysfetch.localPathsFromUrls(drop.urls)
+                if (paths.length > 0) mainWindow.routeDroppedFiles(paths)
             }
         }
     }

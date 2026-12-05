@@ -101,8 +101,12 @@ DocumentService::~DocumentService() {
   // Wait for the dedicated rich-preview pool: its tasks call back into this object, so tearing
   // the object down while one is running was a use-after-free (docs review D5/R3-P1-09).
   if (m_previewPool) {
-    m_previewPool->waitForDone(120000);
+    // P2-6: drop queued previews first, then give running ones a short grace
+    // period. Engine waits poll m_shuttingDown and kill their child process, so
+    // the common path returns in ~100 ms instead of blocking up to two minutes.
     m_previewPool->clear();
+    if (!m_previewPool->waitForDone(15000))
+      qWarning("DocumentService: preview worker did not stop within 15 s");
   }
   for (const QString &p : m_previewTempPdfs) {
     QFile::remove(p);

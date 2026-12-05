@@ -60,7 +60,7 @@ QtObject {
                 picturesPage.loadInputFiles([localPath], true)
             else
                 confirmThenLoad("image", function() { mainWindow.openInPictures(localPath, "", keepParams, true) })
-        } else if (isCode) {
+        } else if (mainWindow.currentTab === 3 && isCode) {
             appShell.recordRecentFiles([localPath])
             confirmThenLoad("codeshot", function() { mainWindow.openInCodeShot(localPath) })
         } else if (isDoc) {
@@ -113,7 +113,7 @@ QtObject {
         let codeFiles = []
         let docFiles = []
         let subtitleFiles = []
-        const preferCode = mainWindow.currentTab !== 4
+        const preferCode = mainWindow.currentTab === 3
         for (let i = 0; i < paths.length; i++) {
             const p = paths[i]
             if (!p || p.length === 0) continue
@@ -177,6 +177,15 @@ QtObject {
             load = () => { mainWindow.currentTab = 4; docsPage.loadInputFiles(docFiles, append) }
         }
         if (!load) return
+        const chosenCount = target === "media" ? mediaFiles.length
+                          : target === "image" ? imageFiles.length
+                          : target === "document" ? docFiles.length
+                          : target === "codeshot" ? codeFiles.length : 0
+        const totalCount = mediaFiles.length + imageFiles.length + docFiles.length + codeFiles.length
+        if (chosenCount > 0 && chosenCount < totalCount) {
+            mainWindow.showDropToast((i18n.locale, i18n.tr("drop.mixedIgnored"))
+                                     .replace("%1", chosenCount).replace("%2", totalCount - chosenCount))
+        }
         if (append) {
             load()
         } else {

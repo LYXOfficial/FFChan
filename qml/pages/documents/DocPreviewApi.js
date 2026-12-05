@@ -86,6 +86,7 @@ function refreshPreviewNow(page, pageIdx) {
         page.previewPageIndex = 0
         page.lastPreviewKey = ""
         page.lastPreviewData = ({})
+        page.previewPendingKey = ""
         return
     }
     if (page.richPreviewActive && pageIdx !== undefined && pageIdx >= 0) {
@@ -100,12 +101,11 @@ function refreshPreviewNow(page, pageIdx) {
         applyPreviewResult(page, page.lastPreviewData)
         return
     }
+    if (key === page.previewPendingKey)
+        return
+    // P2-10: parsing runs in DocumentService's preview pool; the callback applies
+    // the result only while it still matches the newest request.
     page.richPreviewActive = false
-    const p = page.docServiceRef.previewDocument(page.inputPath, pageNo, 16000)
-    page.lastPreviewKey = key
-    page.lastPreviewData = p
-    applyPreviewResult(page, p)
-    if (page.docServiceRef.hasPdfRender && page.previewTableRows.length === 0) {
-        page.docServiceRef.requestRichPreview(page.inputPath, pageNo)
-    }
+    page.previewPendingKey = key
+    page.docServiceRef.requestTextPreview(page.inputPath, pageNo, 16000)
 }

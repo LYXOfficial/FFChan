@@ -9,6 +9,7 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -127,7 +128,18 @@ QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIn
       QProcess proc;
       proc.start(pdftotextBin,
                  QStringList() << QStringLiteral("-enc") << QStringLiteral("UTF-8") << filePath << QStringLiteral("-"));
-      if (proc.waitForFinished(8000) && proc.exitCode() == 0) {
+      bool pdfTextDone = false;
+      QElapsedTimer pdfTextTimer;
+      pdfTextTimer.start();
+      while (!proc.waitForFinished(100)) {
+        if (m_shuttingDown.load() || pdfTextTimer.elapsed() >= 8000) {
+          proc.kill();
+          proc.waitForFinished(200);
+          break;
+        }
+      }
+      pdfTextDone = (proc.exitCode() == 0);
+      if (pdfTextDone) {
         const QString txt = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
         if (!txt.isEmpty()) {
           res["mode"] = QStringLiteral("plain");
@@ -436,6 +448,30 @@ void DocumentService::requestRichPreview(const QString &filePath, int pageIndex)
           if (rendered.value(QStringLiteral("mode")).toString() == QLatin1String("image")) {
             emit guard->richPreviewReady(filePath, rendered);
           }
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+void DocumentService::requestTextPreview(const QString &filePath, int pageIndex, int maxChars) {
+  if (filePath.isEmpty() || !QFileInfo::exists(filePath))
+    return;
+  // Same single-thread preview pool as the rich preview; the QPointer guard
+  // keeps a late task from touching a destroyed service (P2-10).
+  QPointer<DocumentService> guard(this);
+  QThreadPool *pool = m_previewPool ? m_previewPool : QThreadPool::globalInstance();
+  pool->start([guard, filePath, pageIndex, maxChars]() {
+    if (!guard || guard->m_shuttingDown.load())
+      return;
+    const QVariantMap result = guard->previewDocument(filePath, pageIndex, maxChars);
+    if (!guard || guard->m_shuttingDown.load())
+      return;
+    QMetaObject::invokeMethod(
+        guard.data(),
+        [guard, filePath, pageIndex, result]() {
+          if (!guard)
+            return;
+          emit guard->textPreviewReady(filePath, pageIndex, result);
         },
         Qt::QueuedConnection);
   });

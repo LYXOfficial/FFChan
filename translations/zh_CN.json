@@ -899,6 +899,7 @@
   "pictures.cropFinalOutput": "当前输出",
   "pictures.largeMode.rotateTitle": "旋转与翻转",
   "drop.unsupportedType": "不支持的文件类型：%1",
+  "drop.mixedIgnored": "已加入 %1 个文件，忽略 %2 个类型不匹配的文件",
   "pictures.loadWarning.animTruncated": "动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）",
   "convert.subtitleLanguageCodes": "语言代码：%1",
   "convert.speedTitle": "倍速控制",

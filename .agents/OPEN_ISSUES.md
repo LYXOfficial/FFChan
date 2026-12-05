@@ -27,7 +27,7 @@
 
 **按决定不修**：M-13（FFmpeg 探测同步；实测无感，不再投入线程改造）。
 
-**仍留 §2 的只有需要单独线程里程碑的 3 项**（M-13 / P2-6 / P2-10）、存疑的 M-11 与 formatting 任务 FIX4-07。
+**§2 仅剩**：P2-6（转换任务取消需令牌链）。M-13 按决定不修；P2-10 与 M-11 已修。
 
 ---
 
@@ -49,9 +49,7 @@
 
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
-| P2-6 | 队列/服务内部长等待不可中断 | P2 | 未修（部分） | `archive/round4/FIX_ROUND4.md` §2.3（L124）、§4 第 4 条；`REGRESSION_ROUND6.md` §5.1（L321） | `src/core/TaskQueueManager.cpp:80`（`waitForDone(2000)` 循环）；`document/DocumentServiceCore.cpp:104`（`waitForDone(120000)`） | 软取消后同步服务内部无法中断。 |
-| P2-10 | `previewDocument()` 仍在 GUI 线程同步调用 | P2 | 未修（部分） | `archive/round4/FIX_ROUND4.md` §2.4（L152）、§4 第 5 条；`REGRESSION_ROUND6.md` §5.1（L323） | `qml/pages/documents/DocPreviewApi.js:104` | 已有 90 ms 防抖 + loading + 解析缓存；注释仍写「still synchronous」。 |
-| M-11 | 多文件 XDND 偶发整批丢失或只进 1 个 | P3 | 存疑（待复测） | `REGRESSION_ROUND6.md` §3.2（L151）；`r6-findings/media.md` 一 | `qml/MainWindow.qml:244` 调 `sysfetch.urlToLocalPath(drop.urls[i])` | 已加空过滤；单文件 100% 成功，多文件疑注入器问题，非确证产品缺陷。 |
+| P2-6 | 队列/服务内部长等待不可中断 | P2 | 未修（部分：预览/析构的引擎等待已可取消，转换任务本身仍需令牌链） | `archive/round4/FIX_ROUND4.md` §2.3（L124）、§4 第 4 条；`REGRESSION_ROUND6.md` §5.1（L321） | `src/core/TaskQueueManager.cpp:80`（`waitForDone(2000)` 循环）；`document/DocumentServiceCore.cpp:104`（`waitForDone(120000)`） | 软取消后同步服务内部无法中断。 |
 
 ## 3. 待用户拍板 / 权衡
 
@@ -138,6 +136,8 @@
 | HANDOFF-01 | 常驻/托盘改动已提交并跑构建+冒烟；lint/全量测试按新流程不强制 | 2026-12-05 |
 | FIX4-07 | 全仓库 clang-format → 50 文件纯格式提交 `5334d21`，并加 `.git-blame-ignore-revs` | 2026-12-05 |
 | M-13 | FFmpeg 探测在 GUI 线程同步执行 → 按用户决定不修（实测 0.13–0.28 s 无可感知卡顿） | 2026-12-05 |
+| P2-10 | 文档预览改为预览池异步解析 + `textPreviewReady` 回调，GUI 线程不再同步解析 | 2026-12-05 |
+| M-11 | 拖放 URL 批量在 C++ 转换（单条坏 URL 不再中断整批）；混合类型给 toast；`.md/.txt` 默认进文档页 | 2026-12-05 |
 | WIN-09 | `tests/win` 未接入 CTest → 按设计保持独立宿主（MinGW + Wine） | 设计如此（AGENTS §3） |
 | D1 / R3-P0-01 | ZipMini 解压越界 → 换 vendored miniz + 预算 | Round-4 |
 | Round-3 P0/P1（21 条） | 文档/编解码/队列 P0-P1 全部修复并验证 | Round-4（`archive/round4/FIX_ROUND4.md` §3） |

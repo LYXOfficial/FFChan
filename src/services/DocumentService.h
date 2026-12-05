@@ -118,6 +118,8 @@ public:
   Q_INVOKABLE QString readTextPreview(const QString &filePath, int maxChars = 6000) const;
   Q_INVOKABLE QVariantMap previewDocument(const QString &filePath, int pageIndex = 0, int maxChars = 16000) const;
   Q_INVOKABLE void requestRichPreview(const QString &filePath, int pageIndex = 0);
+  // P2-10: parse a preview page off the GUI thread; emits textPreviewReady.
+  Q_INVOKABLE void requestTextPreview(const QString &filePath, int pageIndex = 0, int maxChars = 16000);
   Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &targetExt) const;
   Q_INVOKABLE QVariantMap convertDocument(const QString &inputPath, const QString &outputPath,
                                           const QVariantMap &opts = {}) const;
@@ -127,6 +129,7 @@ signals:
   void enginePriorityChanged();
   void previewLoadingChanged();
   void richPreviewReady(const QString &filePath, const QVariantMap &preview);
+  void textPreviewReady(const QString &filePath, int pageIndex, const QVariantMap &preview);
   void installingChanged();
   void installLogChanged();
   void installFinished(bool success, const QString &message);

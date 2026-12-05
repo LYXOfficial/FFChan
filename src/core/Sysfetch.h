@@ -5,6 +5,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantList>
 
 namespace FFChan {
 
@@ -34,6 +35,9 @@ public:
 
   // Cross-platform (Linux / Windows / macOS) path & shell integration helpers
   Q_INVOKABLE QString urlToLocalPath(const QUrl &url) const;
+  // Batch form for drag-and-drop: accepts QUrl or QString entries, skips
+  // malformed/non-local/duplicate values and never throws (M-11).
+  Q_INVOKABLE QStringList localPathsFromUrls(const QVariantList &urls) const;
   Q_INVOKABLE QUrl localPathToUrl(const QString &path) const;
   Q_INVOKABLE QString fileName(const QString &path) const;
   Q_INVOKABLE QString baseName(const QString &path) const;

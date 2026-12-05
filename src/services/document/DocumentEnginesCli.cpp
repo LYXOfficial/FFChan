@@ -9,6 +9,7 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -53,6 +54,23 @@ namespace FFChan {
 
 using namespace document;
 
+namespace {
+// P2-6: poll in short slices so shutdown can abort a hung external converter
+// instead of leaving the destructor to wait out the full engine timeout.
+bool waitForProcessCancellable(QProcess &proc, int timeoutMs, const std::atomic_bool &cancelled) {
+  QElapsedTimer elapsed;
+  elapsed.start();
+  while (!proc.waitForFinished(100)) {
+    if (cancelled.load() || elapsed.elapsed() >= timeoutMs) {
+      proc.kill();
+      proc.waitForFinished(200);
+      return false;
+    }
+  }
+  return true;
+}
+} // namespace
+
 bool DocumentService::tryPandocConvert(const QString &inPath, const QString &outPath, QString &errorOut) const {
   const QString pandoc = pandocPathSnapshot();
   if (pandoc.isEmpty())
@@ -96,7 +114,7 @@ bool DocumentService::tryPandocConvert(const QString &inPath, const QString &out
     errorOut = localizeText(QStringLiteral("无法启动 Pandoc（%1）: %2")).arg(pandoc, proc.errorString());
     return false;
   }
-  if (!proc.waitForFinished(60000)) {
+  if (!waitForProcessCancellable(proc, 60000, m_shuttingDown)) {
     // A hung Pandoc used to block the caller for 30 s and leave the child running
     // (docs review DOCE3-09/R3-P1-08).
     proc.kill();
@@ -157,7 +175,7 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
     errorOut = localizeText(QStringLiteral("无法启动 LibreOffice（%1）: %2")).arg(lo, proc.errorString());
     return false;
   }
-  if (!proc.waitForFinished(60000)) {
+  if (!waitForProcessCancellable(proc, 60000, m_shuttingDown)) {
     // Never leave an orphan soffice.bin behind: a timed-out conversion used to return while the
     // process kept running for hours (docs review R3-P1-05).
     proc.kill();
@@ -315,7 +333,7 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
   // PDF Reflow and long Word documents legitimately need more than one minute; keep the
   // generic Office budget at 60 s but give PDF import 3 minutes before killing it.
   const int comTimeoutMs = (inExt == QLatin1String("pdf")) ? 180000 : 60000;
-  if (!proc.waitForFinished(comTimeoutMs)) {
+  if (!waitForProcessCancellable(proc, comTimeoutMs, m_shuttingDown)) {
     proc.kill();
     proc.waitForFinished(2000);
     errorOut = localizeText(QStringLiteral("Office COM 转换超时（%1 秒），已终止进程")).arg(comTimeoutMs / 1000);

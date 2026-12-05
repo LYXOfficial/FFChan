@@ -47,7 +47,7 @@ RowLayout {
     // caches the file+page already parsed by docService.previewDocument().
     property bool previewPending: false
     property int previewPendingPage: 0
-    property string lastPreviewKey: ""
+    property string lastPreviewKey: ""; property string previewPendingKey: ""
     property var lastPreviewData: ({})
 
     readonly property var previewChunks: DocPreviewApi.previewChunks(docsPage)
@@ -142,6 +142,17 @@ RowLayout {
             } else {
                 docsPage.targetFormats = docService.allTargetFormats()
             }
+        }
+        function onTextPreviewReady(filePath, pageIndex, p) {
+            if (filePath !== docsPage.inputPath) return
+            const key = filePath + "|" + pageIndex
+            if (key !== docsPage.previewPendingKey) return
+            docsPage.previewPendingKey = ""
+            docsPage.lastPreviewKey = key
+            docsPage.lastPreviewData = p
+            docsPage.applyPreviewResult(p)
+            if (docService.hasPdfRender && docsPage.previewTableRows.length === 0)
+                docService.requestRichPreview(filePath, pageIndex)
         }
         function onRichPreviewReady(filePath, p) {
             if (filePath !== docsPage.inputPath) return
@@ -242,16 +253,11 @@ RowLayout {
                 id: docDropArea
                 anchors.fill: parent
                 onDropped: (drop) => {
-                    if (drop.hasUrls && drop.urls.length > 0) {
-                        let paths = []
-                        for (let i = 0; i < drop.urls.length; i++) {
-                            const p = sysfetch.urlToLocalPath(drop.urls[i])
-                            if (p && p.length > 0) paths.push(p)
-                        }
-                        if (paths.length > 0) {
-                            appShell.recordRecentFiles(paths)
-                            docsPage.loadInputFiles(paths, docsPage.batchMode)
-                        }
+                    if (!drop.hasUrls) return
+                    const paths = sysfetch.localPathsFromUrls(drop.urls)
+                    if (paths.length > 0) {
+                        appShell.recordRecentFiles(paths)
+                        docsPage.loadInputFiles(paths, docsPage.batchMode)
                     }
                 }
             }

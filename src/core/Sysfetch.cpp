@@ -87,6 +87,28 @@ QString Sysfetch::urlToLocalPath(const QUrl &url) const {
   return QDir::fromNativeSeparators(s);
 }
 
+QStringList Sysfetch::localPathsFromUrls(const QVariantList &urls) const {
+  QStringList out;
+  QSet<QString> seen;
+  for (const QVariant &entry : urls) {
+    QString path;
+    if (entry.canConvert<QUrl>()) {
+      const QUrl url = entry.toUrl();
+      if (url.isEmpty() && !entry.canConvert<QString>())
+        continue;
+      path = urlToLocalPath(url);
+    } else if (entry.canConvert<QString>()) {
+      path = QDir::fromNativeSeparators(entry.toString());
+    }
+    path = path.trimmed();
+    if (path.isEmpty() || seen.contains(path))
+      continue;
+    seen.insert(path);
+    out << path;
+  }
+  return out;
+}
+
 QUrl Sysfetch::localPathToUrl(const QString &path) const {
   if (path.isEmpty())
     return QUrl();
