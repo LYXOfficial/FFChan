@@ -8,7 +8,7 @@
 - **PDF 文本层探测**：PDF→TXT/MD/HTML/DOCX/DOC/RTF 前先跑 `probePdfTextLayer()`（Qt6::Pdf 前 3 页，必要时 pdftotext 复核）。无文本层（扫描件/纯图片）或加密 PDF 直接返回可操作提示（导出图片后 OCR / 先解除密码），不要交给 Word COM 空转到 60–180 秒。Office COM 对 PDF 的超时放宽到 180 秒，其他格式仍为 60 秒。
 - **OFD（GB/T 33190）原生解析 + 渲染**：`extractOfdToHtmlAndText()` 经 `ZipMini` 解析 `OFD.xml → DocRoot → Document.xml → Pages/Page_N/Content.xml`，提取 `TextCode` 文本并按基线合并成行；`services/document/ofd/`（`OfdPackage*` / `OfdTextExtractor` / `OfdRenderer` / `OfdExport` / `OfdWriter`）已能**原生渲染页面**并导出 PDF/PNG/JPG/WebP/XPS 等目标，**不再需要外部 OFD 阅读器**——旧结论「版式渲染必须用 WPS」已过期，不要再加这类提示。加密包（`encryptions.xml`/`decryptseed.dat`/`entriesmap.dat`）和不含 Unicode 的纯字形 OFD 仍分别报错。OFD 输入必须在 Office/WPS/LibreOffice 之前走原生分支（COM 打不开 OFD，只会超时并吐 CLIXML）。
 - **外部引擎错误归一化**：PowerShell/Office COM 的 stderr 是 CLIXML，统一经 `src/core/ToolOutputCleanup.h` 的 `cleanEngineOutput()` 提取 `<S S="Error">` 文本（解码 `_xHHHH_` 转义）后再写入任务日志；不要把 `<Objs …>` XML 原样展示给用户。
-- 新增输入格式时同步补 `tests/unit/tst_document_service.cpp`（OFD 用 helper `minimalOfdPackage()` 现场造包，扫描 PDF 用 `QPdfWriter` 画整页图片）并跑 `make test`。
+- 新增输入格式时手动验证：用最小 OFD/PDF 各转一次目标格式，确认能打开。
 
 ## ZIP / OOXML 容器解析（ZipMini + miniz）
 

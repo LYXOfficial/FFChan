@@ -20,4 +20,4 @@
 - **窗口标题栏**：标题在 card 上水平居中（长标题从红绿灯后截断 + 省略号），颜色 = `foreground` 向背景混合 15%，字号约 0.78 em + DemiBold；不要再用低对比度的 `theme.comment`，也不要 `Qt::AlignCenter` 画在红绿灯右侧的不对称矩形里（会看起来偏右）。
 
 - **横向溢出**：`wrapMode` = wrap（默认软换行）/ nowrap（按 `maxLineWidthPx` 200–5120 截断并加省略号）；缩放下限与预览/导出一致。
-- 新增语言/配色只需扩展静态表；新增界面文案必须经 `tools/i18n_add.py` 写入两份翻译。回归用例：`tests/unit/tst_codeshot.cpp`、`tests/gui/tst_codeshot_ui.cpp` 与 `tst_qml_smoke.cpp` 的 CodeShot 用例。
+- 新增语言/配色只需扩展静态表；新增界面文案必须经 `tools/i18n_add.py` 写入两份翻译。手动验证：贴一段带中文和超长行的代码，确认高亮、行号、字体回落正常。

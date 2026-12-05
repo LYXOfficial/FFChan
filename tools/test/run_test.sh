@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one or more CTest tests by name regex.
-# Usage: tools/test/run_test.sh tst_ffmpeg_service
+# Usage: tools/test/run_test.sh tst_core_utils
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="${FFCHAN_TEST_BUILD:-$ROOT/build-tests}"

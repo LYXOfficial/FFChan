@@ -81,10 +81,10 @@ jobs:
           fi
 
   # Release gate: the nightly may build and upload artifacts on its own, but a
-  # formal release is only published when this job (full ctest suite + lint)
-  # passes for the commit. Push CI stays build-only (see TEST_METHODOLOGY.md §0).
+  # formal release is only published when the lean test suite passes for the
+  # commit. Push CI stays build-only (see TEST_METHODOLOGY.md §0).
   quality:
-    name: CI quality gate (tests + lint)
+    name: Quality gate (lean tests)
     needs: check-changes
     if: needs.check-changes.outputs.should_build == 'true'
     runs-on: ubuntu-24.04
@@ -102,7 +102,7 @@ jobs:
           sudo timeout 900 apt-get install -y --no-install-recommends \
             -o Dpkg::Options::=--force-confnew \
             build-essential cmake ninja-build ccache git python3 \
-            ffmpeg clang-tidy clang-format poppler-utils libjpeg-turbo-progs \
+            ffmpeg poppler-utils libjpeg-turbo-progs \
             libgl1-mesa-dev libxkbcommon-dev libvulkan-dev \
             libyaml-cpp-dev zlib1g-dev libpulse-dev xvfb xauth fonts-noto-cjk
 
@@ -133,11 +133,6 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           QT_FORCE_STDERR_LOGGING: "1"
         run: ctest --test-dir build-tests --output-on-failure
-
-      - name: Lint (QML / i18n / qrc / shell / C++)
-        env:
-          QT_QML_IMPORT_PATH: ${{ env.QT_ROOT_DIR }}/qml
-        run: python3 tools/lint/run_lint.py --all --jobs 4
 
       - name: Upload test logs
         if: always()

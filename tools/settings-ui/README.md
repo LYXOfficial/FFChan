@@ -62,5 +62,5 @@ FFCHAN_CAPTURE_WIDTH=960 tools/settings-ui/capture.sh after-narrow 1600 light
 ```bash
 python3 tools/lint/run_lint.py --qml --i18n --qrc --size --jobs 4
 QT_QPA_PLATFORM=offscreen timeout 3s ./build/src/FFChan   # 期望 EXIT=124，无 QML 告警
-tools/test/build_tests.sh tst_qml_smoke && tools/test/run_test.sh tst_qml_smoke
+tools/test/build_tests.sh tst_core_utils && tools/test/run_test.sh tst_core_utils
 ```
