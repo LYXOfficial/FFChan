@@ -1,4 +1,5 @@
 #include "Translator.h"
+#include "core/Localization.h"
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,6 +13,9 @@ void Translator::setLocale(const QString &loc) {
     return;
   if (loadLocaleFile(loc)) {
     m_locale = loc;
+    // Service-layer messages are composed in C++ (see Localization.h); keep
+    // their language in sync with the UI catalogue.
+    setInterfaceLanguage(loc);
     emit localeChanged();
     emit translationsUpdated();
   }

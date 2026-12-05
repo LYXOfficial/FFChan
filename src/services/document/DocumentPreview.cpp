@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -66,7 +67,7 @@ QString DocumentService::readTextPreview(const QString &filePath, int maxChars) 
   QTextStream ts(&f);
   QString content = ts.read(maxChars);
   if (!ts.atEnd())
-    content += QStringLiteral("\n\n... (已截断预览)");
+    content += localizeText(QStringLiteral("\n\n... (已截断预览)"));
   return content;
 }
 QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIndex, int maxChars) const {
@@ -83,7 +84,7 @@ QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIn
 
   auto truncateText = [maxChars](QString t) {
     if (t.size() > maxChars) {
-      t = t.left(maxChars) + QStringLiteral("\n\n... (已截断预览)");
+      t = t.left(maxChars) + localizeText(QStringLiteral("\n\n... (已截断预览)"));
     }
     return t;
   };
@@ -208,7 +209,7 @@ QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIn
     }
     QString md = rowsToMarkdownTable(rows.mid(0, qMin(rows.size(), 100)));
     if (clipped)
-      md += QStringLiteral("\n... (仅预览前 100 行)\n");
+      md += localizeText(QStringLiteral("\n... (仅预览前 100 行)\n"));
     res["mode"] = QStringLiteral("markdown");
     res["text"] = truncateText(md);
     res["plainText"] = serializeDelimited(rows.mid(0, rowCap), '\t');

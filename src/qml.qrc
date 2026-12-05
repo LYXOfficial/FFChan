@@ -157,6 +157,7 @@
     <file alias="qml/pages/codeshot/CodeShotPreviewPane.qml">../qml/pages/codeshot/CodeShotPreviewPane.qml</file>
     <file alias="icon.png">../icon.png</file>
     <file alias="translations/en.json">../translations/en.json</file>
+    <file alias="translations/services_en.json">../translations/services_en.json</file>
     <file alias="translations/zh_CN.json">../translations/zh_CN.json</file>
   </qresource>
 </RCC>

@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/ImageService.h"
 
 #include <QBuffer>
@@ -17,7 +18,7 @@ bool ImageService::writeIcoFile(const QImage &baseImage, const QString &outputPa
     return false;
   };
   if (baseImage.isNull() || sizes.isEmpty()) {
-    return fail(QStringLiteral("ICO 源图像为空"));
+    return fail(localizeText(QStringLiteral("ICO 源图像为空")));
   }
 
   QImage squareBase = baseImage;
@@ -25,7 +26,7 @@ bool ImageService::writeIcoFile(const QImage &baseImage, const QString &outputPa
     const int side = qMax(baseImage.width(), baseImage.height());
     squareBase = QImage(side, side, QImage::Format_ARGB32);
     if (squareBase.isNull())
-      return fail(QStringLiteral("ICO 图像分配失败"));
+      return fail(localizeText(QStringLiteral("ICO 图像分配失败")));
     squareBase.fill(Qt::transparent);
     QPainter p(&squareBase);
     p.drawImage((side - baseImage.width()) / 2, (side - baseImage.height()) / 2, baseImage);
@@ -42,13 +43,13 @@ bool ImageService::writeIcoFile(const QImage &baseImage, const QString &outputPa
     const int clamped = qBound(16, sz, 256);
     QImage scaled = scaleWithAlgorithm(squareBase, clamped, clamped, algo);
     if (scaled.isNull())
-      return fail(QStringLiteral("ICO 尺寸缩放失败"));
+      return fail(localizeText(QStringLiteral("ICO 尺寸缩放失败")));
     QByteArray bytes;
     QBuffer buf(&bytes);
     if (!buf.open(QIODevice::WriteOnly))
-      return fail(QStringLiteral("ICO 编码缓冲创建失败"));
+      return fail(localizeText(QStringLiteral("ICO 编码缓冲创建失败")));
     if (!scaled.save(&buf, "PNG"))
-      return fail(QStringLiteral("ICO 帧 PNG 编码失败"));
+      return fail(localizeText(QStringLiteral("ICO 帧 PNG 编码失败")));
     frames.append({clamped, bytes});
   }
 
@@ -57,7 +58,7 @@ bool ImageService::writeIcoFile(const QImage &baseImage, const QString &outputPa
   // truncate a pre-existing icon.
   QSaveFile file(outputPath);
   if (!file.open(QIODevice::WriteOnly)) {
-    return fail(QStringLiteral("无法写入 ICO 文件：%1").arg(file.errorString()));
+    return fail(localizeText(QStringLiteral("无法写入 ICO 文件：%1")).arg(file.errorString()));
   }
 
   QDataStream out(&file);
@@ -75,15 +76,15 @@ bool ImageService::writeIcoFile(const QImage &baseImage, const QString &outputPa
   for (const IconFrame &f : frames) {
     if (out.writeRawData(f.pngData.constData(), f.pngData.size()) != f.pngData.size()) {
       file.cancelWriting();
-      return fail(QStringLiteral("ICO 数据写入失败（磁盘空间不足？）"));
+      return fail(localizeText(QStringLiteral("ICO 数据写入失败（磁盘空间不足？）")));
     }
   }
   if (out.status() != QDataStream::Ok) {
     file.cancelWriting();
-    return fail(QStringLiteral("ICO 数据写入失败"));
+    return fail(localizeText(QStringLiteral("ICO 数据写入失败")));
   }
   if (!file.commit()) {
-    return fail(QStringLiteral("无法保存 ICO 文件：%1").arg(file.errorString()));
+    return fail(localizeText(QStringLiteral("无法保存 ICO 文件：%1")).arg(file.errorString()));
   }
   return true;
 }

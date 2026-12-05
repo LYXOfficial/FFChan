@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -290,7 +291,7 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
 #endif
 
   if (program.isEmpty()) {
-    emit installFinished(false, QStringLiteral("当前环境未检测到可用包管理器，请复制命令或从官网安装"));
+    emit installFinished(false, localizeText(QStringLiteral("当前环境未检测到可用包管理器，请复制命令或从官网安装")));
     return;
   }
 
@@ -313,7 +314,7 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
     if (!m_installProc)
       return;
     if (error == QProcess::FailedToStart) {
-      const QString message = QStringLiteral("无法启动安装进程: %1").arg(m_installProc->errorString());
+      const QString message = localizeText(QStringLiteral("无法启动安装进程: %1")).arg(m_installProc->errorString());
       m_installLog += message + QLatin1Char('\n');
       m_installProc->deleteLater();
       m_installProc = nullptr;
@@ -321,7 +322,7 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
       emit installingChanged();
       emit installFinished(false, message);
     } else if (error != QProcess::UnknownError) {
-      m_installLog += QStringLiteral("安装进程错误: %1\n").arg(m_installProc->errorString());
+      m_installLog += localizeText(QStringLiteral("安装进程错误: %1\n")).arg(m_installProc->errorString());
       emit installLogChanged();
     }
   });
@@ -337,7 +338,7 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
             const bool ok = (st == QProcess::NormalExit && code == 0);
             if (ok)
               detectEngines();
-            emit installFinished(ok, ok ? QStringLiteral("安装完成") : QStringLiteral("安装未完成或已取消"));
+            emit installFinished(ok, ok ? localizeText(QStringLiteral("安装完成")) : localizeText(QStringLiteral("安装未完成或已取消")));
           });
   emit installingChanged();
   m_installProc->start(program, args);
@@ -348,7 +349,7 @@ void DocumentService::installBinaryEngine(const QString &engineId, bool useChina
   if (engineId == QLatin1String("libreoffice")) {
     // LibreOffice is maintained by the distro/winget package manager now; the
     // portable AppImage zipped inside the app is not a supported install path.
-    emit installFinished(false, QStringLiteral("LibreOffice 请使用包管理器安装"));
+    emit installFinished(false, localizeText(QStringLiteral("LibreOffice 请使用包管理器安装")));
     return;
   }
   if (engineId != QLatin1String("pandoc"))
@@ -440,7 +441,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
                   .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"));
 #else
   Q_UNUSED(useChinaMirror);
-  emit installFinished(false, QStringLiteral("当前系统不支持便携安装，请使用包管理器"));
+  emit installFinished(false, localizeText(QStringLiteral("当前系统不支持便携安装，请使用包管理器")));
   return;
 #endif
 
@@ -463,7 +464,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
     if (!m_installProc)
       return;
     if (error == QProcess::FailedToStart) {
-      const QString message = QStringLiteral("无法启动安装进程: %1").arg(m_installProc->errorString());
+      const QString message = localizeText(QStringLiteral("无法启动安装进程: %1")).arg(m_installProc->errorString());
       m_installLog += message + QLatin1Char('\n');
       m_installProc->deleteLater();
       m_installProc = nullptr;
@@ -471,7 +472,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
       emit installingChanged();
       emit installFinished(false, message);
     } else if (error != QProcess::UnknownError) {
-      m_installLog += QStringLiteral("安装进程错误: %1\n").arg(m_installProc->errorString());
+      m_installLog += localizeText(QStringLiteral("安装进程错误: %1\n")).arg(m_installProc->errorString());
       emit installLogChanged();
     }
   });
@@ -487,7 +488,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
             const bool ok = (st == QProcess::NormalExit && code == 0);
             if (ok)
               detectEngines();
-            emit installFinished(ok, ok ? QStringLiteral("便携包解压安装完成") : QStringLiteral("下载或解压失败"));
+            emit installFinished(ok, ok ? localizeText(QStringLiteral("便携包解压安装完成")) : localizeText(QStringLiteral("下载或解压失败")));
           });
   if (!stdinScript.isEmpty()) {
     connect(m_installProc, &QProcess::started, this, [this, stdinScript]() {

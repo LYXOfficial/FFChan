@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -106,11 +107,11 @@ bool looksLikeRtfDocument(const QByteArray &head) {
 bool validateConvertedOutput(const QString &path, const QString &outExt, QString &errorOut) {
   const QFileInfo fi(path);
   if (!fi.exists() || !fi.isFile()) {
-    errorOut = QStringLiteral("转换引擎未生成输出文件");
+    errorOut = localizeText(QStringLiteral("转换引擎未生成输出文件"));
     return false;
   }
   if (fi.size() <= 0) {
-    errorOut = QStringLiteral("转换引擎生成的输出文件为空");
+    errorOut = localizeText(QStringLiteral("转换引擎生成的输出文件为空"));
     return false;
   }
   const QString ext = outExt.toLower();
@@ -120,14 +121,14 @@ bool validateConvertedOutput(const QString &path, const QString &outExt, QString
                                          "fods", "odp",  "otp",  "fodp", "epub", "xps",  "oxps"};
   if (ext == QLatin1String("pdf")) {
     if (!looksLikePdfDocument(readFilePrefix(path, 16), readFileSuffix(path, 2048))) {
-      errorOut = QStringLiteral("输出不是有效的 PDF 文件（可能被截断或引擎未真正写入）");
+      errorOut = localizeText(QStringLiteral("输出不是有效的 PDF 文件（可能被截断或引擎未真正写入）"));
       return false;
     }
     return true;
   }
   if (zipTargets.contains(ext)) {
     if (!looksLikeZipArchive(readFilePrefix(path, 16), readFileSuffix(path, 65557))) {
-      errorOut = QStringLiteral("输出不是有效的 OOXML/ODF/EPUB 压缩包（可能被截断）");
+      errorOut = localizeText(QStringLiteral("输出不是有效的 OOXML/ODF/EPUB 压缩包（可能被截断）"));
       return false;
     }
     return true;
@@ -135,14 +136,14 @@ bool validateConvertedOutput(const QString &path, const QString &outExt, QString
   if (ext == QLatin1String("doc") || ext == QLatin1String("rtf") || ext == QLatin1String("wps") ||
       ext == QLatin1String("ofd")) {
     if (!looksLikeRtfDocument(readFilePrefix(path, 16))) {
-      errorOut = QStringLiteral("输出不是有效的 RTF/OLE 文档");
+      errorOut = localizeText(QStringLiteral("输出不是有效的 RTF/OLE 文档"));
       return false;
     }
     return true;
   }
   if (ext == QLatin1String("html") || ext == QLatin1String("htm")) {
     if (!readFilePrefix(path, 1024).contains('<')) {
-      errorOut = QStringLiteral("输出不是有效的 HTML 文件");
+      errorOut = localizeText(QStringLiteral("输出不是有效的 HTML 文件"));
       return false;
     }
     return true;
@@ -159,7 +160,7 @@ bool publishStagedOutput(const QString &stagingPath, const QString &finalPath, c
     QFile::remove(finalPath);
   if (!QFile::rename(stagingPath, finalPath)) {
     QFile::remove(stagingPath);
-    errorOut = QStringLiteral("无法写入目标文件: %1").arg(finalPath);
+    errorOut = localizeText(QStringLiteral("无法写入目标文件: %1")).arg(finalPath);
     return false;
   }
   return true;

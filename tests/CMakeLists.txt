@@ -15,6 +15,8 @@ set(FFCHAN_TEST_ENV
   "QT_LOGGING_RULES=qt.qml.binding.removal.info=false"
   "FFCHAN_TEST_FIXTURES=${FFCHAN_TEST_FIXTURES_DIR}"
   "FFCHAN_FFMPEG=${FFMPEG_EXECUTABLE}"
+  # Service-layer messages (Localization.h) load their catalogue from here.
+  "FFCHAN_TRANSLATION_DIR=${CMAKE_SOURCE_DIR}/translations"
   # Never route test audio to the developer's real speakers.
   "PULSE_SERVER=unix:/nonexistent-ffchan-qa"
   "PIPEWIRE_REMOTE=ffchan-qa-no-audio"

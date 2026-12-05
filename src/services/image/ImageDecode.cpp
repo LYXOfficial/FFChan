@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/ImageService.h"
 #include "services/image/ImageInternal.h"
 #include "core/ToolOutputCleanup.h"
@@ -39,7 +40,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
   };
 
   if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
-    return fail(QStringLiteral("图片文件不存在"));
+    return fail(localizeText(QStringLiteral("图片文件不存在")));
   }
 
   ensureProcessImageAllocationLimit();
@@ -55,7 +56,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
   const bool declaredValid = declaredSize.isValid() && declaredSize.width() > 0 && declaredSize.height() > 0;
   const qint64 sourcePixelBudget = maxSourcePixels();
   if (declaredValid && static_cast<qint64>(declaredSize.width()) * declaredSize.height() > sourcePixelBudget) {
-    return fail(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限")
+    return fail(localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限"))
                     .arg(declaredSize.width())
                     .arg(declaredSize.height())
                     .arg(sourcePixelBudget / 10000));
@@ -74,7 +75,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
       if (declaredFrameBytes > 0) {
         if (outAnimFrames.isEmpty()) {
           if (declaredFrameBytes > frameBudget) {
-            return fail(QStringLiteral("动图单帧过大（%1×%2），超过 %3 MB 的内存预算")
+            return fail(localizeText(QStringLiteral("动图单帧过大（%1×%2），超过 %3 MB 的内存预算"))
                             .arg(declaredSize.width())
                             .arg(declaredSize.height())
                             .arg(frameBudget / (1024 * 1024)));
@@ -90,7 +91,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
       const qint64 frameBytes = static_cast<qint64>(frame.width()) * frame.height() * 4;
       if (outAnimFrames.isEmpty()) {
         if (frameBytes > frameBudget) {
-          return fail(QStringLiteral("动图单帧过大（%1×%2），超过 %3 MB 的内存预算")
+          return fail(localizeText(QStringLiteral("动图单帧过大（%1×%2），超过 %3 MB 的内存预算"))
                           .arg(frame.width())
                           .arg(frame.height())
                           .arg(frameBudget / (1024 * 1024)));
@@ -128,7 +129,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
     if (!img.isNull() && outTotalFrameCount)
       *outTotalFrameCount = 1;
     if (!img.isNull() && static_cast<qint64>(img.width()) * img.height() > sourcePixelBudget) {
-      return fail(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限")
+      return fail(localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限"))
                       .arg(img.width())
                       .arg(img.height())
                       .arg(sourcePixelBudget / 10000));
@@ -152,7 +153,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
   }
 
   if (img.isNull())
-    return fail(QStringLiteral("无法解码该图片文件"));
+    return fail(localizeText(QStringLiteral("无法解码该图片文件")));
   outStatic = std::move(img);
   return true;
 }
@@ -230,7 +231,7 @@ bool ImageService::decodeLargePreview(const QString &filePath, QImage &outPrevie
   QTemporaryFile tmp(QDir::tempPath() + QStringLiteral("/ffchan_large_prev_XXXXXX.png"));
   if (!tmp.open()) {
     if (outError)
-      *outError = QStringLiteral("无法创建超大图片预览的临时文件");
+      *outError = localizeText(QStringLiteral("无法创建超大图片预览的临时文件"));
     return false;
   }
   const QString tmpName = tmp.fileName();
@@ -254,15 +255,15 @@ bool ImageService::decodeLargePreview(const QString &filePath, QImage &outPrevie
   if (!proc.waitForFinished(60000) || proc.exitCode() != 0) {
     if (outError) {
       *outError = proc.exitCode() != 0
-                      ? QStringLiteral("生成超大图片预览失败：%1")
+                      ? localizeText(QStringLiteral("生成超大图片预览失败：%1"))
                             .arg(cleanEngineOutput(QString::fromUtf8(proc.readAllStandardError())).left(240))
-                      : QStringLiteral("生成超大图片预览超时");
+                      : localizeText(QStringLiteral("生成超大图片预览超时"));
     }
     return false;
   }
   if (!outPreview.load(tmpName)) {
     if (outError)
-      *outError = QStringLiteral("超大图片预览解码失败");
+      *outError = localizeText(QStringLiteral("超大图片预览解码失败"));
     return false;
   }
   return true;

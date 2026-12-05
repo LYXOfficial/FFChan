@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "core/TaskQueueManager.h"
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
@@ -88,7 +89,7 @@ void TaskQueueManager::saveHistory() {
     // Unfinished work cannot continue after exit: keep it as an interrupted task that can be re-run.
     if (st == "queued" || st == "running" || st == "paused" || st == "conflict") {
       st = QStringLiteral("cancelled");
-      msg = QStringLiteral("已中断");
+      msg = localizeText(QStringLiteral("已中断"));
     }
     o["status"] = st;
     o["progress"] = st == "completed" ? 1.0 : 0.0;
@@ -173,7 +174,7 @@ void TaskQueueManager::loadHistory() {
     if (!validCategories.contains(t.category)) {
       t.category = QStringLiteral("media");
       t.status = QStringLiteral("failed");
-      t.message = QStringLiteral("任务类型无效，无法重跑");
+      t.message = localizeText(QStringLiteral("任务类型无效，无法重跑"));
     }
     t.inputPath = o["inputPath"].toString();
     t.outputPath = o["outputPath"].toString();
@@ -183,7 +184,7 @@ void TaskQueueManager::loadHistory() {
     if (t.status == "queued" || t.status == "running" || t.status == "paused" || t.status == "conflict") {
       t.status = QStringLiteral("cancelled");
       if (t.message.isEmpty())
-        t.message = QStringLiteral("已中断");
+        t.message = localizeText(QStringLiteral("已中断"));
     }
     t.progress = t.status == "completed" ? 1.0 : 0.0;
     t.durationSec = o["durationSec"].toDouble();

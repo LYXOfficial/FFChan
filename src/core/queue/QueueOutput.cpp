@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "core/TaskQueueManager.h"
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
@@ -231,8 +232,8 @@ void TaskQueueManager::resolveConflict(int id, const QString &action, const QStr
       t.status = QStringLiteral("conflict");
       t.conflictReason =
           m_reservedPaths.value(normalizePath(t.outputPath), 0) > 0 ? QStringLiteral("queue") : QStringLiteral("file");
-      t.message = t.conflictReason == QStringLiteral("queue") ? QStringLiteral("队列中已有使用同一输出路径的任务")
-                                                              : QStringLiteral("目标文件已存在");
+      t.message = t.conflictReason == QStringLiteral("queue") ? localizeText(QStringLiteral("队列中已有使用同一输出路径的任务"))
+                                                              : localizeText(QStringLiteral("目标文件已存在"));
     } else {
       t.status = QStringLiteral("queued");
       t.conflictReason.clear();
@@ -267,7 +268,7 @@ void TaskQueueManager::resolveAllConflicts(const QString &action) {
     ++resolved;
     if (mode == QStringLiteral("skip")) {
       t.status = QStringLiteral("cancelled");
-      t.message = QStringLiteral("已跳过");
+      t.message = localizeText(QStringLiteral("已跳过"));
       t.conflictReason.clear();
       releaseOutputPath(t);
     } else if (mode == QStringLiteral("rename")) {
@@ -314,7 +315,7 @@ bool TaskQueueManager::commitOutput(QueueTask &task, QString *error) {
       QFile::remove(task.writePath);
     task.writePath.clear();
     if (error)
-      *error = QStringLiteral("输出文件未生成");
+      *error = localizeText(QStringLiteral("输出文件未生成"));
     return false;
   }
 
@@ -334,7 +335,7 @@ bool TaskQueueManager::commitOutput(QueueTask &task, QString *error) {
       QFile::remove(task.writePath);
       task.writePath.clear();
       if (error)
-        *error = QStringLiteral("无法写入输出文件");
+        *error = localizeText(QStringLiteral("无法写入输出文件"));
       return false;
     }
     QFile::remove(task.writePath);

@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "core/TaskQueueManager.h"
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
@@ -43,7 +44,7 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
       return;
     }
     if (!m_image) {
-      finishJob(job, false, QStringLiteral("图片服务不可用"));
+      finishJob(job, false, localizeText(QStringLiteral("图片服务不可用")));
       return;
     }
     const QVariantMap opts = task.payloadOpts;
@@ -73,7 +74,7 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
     });
   } else if (task.category == QStringLiteral("doc")) {
     if (!m_doc) {
-      finishJob(job, false, QStringLiteral("文档服务不可用"));
+      finishJob(job, false, localizeText(QStringLiteral("文档服务不可用")));
       return;
     }
     const QString inPath = task.inputPath;
@@ -107,7 +108,7 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
           Qt::QueuedConnection);
     });
   } else {
-    finishJob(job, false, QStringLiteral("未知任务类型"));
+    finishJob(job, false, localizeText(QStringLiteral("未知任务类型")));
   }
 }
 void TaskQueueManager::startProcess(Job *job, QueueTask &task) {
@@ -197,15 +198,15 @@ void TaskQueueManager::finishJob(Job *job, bool ok, const QString &message, bool
     if (ok && !cancelled) {
       task.progress = 1.0;
       task.status = QStringLiteral("completed");
-      task.message = message.isEmpty() ? QStringLiteral("处理完成") : message;
+      task.message = message.isEmpty() ? localizeText(QStringLiteral("处理完成")) : message;
       m_lastCompletedOutput = task.outputPath;
     } else if (cancelled) {
       task.status = QStringLiteral("cancelled");
-      task.message = QStringLiteral("已取消");
+      task.message = localizeText(QStringLiteral("已取消"));
       cleanupRunArtifacts(task);
     } else {
       task.status = QStringLiteral("failed");
-      QString reason = msg.isEmpty() ? QStringLiteral("处理失败") : msg;
+      QString reason = msg.isEmpty() ? localizeText(QStringLiteral("处理失败")) : msg;
       // Document/image services report the engine/failure in their own message;
       // if that is missing, fall back to the tail of their log so the user gets
       // the real reason (never truncated here).
@@ -450,7 +451,7 @@ void TaskQueueManager::handleJobFinished(int taskId, int exitCode, QProcess::Exi
   // (finished() was queued before the user pressed cancel), the output is valid
   // and must be committed, not marked cancelled/deleted.
   if (exitStatus == QProcess::NormalExit && exitCode == 0) {
-    finishJob(job, true, QStringLiteral("处理完成"));
+    finishJob(job, true, localizeText(QStringLiteral("处理完成")));
     return;
   }
 
@@ -463,7 +464,7 @@ void TaskQueueManager::handleJobFinished(int taskId, int exitCode, QProcess::Exi
   // the full reason in a scrollable detail area, and the exit code must be
   // visible to tell a user error from a crash.
   const QString errDetail = lastLogLines(task->log, 6);
-  QString message = QStringLiteral("FFmpeg 执行失败（退出码 %1）").arg(exitCode);
+  QString message = localizeText(QStringLiteral("FFmpeg 执行失败（退出码 %1）")).arg(exitCode);
   if (!errDetail.isEmpty())
     message += QLatin1Char('\n') + errDetail;
   finishJob(job, false, message);
@@ -477,8 +478,8 @@ void TaskQueueManager::handleJobError(int taskId, QProcess::ProcessError error) 
     return; // kill() emits Crashed, finished() finalizes it
   if (error != QProcess::FailedToStart)
     return; // crashed processes still emit finished()
-  const QString msg = job->process ? QStringLiteral("进程启动失败: %1").arg(job->process->errorString())
-                                   : QStringLiteral("进程启动失败");
+  const QString msg = job->process ? localizeText(QStringLiteral("进程启动失败: %1")).arg(job->process->errorString())
+                                   : localizeText(QStringLiteral("进程启动失败"));
   finishJob(job, false, msg);
 }
 

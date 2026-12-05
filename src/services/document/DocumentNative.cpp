@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -58,13 +59,13 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
   auto readAllText = [&](QString &text) {
     QFile f(inPath);
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-      errorOut = QStringLiteral("无法读取源文件: %1").arg(inPath);
+      errorOut = localizeText(QStringLiteral("无法读取源文件: %1")).arg(inPath);
       return false;
     }
     // Whole-file text handling is bounded: a 2 GB .txt/.csv must not try to become several
     // UTF-16 copies in memory (docs review D15).
     if (f.size() > kMaxTextInputBytes) {
-      errorOut = QStringLiteral("源文件过大（上限 64 MB），请拆分后再转换");
+      errorOut = localizeText(QStringLiteral("源文件过大（上限 64 MB），请拆分后再转换"));
       return false;
     }
     text = QString::fromUtf8(f.readAll());
@@ -74,11 +75,11 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
     const QByteArray bytes = text.toUtf8();
     QFile f(outPath);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-      errorOut = QStringLiteral("无法写入目标文件（目录不存在或没有权限）: %1").arg(outPath);
+      errorOut = localizeText(QStringLiteral("无法写入目标文件（目录不存在或没有权限）: %1")).arg(outPath);
       return false;
     }
     if (f.write(bytes) != bytes.size() || !f.flush()) {
-      errorOut = QStringLiteral("写入目标文件失败（磁盘空间不足或目标被占用）: %1").arg(outPath);
+      errorOut = localizeText(QStringLiteral("写入目标文件失败（磁盘空间不足或目标被占用）: %1")).arg(outPath);
       f.close();
       QFile::remove(outPath);
       return false;
@@ -146,7 +147,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
       if (inExt == "json") {
         const QJsonDocument jdoc = QJsonDocument::fromJson(text.toUtf8());
         if (jdoc.isNull()) {
-          errorOut = QStringLiteral("JSON 格式解析失败");
+          errorOut = localizeText(QStringLiteral("JSON 格式解析失败"));
           return false;
         }
         parsed = jdoc.isArray() ? QJsonValue(jdoc.array()) : QJsonValue(jdoc.object());
@@ -318,26 +319,26 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         return writeMinimalDocx(outPath, plain);
       if (outExt == "doc" || outExt == "rtf")
         return writeMinimalRtfDoc(outPath, plain);
-      errorOut = QStringLiteral("OFD 暂不支持转换为 .%1（版式渲染需要专用 OFD 引擎）；可先转为 DOCX/TXT/"
-                                "Markdown/HTML，或使用 WPS 等 OFD 阅读器导出 PDF/图片")
+      errorOut = localizeText(QStringLiteral("OFD 暂不支持转换为 .%1（版式渲染需要专用 OFD 引擎）；可先转为 DOCX/TXT/"
+                                "Markdown/HTML，或使用 WPS 等 OFD 阅读器导出 PDF/图片"))
                      .arg(outExt);
       return false;
     case OfdReadResult::Encrypted:
       errorOut =
-          QStringLiteral("该 OFD 已加密（口令/证书保护），无法读取内容；请先用 OFD 阅读器打开并另存为未加密文件");
+          localizeText(QStringLiteral("该 OFD 已加密（口令/证书保护），无法读取内容；请先用 OFD 阅读器打开并另存为未加密文件"));
       return false;
     case OfdReadResult::GlyphOnly:
-      errorOut = QStringLiteral("该 OFD 的文字以字形索引存储（不含 Unicode 文本），暂无法提取文字");
+      errorOut = localizeText(QStringLiteral("该 OFD 的文字以字形索引存储（不含 Unicode 文本），暂无法提取文字"));
       return false;
     case OfdReadResult::NoText:
-      errorOut = QStringLiteral("该 OFD 不含可提取的文字（纯图片/矢量版式），暂无法转换为文本；"
-                                "可使用 WPS 等 OFD 阅读器导出 PDF 后再处理");
+      errorOut = localizeText(QStringLiteral("该 OFD 不含可提取的文字（纯图片/矢量版式），暂无法转换为文本；"
+                                "可使用 WPS 等 OFD 阅读器导出 PDF 后再处理"));
       return false;
     case OfdReadResult::NotOfd:
-      errorOut = QStringLiteral("不是有效的 OFD 文件（ZIP 容器损坏、被截断或缺少 OFD.xml）");
+      errorOut = localizeText(QStringLiteral("不是有效的 OFD 文件（ZIP 容器损坏、被截断或缺少 OFD.xml）"));
       return false;
     case OfdReadResult::Corrupt:
-      errorOut = QStringLiteral("无法解析 OFD 结构（Document.xml/页面部件缺失或 XML 损坏）");
+      errorOut = localizeText(QStringLiteral("无法解析 OFD 结构（Document.xml/页面部件缺失或 XML 损坏）"));
       return false;
     }
     return false;
@@ -374,7 +375,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         return renderTextDocToPdf(doc, outPath);
       }
     } else {
-      errorOut = QStringLiteral("无法解析文档内容（文件可能已损坏、被截断或已加密）");
+      errorOut = localizeText(QStringLiteral("无法解析文档内容（文件可能已损坏、被截断或已加密）"));
     }
   }
 
@@ -467,7 +468,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         return writeAllText(QString::fromStdString(em.c_str()) + '\n');
       }
     } else {
-      errorOut = QStringLiteral("无法解析表格内容（文件可能已损坏或已加密）");
+      errorOut = localizeText(QStringLiteral("无法解析表格内容（文件可能已损坏或已加密）"));
     }
   }
 
@@ -533,7 +534,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
                 .arg(allText.toHtmlEscaped()));
       }
     } else {
-      errorOut = QStringLiteral("未能从 PDF 提取文本（可能为扫描件、空文档或已加密）");
+      errorOut = localizeText(QStringLiteral("未能从 PDF 提取文本（可能为扫描件、空文档或已加密）"));
     }
   }
 #endif

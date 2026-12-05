@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -246,7 +247,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
       estimatedPixels += w * h;
     }
     if (estimatedPixels > kMaxStitchPixels) {
-      errorOut = QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出");
+      errorOut = localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
       return false;
     }
     for (int i = 0; i < count; ++i) {
@@ -282,7 +283,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
             continue;
           totalPixels += static_cast<qint64>(img.width()) * img.height();
           if (totalPixels > kMaxStitchPixels) {
-            errorOut = QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出");
+            errorOut = localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
             return false;
           }
           pages << img;
@@ -292,7 +293,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
   }
 
   if (pages.isEmpty()) {
-    errorOut = QStringLiteral("无法将 PDF 渲染为图片");
+    errorOut = localizeText(QStringLiteral("无法将 PDF 渲染为图片"));
     return false;
   }
 
@@ -319,11 +320,11 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
     if (pages.size() <= perSheet) {
       QImage finalImg = stitchPagesGrid(pages, cols);
       if (finalImg.isNull()) {
-        errorOut = QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限");
+        errorOut = localizeText(QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限"));
         return false;
       }
       if (!saveImageWithFormat(finalImg, outPath, imgFormat)) {
-        errorOut = QStringLiteral("图片写入失败");
+        errorOut = localizeText(QStringLiteral("图片写入失败"));
         return false;
       }
       return true;
@@ -336,7 +337,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
       const QList<QImage> slice = pages.mid(start, perSheet);
       const QImage sheetImg = stitchPagesGrid(slice, cols);
       if (sheetImg.isNull()) {
-        errorOut = QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限");
+        errorOut = localizeText(QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限"));
         return false;
       }
       const QString sheetPath = pageOutputPath(++sheetIdx);
@@ -345,7 +346,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
       }
     }
     if (!firstSaved) {
-      errorOut = QStringLiteral("拼图分页保存失败");
+      errorOut = localizeText(QStringLiteral("拼图分页保存失败"));
       return false;
     }
     return true;
@@ -361,7 +362,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
     }
   }
   if (!firstSaved) {
-    errorOut = QStringLiteral("分页图片保存失败");
+    errorOut = localizeText(QStringLiteral("分页图片保存失败"));
     return false;
   }
   return true;

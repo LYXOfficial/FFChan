@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -59,11 +60,11 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   res["ok"] = false;
 
   if (inputPath.isEmpty() || !QFileInfo::exists(inputPath)) {
-    res["message"] = QStringLiteral("输入文档不存在");
+    res["message"] = localizeText(QStringLiteral("输入文档不存在"));
     return res;
   }
   if (outputPath.isEmpty()) {
-    res["message"] = QStringLiteral("输出路径不能为空");
+    res["message"] = localizeText(QStringLiteral("输出路径不能为空"));
     return res;
   }
 
@@ -82,7 +83,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   const QString canonicalIn = QFileInfo(inputPath).canonicalFilePath();
   const QString canonicalOut = QFileInfo(outputPath).canonicalFilePath();
   if (!canonicalIn.isEmpty() && canonicalIn == canonicalOut) {
-    res["message"] = QStringLiteral("输出路径不能与输入文件相同，请选择其他文件名");
+    res["message"] = localizeText(QStringLiteral("输出路径不能与输入文件相同，请选择其他文件名"));
     return res;
   }
 
@@ -103,7 +104,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
         res["ok"] = true;
         res["engine"] = QStringLiteral("PDF Render");
         res["message"] =
-            stitch ? QStringLiteral("已导出为长图 · PDF Render") : QStringLiteral("已按页导出为图片 · PDF Render");
+            stitch ? localizeText(QStringLiteral("已导出为长图 · PDF Render")) : localizeText(QStringLiteral("已按页导出为图片 · PDF Render"));
         return res;
       }
       res["message"] = err;
@@ -127,14 +128,14 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
           res["ok"] = true;
           res["engine"] = eng;
           res["message"] = QStringLiteral("%1 · %2").arg(
-              stitch ? QStringLiteral("已导出为长图") : QStringLiteral("已按页导出为图片"), eng);
+              stitch ? localizeText(QStringLiteral("已导出为长图")) : localizeText(QStringLiteral("已按页导出为图片")), eng);
           return res;
         }
       } else {
         err = pdfRes.value("message").toString();
       }
     }
-    res["message"] = err.isEmpty() ? QStringLiteral("文档导出图片失败") : err;
+    res["message"] = err.isEmpty() ? localizeText(QStringLiteral("文档导出图片失败")) : err;
     return res;
   }
 
@@ -146,14 +147,14 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   if (pdfTextTarget) {
     const PdfTextLayerState textLayer = probePdfTextLayer(inputPath);
     if (textLayer == PdfTextLayerState::Encrypted) {
-      res["message"] = QStringLiteral(
-          "该 PDF 已加密或受权限保护，无法读取内容；请先用 PDF 阅读器解除保护并「另存为」无密码文件后重试");
+      res["message"] = localizeText(QStringLiteral(
+          "该 PDF 已加密或受权限保护，无法读取内容；请先用 PDF 阅读器解除保护并「另存为」无密码文件后重试"));
       return res;
     }
     if (textLayer == PdfTextLayerState::NoText) {
-      res["message"] = QStringLiteral(
+      res["message"] = localizeText(QStringLiteral(
           "该 PDF 没有文本层（扫描件或纯图片），Word/WPS 也提取不到文字。可先把目标格式改为图片（PNG/JPG）导出"
-          "页面，再用 OCR 工具识别；或使用带 OCR 的 PDF 软件处理后重试");
+          "页面，再用 OCR 工具识别；或使用带 OCR 的 PDF 软件处理后重试"));
       return res;
     }
   }
@@ -217,7 +218,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     QFile::remove(workPath); // never let a previous engine's leftovers count as success
     QString e;
     if (tryNativeConvert(inputPath, inExt, workPath, outExt, e)) {
-      return finalizeSuccess(QStringLiteral("Native"), QStringLiteral("转换完成 · 内置引擎"));
+      return finalizeSuccess(QStringLiteral("Native"), localizeText(QStringLiteral("转换完成 · 内置引擎")));
     }
     if (!e.isEmpty()) {
       err = e;
@@ -231,13 +232,13 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     QFile::remove(workPath);
     QString e;
     if (tryWindowsOfficeComConvert(inputPath, inExt, workPath, outExt, e)) {
-      return finalizeSuccess(officeComName, QStringLiteral("转换完成 · %1").arg(officeComName));
+      return finalizeSuccess(officeComName, localizeText(QStringLiteral("转换完成 · %1")).arg(officeComName));
     }
     if (!e.isEmpty()) {
       err = e;
       traceLog << QStringLiteral("[%1] %2").arg(officeComName, e);
       if (enginePriority == QLatin1String("office"))
-        preferredFailNote = QStringLiteral("本机 Office 回退，详见日志");
+        preferredFailNote = localizeText(QStringLiteral("本机 Office 回退，详见日志"));
     }
     return false;
   };
@@ -247,13 +248,13 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     QFile::remove(workPath);
     QString e;
     if (tryLinuxWpsConvert(inputPath, inExt, workPath, outExt, e)) {
-      return finalizeSuccess(QStringLiteral("Linux WPS"), QStringLiteral("转换完成 · Linux WPS"));
+      return finalizeSuccess(QStringLiteral("Linux WPS"), localizeText(QStringLiteral("转换完成 · Linux WPS")));
     }
     if (!e.isEmpty()) {
       err = e;
       traceLog << QStringLiteral("[Linux WPS] %1").arg(e);
       if (enginePriority == QLatin1String("linux-wps"))
-        preferredFailNote = QStringLiteral("Linux WPS 失败已回退，详见日志");
+        preferredFailNote = localizeText(QStringLiteral("Linux WPS 失败已回退，详见日志"));
     }
     return false;
   };
@@ -263,13 +264,13 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     QFile::remove(workPath);
     QString e;
     if (tryWineOfficeConvert(inputPath, inExt, workPath, outExt, e)) {
-      return finalizeSuccess(wineOfficeName, QStringLiteral("转换完成 · %1").arg(wineOfficeName));
+      return finalizeSuccess(wineOfficeName, localizeText(QStringLiteral("转换完成 · %1")).arg(wineOfficeName));
     }
     if (!e.isEmpty()) {
       err = e;
       traceLog << QStringLiteral("[%1] %2").arg(wineOfficeName, e);
       if (enginePriority == QLatin1String("wine-office") || enginePriority == QLatin1String("office")) {
-        preferredFailNote = QStringLiteral("Wine Office 失败已回退，详见日志");
+        preferredFailNote = localizeText(QStringLiteral("Wine Office 失败已回退，详见日志"));
       }
     }
     return false;
@@ -292,7 +293,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     QFile::remove(workPath);
     QString e;
     if (tryPandocConvert(inputPath, workPath, e)) {
-      return finalizeSuccess(QStringLiteral("Pandoc"), QStringLiteral("转换完成 · Pandoc"));
+      return finalizeSuccess(QStringLiteral("Pandoc"), localizeText(QStringLiteral("转换完成 · Pandoc")));
     }
     if (!e.isEmpty()) {
       err = e;
@@ -306,7 +307,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     QFile::remove(workPath);
     QString e;
     if (tryLibreOfficeConvert(inputPath, inExt, workPath, outExt, e)) {
-      return finalizeSuccess(QStringLiteral("LibreOffice"), QStringLiteral("转换完成 · LibreOffice"));
+      return finalizeSuccess(QStringLiteral("LibreOffice"), localizeText(QStringLiteral("转换完成 · LibreOffice")));
     }
     if (!e.isEmpty()) {
       err = e;
@@ -320,12 +321,12 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   // to fail with a 60 s COM timeout and a wall of CLIXML).
   if (inExt == QLatin1String("ofd")) {
     if (runNative()) {
-      res["message"] = QStringLiteral("转换完成 · 内置引擎（仅提取文字，版式不保留）");
+      res["message"] = localizeText(QStringLiteral("转换完成 · 内置引擎（仅提取文字，版式不保留）"));
       return res;
     }
     if (!traceLog.isEmpty())
       res["log"] = traceLog.join(QLatin1Char('\n'));
-    res["message"] = err.isEmpty() ? QStringLiteral("OFD 转换失败") : err;
+    res["message"] = err.isEmpty() ? localizeText(QStringLiteral("OFD 转换失败")) : err;
     return res;
   }
 
@@ -433,7 +434,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
           if (renderTextDocToPdf(doc, workPath) && publish()) {
             res["ok"] = true;
             res["engine"] = QStringLiteral("Pandoc + PDF");
-            res["message"] = QStringLiteral("转换完成 · Pandoc + PDF");
+            res["message"] = localizeText(QStringLiteral("转换完成 · Pandoc + PDF"));
             return res;
           }
         }
@@ -451,7 +452,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
       if (writePdfToXps(inputPath, workPath, err) && publish()) {
         res["ok"] = true;
         res["engine"] = QStringLiteral("Native XPS");
-        res["message"] = QStringLiteral("转换完成 · Native XPS");
+        res["message"] = localizeText(QStringLiteral("转换完成 · Native XPS"));
         return res;
       }
     } else {
@@ -464,7 +465,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
           const QString eng = pdfRes.value(QStringLiteral("engine")).toString() + QStringLiteral(" + XPS");
           res["ok"] = true;
           res["engine"] = eng;
-          res["message"] = QStringLiteral("转换完成 · %1").arg(eng);
+          res["message"] = localizeText(QStringLiteral("转换完成 · %1")).arg(eng);
           return res;
         }
       }
@@ -473,14 +474,16 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
 
   if (!traceLog.isEmpty())
     res["log"] = traceLog.join(QLatin1Char('\n'));
+  QString message;
   if (!err.isEmpty()) {
-    res["message"] = err;
+    message = std::move(err);
   } else if (inExt == "ppt" || inExt == "pptx" || inExt == "odp" || inExt == "xls" || inExt == "xlsx" ||
              inExt == "ods" || inExt == "doc" || inExt == "pdf" || outExt == "pptx" || outExt == "xlsx") {
-    res["message"] = QStringLiteral("该办公二进制格式需要 LibreOffice 或 Office/WPS 支持");
+    message = localizeText(QStringLiteral("该办公二进制格式需要 LibreOffice 或 Office/WPS 支持"));
   } else {
-    res["message"] = QStringLiteral("暂不支持从 .%1 直接转换到 .%2").arg(inExt, outExt);
+    message = localizeText(QStringLiteral("暂不支持从 .%1 直接转换到 .%2")).arg(inExt, outExt);
   }
+  res["message"] = message;
   return res;
 }
 

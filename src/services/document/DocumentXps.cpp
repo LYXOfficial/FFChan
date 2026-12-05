@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -97,7 +98,7 @@ bool writePdfToXps(const QString &pdfPath, const QString &outXpsPath, QString &e
 #ifdef FFCHAN_HAS_QT_PDF
   QPdfDocument pdf;
   if (pdf.load(pdfPath) != QPdfDocument::Error::None || pdf.pageCount() <= 0) {
-    errorOut = QStringLiteral("无法读取 PDF 以生成 XPS");
+    errorOut = localizeText(QStringLiteral("无法读取 PDF 以生成 XPS"));
     return false;
   }
 
@@ -170,7 +171,7 @@ bool writePdfToXps(const QString &pdfPath, const QString &outXpsPath, QString &e
   }
 
   if (pageRefs.isEmpty()) {
-    errorOut = QStringLiteral("PDF 页面渲染为空，无法生成 XPS");
+    errorOut = localizeText(QStringLiteral("PDF 页面渲染为空，无法生成 XPS"));
     return false;
   }
 
@@ -184,7 +185,7 @@ bool writePdfToXps(const QString &pdfPath, const QString &outXpsPath, QString &e
 #else
   Q_UNUSED(pdfPath);
   Q_UNUSED(outXpsPath);
-  errorOut = QStringLiteral("当前构建缺少 Qt6::Pdf，无法生成 XPS");
+  errorOut = localizeText(QStringLiteral("当前构建缺少 Qt6::Pdf，无法生成 XPS"));
   return false;
 #endif
 }

@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/image/ImageInternal.h"
 #include "app/Settings.h"
 
@@ -103,8 +104,8 @@ bool startProcess(QProcess &proc, const QString &program, const QStringList &arg
   if (proc.waitForStarted(5000))
     return true;
   if (errorMessage) {
-    *errorMessage = QStringLiteral("无法启动 %1：%2")
-                        .arg(program, proc.errorString().isEmpty() ? QStringLiteral("未知错误") : proc.errorString());
+    *errorMessage = localizeText(QStringLiteral("无法启动 %1：%2"))
+                        .arg(program, proc.errorString().isEmpty() ? localizeText(QStringLiteral("未知错误")) : proc.errorString());
   }
   return false;
 }
@@ -114,7 +115,7 @@ bool startProcess(QProcess &proc, const QString &program, const QStringList &arg
 // timeout gets an explicit, actionable message instead of an empty string.
 QString processFailureMessage(QProcess &proc, const QString &toolLabel, bool timedOut) {
   if (proc.error() == QProcess::FailedToStart) {
-    return QStringLiteral("无法启动 %1，请检查设置中的路径").arg(toolLabel);
+    return localizeText(QStringLiteral("无法启动 %1，请检查设置中的路径")).arg(toolLabel);
   }
   if (proc.state() != QProcess::NotRunning) {
     proc.kill();
@@ -124,8 +125,8 @@ QString processFailureMessage(QProcess &proc, const QString &toolLabel, bool tim
   if (!err.isEmpty())
     return err.right(240);
   if (timedOut)
-    return QStringLiteral("%1 执行超时").arg(toolLabel);
-  return QStringLiteral("%1 执行失败（退出码 %2）").arg(toolLabel).arg(proc.exitCode());
+    return localizeText(QStringLiteral("%1 执行超时")).arg(toolLabel);
+  return localizeText(QStringLiteral("%1 执行失败（退出码 %2）")).arg(toolLabel).arg(proc.exitCode());
 }
 
 QString tempOutputSuffix(const QString &format) {
@@ -225,7 +226,7 @@ bool validateExportSize(const QSize &sourceSize, const QVariantMap &opts, QStrin
   if (pixels <= kMaxExportPixels)
     return true;
   if (errorMessage) {
-    *errorMessage = QStringLiteral("目标尺寸过大（%1×%2，约 %3 万像素），单张图片最多支持 %4 万像素，请减小导出尺寸")
+    *errorMessage = localizeText(QStringLiteral("目标尺寸过大（%1×%2，约 %3 万像素），单张图片最多支持 %4 万像素，请减小导出尺寸"))
                         .arg(estimated.width())
                         .arg(estimated.height())
                         .arg(pixels / 10000)

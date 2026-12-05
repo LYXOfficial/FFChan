@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -119,7 +120,7 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
   QFile::remove(stageInPosix);
   QFile::remove(stageOutPosix);
   if (!QFile::copy(inPath, stageInPosix)) {
-    errorOut = QStringLiteral("无法复制输入文件到 Wine 临时目录: %1").arg(stageInPosix);
+    errorOut = localizeText(QStringLiteral("无法复制输入文件到 Wine 临时目录: %1")).arg(stageInPosix);
     return false;
   }
   struct StageCleanup {
@@ -301,14 +302,14 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
     proc.start(wineBin, QStringList() << cscriptCmd << QStringLiteral("//Nologo") << vbsWinPath);
     if (!proc.waitForStarted(15000)) {
       exitCodeOut = -1;
-      outputOut = QStringLiteral("无法启动 Wine: %1").arg(proc.errorString());
+      outputOut = localizeText(QStringLiteral("无法启动 Wine: %1")).arg(proc.errorString());
       return false;
     }
     if (!proc.waitForFinished(90000)) {
       proc.kill();
       proc.waitForFinished(2000);
       exitCodeOut = -1;
-      outputOut = QStringLiteral("Wine cscript 超时 (90s)");
+      outputOut = localizeText(QStringLiteral("Wine cscript 超时 (90s)"));
       return false;
     }
     exitCodeOut = proc.exitCode();
@@ -341,13 +342,13 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
     if (QFile::copy(stageOutPosix, outPath) && QFileInfo::exists(outPath) && QFileInfo(outPath).size() > 0) {
       return true;
     }
-    errorOut = QStringLiteral("无法将 Wine 转换结果写入目标路径: %1").arg(outPath);
+    errorOut = localizeText(QStringLiteral("无法将 Wine 转换结果写入目标路径: %1")).arg(outPath);
     return false;
   }
 
   errorOut = outText.isEmpty()
-                 ? QStringLiteral("Wine Office 转换失败 (exit=%1, prefix=%2)").arg(exitCode).arg(winePrefix)
-                 : QStringLiteral("Wine Office 转换失败 (exit=%1): %2").arg(exitCode).arg(outText);
+                 ? localizeText(QStringLiteral("Wine Office 转换失败 (exit=%1, prefix=%2)")).arg(exitCode).arg(winePrefix)
+                 : localizeText(QStringLiteral("Wine Office 转换失败 (exit=%1): %2")).arg(exitCode).arg(outText);
   return false;
 #else
   Q_UNUSED(inPath);
@@ -477,13 +478,13 @@ bool DocumentService::tryLinuxWpsConvert(const QString &inPath, const QString &i
                               QString::number(fmt)};
   proc.start(py3, pyArgs);
   if (!proc.waitForStarted(15000)) {
-    errorOut = QStringLiteral("无法启动 Linux WPS 转换进程: %1").arg(proc.errorString());
+    errorOut = localizeText(QStringLiteral("无法启动 Linux WPS 转换进程: %1")).arg(proc.errorString());
     return false;
   }
   if (!proc.waitForFinished(60000)) {
     proc.kill();
     proc.waitForFinished(2000);
-    errorOut = QStringLiteral("Linux WPS 转换超时（60 秒），已终止进程");
+    errorOut = localizeText(QStringLiteral("Linux WPS 转换超时（60 秒），已终止进程"));
     return false;
   }
   if (proc.exitStatus() == QProcess::CrashExit || proc.exitCode() != 0 || !QFileInfo::exists(outPath) ||
@@ -492,9 +493,9 @@ bool DocumentService::tryLinuxWpsConvert(const QString &inPath, const QString &i
     if (!out.isEmpty()) {
       errorOut = out;
     } else if (proc.exitStatus() == QProcess::CrashExit) {
-      errorOut = QStringLiteral("Linux WPS 转换进程崩溃");
+      errorOut = localizeText(QStringLiteral("Linux WPS 转换进程崩溃"));
     } else {
-      errorOut = QStringLiteral("Linux WPS 转换失败 (exit=%1)").arg(proc.exitCode());
+      errorOut = localizeText(QStringLiteral("Linux WPS 转换失败 (exit=%1)")).arg(proc.exitCode());
     }
     return false;
   }

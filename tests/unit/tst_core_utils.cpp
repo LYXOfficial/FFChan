@@ -2,6 +2,7 @@
 #include "support/ffchan_test.h"
 
 #include "app/Settings.h"
+#include "core/Localization.h"
 #include "core/Sysfetch.h"
 #include "core/Translator.h"
 #include "core/ZipMini.h"
@@ -30,6 +31,7 @@ private slots:
   void settings_recognizesOwnLegacyFiles();
   void settings_loadYaml_missingFileFails();
   void settings_fontKeysRoundTrip();
+  void localization_translatesServiceMessagesAndFallsBack();
   void settings_globalYamlIsAuthoritative();
   void translator_loadsBothLocales();
   void translator_unknownKeyFallsBackToKey();
@@ -455,6 +457,25 @@ void TestCoreUtils::sysfetch_deleteFileRefusesDirectory() {
   rf.close();
   QVERIFY(sys.deleteFile(regular));
   QVERIFY(!QFileInfo::exists(regular));
+}
+
+void TestCoreUtils::localization_translatesServiceMessagesAndFallsBack() {
+  // No interface language (unit-test default): the Chinese source text is kept.
+  setInterfaceLanguage(QString());
+  QCOMPARE(localizeText(QStringLiteral("无法解码该图片文件")), QStringLiteral("无法解码该图片文件"));
+  QCOMPARE(localizeText(QStringLiteral("没有翻译过的句子")), QStringLiteral("没有翻译过的句子"));
+
+  // English catalogue comes from FFCHAN_TRANSLATION_DIR (set by CTest).
+  setInterfaceLanguage(QStringLiteral("en"));
+  QCOMPARE(localizeText(QStringLiteral("无法解码该图片文件")), QStringLiteral("Could not decode the image file"));
+  QCOMPARE(localizeText(QStringLiteral("没有翻译过的句子")), QStringLiteral("没有翻译过的句子"));
+  QCOMPARE(localizeText(QStringLiteral("输出路径不能为空")), QStringLiteral("The output path cannot be empty"));
+
+  // Chinese UI keeps the source text.
+  setInterfaceLanguage(QStringLiteral("zh_CN"));
+  QCOMPARE(localizeText(QStringLiteral("无法解码该图片文件")), QStringLiteral("无法解码该图片文件"));
+
+  setInterfaceLanguage(QString());
 }
 
 QTEST_MAIN(TestCoreUtils)

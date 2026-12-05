@@ -9,6 +9,8 @@ set(FFCHAN_CORE_SOURCES
   app/SettingsBridge.h
   core/AppPaths.cpp
   core/AppPaths.h
+  core/Localization.cpp
+  core/Localization.h
   core/Sysfetch.cpp
   core/Sysfetch.h
   core/sysfetch/FFmpegDiscovery.cpp

@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "core/TaskQueueManager.h"
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
@@ -146,7 +147,7 @@ void TaskQueueManager::pauseTask(int id) {
       if (job->timer.isValid())
         job->pauseStartMs = job->timer.elapsed();
       m_tasks[idx].status = QStringLiteral("paused");
-      m_tasks[idx].message = QStringLiteral("已暂停");
+      m_tasks[idx].message = localizeText(QStringLiteral("已暂停"));
       emit tasksChanged();
     }
     return;
@@ -155,7 +156,7 @@ void TaskQueueManager::pauseTask(int id) {
     return; // image/document workers cannot be suspended once dispatched
   if (m_tasks[idx].status == "queued") {
     m_tasks[idx].status = QStringLiteral("paused");
-    m_tasks[idx].message = QStringLiteral("已暂停");
+    m_tasks[idx].message = localizeText(QStringLiteral("已暂停"));
     emit tasksChanged();
   }
 }
@@ -200,7 +201,7 @@ void TaskQueueManager::cancelTask(int id) {
       // returns, finishJob() discards the result and cleans run artifacts.
       job->cancelRequested = true;
       m_tasks[idx].status = QStringLiteral("cancelled");
-      m_tasks[idx].message = QStringLiteral("已取消");
+      m_tasks[idx].message = localizeText(QStringLiteral("已取消"));
       emit tasksChanged();
       return;
     }
@@ -223,7 +224,7 @@ void TaskQueueManager::cancelTask(int id) {
 
   if (m_tasks[idx].status == "queued" || m_tasks[idx].status == "conflict" || m_tasks[idx].status == "paused") {
     m_tasks[idx].status = QStringLiteral("cancelled");
-    m_tasks[idx].message = QStringLiteral("已取消");
+    m_tasks[idx].message = localizeText(QStringLiteral("已取消"));
     releaseOutputPath(m_tasks[idx]);
     emit tasksChanged();
   }

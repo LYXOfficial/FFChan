@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "core/TaskQueueManager.h"
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
@@ -43,7 +44,7 @@ void TaskQueueManager::rerunTask(int id) {
   if (jobFor(id))
     return; // the previous (soft-cancelled) run is still unwinding
   if (!t.inputPath.isEmpty() && !QFileInfo::exists(t.inputPath)) {
-    t.message = QStringLiteral("源文件不存在，无法重跑");
+    t.message = localizeText(QStringLiteral("源文件不存在，无法重跑"));
     emit tasksChanged();
     return;
   }
@@ -60,8 +61,8 @@ void TaskQueueManager::rerunTask(int id) {
     t.status = QStringLiteral("conflict");
     t.conflictReason =
         m_reservedPaths.value(normalizePath(t.outputPath), 0) > 0 ? QStringLiteral("queue") : QStringLiteral("file");
-    t.message = t.conflictReason == QStringLiteral("queue") ? QStringLiteral("队列中已有使用同一输出路径的任务")
-                                                            : QStringLiteral("目标文件已存在");
+    t.message = t.conflictReason == QStringLiteral("queue") ? localizeText(QStringLiteral("队列中已有使用同一输出路径的任务"))
+                                                            : localizeText(QStringLiteral("目标文件已存在"));
   } else {
     t.status = QStringLiteral("queued");
     t.conflictReason.clear();
@@ -228,7 +229,7 @@ int TaskQueueManager::scheduleNewTask(QueueTask task) {
   if (!task.inputPath.isEmpty() && !task.outputPath.isEmpty() &&
       normalizePath(task.inputPath) == normalizePath(task.outputPath)) {
     task.status = QStringLiteral("failed");
-    task.message = QStringLiteral("输出路径与输入文件相同，已拒绝执行");
+    task.message = localizeText(QStringLiteral("输出路径与输入文件相同，已拒绝执行"));
     task.log = task.message;
     m_tasks.append(task);
     emit tasksChanged();
@@ -242,7 +243,7 @@ int TaskQueueManager::scheduleNewTask(QueueTask task) {
     const bool ownedByQueue = m_reservedPaths.value(normalizePath(task.outputPath), 0) > 0;
     task.status = QStringLiteral("conflict");
     task.conflictReason = ownedByQueue ? QStringLiteral("queue") : QStringLiteral("file");
-    task.message = ownedByQueue ? QStringLiteral("队列中已有使用同一输出路径的任务") : QStringLiteral("目标文件已存在");
+    task.message = ownedByQueue ? localizeText(QStringLiteral("队列中已有使用同一输出路径的任务")) : localizeText(QStringLiteral("目标文件已存在"));
   }
   // Reserve for every enqueued task (including conflicted ones) so a second
   // task with the same output can be detected while nothing is on disk yet.

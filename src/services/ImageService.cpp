@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/ImageService.h"
 #include "services/image/ImageInternal.h"
 
@@ -114,7 +115,7 @@ void ImageService::activateLargeMode(const QString &filePath, const QSize &decla
   m_previewProcessed = preview;
   m_previewRevision++;
   m_loadWarning =
-      QStringLiteral("超大图片（%1×%2，%3 万像素）：已关闭编辑，仅支持格式转换与输出尺寸调整")
+      localizeText(QStringLiteral("超大图片（%1×%2，%3 万像素）：已关闭编辑，仅支持格式转换与输出尺寸调整"))
           .arg(m_sourceWidth)
           .arg(m_sourceHeight)
           .arg((static_cast<qint64>(m_sourceWidth) * m_sourceHeight) / 10000);
@@ -138,7 +139,7 @@ bool ImageService::loadLargeImage(const QString &filePath, const QSize &declared
   QString error;
   if (!decodeLargePreview(filePath, preview, &error)) {
     m_lastSuccess = false;
-    m_lastMessage = error.isEmpty() ? QStringLiteral("无法解码该图片文件") : error;
+    m_lastMessage = error.isEmpty() ? localizeText(QStringLiteral("无法解码该图片文件")) : error;
     emit statusChanged();
     return false;
   }
@@ -149,7 +150,7 @@ bool ImageService::loadLargeImage(const QString &filePath, const QSize &declared
 bool ImageService::loadImage(const QString &filePath) {
   if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
     m_lastSuccess = false;
-    m_lastMessage = QStringLiteral("图片文件不存在");
+    m_lastMessage = localizeText(QStringLiteral("图片文件不存在"));
     emit statusChanged();
     return false;
   }
@@ -157,7 +158,7 @@ bool ImageService::loadImage(const QString &filePath) {
   const QString ext = QFileInfo(filePath).suffix().toLower();
   if (!isAllowedImageExt(ext)) {
     m_lastSuccess = false;
-    m_lastMessage = QStringLiteral("仅支持图片格式，无法导入音视频或文档");
+    m_lastMessage = localizeText(QStringLiteral("仅支持图片格式，无法导入音视频或文档"));
     emit statusChanged();
     return false;
   }
@@ -173,7 +174,7 @@ bool ImageService::loadImage(const QString &filePath) {
       declaredSize.isValid() ? static_cast<qint64>(declaredSize.width()) * declaredSize.height() : 0;
   if (declaredPixels > absoluteBudget) {
     m_lastSuccess = false;
-    m_lastMessage = QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限")
+    m_lastMessage = localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限"))
                         .arg(declaredSize.width())
                         .arg(declaredSize.height())
                         .arg(absoluteBudget / 10000);
@@ -197,12 +198,12 @@ bool ImageService::loadImage(const QString &filePath) {
   if (!decodeImageFile(filePath, decoded, animFrames, animDelays, &animPreviewFrames, &decodeError, &framesTruncated,
                        &totalFrameCount)) {
     m_lastSuccess = false;
-    m_lastMessage = decodeError.isEmpty() ? QStringLiteral("无法解码该图片文件") : decodeError;
+    m_lastMessage = decodeError.isEmpty() ? localizeText(QStringLiteral("无法解码该图片文件")) : decodeError;
     emit statusChanged();
     return false;
   }
 
-  const QString warning = framesTruncated ? QStringLiteral("动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）")
+  const QString warning = framesTruncated ? localizeText(QStringLiteral("动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）"))
                                                 .arg(animFrames.size())
                                                 .arg(totalFrameCount)
                                                 .arg(animFrameBudgetBytes() / (1024 * 1024))

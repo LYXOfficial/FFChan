@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/ImageService.h"
 #include "services/image/ImageInternal.h"
 
@@ -75,7 +76,7 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
   if (animatedExport) {
     // The real export renders edited PNG frames first; the frame list itself is temporary.
     args << QStringLiteral("-f") << QStringLiteral("concat") << QStringLiteral("-safe") << QStringLiteral("0")
-         << QStringLiteral("-i") << QStringLiteral("<FFChan 临时帧序列>");
+         << QStringLiteral("-i") << localizeText(QStringLiteral("<FFChan 临时帧序列>"));
   } else {
     // The real export encodes a processed temporary PNG; the source file is shown
     // so the command stays readable and close to what the encode stage runs.

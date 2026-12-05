@@ -1,3 +1,4 @@
+#include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
@@ -93,7 +94,7 @@ bool DocumentService::tryPandocConvert(const QString &inPath, const QString &out
   proc.setProcessChannelMode(QProcess::SeparateChannels);
   proc.start(pandoc, args);
   if (!proc.waitForStarted(10000)) {
-    errorOut = QStringLiteral("无法启动 Pandoc（%1）: %2").arg(pandoc, proc.errorString());
+    errorOut = localizeText(QStringLiteral("无法启动 Pandoc（%1）: %2")).arg(pandoc, proc.errorString());
     return false;
   }
   if (!proc.waitForFinished(60000)) {
@@ -101,23 +102,23 @@ bool DocumentService::tryPandocConvert(const QString &inPath, const QString &out
     // (docs review DOCE3-09/R3-P1-08).
     proc.kill();
     proc.waitForFinished(2000);
-    errorOut = QStringLiteral("Pandoc 转换超时（60 秒），已终止进程");
+    errorOut = localizeText(QStringLiteral("Pandoc 转换超时（60 秒），已终止进程"));
     return false;
   }
   const QString stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
   if (proc.exitStatus() == QProcess::CrashExit) {
-    errorOut = stderrText.isEmpty() ? QStringLiteral("Pandoc 进程崩溃")
-                                    : QStringLiteral("Pandoc 进程崩溃: %1").arg(stderrText);
+    errorOut = stderrText.isEmpty() ? localizeText(QStringLiteral("Pandoc 进程崩溃"))
+                                    : localizeText(QStringLiteral("Pandoc 进程崩溃: %1")).arg(stderrText);
     return false;
   }
   if (proc.exitCode() != 0) {
     errorOut = stderrText.isEmpty()
-                   ? QStringLiteral("Pandoc 转换失败 (exit=%1)").arg(proc.exitCode())
-                   : QStringLiteral("Pandoc 转换失败 (exit=%1): %2").arg(proc.exitCode()).arg(stderrText);
+                   ? localizeText(QStringLiteral("Pandoc 转换失败 (exit=%1)")).arg(proc.exitCode())
+                   : localizeText(QStringLiteral("Pandoc 转换失败 (exit=%1): %2")).arg(proc.exitCode()).arg(stderrText);
     return false;
   }
   if (!QFileInfo::exists(outPath) || QFileInfo(outPath).size() <= 0) {
-    errorOut = QStringLiteral("Pandoc 未生成输出文件");
+    errorOut = localizeText(QStringLiteral("Pandoc 未生成输出文件"));
     return false;
   }
   return true;
@@ -130,7 +131,7 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
 
   QTemporaryDir tmpDir;
   if (!tmpDir.isValid()) {
-    errorOut = QStringLiteral("无法创建 LibreOffice 转换临时目录");
+    errorOut = localizeText(QStringLiteral("无法创建 LibreOffice 转换临时目录"));
     return false;
   }
 
@@ -154,7 +155,7 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
   QProcess proc;
   proc.start(lo, args);
   if (!proc.waitForStarted(15000)) {
-    errorOut = QStringLiteral("无法启动 LibreOffice（%1）: %2").arg(lo, proc.errorString());
+    errorOut = localizeText(QStringLiteral("无法启动 LibreOffice（%1）: %2")).arg(lo, proc.errorString());
     return false;
   }
   if (!proc.waitForFinished(60000)) {
@@ -162,33 +163,33 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
     // process kept running for hours (docs review R3-P1-05).
     proc.kill();
     proc.waitForFinished(2000);
-    errorOut = QStringLiteral("LibreOffice 转换超时（60 秒），已终止进程");
+    errorOut = localizeText(QStringLiteral("LibreOffice 转换超时（60 秒），已终止进程"));
     return false;
   }
   const QString stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
   if (proc.exitStatus() == QProcess::CrashExit) {
-    errorOut = stderrText.isEmpty() ? QStringLiteral("LibreOffice 进程崩溃")
-                                    : QStringLiteral("LibreOffice 进程崩溃: %1").arg(stderrText);
+    errorOut = stderrText.isEmpty() ? localizeText(QStringLiteral("LibreOffice 进程崩溃"))
+                                    : localizeText(QStringLiteral("LibreOffice 进程崩溃: %1")).arg(stderrText);
     return false;
   }
   if (proc.exitCode() != 0) {
     errorOut = stderrText.isEmpty()
-                   ? QStringLiteral("LibreOffice 转换失败 (exit=%1)").arg(proc.exitCode())
-                   : QStringLiteral("LibreOffice 转换失败 (exit=%1): %2").arg(proc.exitCode()).arg(stderrText);
+                   ? localizeText(QStringLiteral("LibreOffice 转换失败 (exit=%1)")).arg(proc.exitCode())
+                   : localizeText(QStringLiteral("LibreOffice 转换失败 (exit=%1): %2")).arg(proc.exitCode()).arg(stderrText);
     return false;
   }
 
   const QString expected = QDir(tmpDir.path()).filePath(QFileInfo(inPath).completeBaseName() + "." + outExt);
   if (!QFileInfo::exists(expected) || QFileInfo(expected).size() <= 0) {
     // Exit code 0 without output is what a locked/duplicate profile looks like.
-    errorOut = QStringLiteral("LibreOffice 未生成预期输出文件（可能被已运行的 LibreOffice 实例占用），请关闭 "
-                              "LibreOffice 后重试");
+    errorOut = localizeText(QStringLiteral("LibreOffice 未生成预期输出文件（可能被已运行的 LibreOffice 实例占用），请关闭 "
+                              "LibreOffice 后重试"));
     return false;
   }
 
   QFile::remove(outPath);
   if (!QFile::copy(expected, outPath)) {
-    errorOut = QStringLiteral("无法写入目标输出路径: %1").arg(outPath);
+    errorOut = localizeText(QStringLiteral("无法写入目标输出路径: %1")).arg(outPath);
     return false;
   }
   return true;
@@ -307,7 +308,7 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
                                                    << QStringLiteral("-ExecutionPolicy") << QStringLiteral("Bypass")
                                                    << QStringLiteral("-EncodedCommand") << encodedCmd);
   if (!proc.waitForStarted(15000)) {
-    errorOut = QStringLiteral("无法启动 PowerShell: %1").arg(proc.errorString());
+    errorOut = localizeText(QStringLiteral("无法启动 PowerShell: %1")).arg(proc.errorString());
     return false;
   }
   // PDF Reflow and long Word documents legitimately need more than one minute; keep the
@@ -316,14 +317,14 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
   if (!proc.waitForFinished(comTimeoutMs)) {
     proc.kill();
     proc.waitForFinished(2000);
-    errorOut = QStringLiteral("Office COM 转换超时（%1 秒），已终止进程").arg(comTimeoutMs / 1000);
+    errorOut = localizeText(QStringLiteral("Office COM 转换超时（%1 秒），已终止进程")).arg(comTimeoutMs / 1000);
     return false;
   }
   if (proc.exitCode() != 0 || !QFileInfo::exists(outPath) || QFileInfo(outPath).size() == 0) {
     // PowerShell writes a CLIXML document to redirected stderr; decode it into a readable
     // message instead of dumping the XML into the task details pane.
     const QString output = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardOutput()));
-    errorOut = output.isEmpty() ? QStringLiteral("Office COM 转换失败 (exit=%1)").arg(proc.exitCode()) : output;
+    errorOut = output.isEmpty() ? localizeText(QStringLiteral("Office COM 转换失败 (exit=%1)")).arg(proc.exitCode()) : output;
     return false;
   }
   return true;
