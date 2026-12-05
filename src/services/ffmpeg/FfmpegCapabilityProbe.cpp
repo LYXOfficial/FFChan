@@ -1,0 +1,303 @@
+#include "services/FFmpegService.h"
+#include "app/Settings.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QStringList>
+
+#if defined(Q_OS_WIN)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <dxgi.h>
+#endif
+
+namespace FFChan {
+
+void FFmpegService::clearCapabilityCache() {
+  const bool changed = !m_availableEncoders.isEmpty() || !m_hwEncoders.isEmpty() || !m_availableHwApis.isEmpty() ||
+                       m_apvInputAvailable || m_apvOutputAvailable || m_subtitlesFilterAvailable;
+  m_availableEncoders.clear();
+  m_hwEncoders.clear();
+  m_availableHwApis.clear();
+  m_apvInputAvailable = false;
+  m_apvOutputAvailable = false;
+  m_subtitlesFilterAvailable = false;
+  if (changed)
+    emit hwEncodersChanged();
+}
+
+void FFmpegService::refreshVersion() {
+  QProcess proc;
+  proc.start(ffmpegPath(), QStringList() << QStringLiteral("-version"));
+  if (!proc.waitForFinished(1500) || proc.exitCode() != 0) {
+    // A failed `-version` means every cached capability belongs to the old
+    // binary (or to a build that no longer exists): never keep advertising
+    // encoders/hardware the current FFmpeg cannot actually run.
+    if (!m_ffmpegVersion.isEmpty()) {
+      m_ffmpegVersion.clear();
+      emit ffmpegVersionChanged();
+    }
+    clearCapabilityCache();
+    return;
+  }
+
+  const QString firstLine = QString::fromUtf8(proc.readAllStandardOutput()).section('\n', 0, 0).trimmed();
+  if (firstLine != m_ffmpegVersion) {
+    m_ffmpegVersion = firstLine;
+    emit ffmpegVersionChanged();
+  }
+
+  // 1. Detect ACTUAL GPU vendors on this machine (so AMD users never see CUDA/NVENC!)
+  QStringList vendors;
+#if defined(Q_OS_MAC)
+  vendors << QStringLiteral("Apple");
+#elif defined(Q_OS_WIN)
+  {
+    // Native Windows DXGI enumeration (<1ms, zero subprocesses, skips software renderer!)
+    IDXGIFactory1 *factory = nullptr;
+    if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void **>(&factory))) && factory) {
+      IDXGIAdapter1 *adapter = nullptr;
+      for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+        DXGI_ADAPTER_DESC1 desc{};
+        if (SUCCEEDED(adapter->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+          if (desc.VendorId == 0x1002 && !vendors.contains(QStringLiteral("AMD")))
+            vendors << QStringLiteral("AMD");
+          else if (desc.VendorId == 0x10DE && !vendors.contains(QStringLiteral("NVIDIA")))
+            vendors << QStringLiteral("NVIDIA");
+          else if (desc.VendorId == 0x8086 && !vendors.contains(QStringLiteral("Intel")))
+            vendors << QStringLiteral("Intel");
+        }
+        adapter->Release();
+      }
+      factory->Release();
+    }
+  }
+#else
+  {
+    QDir drmDir(QStringLiteral("/sys/class/drm"));
+    const QStringList cards =
+        drmDir.entryList(QStringList() << QStringLiteral("card*"), QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &card : cards) {
+      if (card.contains('-'))
+        continue; // skip connector entries like card1-DP-1
+      QFile vf(drmDir.filePath(card + QStringLiteral("/device/vendor")));
+      if (vf.open(QIODevice::ReadOnly)) {
+        const QString hex = QString::fromUtf8(vf.readAll()).trimmed().toLower();
+        if (hex == QStringLiteral("0x1002") && !vendors.contains(QStringLiteral("AMD")))
+          vendors << QStringLiteral("AMD");
+        else if (hex == QStringLiteral("0x10de") && !vendors.contains(QStringLiteral("NVIDIA")))
+          vendors << QStringLiteral("NVIDIA");
+        else if (hex == QStringLiteral("0x8086") && !vendors.contains(QStringLiteral("Intel")))
+          vendors << QStringLiteral("Intel");
+      }
+    }
+  }
+#endif
+  m_gpuVendors = vendors;
+
+  // 2. Query FFmpeg compiled hwaccels and encoders
+  QString hwaccelsOut;
+  {
+    QProcess hwProc;
+    hwProc.start(ffmpegPath(), QStringList() << QStringLiteral("-hide_banner") << QStringLiteral("-hwaccels"));
+    if (hwProc.waitForFinished(1500) && hwProc.exitCode() == 0) {
+      hwaccelsOut = QString::fromUtf8(hwProc.readAllStandardOutput());
+    }
+  }
+  QString encodersOut;
+  {
+    QProcess encProc;
+    encProc.start(ffmpegPath(), QStringList() << QStringLiteral("-hide_banner") << QStringLiteral("-encoders"));
+    if (encProc.waitForFinished(1500) && encProc.exitCode() == 0) {
+      encodersOut = QString::fromUtf8(encProc.readAllStandardOutput());
+    }
+  }
+
+  const bool hasAmd = vendors.contains(QStringLiteral("AMD"));
+  const bool hasNvidia = vendors.contains(QStringLiteral("NVIDIA"));
+  const bool hasIntel = vendors.contains(QStringLiteral("Intel"));
+  const bool unknownGpu = vendors.isEmpty();
+
+  const QString vaDev = getSetting("ffmpeg/vaapi-device", "/dev/dri/renderD128");
+  const QString effectiveVaDev = vaDev.isEmpty() ? QStringLiteral("/dev/dri/renderD128") : vaDev;
+
+  auto probeEncoder = [&](const QString &enc) -> bool {
+    if (!encodersOut.contains(QStringLiteral(" ") + enc + QStringLiteral(" ")))
+      return false;
+    QStringList args;
+    args << QStringLiteral("-hide_banner") << QStringLiteral("-v") << QStringLiteral("error");
+    if (enc.endsWith(QStringLiteral("_vaapi"))) {
+      if (!QFileInfo::exists(effectiveVaDev))
+        return false;
+      args << QStringLiteral("-vaapi_device") << effectiveVaDev << QStringLiteral("-f") << QStringLiteral("lavfi")
+           << QStringLiteral("-i") << QStringLiteral("color=black:s=256x256:d=0.05") << QStringLiteral("-vf")
+           << QStringLiteral("format=nv12,hwupload");
+    } else {
+      args << QStringLiteral("-f") << QStringLiteral("lavfi") << QStringLiteral("-i")
+           << QStringLiteral("color=black:s=256x256:d=0.05");
+      if (enc.endsWith(QStringLiteral("_amf")) || enc.endsWith(QStringLiteral("_qsv")) ||
+          enc.endsWith(QStringLiteral("_nvenc"))) {
+        args << QStringLiteral("-pix_fmt") << QStringLiteral("nv12");
+      }
+    }
+    args << QStringLiteral("-c:v") << enc << QStringLiteral("-f") << QStringLiteral("null") << QStringLiteral("-");
+    QProcess p;
+    p.start(ffmpegPath(), args);
+    return p.waitForFinished(2500) && p.exitCode() == 0;
+  };
+
+  QStringList candidates;
+  QStringList apis;
+#if defined(Q_OS_MAC)
+  apis << QStringLiteral("videotoolbox");
+  candidates << QStringLiteral("h264_videotoolbox") << QStringLiteral("hevc_videotoolbox");
+#elif defined(Q_OS_WIN)
+  if (hasAmd || unknownGpu) {
+    candidates << QStringLiteral("h264_amf") << QStringLiteral("hevc_amf") << QStringLiteral("av1_amf");
+  }
+  if (hasNvidia || unknownGpu) {
+    candidates << QStringLiteral("h264_nvenc") << QStringLiteral("hevc_nvenc") << QStringLiteral("av1_nvenc");
+  }
+  if (hasIntel || unknownGpu) {
+    candidates << QStringLiteral("h264_qsv") << QStringLiteral("hevc_qsv") << QStringLiteral("av1_qsv")
+               << QStringLiteral("vp9_qsv");
+  }
+#else
+  if ((hasAmd || hasIntel || unknownGpu) && hwaccelsOut.contains(QStringLiteral("vaapi")) &&
+      QFileInfo::exists(effectiveVaDev)) {
+    apis << QStringLiteral("vaapi");
+    candidates << QStringLiteral("h264_vaapi") << QStringLiteral("hevc_vaapi") << QStringLiteral("av1_vaapi")
+               << QStringLiteral("vp9_vaapi");
+  }
+  if (hasAmd && hwaccelsOut.contains(QStringLiteral("amf"))) {
+    candidates << QStringLiteral("h264_amf") << QStringLiteral("hevc_amf") << QStringLiteral("av1_amf");
+  }
+  if (hasNvidia && hwaccelsOut.contains(QStringLiteral("cuda"))) {
+    apis << QStringLiteral("cuda");
+    candidates << QStringLiteral("h264_nvenc") << QStringLiteral("hevc_nvenc") << QStringLiteral("av1_nvenc");
+  }
+  if (hasIntel && hwaccelsOut.contains(QStringLiteral("qsv"))) {
+    apis << QStringLiteral("qsv");
+    candidates << QStringLiteral("h264_qsv") << QStringLiteral("hevc_qsv") << QStringLiteral("av1_qsv")
+               << QStringLiteral("vp9_qsv");
+  }
+  // NOTE: Vulkan Video is decode-only in practice; there is no verified
+  // Vulkan encoder here. Exposing it in the hardware-encode API list made the
+  // UI claim hardware encoding while silently falling back to CPU.
+#endif
+
+  QStringList detected;
+  for (const QString &enc : candidates) {
+    if (probeEncoder(enc)) {
+      detected << enc;
+    }
+  }
+
+  // Expose ONLY APIs verified to have working hardware encoders (or D3D11VA decode on Windows)
+  auto hasSuffix = [&](const QString &suf) {
+    for (const QString &e : detected)
+      if (e.endsWith(suf))
+        return true;
+    return false;
+  };
+#if defined(Q_OS_WIN)
+  if (hasSuffix(QStringLiteral("_amf")))
+    apis << QStringLiteral("amf");
+  if (hasSuffix(QStringLiteral("_nvenc")))
+    apis << QStringLiteral("cuda");
+  if (hasSuffix(QStringLiteral("_qsv")))
+    apis << QStringLiteral("qsv");
+  if (hwaccelsOut.contains(QStringLiteral("d3d11va")))
+    apis << QStringLiteral("d3d11va");
+#else
+  if (hasSuffix(QStringLiteral("_amf")) && !apis.contains(QStringLiteral("amf"))) {
+    apis << QStringLiteral("amf");
+  }
+#endif
+
+  // Cache the complete encoder list so the UI never advertises an encoder the
+  // local FFmpeg build did not compile in (e.g. Ubuntu omits libopencore_amrnb).
+  m_availableEncoders.clear();
+  {
+    QProcess encProc;
+    encProc.start(ffmpegPath(), QStringList() << QStringLiteral("-hide_banner") << QStringLiteral("-encoders"));
+    if (encProc.waitForFinished(2500) && encProc.exitCode() == 0) {
+      const QStringList lines = QString::fromUtf8(encProc.readAllStandardOutput()).split(QLatin1Char('\n'));
+      for (const QString &line : lines) {
+        const QStringList parts = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() < 2 || parts.first().size() != 6)
+          continue;
+        const QChar kind = parts.first().at(0);
+        if (kind != QLatin1Char('V') && kind != QLatin1Char('A') && kind != QLatin1Char('S'))
+          continue;
+        m_availableEncoders.insert(parts.at(1));
+      }
+    }
+  }
+
+  // APV is capability-gated: hide import/export unless the local FFmpeg has
+  // the APV decoder / a working APV encoder (currently apv_vulkan only).
+  m_apvInputAvailable = false;
+  {
+    QProcess decProc;
+    decProc.start(ffmpegPath(), QStringList() << QStringLiteral("-hide_banner") << QStringLiteral("-decoders"));
+    if (decProc.waitForFinished(2500) && decProc.exitCode() == 0) {
+      const QStringList lines = QString::fromUtf8(decProc.readAllStandardOutput()).split(QLatin1Char('\n'));
+      for (const QString &line : lines) {
+        const QStringList parts = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() >= 2 && parts.first().size() == 6 &&
+            (parts.first().at(0) == QLatin1Char('V') || parts.first().at(0) == QLatin1Char('A') ||
+             parts.first().at(0) == QLatin1Char('S')) &&
+            parts.at(1) == QStringLiteral("apv")) {
+          m_apvInputAvailable = true;
+          break;
+        }
+      }
+    }
+  }
+
+  m_apvOutputAvailable = false;
+  if (m_availableEncoders.contains(QStringLiteral("apv_vulkan"))) {
+    QProcess apvProc;
+    apvProc.start(ffmpegPath(), QStringList()
+                                    << QStringLiteral("-hide_banner") << QStringLiteral("-v") << QStringLiteral("error")
+                                    << QStringLiteral("-init_hw_device") << QStringLiteral("vulkan")
+                                    << QStringLiteral("-f") << QStringLiteral("lavfi") << QStringLiteral("-i")
+                                    << QStringLiteral("color=black:s=64x64:d=0.05")
+                                    // APV only accepts 4:2:2 10-bit; uploading nv12
+                                    // fails with "Unsupported sw_format nv12 for APV".
+                                    << QStringLiteral("-vf") << QStringLiteral("format=yuv422p10le,hwupload")
+                                    << QStringLiteral("-c:v") << QStringLiteral("apv_vulkan") << QStringLiteral("-f")
+                                    << QStringLiteral("null") << QStringLiteral("-"));
+    m_apvOutputAvailable = apvProc.waitForFinished(5000) && apvProc.exitCode() == 0;
+  }
+
+  // Burn-in subtitles need the libass-backed `subtitles` filter.  Distro
+  // builds without --enable-libass reject the whole graph at encode time, so
+  // probe it up-front and let the UI hide the burn mode (soft subs remain).
+  m_subtitlesFilterAvailable = false;
+  {
+    QProcess filtersProc;
+    filtersProc.start(ffmpegPath(), QStringList() << QStringLiteral("-hide_banner") << QStringLiteral("-filters"));
+    if (filtersProc.waitForFinished(2500) && filtersProc.exitCode() == 0) {
+      const QStringList lines = QString::fromUtf8(filtersProc.readAllStandardOutput()).split(QLatin1Char('\n'));
+      for (const QString &line : lines) {
+        const QStringList parts = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() >= 2 && parts.at(1) == QStringLiteral("subtitles")) {
+          m_subtitlesFilterAvailable = true;
+          break;
+        }
+      }
+    }
+  }
+
+  m_availableHwApis = apis;
+  m_hwEncoders = detected;
+  emit hwEncodersChanged();
+}
+
+} // namespace FFChan

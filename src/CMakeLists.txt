@@ -52,6 +52,30 @@ set(FFCHAN_CORE_SOURCES
   services/document/DocumentTableUtil.cpp
   services/document/DocumentTextUtil.cpp
   services/document/DocumentXps.cpp
+  services/ffmpeg/FfmpegAudioArgs.cpp
+  services/ffmpeg/FfmpegCapabilities.cpp
+  services/ffmpeg/FfmpegCapabilityProbe.cpp
+  services/ffmpeg/FfmpegCapture.cpp
+  services/ffmpeg/FfmpegCodecMatrix.cpp
+  services/ffmpeg/FfmpegCodecMeta.cpp
+  services/ffmpeg/FfmpegCompatProxy.cpp
+  services/ffmpeg/FfmpegFilters.cpp
+  services/ffmpeg/FfmpegHwAccel.cpp
+  services/ffmpeg/FfmpegMuxArgs.cpp
+  services/ffmpeg/FfmpegPathResolver.cpp
+  services/ffmpeg/FfmpegPreviewClip.cpp
+  services/ffmpeg/FfmpegProbe.cpp
+  services/ffmpeg/FfmpegRetroTune.cpp
+  services/ffmpeg/FfmpegRetroTune.h
+  services/ffmpeg/FfmpegSubtitleStyle.cpp
+  services/ffmpeg/FfmpegSubtitleStyle.h
+  services/ffmpeg/FfmpegSubtitles.cpp
+  services/ffmpeg/FfmpegTranscode.cpp
+  services/ffmpeg/FfmpegTranscodeInternal.h
+  services/ffmpeg/FfmpegUtils.cpp
+  services/ffmpeg/FfmpegUtils.h
+  services/ffmpeg/FfmpegValidation.cpp
+  services/ffmpeg/FfmpegVideoArgs.cpp
   services/FFmpegService.cpp
   services/FFmpegService.h
   services/ImageService.cpp
