@@ -118,7 +118,7 @@ $OutputDir = (Resolve-Path $OutputDir).Path
 # behind, and New-Item -Force happily reuses the directory on the next run.
 # They must never reach a release archive: a bundled config would skip the
 # first-run wizard and inherit the packing machine's paths and settings
-# (see docs/CONFIG.md). This is a safety net, not packaged content. Remove
+# (see CONFIG.md). This is a safety net, not packaged content. Remove
 # exactly these two flat files; never recurse and never touch anything else.
 $staleConfigNames = @("ffchan_config.yaml", "ffchan_history.json")
 $removedStale = @()

@@ -19,6 +19,19 @@ Successor to Alckan — a local media, image, and document utility built with C+
 - **Documents**: Local conversion and page-to-image export across common office formats, plain text, Markdown, and PDF, including native OFD text extraction; image-only PDFs are detected up front and reported with an OCR hint. LibreOffice/Pandoc are optional backends.
 - **Task Queue**: Background queue with progress tracking, pause/resume/cancel, and command logs.
 
+## Documentation
+
+The user manuals are currently written in Chinese:
+
+| Document | Contents |
+|---|---|
+| [MANUAL.md](./MANUAL.md) | Walkthrough of every page and option |
+| [CODECS.md](./CODECS.md) | Containers, codecs, hardware acceleration, subtitles, HLS |
+| [DOCUMENTS.md](./DOCUMENTS.md) | Office formats, conversion engines, PDF / OFD, large-document safeguards |
+| [CONFIG.md](./CONFIG.md) | Where the config lives, manual editing, recovery |
+| [BUILDING.md](./BUILDING.md) | Building and packaging from source on Linux / Windows |
+| [Developer docs](./docs/README.md) | Architecture, module notes and CI conventions for contributors and coding agents |
+
 ## Downloads & Building
 
 - **Releases**: A versioned formal release is published whenever new commits land. Windows (x64 / ARM64) ships `<version>-windows-<arch>.zip` (slim, no FFmpeg) and `<version>-windows-<arch>_with_ffmpeg.zip` (complete, recommended); Linux (x64 / ARM64) ships a `.AppImage` (complete Qt runtime + FFmpeg, ready to run) and a minimal `.tar.gz`.

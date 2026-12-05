@@ -319,7 +319,7 @@ Section "$(SecApp)" SEC_APP
   Call UninstallPrevious
 
   SetOutPath "$INSTDIR"
-  ; Never ship a packing machine's portable config (see docs/CONFIG.md).
+  ; Never ship a packing machine's portable config (see CONFIG.md).
   File /r /x ffmpeg /x ffchan_config.yaml /x ffchan_history.json /x *.pdb "${DIST_DIR}\*"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"

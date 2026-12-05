@@ -1,6 +1,7 @@
 # 构建指南
 
 本文档说明如何在 Linux（x64 / ARM64）和 Windows（x64 / ARM64）上从源码构建 FFChan。
+只想下载使用请看 [README.md](./README.md)；改代码、跑 CI 与测试体系的说明见 [docs/BUILD_AND_CI.md](./docs/BUILD_AND_CI.md)。
 
 ---
 
@@ -48,7 +49,7 @@ sudo pacman -S --needed \
 ### 2. 使用 Makefile 构建
 
 ```bash
-# 默认 MinSizeRel + LTO（单文件体积约 1.5 MB）
+# 默认 MinSizeRel + LTO（单文件体积约 1.8 MB，以实际打包为准）
 make
 
 # 运行
@@ -73,7 +74,7 @@ make distclean                       # 彻底清理 build/ 和 dist/
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DFFCHAN_ENABLE_LTO=ON
-cmake --build build --parallel
+cmake --build build --parallel 4
 ./build/src/FFChan
 ```
 
@@ -105,7 +106,7 @@ Qt / FFmpeg，而是链接发行版 Qt 6 并依赖发行版 FFmpeg，因此**必
 
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DFFCHAN_ENABLE_LTO=ON
-cmake --build build --parallel
+cmake --build build --parallel 4
 bash packaging/linux/build-packages.sh \
   --build-dir build --version "$(bash tools/version.sh)" --format auto --output dist
 ```
@@ -123,15 +124,17 @@ bash packaging/linux/build-packages.sh \
 测试与 lint 需要系统中有 `ffmpeg`/`ffprobe`、`python3`、`qmllint`、`clang-tidy`（Linux 包：`ffmpeg clang-tidy qt6-declarative-dev`）。
 
 ```bash
-make test          # 配置/编译 build-tests/ 并运行 unit + gui + e2e
+make test          # 配置/编译 build-tests/ 并运行当前全部 ctest 用例
 make fixtures      # 只生成测试素材（lavfi，本地）
 make lint          # 严格 lint（QML / i18n / qrc / shell / C++ 编译告警 + clang-tidy）
 make lint-report   # 仅报告，不因已知基线问题返回失败
 make check         # lint + test
 ```
 
+- 当前仓库只有 `tests/unit/` 的 **5 个纯逻辑用例**（`tst_core_utils`、`tst_zipmini`、`tst_app_paths`、`tst_task_queue`、`tst_output_naming`）。`tests/CMakeLists.txt` 仍会自动发现 `tests/gui/` 与 `tests/e2e/`，但这两个目录当前没有用例。
 - 测试目标由 `tests/CMakeLists.txt` 自动发现；`build-tests/` 与主 `build/` 互相独立，可用 `TEST_BUILD_DIR` 覆盖。
-- `tests/e2e/*.sh` 仅 Linux 启用；Windows 可用 `nmake -f Makefile.win test` 运行 unit（`-LE e2e`）。
+- Windows 可用 `nmake -f Makefile.win test` 运行单元测试。
+- 测试与 lint 的完整体系（CI、nightly、发行版包、lint 检查项）见 [docs/BUILD_AND_CI.md](./docs/BUILD_AND_CI.md)。
 - 离线环境会复用 `build/_deps/` 下的 yaml-cpp / QtAwesome 源码缓存；干净离线构建可加 `-DFFCHAN_BUNDLE_YAMLCPP=OFF` 使用系统 yaml-cpp。
 
 ---
@@ -174,7 +177,7 @@ cmake -B build -G Ninja `
   -DFFCHAN_ENABLE_LTO=ON `
   -DCMAKE_PREFIX_PATH="C:\Qt\6.8.3\msvc2022_64"
 
-cmake --build build --parallel
+cmake --build build --parallel 4
 .\build\src\FFChan.exe
 ```
 

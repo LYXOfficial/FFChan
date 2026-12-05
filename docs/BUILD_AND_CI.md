@@ -1,42 +1,120 @@
 # 构建、测试与 CI
 
-日常三条：**并发 ≤4、串行**；**交付前构建 + 冒烟**；**数字以实跑为准**。
+> **职责**：说明本仓库怎么构建、测试、lint 和发版；写代码的人 / agent 在跑命令前读这一篇。
+> **什么时候读**：要跑测试、改 CI、发版、查某个检查项为什么失败。
+> **相关**：日常命令与「交付前只做两件事」的铁律见 [`AGENTS.md`](../AGENTS.md)；面向使用者的构建步骤见 [`BUILDING.md`](../BUILDING.md)。
 
-## 测试（手动优先）
+---
+
+## 1. 日常命令
 
 ```bash
-make test          # 编译 build-tests + 全量 ctest（夜间 / 发版）
-make lint          # 严格 lint（夜间 / 发版）
-make lint-report   # 只报告、不失败
-make check         # lint + test
+# 构建（无网络时加 OFFLINE=1 或 -DFETCHCONTENT_UPDATES_DISCONNECTED=ON）
+cmake --build build -j4
+
+# 冒烟：只在隔离环境里跑，不碰桌面、不抢用户实例的单实例锁
+tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan; echo "EXIT=$?"
+# 期望 EXIT=124（timeout 杀掉常驻进程）；要看真实窗口时去掉 --offscreen，脚本会起私有 Xvfb
 ```
 
-- 自动化只保留 **5 个纯逻辑单测**（`tests/unit/`）：`tst_core_utils`、`tst_zipmini`、`tst_app_paths`、`tst_task_queue`、`tst_output_naming`。
-- 手动慢测方法论（场景库、环境陷阱、判定标准）见 [`.agents/TEST_METHODOLOGY.md`](../.agents/TEST_METHODOLOGY.md)。
-- `tests/fixtures/generate_fixtures.sh` 生成确定性素材；`tests/support/ffchan_test.h` 是公共辅助。
-- `build-tests/` 用 `tools/test/build_tests.sh`（内部 `flock`）构建；单测用 `tools/test/run_test.sh <正则>`。
+- **并发上限 4**：构建、ctest、lint 不同时跑；不要用 `-j$(nproc)` 或裸 `--parallel`。
+- 日常交付只需要「构建 + 冒烟」。全量测试和 lint 是夜间批 / 发版门禁，不是每次改动的步骤。
 
-## 构建与产物
+## 2. 测试体系
 
-- 应用拆成 `ffchan_core` 静态库 + `FFChan` 可执行文件；测试链接同一份代码。
-- Windows 预设：`CMakePresets.json` 的 `windows-msvc` / `windows-mingw` / `windows-clang-mingw` / `windows-clang-cl`，`QT_DIR` 指向对应 Qt kit。
-- CMake 开关：`FFCHAN_BUILD_TESTS`、`FFCHAN_STRICT_WARNINGS`、`FFCHAN_BUNDLE_YAMLCPP`。
+本仓库刻意保持精简：**当前只有 5 个纯逻辑单测**。
 
-## CI
+| 用例 | 覆盖 |
+|---|---|
+| `tst_core_utils` | 通用工具函数 |
+| `tst_zipmini` | ZIP / OOXML 容器解析的安全预算 |
+| `tst_app_paths` | 配置目录解析与旧格式迁移 |
+| `tst_task_queue` | 队列状态、输出命名与并发 |
+| `tst_output_naming` | 输出命名规则 |
 
-- `ci.yml`：push/PR 跑 **构建 + 5 个纯逻辑测试 + lint**（Linux）；Windows 构建 + `tst_core_utils` 与 NSIS 脚本冒烟。
-- `nightly.yml`：`quality` job 跑全量 ctest；`publish-nightly` 依赖它，**只有质检通过才发版**。
-- `packages.yml`：debian / fedora / arch 容器里打 `.deb` / `.rpm` / pacman 包，并真实安装 + 离屏启动冒烟。
-- 版本号：`-DFFCHAN_VERSION=vYY.MM.DD.N` 或 `make VERSION=...`；`tools/version.sh` 按 HEAD 日期生成。
-- Nightly：有代码更新才发 release；Windows 提供无 FFmpeg / with-ffmpeg ZIP 与 NSIS 安装器。
+```bash
+# 编译测试树 + 跑全部 ctest（夜间 / 发版）
+make test
 
-## lint
+# 只生成测试素材（本地 lavfi，不联网）
+make fixtures
 
-`tools/lint/run_lint.py`：`qmllint` / `i18n` / `qrc` / `bash -n` / 文件行数（C++ ≤600、QML ≤400）/ `-Wall -Wextra -Wpedantic` / `clang-tidy`；`clang-format` 只报告。
+# 单跑一个用例
+tools/test/run_test.sh tst_core_utils
 
-## 测试环境
+# 手动构建测试树（内部 flock，多个 agent / 终端可安全共用）
+JOBS=4 tools/test/build_tests.sh
+ctest --test-dir build-tests -j4 --output-on-failure
+```
 
-- **启动应用/测试一律用 `tools/test/run-isolated.sh [--offscreen] <命令>`**：它隔离配置目录、清 DBus/Wayland、必要时起私有 Xvfb，避免窗口泄漏到桌面或与用户实例抢锁。
-- 不发真实声音：`source tests/support/quiet-audio.env`（启动器已自动 source）。
-- GUI / 截图测试必须自建 Xvfb，并清空 `DBUS_SESSION_BUS_ADDRESS`、`WAYLAND_DISPLAY`、`XDG_CURRENT_DESKTOP`。
-- `QT_QUICK_BACKEND=software` 下 `VideoOutput` 会黑屏，只能做无视频冒烟。
+- 测试目标由 `tests/CMakeLists.txt` 用 glob 自动发现：`tests/unit/tst_*.cpp`、`tests/gui/tst_*.cpp`、`tests/e2e/test_*.sh`。**当前仓库只有 `tests/unit/` 的 5 个用例**，`tests/gui/` 与 `tests/e2e/` 目录不存在。
+- `tests/fixtures/generate_fixtures.sh` 生成确定性素材，`tests/support/ffchan_test.h` 是公共辅助，`tests/support/alsa-null.conf` / `quiet-audio.env` 保证测试不出声。
+- `build-tests/` 与主 `build/` 互相独立，可用 `TEST_BUILD_DIR` 覆盖；构建脚本用文件锁避免两个 agent 同时跑 ninja。
+- 手动慢测（真实 GUI、媒体验证矩阵、系统集成）的方法论见 [`../.agents/TEST_METHODOLOGY.md`](../.agents/TEST_METHODOLOGY.md)。
+
+## 3. lint
+
+```bash
+make lint          # 严格模式，任何检查失败即返回非零
+make lint-report   # 只报告，不因已知基线问题失败
+```
+
+`tools/lint/run_lint.py --all` 当前包含这些检查：
+
+| 检查 | 内容 |
+|---|---|
+| `qml` | 对每个 QML 文件跑 `qmllint`，并用 `qmlformat` 做语法解析 |
+| `i18n` | `en.json` / `zh_CN.json` 键集合一致，且 `i18n.tr()` 用到的键都在目录里 |
+| `qrc` | `qml.qrc` 列全所有 QML 文件，引用的资源真实存在 |
+| `shell` | 对仓库内每个 shell 脚本跑 `bash -n` |
+| `size` | 文件长度预算：`.cpp` / `.h` ≤ 600 行，`.qml` ≤ 400 行（超限需进 `long-file-baseline.txt`） |
+| `cpp` | `-Wall -Wextra -Wpedantic` 编译告警 + `.clang-tidy` 的 correctness 配置 |
+| `format` | `clang-format` 漂移报告，默认只报告不失败 |
+
+- `qmllint` 会报出已知的 Qt 6.8 动态对象 false positive（`theme` / `i18n` 等），lint 脚本会过滤并计数，不要为了消警告去改动态绑定。
+- 超长文件基线在 `tools/lint/long-file-baseline.txt`：拆分文件后把对应行删掉，否则它会一直显示为「baseline; pending refactor」。
+
+## 4. CI 与发布
+
+| 工作流 | 触发 | 做什么 |
+|---|---|---|
+| `.github/workflows/ci.yml` | push / PR / 手动 | Linux：配置 `build-tests` → 构建 → 全量 `ctest` → lint；Windows：构建 → 跑 `tst_core_utils` → 用合成 payload 冒烟 NSIS 安装脚本 |
+| `.github/workflows/nightly.yml` | 定时 / 手动 | 先判断 HEAD 相对上次 release 是否有新提交；`quality` job 跑全量 `ctest`；矩阵构建 Windows（MSVC x64 / arm64）与 Linux（GCC x64 / arm64），打便携包 / AppImage / 安装器；`publish-nightly` 依赖 quality，只有质检通过才发 release |
+| `.github/workflows/packages.yml` | 定时 / 手动 / release | 在 Debian trixie、Fedora、Arch 容器里构建 `.deb` / `.rpm` / pacman 包，可选 GPG 签名，真实安装后离屏启动冒烟；通过后附带 `SHA256SUMS.txt` 挂到 release |
+
+- nightly 只有「有代码更新」才发版；Windows 产物提供无 FFmpeg / with-ffmpeg 两种 ZIP 和 NSIS 安装器。
+- 发行版包**不捆绑** Qt / FFmpeg，必须在目标发行版容器里构建（否则会抬高 glibc / Qt 版本下限）。构建、签名与已知限制见 [`packaging/linux/README.md`](../packaging/linux/README.md)。
+- 发布相关的模块细节（NSIS、AppImage、产物列表）见 [`arch/packaging.md`](arch/packaging.md)。
+
+## 5. 版本号
+
+- 格式：`vYY.MM.DD.N`（HEAD 提交日期 + 当天第 N 个提交），由 `tools/version.sh` 生成。
+- 配置时显式指定：`-DFFCHAN_VERSION=vYY.MM.DD.N`，或 `make VERSION=...`。
+- 本地开发构建保持 `v.dev` 即可。
+
+## 6. 测试环境与隔离
+
+**启动应用或测试一律用 `tools/test/run-isolated.sh [--offscreen] <命令>`**。它做这些事：
+
+- 把 `FFCHAN_CONFIG_DIR`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`、`TMPDIR` 全部指向临时隔离目录，退出时删除；
+- 清掉 `DBUS_SESSION_BUS_ADDRESS`、`WAYLAND_DISPLAY`、`XDG_CURRENT_DESKTOP`、`XDG_SESSION_TYPE`、`DESKTOP_SESSION`，避免连到开发者的会话总线 / 合成器 / portal；
+- 默认设置 `FFCHAN_ALLOW_MULTI_INSTANCE=1`（避免抢单实例锁），需要测单实例时加 `--single-instance`；
+- 默认起私有 Xvfb（`:120`–`:180` 里找空闲 display）；`--offscreen` 时用 `QT_QPA_PLATFORM=offscreen`，完全不需要 X；
+- 自动 source `tests/support/quiet-audio.env`，不把测试声音送到真实扬声器。
+
+其他坑：
+
+- `QT_QUICK_BACKEND=software` 下 `VideoOutput` 会黑屏，只能做无视频冒烟；需要看视频要真机或私有 Xvfb + 软件渲染以外的路径。
+- GUI / 截图测试必须自建 Xvfb 并清空 `DBUS_SESSION_BUS_ADDRESS`、`WAYLAND_DISPLAY`、`XDG_CURRENT_DESKTOP`，否则会弹到用户桌面。
+
+## 7. CMake 开关
+
+| 开关 | 作用 |
+|---|---|
+| `FFCHAN_BUILD_TESTS` | 构建 `tests/` 测试目标 |
+| `FFCHAN_STRICT_WARNINGS` | 把编译告警当错误（lint / CI 用） |
+| `FFCHAN_BUNDLE_YAMLCPP` | 默认 `ON`：`FetchContent` 静态构建 yaml-cpp；`OFF` 改用系统包 |
+| `FFCHAN_ENABLE_LTO` | 发布构建的 LTO（MinSizeRel 默认开，debug / 测试关） |
+
+- 应用拆成 `ffchan_core` 静态库 + `FFChan` 可执行文件，测试链接同一份代码。
+- Windows 预设见 `CMakePresets.json`：`windows-msvc` / `windows-mingw` / `windows-clang-mingw` / `windows-clang-cl`，`QT_DIR` 指向对应 Qt kit。

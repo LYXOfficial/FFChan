@@ -1,24 +1,149 @@
-# 常驻、托盘、悬浮控件与系统右键菜单
+# 常驻、托盘、悬浮控件与系统右键菜单（shell）
 
-范围：`src/app/AppShell.{h,cpp}`、`src/core/shell/`、`src/shell/`、`qml/components/Floating*.qml`、`qml/pages/settings/SettingsResidentCards.qml`。
-Windows 走注册表 + `FFChanShell.dll`；Linux 走用户级原生菜单文件（KDE / GNOME / Nemo / Thunar / Caja）。
+> **职责**：让 FFChan 关窗后继续常驻（托盘 / 悬浮控件）、在系统菜单里提供「用 FFChan 打开」，并把命令行、托盘、悬浮控件和第二实例的请求路由给主窗口。
+> **什么时候读**：改托盘、悬浮控件几何、开机自启、Windows 注册表或 Linux 原生菜单时。
+> **代码入口**：`src/app/AppShell.{h,cpp}`、`src/app/AppShellWidget.cpp`、`src/core/shell/`、`src/shell/`、`qml/components/Floating*.qml`。
+> **权威说明**：相关配置键见 [CONFIG.md](../../CONFIG.md)，用户行为见 [MANUAL.md](../../MANUAL.md)。
 
-## 进程常驻 / 托盘 / 悬浮控件 / 右键菜单（总览）
+## 1. 它在整体里的位置
 
-- **总控**：`src/app/AppShell.{h,cpp}` 负责系统托盘图标与菜单、「关闭到托盘」（必须走 `QCloseEvent`，不要先 `hide()` 再 `quit()`）、`--tray` 隐藏启动、开机自启、最近拖入列表，以及把命令行/第二实例的「打开文件 + 快捷动作」请求路由给主窗口（`appShell.openFiles(paths, action)`）。
-- **设置键**：`tray/{enabled,close-to-tray,close-prompted,start-minimized,autostart}`、`widget/{enabled,x,y}`、`shell/context-menu`；卡片在 `qml/pages/settings/SettingsResidentCards.qml`，Windows 显示经典/Win11 两行，Linux 显示每个文件管理器的启用状态芯片。
-- **悬浮控件**：`qml/components/FloatingDropWidget.qml`（92 px 圆形 orb → 展开 `FloatingWidgetPanel.qml`，右键 `FloatingWidgetMenu.qml`，虚线框 `DashedFrame.qml`），窗口用 `Qt.Tool | FramelessWindowHint | WindowStaysOnTopHint | WindowDoesNotAcceptFocus`，标题固定 `FFChanWidget`。
-  - **LayerShell 几何纪律（KDE Wayland 拖拽/展开/收起）**：窗口只能通过 `LayerShellQt::Window` 的 margins + desiredSize 摆放，而合成器把「buffer 尺寸 + margins」当成一次提交。**绝不能在提交里同时换 margins 和旧尺寸的 buffer**，否则会看到控件在屏幕左上角闪一下（拖动开始）、松手后先变成一整屏再缩小、收起动画像做了两遍。所以拖动用临时的全屏 drag surface：`beginLayerDrag()` 先在原地把 surface 放大（margins 不动），configure 到了再 `enterLayerDragSurface()` 把 margins 置 0（此时局部坐标就是屏幕坐标，QML 里直接算绝对位置）；松手先 `endLayerDrag()` 原地缩回，configure 后再 `finishLayerDrag()` 把 margins 落到目标矩形。展开同理：`beginLayerExpand()` 原地放大 → `finishPendingExpand()` 再移到面板位置；收起时面板内容已经透明，直接把 surface 钉到 orb 位置再缩尺寸。drag surface 期间不能用合成器阴影（会铺满整块屏），orb 由 QML `MultiEffect` 自绘阴影，其余状态仍用 `KWindowShadow`，且阴影尺寸必须跟 surface 实际尺寸一致（`panelSurface` 按真实宽高而不是 `panelShown` 判断）。**Wayland 下客户端不能自己定位/置顶/去任务栏**：只有 KDE 会由 `AppShell` 把 KWin 规则脚本写到 `$TMPDIR/ffchan-kwin-window-rules.js` 并用 `qdbus` 注入（按窗口标题匹配）；`widget/x|y` 在 Wayland 下不读不写，不要指望在 QML 里设 `x/y` 生效。
-- **命令行**：`src/core/shell/ShellCli.{h,cpp}` 解析 `--action <preset>`（`mp4_h264` / `mkv_h265` / `audio_mp3` / `extract_frame`）、`--tray`、文件与目录（目录展开一层，上限 500）。
-- **菜单与快捷动作分离**：右键菜单只有「用 FFChan 打开」（`ShellRegistry` / `LinuxContextMenu`），实现里没有动作表；转 MP4 / HEVC / 提取音频 / 抽取一帧等 preset id 仍由 `ShellCli`、`AppShell::openFiles`、`FloatingWidgetPanel` 共用，新增快捷动作不需要改右键菜单。
-- **Windows 系统集成**：`ShellRegistry` 只写 HKCU——经典文件动词（`…\shell\FFChan`，直接一个「用 FFChan 打开」）+ Win11 `IExplorerCommand` COM 处理器（`FFChanShell.dll`，直接一个顶层命令，无子菜单；即 `src/CMakeLists.txt` 的 `ffchan_shell` MODULE 目标，`-fno-exceptions -fno-rtti`）+ 开机自启（`HKCU\…\Run`）。该 DLL 缺失时只有 Win11 菜单不可用，其他功能不受影响。Windows 侧只能真机手工验证（已无 Wine 自动化）。
-- **右键菜单只有一项**：Windows 与 Linux 都只注册「用 FFChan 打开」，不再生成转 MP4 / 转 HEVC / 提取音频 / 抽取一帧等快捷动作（这些快捷动作仍在悬浮控件与 `--action` 命令行里）。Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 `shell/context-menu` 开关，按检测到的文件管理器写入用户级原生菜单：
-  - KDE：`~/.local/share/kio/servicemenus/ffchan.desktop` 顶层单条 ServiceMenu（`Type=Service`、`ServiceTypes=KonqPopupMenu/Plugin`、`Actions=ffchan-open;` 只列这一条；**不要**写 `X-KDE-Submenu`，否则 Dolphin 会多套一层子菜单）。KF5 5.85+ / KF6 都读这里，不要再写 `kservices5/ServiceMenus`。
-  - GNOME：`~/.local/share/nautilus/scripts/<本地化菜单名>` 一个可执行脚本，GNOME Files 显示在「Scripts」子菜单里；原生脚本无法进入顶层，也不在文件夹背景菜单出现。脚本不能直接信任 argv：Nautilus/Caja 以「当前视图目录」为工作目录，argv 可能是相对路径（第二个 FFChan 实例转发后会在自己的 cwd 解析错），所以脚本优先从 `NAUTILUS_SCRIPT_SELECTED_FILE_PATHS` / `CAJA_SCRIPT_SELECTED_FILE_PATHS`（换行分隔、绝对路径）重建参数。
-  - Cinnamon：`~/.local/share/nemo/actions/ffchan-open.nemo_action` 单条 action，`Name` 就是本地化的「用 FFChan 打开」；`Extensions=any;` 必须单独成项，`%F` 靠 `Quote=double` 逐个加引号。
-  - Xfce：`~/.config/Thunar/uca.xml` 单条 `<unique-id>ffchan-open</unique-id>`（**无** `<submenu>`），按 unique-id 前缀增删，用户自己的动作原样保留；**修改后必须重启 Thunar**（`thunar -q` 再打开），且用户在 Thunar 里编辑自定义动作会用内存态覆盖整个文件，FFChan 下次启动时由 `syncWithSettings()` 补回。Thunar 会自己转义 `%F`，命令里不能再加引号。
-  - MATE：`~/.config/caja/scripts/<本地化菜单名>`（注意是 `XDG_CONFIG_HOME`，不是 `data`），选区与文件夹背景菜单都会出现。
-  - 旧版本留下的多动作布局（Nemo `ffchan-*.nemo_action`、脚本 `FFChan/` 子目录、Thunar 多个 `ffchan-*` 动作）在重新启用时会被清掉，不会和新菜单并存。
-  - 未检测到任何已知文件管理器时写入全部后端；检测同时看 `XDG_CURRENT_DESKTOP`/`XDG_SESSION_DESKTOP`/`DESKTOP_SESSION` 与可执行文件（`dolphin`/`plasmashell`、`nautilus`、`nemo`、`thunar`、`caja`）。
-- **安装版与便携版/AppImage**：菜单 Exec 一律用绝对路径（AppImage 取 `$APPIMAGE`，见 `ShellIntegration::executablePath()`），不依赖 PATH 或系统级 `.desktop`；可执行文件移动、界面语言切换、后装文件管理器都会在启动/切语言时由 `syncWithSettings()` 检测并重写菜单；关闭开关会删除所有本项目写入的菜单文件与图标。图标从 qrc `:/icon.png` 写到 `~/.local/share/icons/hicolor/256x256/apps/ffchan.png`（写不进时退回 `video-x-generic`）。Exec/命令里的路径用单引号引用（KShell / `g_shell_parse_argv` / `/bin/sh` 都认），字段里的字面 `%` 写成 `%%`。
-- **菜单验证**：Linux 在目标 DE 手工确认（KDE / Nemo / Thunar / Nautilus），Windows 真机确认经典菜单与 Win11 新菜单；没有自动化用例。
+`AppShell` 是常驻与系统集成的总控：持有托盘、悬浮控件窗口、KWin 规则、最近文件列表，并把外部打开请求交给主窗口。`src/core/shell/` 放纯逻辑（命令行、注册表、Linux 菜单文件），`src/shell/` 是 Win11 菜单 DLL。
+
+- 上游：托盘菜单、悬浮控件、Explorer / 文件管理器右键菜单、`--action` 命令行、第二实例投递。
+- 下游：`AppShell::openFiles(paths, action)` → 主窗口 `openExternalFiles()` → 对应页面。
+- 平台：Windows 走 HKCU 注册表 + `FFChanShell.dll`；Linux 走用户级原生菜单文件（KDE / GNOME / Nemo / Thunar / Caja）。
+
+最小数据流：
+
+1. 请求进 `AppShell::openFiles(paths, action)`（或 `recordRecentFiles` 记最近拖入）。
+2. 主窗口已存在 → `routeToMainWindow()` 打开文件；`action` 非空 → ConvertPage 套用对应 preset。
+3. 关闭主窗口 → `QCloseEvent` 过滤器决定「隐藏到托盘」还是「退出」。
+4. 设置变化 / 语言切换 → `ShellIntegration::syncWithSettings()` 重写菜单与自启。
+
+## 2. 代码地图
+
+| 你要找的 | 去哪里 |
+|---|---|
+| 托盘、关闭到托盘、最近文件、请求路由 | `src/app/AppShell.cpp` |
+| 悬浮控件窗口、LayerShell 几何、KWin 规则 | `src/app/AppShellWidget.cpp` |
+| 命令行解析、目录展开 | `src/core/shell/ShellCli.cpp` |
+| Windows 注册表（经典动词 / Win11 / 自启） | `src/core/shell/ShellRegistry.cpp` |
+| Linux 菜单后端与文件写入 | `src/core/shell/LinuxContextMenu.cpp`、`LinuxMenuFiles.cpp` |
+| 开关、重写、图标、AppImage 路径 | `src/core/ShellIntegration.cpp` |
+| Win11 COM 处理器 DLL | `src/shell/FFChanShell.cpp`、`src/CMakeLists.txt` 的 `ffchan_shell` |
+| 悬浮控件 QML | `qml/components/FloatingDropWidget.qml`、`FloatingWidgetPanel.qml`、`FloatingWidgetMenu.qml`、`DashedFrame.qml` |
+| 设置卡片 | `qml/pages/settings/SettingsResidentCards.qml` |
+
+## 3. 关键设计
+
+### 3.1 AppShell 总控
+
+- 系统托盘图标与菜单、「关闭到托盘」、`--tray` 隐藏启动、开机自启、最近拖入列表。
+- 「关闭到托盘」必须走 `QCloseEvent`：过滤器里 `ignore()` 再 `hide()`，不能先 `hide()` 再 `quit()`。
+- 命令行 / 第二实例的「打开文件 + 快捷动作」统一进 `appShell.openFiles(paths, action)`。
+
+### 3.2 设置键与卡片
+
+- 键：`tray/{enabled,close-to-tray,close-prompted,start-minimized,autostart}`、`widget/{enabled,x,y}`、`shell/context-menu`。
+- 卡片在 `qml/pages/settings/SettingsResidentCards.qml`：Windows 显示经典 / Win11 两行，Linux 显示每个文件管理器的启用状态芯片。
+
+### 3.3 悬浮控件
+
+- `FloatingDropWidget.qml`：78 px 窗口（50 px 圆形 orb + 两侧各 14 px 阴影留白）→ 点击展开 `FloatingWidgetPanel.qml`，右键 `FloatingWidgetMenu.qml`，拖放虚线框 `DashedFrame.qml`。
+- 窗口标题固定 `FFChanWidget`；非 LayerShell 时用 `Qt.Tool | FramelessWindowHint | WindowStaysOnTopHint | WindowDoesNotAcceptFocus`，LayerShell 时只保留 `FramelessWindowHint`，摆放完全交给合成器。
+
+### 3.4 LayerShell 几何纪律（KDE Wayland 拖拽 / 展开 / 收起）
+
+- 窗口只能通过 `LayerShellQt::Window` 的 margins + desiredSize 摆放；合成器把「buffer 尺寸 + margins」当成一次提交。
+- **绝不能在提交里同时换 margins 和旧尺寸的 buffer**，否则会看到：
+  - 拖动开始时控件在屏幕左上角闪一下；
+  - 松手后先变成一整屏再缩小；
+  - 收起动画像做了两遍。
+- 拖动用临时的全屏 drag surface：
+  1. `beginLayerDrag()` 原地放大 surface（margins 不动）；
+  2. configure 到了再 `enterLayerDragSurface()` 把 margins 置 0（此时局部坐标就是屏幕坐标，QML 里直接算绝对位置）；
+  3. 松手先 `endLayerDrag()` 原地缩回；
+  4. configure 后再 `finishLayerDrag()` 把 margins 落到目标矩形。
+- 展开同理：`beginLayerExpand()` 原地放大 → `finishPendingExpand()` 再移到面板位置；收起时面板内容已经透明，直接把 surface 钉到 orb 位置再缩尺寸。
+- drag surface 期间不能用合成器阴影（会铺满整块屏）；orb 由 QML `MultiEffect` 自绘阴影，其余状态仍用 `KWindowShadow`。
+- 阴影尺寸必须跟 surface 实际尺寸一致：`panelSurface` 按真实宽高判断，而不是按 `panelShown`。
+- **Wayland 下客户端不能自己定位 / 置顶 / 去任务栏**：只有 KDE 会由 `AppShell` 把 KWin 规则脚本写到 `$TMPDIR/ffchan-kwin-window-rules.js` 并用 `qdbus` 注入（按窗口标题匹配）。
+- `widget/x|y` 在 Wayland 下不读不写，不要指望在 QML 里设 `x/y` 生效。
+
+### 3.5 命令行
+
+`ShellCli` 解析 `--action <preset>`（`mp4_h264` / `mkv_h265` / `audio_mp3` / `extract_frame`）、`--tray`（`--hidden` / `--minimized` 同义）以及文件与目录；目录只展开一层，上限 500 个。
+
+### 3.6 菜单与快捷动作分离
+
+- 右键菜单只有「用 FFChan 打开」（`ShellRegistry` / `LinuxContextMenu`），实现里没有动作表。
+- 转 MP4 / HEVC / 提取音频 / 抽取一帧等 preset id 仍由 `ShellCli`、`AppShell::openFiles`、`FloatingWidgetPanel` 共用。
+- 新增快捷动作不需要改右键菜单。
+
+### 3.7 Windows 系统集成
+
+- `ShellRegistry` 只写 HKCU：经典文件动词（`…\shell\FFChan`，直接一个「用 FFChan 打开」）。
+- Win11 `IExplorerCommand` COM 处理器（`FFChanShell.dll`，直接一个顶层命令，无子菜单；即 `src/CMakeLists.txt` 的 `ffchan_shell` MODULE 目标，`-fno-exceptions -fno-rtti`）。
+- 开机自启写 `HKCU\…\Run`。
+- 该 DLL 缺失时只有 Win11 菜单不可用，其他功能不受影响。
+- Windows 侧只能真机手工验证（已无 Wine 自动化）。
+
+### 3.8 Linux 原生菜单
+
+Windows 与 Linux 都只注册「用 FFChan 打开」，不再生成转 MP4 / 转 HEVC / 提取音频 / 抽取一帧等快捷动作（这些快捷动作仍在悬浮控件与 `--action` 命令行里）。
+
+Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 `shell/context-menu` 开关，按检测到的文件管理器写入用户级原生菜单：
+
+- **KDE**：`~/.local/share/kio/servicemenus/ffchan.desktop` 顶层单条 ServiceMenu。
+  - 必填：`Type=Service`、`ServiceTypes=KonqPopupMenu/Plugin`、`Actions=ffchan-open;`（只列这一条）。
+  - **不要**写 `X-KDE-Submenu`，否则 Dolphin 会多套一层子菜单。
+  - KF5 5.85+ / KF6 都读这里，不要再写 `kservices5/ServiceMenus`。
+- **GNOME**：`~/.local/share/nautilus/scripts/<本地化菜单名>` 一个可执行脚本；GNOME Files 显示在「Scripts」子菜单里，原生脚本无法进入顶层，也不在文件夹背景菜单出现。
+  - 脚本不能直接信任 argv：Nautilus/Caja 以「当前视图目录」为工作目录，argv 可能是相对路径；第二个 FFChan 实例转发后会在自己的 cwd 解析错。
+  - 所以脚本优先从 `NAUTILUS_SCRIPT_SELECTED_FILE_PATHS` / `CAJA_SCRIPT_SELECTED_FILE_PATHS`（换行分隔、绝对路径）重建参数。
+- **Cinnamon**：`~/.local/share/nemo/actions/ffchan-open.nemo_action` 单条 action，`Name` 就是本地化的「用 FFChan 打开」。
+  - `Extensions=any;` 必须单独成项；`%F` 靠 `Quote=double` 逐个加引号。
+- **Xfce**：`~/.config/Thunar/uca.xml` 单条 `<unique-id>ffchan-open</unique-id>`（**无** `<submenu>`），按 unique-id 前缀增删，用户自己的动作原样保留。
+  - **修改后必须重启 Thunar**（`thunar -q` 再打开）。
+  - 用户在 Thunar 里编辑自定义动作会用内存态覆盖整个文件，FFChan 下次启动时由 `syncWithSettings()` 补回。
+  - Thunar 会自己转义 `%F`，命令里不能再加引号。
+- **MATE**：`~/.config/caja/scripts/<本地化菜单名>`（注意是 `XDG_CONFIG_HOME`，不是 `data`），选区与文件夹背景菜单都会出现。
+- 旧版本留下的多动作布局（Nemo `ffchan-*.nemo_action`、脚本 `FFChan/` 子目录、Thunar 多个 `ffchan-*` 动作）在重新启用时会被清掉，不会和新菜单并存。
+- 未检测到任何已知文件管理器时写入全部后端。
+  - 检测依据：`XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP` / `DESKTOP_SESSION`，加上可执行文件（`dolphin` / `plasmashell`、`nautilus`、`nemo`、`thunar`、`caja`）。
+
+### 3.9 安装版、便携版与 AppImage
+
+- 菜单 Exec 一律用绝对路径（AppImage 取 `$APPIMAGE`，见 `ShellIntegration::executablePath()`），不依赖 PATH 或系统级 `.desktop`。
+- 可执行文件移动、界面语言切换、后装文件管理器，都会在启动 / 切语言时由 `syncWithSettings()` 检测并重写菜单；关闭开关会删除所有本项目写入的菜单文件与图标。
+- 图标从 qrc `:/icon.png` 写到 `~/.local/share/icons/hicolor/256x256/apps/ffchan.png`（写不进时退回 `video-x-generic`）。
+- Exec / 命令里的路径用单引号引用（KShell / `g_shell_parse_argv` / `/bin/sh` 都认），字段里的字面 `%` 写成 `%%`。
+
+## 4. 硬性规则（违反会坏）
+
+- **关闭到托盘必须在 `QCloseEvent` 里 `ignore()` + `hide()`**：先 hide 再 quit 会跳过托盘状态，任务也可能被一起结束。
+- **LayerShell 不能在同一提交里换 margins + 旧尺寸 buffer**：这是左上角闪烁、一整屏再缩小、动画做两遍的根因。
+- **drag surface 期间禁用合成器阴影**：合成器阴影按整块 surface 绘制，会铺满屏幕。
+- **`panelSurface` 按真实宽高判断**：用 `panelShown` 会在合成器往返期间误判，阴影尺寸跟着跳。
+- **Wayland 下不要在 QML 里设窗口 `x/y`**：客户端没有定位权；只有 KDE 的 KWin 规则能置顶 / 去任务栏。
+- **右键菜单保持只有一项**：加回快捷动作会让菜单与悬浮控件 / `--action` 形成两套入口。
+- **KDE 菜单不要写 `X-KDE-Submenu`**：Dolphin 会多套一层子菜单。
+- **Xfce 改完 `uca.xml` 必须重启 Thunar**：否则读的是旧配置；用户在 Thunar 里编辑动作还会用内存态覆盖整个文件，靠下次 `syncWithSettings()` 补回。
+- **Nautilus/Caja 脚本不要信任 argv 相对路径**：第二个实例的 cwd 不同，会解析错文件。
+- **菜单 Exec 必须绝对路径**：依赖 PATH 或系统 `.desktop` 在便携版 / AppImage 上会找不到可执行文件。
+- **字段里的 `%` 必须写成 `%%`**：否则会被当成菜单占位符吃掉。
+
+## 5. 常见改动怎么做
+
+1. **加快捷动作 preset**：`ShellCli` 接受新的安全 id → `AppShell::openFiles` 路由 → `FloatingWidgetPanel` 加入口 → ConvertPage 识别 preset；不需要动右键菜单。
+2. **加一种 Linux 文件管理器**：`LinuxContextMenu.cpp` 的 `Backend` / 检测 / 安装 / 移除 / 状态 → `LinuxMenuFiles.cpp` 写文件 → `SettingsResidentCards` 芯片会自动出现。
+3. **改悬浮控件尺寸**：`FloatingDropWidget.qml` 的 `orbSize` / `panelWidth` 与 `AppShellWidget.cpp` 的 `kWidgetSize` 必须一致，再检查 LayerShell 四步几何。
+4. **改托盘行为**：`AppShell::eventFilter`（关闭）→ `reloadSettings` / `applySetting` → `SettingsResidentCards` 的开关与提示文案。
+
+## 6. 验证
+
+- 构建：`cmake --build build -j4`；冒烟（隔离环境）：`tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan; echo "EXIT=$?"`，期望 `EXIT=124`。
+- Linux 在目标桌面手工确认菜单：KDE（Dolphin）、Nemo、Thunar、Nautilus 各看一次顶层项与点击结果。
+- Windows 真机确认经典菜单与 Win11 新菜单；没有自动化用例，也不要用 Wine 代替。
+- 悬浮控件：KDE Wayland 下拖拽、展开、收起各一次，重点看左上角闪烁、松手后尺寸、阴影是否铺满屏。
+- 常驻：关窗应隐藏到托盘且任务继续；无托盘环境应给出可理解的提示；开机自启开关重启后仍生效。

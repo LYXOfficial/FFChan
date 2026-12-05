@@ -1,6 +1,6 @@
 # AGENTS.md — FFChan 协作指南
 
-> 每次会话唯一自动加载的说明。只放**会出事**的规则和导航；模块细节看 `docs/arch/<主题>.md`。
+> 每次会话唯一自动加载的说明。只放**会出事**的规则和导航；模块细节看 `docs/arch/<主题>.md`，文档分层与阅读顺序看 [`docs/README.md`](docs/README.md)。
 
 ## 0. 铁律（违反就返工）
 
@@ -9,7 +9,7 @@
 - **禁止直接运行 `./build/src/FFChan`**：一律走 `tools/test/run-isolated.sh [--offscreen] <命令>`。直接跑会把窗口泄漏到用户桌面，并与用户自己的实例抢单实例锁。
 - **测试不是开发步骤**：自动化只保留 5 个纯逻辑单测（命令见 `docs/BUILD_AND_CI.md`）；夜间手动慢测看 `.agents/TEST_METHODOLOGY.md`。测试红了记台账，第二天再修。
 - **问题只记一处**：`.agents/OPEN_ISSUES.md`。不写轮次报告、不存归档截图。
-- **行为变了改对应文档**：`AGENTS.md` 或 `docs/arch/<主题>.md`；不写 changelog。
+- **行为变了改对应文档**：用户可见行为改根目录 `MANUAL.md` / `CODECS.md` / `DOCUMENTS.md` / `CONFIG.md`；开发约定改 `AGENTS.md` 或 `docs/arch/<主题>.md`。不写 changelog。
 - **跨平台同时成立**：Linux 与 Windows（x64 & ARM64）；进程暂停/恢复、路径、硬编探测、着色器尤其注意。
 - **禁止读取或修改 `.vscode/`**。
 
@@ -23,10 +23,11 @@ Windows 便携包另带可选的 `FFChanShell.dll`（Win11 右键菜单 COM 处�
 
 | 目录 | 内容 |
 |---|---|
+| 根目录 `*.md` | **用户文档**：`README.md` / `README.en.md` / `MANUAL.md` / `CODECS.md` / `DOCUMENTS.md` / `CONFIG.md` / `BUILDING.md`；`AGENTS.md` 是本文件 |
 | `src/` | `app/`（引擎与常驻）、`core/`（队列/配置/系统集成）、`services/`（媒体/图片/截图/文档）、`shell/`（Win11 右键菜单 DLL） |
 | `qml/` | `pages/<模块>/`、`components/`、`wizard/` |
 | `tests/` | `unit/`（仅保留 5 个纯逻辑测试）、`support/`、`fixtures/` |
-| `docs/` | `arch/`（模块避坑）、`CONFIG.md`、`BUILD_AND_CI.md`、`STRUCTURE.md` |
+| `docs/` | **开发文档**：`README.md`（入口）、`ARCHITECTURE.md`（总览）、`arch/`（模块避坑）、`BUILD_AND_CI.md`、`STRUCTURE.md` |
 | `packaging/` | AppImage、deb/rpm/pacman、Windows 便携包与 NSIS |
 | `translations/` | 界面 `en/zh_CN`、服务层 `services_en.json` |
 
@@ -45,7 +46,7 @@ JOBS=4 tools/test/build_tests.sh
 ctest --test-dir build-tests -j4 --output-on-failure
 
 # 发版门禁：全量测试 + lint，一次
-make lint JOBS=4
+make check JOBS=4
 ```
 
 i18n 键一致性（改过 `translations/` 或 QML 文案后跑）：
@@ -82,6 +83,7 @@ print("i18n OK:", len(zh), "keys")
 - **界面文案**：中英文简洁直接，不在界面里写多余括号解释；品牌语「媒体小工坊！」；图标无边框展示。
 - **产物体积**：不引入未使用的 `qt_add_qml_module` 动态库或多余 Controls 样式。
 - **测试**：新功能默认不写测试；只给「曾经坏过 / 高风险」的点补，放 `tests/unit/tst_*.cpp`，CMake glob 自动发现。
+- **文档分层**：用户文档放根目录（写「怎么用」），开发文档放 `docs/`（写「改哪里、为什么、怎么验证」）。同一事实只写一处，另一处给链接；开发文档按 `docs/arch` 统一骨架（职责 / 代码地图 / 设计 / 规则 / 改动 / 验证）。先读 [`docs/README.md`](docs/README.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 - **交付说明**：只写构建目录/类型 + 冒烟结果，不复述改动清单。
 - **文档**：`.agents/` 只保留 `OPEN_ISSUES.md` 与 `TEST_METHODOLOGY.md`；不建轮次报告、归档目录、截图。
 - **临时文件**：一律放 `.agents/_work/`（已 gitignore）；会话开始/结束各清一次，不提交。

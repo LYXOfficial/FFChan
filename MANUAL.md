@@ -2,7 +2,7 @@
 
 > **FFChan（媒体小工坊！）** 是一款运行在本地的跨平台（Windows / Linux）媒体、图片、代码截图与办公文档处理工具。所有文件都在你自己的电脑上完成处理，不上传云端。
 >
-> 想查询具体的音视频封装格式、编码器、硬件加速与字幕兼容性，请配合阅读 [CODECS.md](./CODECS.md)。
+> 相关文档：[音视频格式 CODECS.md](./CODECS.md) · [办公文档格式 DOCUMENTS.md](./DOCUMENTS.md) · [配置说明 CONFIG.md](./CONFIG.md) · [构建指南 BUILDING.md](./BUILDING.md)
 
 ---
 
@@ -28,7 +28,7 @@
 
 ### 1.3 绿色便携与配置文件位置
 
-FFChan 的配置保存在 **`ffchan_config.yaml`**（如果开启任务历史记录，另存一份 **`ffchan_history.json`**），默认优先保存在**可执行文件或 `.AppImage` 同目录**（方便直接拷贝整包迁移；如果程序装在只读的系统目录，则自动存到用户配置目录，也可通过 `FFCHAN_CONFIG_DIR` 环境变量指定）。删除 `ffchan_config.yaml` 即可恢复出厂默认并重新弹出首次向导。
+FFChan 的配置保存在 **`ffchan_config.yaml`**（如果开启任务历史记录，另存一份 **`ffchan_history.json`**），默认优先保存在**可执行文件或 `.AppImage` 同目录**（方便直接拷贝整包迁移；如果程序装在只读的系统目录，则自动存到用户配置目录，也可通过 `FFCHAN_CONFIG_DIR` 环境变量指定）。删除 `ffchan_config.yaml` 即可恢复出厂默认并重新弹出首次向导。配置文件的位置规则、手动修改与损坏后找回方法详见 [CONFIG.md](./CONFIG.md)。
 
 ---
 
@@ -150,11 +150,7 @@ FFChan 的配置保存在 **`ffchan_config.yaml`**（如果开启任务历史记
 
 ### 6.1 支持哪些格式？
 
-- **文档**：`DOCX` / `DOCM` / `DOTX` / `DOTM` / `DOC` / `DOT` / `ODT` / `OTT` / `FODT` / `RTF` / `WPS` / `WPT` / `PDF` / `OFD` / `XPS` / `OXPS`
-- **演示文稿**：`PPTX` / `PPTM` / `PPSX` / `PPSM` / `POTX` / `POTM` / `PPAM` / `SLDX` / `SLDM` / `PPT` / `PPS` / `POT` / `ODP` / `OTP` / `FODP` / `DPS` / `DPT`
-- **表格与数据**：`XLSX` / `XLSM` / `XLTX` / `XLTM` / `XLAM` / `XLSB` / `XLS` / `XLT` / `ODS` / `OTS` / `FODS` / `ET` / `ETT` / `CSV` / `TSV` / `JSON` / `YAML` / `XML`
-- **标记与电子书**：`Markdown (.md)` / `HTML` / `TXT` / `EPUB` / `reStructuredText (.rst)` / `LaTeX (.tex)` / `Org` / `AsciiDoc (.adoc)`
-- **页面导图**：可导出为 `PNG` / `JPG` / `WebP`
+输入覆盖 Word / Excel / PowerPoint（含 97-2003 老格式、WPS、ODF 系列）、PDF / OFD / XPS / EPUB、Markdown / HTML / TXT / RST / LaTeX / Org / AsciiDoc，以及 CSV / TSV / JSON / YAML / XML 等数据格式；目标格式会按输入类型自动过滤。完整清单与「输入 → 可转目标」矩阵见 [DOCUMENTS.md](./DOCUMENTS.md) 第三节；页面导图支持 `PNG` / `JPG` / `WebP`。
 
 ### 6.2 预览与导出图片
 
@@ -170,6 +166,8 @@ FFChan 的配置保存在 **`ffchan_config.yaml`**（如果开启任务历史记
   - **跨平台**：LibreOffice 与 Pandoc（向导支持检测、包管理器/镜像一键安装与手动指定路径）
   - 你可以在「设置」里调整「转换引擎优先级」（默认为自动，优先高保真外部引擎）。
 - **扫描件与加密 PDF**：把 PDF 转为可编辑文本/Word 前，软件会先探测 PDF 是否包含文本层。如果是纯图片扫描件或加密 PDF，会立即提示改用图片导出后进行 OCR，或先解除密码，不会傻等超时。
+
+> 各引擎的探测方式、回退顺序与已知限制见 [DOCUMENTS.md](./DOCUMENTS.md) 第四节。
 
 ---
 
@@ -191,10 +189,12 @@ FFChan 的配置保存在 **`ffchan_config.yaml`**（如果开启任务历史记
 
 ### 7.3 系统右键菜单
 
-开启「添加右键菜单」后，在文件管理器中右键任意文件或文件夹即可直接看到 **FFChan** 菜单，包含：**用 FFChan 打开**、**转换为 MP4**、**转换为 HEVC**、**提取音频**、**抽取一帧**：
+开启「添加右键菜单」后，在文件管理器中右键任意文件或文件夹，会看到 **用 FFChan 打开** 这一项（Windows 与 Linux 都只注册这一项）：
 
 - **Windows**：同时支持经典右键菜单（Win10 / Win11「显示更多选项」）和 Windows 11 新版右键菜单（依赖同目录的 `FFChanShell.dll`；若缺少该 DLL，经典菜单仍可正常使用）。
 - **Linux**：自动检测当前桌面环境并写入用户级原生菜单，支持 **KDE Dolphin**、**GNOME 文件**（位于「脚本 → FFChan」子菜单）、**Cinnamon Nemo**、**Xfce Thunar**（修改后需重启 Thunar）与 **MATE Caja**。如果更新菜单后未立即生效，重启文件管理器即可。
+
+> 「转换为 MP4 / HEVC」「提取音频」「抽取一帧」这类快捷动作不在右键菜单里：它们由桌面悬浮控件和下面 7.4 的命令行 `--action` 提供。
 
 ### 7.4 命令行快捷调用
 
@@ -214,6 +214,6 @@ FFChan [--tray] [--action <preset>] [文件或文件夹路径...]
 | 分组 | 可配置内容 |
 |---|---|
 | **外观** | 界面语言（简体中文 / English）、明暗模式、主题强调色（支持系统取色或自定义）、透明背景格子颜色（浅色/深色独立配置） |
-| **引擎与硬件** | 优先使用内置 FFmpeg 开关、FFmpeg 路径检测/下载向导、文档引擎状态检测与安装/优先顺序配置、显卡硬件加速开关/接口选择/Linux VA-API 设备节点 |
+| **引擎与硬件** | FFmpeg 路径（内置包自动优先，可手动指定或下载）、文档引擎状态检测与安装/优先顺序配置、显卡硬件加速开关/接口选择/Linux VA-API 设备节点 |
 | **任务与输出** | 开启/关闭任务历史记录、已有文件替换警告、音视频并行任务数（1–8）、拖入新文件行为（替换或追加 / 是否清空参数与弹窗确认）、默认输出命名规则与多页/批量序号命名规则（支持正则表达式与 `{n:02d}` 补零预览） |
 | **系统集成** | 系统右键菜单开关与状态查看、桌面悬浮控件开关、托盘图标/关闭到托盘/启动隐藏/开机自启 |
