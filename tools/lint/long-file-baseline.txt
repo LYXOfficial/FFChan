@@ -6,4 +6,3 @@
 #     // lint:allow-long-file: <reason>
 #
 # Limits: .cpp/.cc/.cxx/.h/.hpp <= 600 lines, .qml <= 400 lines.
-qml/pages/ConvertPage.qml
