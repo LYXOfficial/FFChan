@@ -286,7 +286,7 @@ set_target_properties(FFChan PROPERTIES
 # FFChan.exe). It runs inside explorer.exe, so it stays dependency-free: no Qt,
 # a static runtime, and it lives next to FFChan.exe.
 if(WIN32)
-  add_library(ffchan_shell MODULE shell/FFChanShell.cpp)
+  add_library(ffchan_shell MODULE shell/FFChanShell.cpp shell/FFChanShell.def)
   set_target_properties(ffchan_shell PROPERTIES
     PREFIX ""
     OUTPUT_NAME "FFChanShell"

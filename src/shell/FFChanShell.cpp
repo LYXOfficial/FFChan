@@ -20,11 +20,13 @@
 
 #include <new>
 
-#if defined(_MSC_VER) || defined(__MINGW32__)
-#define FFCHAN_SHELL_EXPORT __declspec(dllexport)
-#else
-#define FFCHAN_SHELL_EXPORT __attribute__((visibility("default")))
-#endif
+// The exported entry points are listed in FFChanShell.def instead of being
+// decorated with __declspec(dllexport): combaseapi.h already declares
+// DllGetClassObject / DllCanUnloadNow as `STDAPI`, and MSVC rejects a dllexport
+// definition of those (C2375 "redefinition; different linkage", on x64 and
+// arm64 alike), while placing the attribute before the linkage specification
+// only silences it by dropping the export. A module-definition file is the
+// documented way to export an in-proc COM server and works for MSVC and MinGW.
 
 namespace FFChanShell {
 
@@ -361,7 +363,7 @@ private:
 
 } // namespace FFChanShell
 
-extern "C" FFCHAN_SHELL_EXPORT HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID rclsid, REFIID riid, void **ppv) {
+extern "C" HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID rclsid, REFIID riid, void **ppv) {
   using namespace FFChanShell;
   if (ppv == nullptr)
     return E_POINTER;
@@ -376,11 +378,9 @@ extern "C" FFCHAN_SHELL_EXPORT HRESULT STDAPICALLTYPE DllGetClassObject(REFCLSID
   return result;
 }
 
-extern "C" FFCHAN_SHELL_EXPORT HRESULT STDAPICALLTYPE DllCanUnloadNow() {
-  return FFChanShell::g_objectCount == 0 ? S_OK : S_FALSE;
-}
+extern "C" HRESULT STDAPICALLTYPE DllCanUnloadNow() { return FFChanShell::g_objectCount == 0 ? S_OK : S_FALSE; }
 
-extern "C" FFCHAN_SHELL_EXPORT BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
   if (reason == DLL_PROCESS_ATTACH) {
     FFChanShell::g_module = instance;
     DisableThreadLibraryCalls(instance);

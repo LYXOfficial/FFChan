@@ -278,8 +278,12 @@ void TestTaskQueue::concurrency_raisingLimitStartsWaitingJobs() {
 
   m_queue->cancelTask(firstId);
   m_queue->cancelTask(secondId);
+  // runningCount() stops counting a job the moment its cancel is *requested*, but
+  // the row only becomes "cancelled" once the killed process is reaped and
+  // finishJob() runs. Waiting on the count alone returns before that, so wait for
+  // the statuses themselves.
+  QTRY_VERIFY_WITH_TIMEOUT(countStatus(m_queue->tasks(), QStringLiteral("cancelled")) == 2, 30000);
   QTRY_VERIFY_WITH_TIMEOUT(m_queue->runningCount() == 0, 20000);
-  QCOMPARE(countStatus(m_queue->tasks(), QStringLiteral("cancelled")), 2);
 }
 
 void TestTaskQueue::pauseResumeAndCancel_applyToSingleJob() {
@@ -519,6 +523,9 @@ void TestTaskQueue::duplicateQueuedOutput_conflictsAndRenameStaysUnique() {
 
   m_queue->cancelTask(first);
   m_queue->cancelTask(second);
+  // Wait for finalization, not just the badge count: cancelling a running media
+  // job only flips its status when the killed process has been reaped.
+  QTRY_VERIFY_WITH_TIMEOUT(countStatus(m_queue->tasks(), QStringLiteral("cancelled")) == 2, 30000);
   QTRY_VERIFY_WITH_TIMEOUT(m_queue->runningCount() == 0, 30000);
 }
 
@@ -539,6 +546,9 @@ void TestTaskQueue::taskCapabilities_matchTaskState() {
   QCOMPARE(m_queue->taskCategory(id), QStringLiteral("media"));
   QVERIFY(!m_queue->outputIsDirectory(id));
   m_queue->cancelTask(id);
+  // Same race as concurrency_raisingLimitStartsWaitingJobs: runningCount() is
+  // already 0 while the row still reads "running". Wait for the finalized row.
+  QTRY_VERIFY_WITH_TIMEOUT(countStatus(m_queue->tasks(), QStringLiteral("cancelled")) == 1, 30000);
   QTRY_VERIFY_WITH_TIMEOUT(m_queue->runningCount() == 0, 30000);
   QCOMPARE(taskById(m_queue->tasks(), id).value(QStringLiteral("status")).toString(), QStringLiteral("cancelled"));
   QVERIFY(!m_queue->canPause(id));
@@ -793,6 +803,9 @@ void TestTaskQueue::resolveAllConflicts_renameAllUnique() {
   QVERIFY2(renamed != shared, "queue-duplicate conflict was not renamed");
   m_queue->cancelTask(first);
   m_queue->cancelTask(second);
+  // clearFinished() must not run while the killed process is still unwinding, or
+  // its leftover "running" row leaks into the next test.
+  QTRY_VERIFY_WITH_TIMEOUT(countStatus(m_queue->tasks(), QStringLiteral("cancelled")) == 2, 30000);
   QTRY_VERIFY_WITH_TIMEOUT(m_queue->runningCount() == 0, 30000);
   m_queue->clearFinished();
 }

@@ -1,0 +1,9 @@
+; Explorer loads this in-proc COM server through DllGetClassObject, so those
+; two names must be exported. The definitions in FFChanShell.cpp cannot carry
+; __declspec(dllexport): combaseapi.h declares them as STDAPI, and MSVC treats a
+; dllexport definition as a C2375 "redefinition; different linkage". Listing
+; them here keeps the exports identical for MSVC and MinGW.
+LIBRARY FFChanShell
+EXPORTS
+    DllGetClassObject
+    DllCanUnloadNow
