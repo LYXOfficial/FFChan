@@ -35,7 +35,7 @@ Alckan 的继任者喵，采用 C++23 / Qt6 / QtQuick 开发的本地媒体、�
 ## 获取与构建
 
 - **自动发布**：仓库会在有新提交时发布带版本号的正式 Release。Windows（x64 / ARM64）提供 `<版本>-windows-<arch>.zip`（精简，不含 FFmpeg）与 `<版本>-windows-<arch>_with_ffmpeg.zip`（完整，推荐）；Linux（x64 / ARM64）提供 `.AppImage`（内含完整 Qt 运行时与 FFmpeg，可直接运行）和精简 `.tar.gz`。
-- **发行版安装包**：`.github/workflows/packages.yml` 在 Debian / Fedora / Arch 容器里分别构建 `.deb`、`.rpm` 和 pacman 包；nightly 质量门通过后会随 nightly release 发布，并附带 GPG 签名的 `SHA256SUMS.txt`（推 `v*` tag 或手动指定 `release_tag` 也可补包）。包内不捆绑 Qt/FFmpeg，依赖发行版运行时，构建方法、签名与已知限制见 [packaging/linux/README.md](./packaging/linux/README.md)。
+- **发行版安装包**：`.github/workflows/packages.yml` 在 Debian / Fedora / Arch 容器里分别构建 `.deb`、`.rpm` 和 pacman 包；nightly 质量门通过后会随 nightly release 发布（推 `v*` tag 或手动指定 `release_tag` 也可补包）。包内不捆绑 Qt/FFmpeg，依赖发行版运行时，构建方法、签名与已知限制见 [packaging/linux/README.md](./packaging/linux/README.md)。
 - **从源码构建**：见 [BUILDING.md](./BUILDING.md)。从源码运行需要本机有 `ffmpeg` / `ffprobe`（也可以在设置页手动填路径）；官方 `.AppImage` 与 `_with_ffmpeg` 包已内置。
 - **便携配置**：自身文件为 `ffchan_config.yaml` 与 `ffchan_history.json`，保存在可执行文件 / `.AppImage` 同目录（只读安装位置则回退到用户配置目录）。
 

@@ -1,25 +1,16 @@
 #!/usr/bin/env bash
-# Sign the release artifacts produced by packaging/linux/build-packages.sh, or
-# generate and sign the release SHA256SUMS.txt.
+# Sign the release packages produced by packaging/linux/build-packages.sh.
 #
-# Default mode signs the package files in DIR:
 #   *.deb          -> <file>.asc          (armored detached signature)
 #   *.rpm          -> embedded signature  (rpmsign, from the rpm-sign package)
 #   *.pkg.tar.zst  -> <file>.sig          (binary detached signature, pacman)
-#   SHA256SUMS.txt -> SHA256SUMS.txt.asc  (when present)
 # and exports the public key as ffchan-signing-key.asc.
 #
-# --checksums mode generates SHA256SUMS.txt for every regular file in DIR
-# (except the checksum list and its signature), signs it, and exports the public
-# key. The release/publish jobs use this; the package files themselves are
-# already signed by the per-format build jobs.
-#
 # When FFCHAN_GPG_PRIVATE_KEY is empty, signing is skipped (exit 0) so forks,
-# pull requests and local runs keep working; --checksums still writes an
-# unsigned SHA256SUMS.txt in that case.
+# pull requests and local runs keep working.
 #
 # Usage:
-#   packaging/linux/sign-artifacts.sh [--checksums] [DIR]
+#   packaging/linux/sign-artifacts.sh [DIR]
 #
 # Environment:
 #   FFCHAN_GPG_PRIVATE_KEY  ASCII-armored private key (CI secret)
@@ -29,13 +20,11 @@
 set -euo pipefail
 
 DIR=""
-MODE="packages"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --checksums) MODE="checksums"; shift ;;
     -h | --help)
-      sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     -*)
@@ -57,34 +46,13 @@ DIR="$(cd "$DIR" && pwd)"
 note() { echo "sign-artifacts: $*" >&2; }
 die() { echo "sign-artifacts: $*" >&2; exit 1; }
 
-# SHA256SUMS.txt covers every release asset (Windows installers, Linux packages,
-# signatures, public key, ...), excluding the checksum list itself and its
-# signature. Bare file names keep `sha256sum -c` working from the download dir.
-generate_checksums() {
-  note "generating SHA256SUMS.txt in $DIR"
-  (
-    cd "$DIR"
-    find . -maxdepth 1 -type f \
-      ! -name 'SHA256SUMS.txt' \
-      ! -name 'SHA256SUMS.txt.asc' \
-      -printf '%f\0' \
-      | LC_ALL=C sort -z \
-      | xargs -0 -r sha256sum > SHA256SUMS.txt
-  )
-  [[ -s "$DIR/SHA256SUMS.txt" ]] || die "SHA256SUMS.txt is empty"
-}
-
 PRIVATE_KEY="${FFCHAN_GPG_PRIVATE_KEY:-}"
 if [[ -z "$PRIVATE_KEY" ]]; then
   note "FFCHAN_GPG_PRIVATE_KEY is not set; skipping GPG signing"
-  if [[ "$MODE" == "checksums" ]]; then
-    generate_checksums
-  fi
   exit 0
 fi
 
 command -v gpg >/dev/null 2>&1 || die "gpg is required for signing"
-command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ffchan-sign.XXXXXX")"
 cleanup() { rm -rf "$WORK_DIR"; }
@@ -127,12 +95,6 @@ export_public_key() {
   note "public key: $(basename "$out")"
 }
 
-refresh_sha256() {
-  local file="$1" name
-  name="$(basename "$file")"
-  ( cd "$DIR" && sha256sum "$name" >"$name.sha256" )
-}
-
 sign_detached() {
   local file="$1" output="$2" armor="$3"
   local armor_args=()
@@ -171,39 +133,24 @@ sign_rpm() {
   note "signed $(basename "$file") (embedded)"
 }
 
-sign_checksums() {
-  [[ -f "$DIR/SHA256SUMS.txt" ]] || return 0
-  sign_detached "$DIR/SHA256SUMS.txt" "$DIR/SHA256SUMS.txt.asc" armor
-}
-
 export_public_key
-
-if [[ "$MODE" == "checksums" ]]; then
-  generate_checksums
-  sign_checksums
-  exit 0
-fi
 
 signed_any=0
 for f in "$DIR"/*.deb; do
   [[ -e "$f" ]] || continue
   sign_detached "$f" "$f.asc" armor
-  refresh_sha256 "$f"
   signed_any=1
 done
 for f in "$DIR"/*.rpm; do
   [[ -e "$f" ]] || continue
   sign_rpm "$f"
-  refresh_sha256 "$f"
   signed_any=1
 done
 for f in "$DIR"/*.pkg.tar.zst; do
   [[ -e "$f" ]] || continue
   sign_detached "$f" "$f.sig" binary
-  refresh_sha256 "$f"
   signed_any=1
 done
-sign_checksums
 if ((signed_any == 0)); then
   note "no .deb / .rpm / .pkg.tar.zst files found in $DIR"
 fi

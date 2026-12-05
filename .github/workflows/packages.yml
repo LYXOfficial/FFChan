@@ -12,8 +12,8 @@ name: Linux Packages
 #
 # nightly.yml calls this workflow (workflow_call) after its quality gate, so the
 # same packages and signatures ship with every nightly release. Pushing a v* tag
-# additionally attaches them (plus SHA256SUMS) to that tag's release; a manual
-# run can do the same for an existing release via the `release_tag` input.
+# additionally attaches them to that tag's release; a manual run can do the same
+# for an existing release via the `release_tag` input.
 
 on:
   # Called by nightly.yml after the quality gate, with the release version.
@@ -258,15 +258,6 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-
-      - name: Generate and sign checksums
-        env:
-          FFCHAN_GPG_PRIVATE_KEY: ${{ secrets.FFCHAN_GPG_PRIVATE_KEY }}
-          FFCHAN_GPG_PASSPHRASE: ${{ secrets.FFCHAN_GPG_PASSPHRASE }}
-          FFCHAN_GPG_KEY_ID: ${{ vars.FFCHAN_GPG_KEY_ID }}
-        run: |
-          bash packaging/linux/sign-artifacts.sh --checksums artifacts
-          cat artifacts/SHA256SUMS.txt
 
       - name: Attach packages to the release
         uses: softprops/action-gh-release@v2

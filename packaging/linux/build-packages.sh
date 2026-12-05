@@ -290,7 +290,7 @@ build_one() {
   local fmt="$1" name target
   name="$(package_name "$fmt")"
   target="$OUTPUT_DIR/$name"
-  rm -f "$target" "$target.sha256"
+  rm -f "$target"
 
   PKG_ARCH="$TARGET_ARCH" PKG_VERSION="$PKG_VERSION" PKG_STAGE="$STAGE" \
     "$NFPM" package -f "$ROOT/packaging/linux/nfpm.yaml" -p "$fmt" -t "$target" >/dev/null
@@ -302,13 +302,9 @@ build_one() {
       rpm) verify_rpm "$target" ;;
       archlinux) verify_archlinux "$target" ;;
     esac
-    ( cd "$OUTPUT_DIR" && sha256sum "$name" >"$name.sha256" )
   fi
 
   note "created $name ($(du -h "$target" | cut -f1))"
-  if ((VERIFY)); then
-    note "sha256 $(cut -d' ' -f1 "$OUTPUT_DIR/$name.sha256")"
-  fi
 }
 
 # `all` builds every format from one build tree. It is only correct when the

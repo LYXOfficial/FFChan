@@ -8,7 +8,7 @@
 ## 1. 它在整体里的位置
 
 - 上游输入：Windows 是 `windeployqt` 部署后的 payload 目录（`package.ps1` 产出）；Linux 是 `cmake --install` 的安装树（`build-packages.sh` 读取）。
-- 下游输出：GitHub Release 资产（ZIP / setup.exe / AppImage / deb / rpm / pacman）与 `SHA256SUMS.txt`（及其签名）。
+- 下游输出：GitHub Release 资产（ZIP / setup.exe / AppImage / deb / rpm / pacman）。
 - 相邻模块：`FFChanShell.dll`（Win11 右键菜单）由 `src/shell/` 构建、由 `package.ps1` 拷进便携包；Linux 右键菜单不打包，由程序运行时写用户级配置。
 - 发布流程：`nightly.yml` 产出夜间包，`packages.yml` 在 Debian/Fedora/Arch 容器里打发行版包并做真实安装冒烟。
 
@@ -22,7 +22,7 @@
 
 1. `build-appimage.sh --binary build/src/FFChan` → 下载 `appimagetool`、部署 Qt 运行时与 FFmpeg、排除 libva → `.AppImage`。
 2. `build-packages.sh` → 读 `cmake --install` 的安装树 → `nfpm` 生成 deb/rpm/pacman。
-3. `sign-artifacts.sh` → 对包与校验和签名（无密钥时跳过）。
+3. `sign-artifacts.sh` → 对包签名（无密钥时跳过）。
 
 ## 2. 代码地图
 
@@ -35,7 +35,7 @@
 | 安装器截图 | `packaging/windows/preview/` |
 | Linux AppImage | `packaging/linux/build-appimage.sh` |
 | Linux deb/rpm/pacman | `packaging/linux/build-packages.sh`、`packaging/linux/nfpm.yaml` |
-| 签名与校验和 | `packaging/linux/sign-artifacts.sh` |
+| 签名 | `packaging/linux/sign-artifacts.sh` |
 | 发行版包依赖策略与已知限制 | [packaging/linux/README.md](../../packaging/linux/README.md) |
 | Windows 包细节与静默参数 | [packaging/windows/README.md](../../packaging/windows/README.md) |
 
@@ -88,7 +88,7 @@
 ### 3.6 语言与签名
 
 - 中英双语（zh 在前），语言记忆在 `HKCU\Software\FFChan\Installer`；卸载器优先读卸载项的 `InstallLanguage`。
-- **不做 Authenticode 签名**（无证书，SmartScreen 可能提示）；完整性由 Release 的 `SHA256SUMS.txt` 覆盖。
+- **不做 Authenticode 签名**（无证书，SmartScreen 可能提示）。
 
 ### 3.7 AppImage：不能打包 libva
 
@@ -114,7 +114,7 @@
 2. 改品牌图：改 `make-branding.py` → 重新生成 `packaging/windows/assets/` 与 `preview/` → 提交生成物（构建不依赖 Pillow）。
 3. 改包依赖：`packaging/linux/nfpm.yaml` 的 `depends` / `recommends` / `suggests`，同步更新 `packaging/linux/README.md` 的依赖策略。
 4. 改 AppImage 内容：`build-appimage.sh` 的部署与排除列表，重点确认 libva 仍被排除、FFmpeg 被带上。
-5. 改签名/校验和：`sign-artifacts.sh`；注意它在无密钥时退化为「只生成未签名 `SHA256SUMS.txt`」。
+5. 改签名：`sign-artifacts.sh`；无密钥时自动跳过。
 6. 加新打包目标：新增脚本 + 接入 `.github/workflows/packages.yml` 的矩阵与安装冒烟。
 
 ## 6. 验证

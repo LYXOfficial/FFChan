@@ -439,15 +439,6 @@ jobs:
           done
           ls -lh artifacts
 
-      - name: Generate and sign release checksums
-        env:
-          FFCHAN_GPG_PRIVATE_KEY: ${{ secrets.FFCHAN_GPG_PRIVATE_KEY }}
-          FFCHAN_GPG_PASSPHRASE: ${{ secrets.FFCHAN_GPG_PASSPHRASE }}
-          FFCHAN_GPG_KEY_ID: ${{ vars.FFCHAN_GPG_KEY_ID }}
-        run: |
-          bash packaging/linux/sign-artifacts.sh --checksums artifacts
-          cat artifacts/SHA256SUMS.txt
-
       - name: Generate release notes
         run: |
           set -euo pipefail
@@ -484,7 +475,7 @@ jobs:
               printf '**Linux：** 本次未生成 `.AppImage`；`.tar.gz` 是依赖系统 Qt/FFmpeg 的精简版。\n\n'
             fi
             if compgen -G "artifacts/*.deb" > /dev/null; then
-              printf '**Linux 安装包：** `.deb`（Debian 13 / Ubuntu 25.04+）、`.rpm`（Fedora）、`.pkg.tar.zst`（Arch）；均为原生包，依赖发行版 Qt 6 与 FFmpeg，校验值见 `SHA256SUMS.txt`（GPG 签名 `SHA256SUMS.txt.asc`）。\n\n'
+              printf '**Linux 安装包：** `.deb`（Debian 13 / Ubuntu 25.04+）、`.rpm`（Fedora）、`.pkg.tar.zst`（Arch）；均为原生包，依赖发行版 Qt 6 与 FFmpeg。\n\n'
             fi
 
             printf '## English\n\n'
@@ -505,7 +496,7 @@ jobs:
               printf '**Linux:** no `.AppImage` was produced in this run; the `.tar.gz` is a minimal build that relies on system Qt/FFmpeg.\n\n'
             fi
             if compgen -G "artifacts/*.deb" > /dev/null; then
-              printf '**Linux packages:** `.deb` (Debian 13 / Ubuntu 25.04+), `.rpm` (Fedora) and `.pkg.tar.zst` (Arch) are native packages that rely on the distribution Qt 6 and FFmpeg; checksums are in `SHA256SUMS.txt` (GPG-signed as `SHA256SUMS.txt.asc`).\n\n'
+              printf '**Linux packages:** `.deb` (Debian 13 / Ubuntu 25.04+), `.rpm` (Fedora) and `.pkg.tar.zst` (Arch) are native packages that rely on the distribution Qt 6 and FFmpeg.\n\n'
             fi
 
             printf -- '---\n\n'

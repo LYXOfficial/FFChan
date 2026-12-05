@@ -80,7 +80,7 @@ make lint-report   # 只报告，不因已知基线问题失败
 |---|---|---|
 | `.github/workflows/ci.yml` | push / PR / 手动 | Linux：配置 `build-tests` → 构建 → 全量 `ctest` → lint；Windows：构建 → 跑 `tst_core_utils` → 用合成 payload 冒烟 NSIS 安装脚本 |
 | `.github/workflows/nightly.yml` | 定时 / 手动 | 先判断 HEAD 相对上次 release 是否有新提交；`quality` job 跑全量 `ctest`；矩阵构建 Windows（MSVC x64 / arm64）与 Linux（GCC x64 / arm64），打便携包 / AppImage / 安装器；`publish-nightly` 依赖 quality，只有质检通过才发 release |
-| `.github/workflows/packages.yml` | 定时 / 手动 / release | 在 Debian trixie、Fedora、Arch 容器里构建 `.deb` / `.rpm` / pacman 包，可选 GPG 签名，真实安装后离屏启动冒烟；通过后附带 `SHA256SUMS.txt` 挂到 release |
+| `.github/workflows/packages.yml` | 定时 / 手动 / release | 在 Debian trixie、Fedora、Arch 容器里构建 `.deb` / `.rpm` / pacman 包，可选 GPG 签名，真实安装后离屏启动冒烟 |
 
 - nightly 只有「有代码更新」才发版；Windows 产物提供无 FFmpeg / with-ffmpeg 两种 ZIP 和 NSIS 安装器。
 - 发行版包**不捆绑** Qt / FFmpeg，必须在目标发行版容器里构建（否则会抬高 glibc / Qt 版本下限）。构建、签名与已知限制见 [`packaging/linux/README.md`](../packaging/linux/README.md)。

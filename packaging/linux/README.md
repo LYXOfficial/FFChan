@@ -74,7 +74,7 @@ sudo pacman -U ./ffchan-*.pkg.tar.zst   # Arch
 - 构建时显式关闭可选的 KF6WindowSystem / LayerShellQt 集成，避免把构建机上的额外库带进包（否则包会少声明运行期依赖）。
 - 构建后会调用 `packaging/linux/sign-artifacts.sh` 签名（配置了密钥时），见下节。
 - **nightly 集成**：`nightly.yml` 的 `build-packages` job 在 **quality 质检门通过后**调用本工作流（`uses: ./.github/workflows/packages.yml`，传入同一个 `version`）；`publish-nightly` 依赖它，包与签名随 nightly release 一起发布，打包失败则不发版。
-- 推送 `v*` tag 时，三个包与 `SHA256SUMS.txt` 会附加到该 tag 的 Release。手动运行本工作流并在 `release_tag` 填已存在的 release tag 也能补包（版本号留空时自动沿用 tag）；不填 `release_tag` 则只产出 Actions artifact。
+- 推送 `v*` tag 时，三个包会附加到该 tag 的 Release。手动运行本工作流并在 `release_tag` 填已存在的 release tag 也能补包（版本号留空时自动沿用 tag）；不填 `release_tag` 则只产出 Actions artifact。
 
 ## GPG 签名
 
@@ -99,20 +99,13 @@ gh variable set FFCHAN_GPG_KEY_ID --body <KEY_ID>
 - `*.deb` → `<file>.asc`（armored detached signature）
 - `*.rpm` → 内嵌签名（`rpmsign --addsign`，需要 `rpm-sign`）
 - `*.pkg.tar.zst` → `<file>.sig`（binary detached signature，pacman 约定）
-- `SHA256SUMS.txt` → `SHA256SUMS.txt.asc`（release / nightly job 生成全量校验和后再签）
 - 公钥导出为 `ffchan-signing-key.asc` 一并发布
-- 每个包原有的 `.sha256` 在签名后重算（RPM 内嵌签名会改变文件字节）
 
 ### 验证
 
 ```bash
 gpg --import ffchan-signing-key.asc
 
-# 1) 校验和清单本身 + 全量文件
-gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
-sha256sum -c SHA256SUMS.txt
-
-# 2) 各格式
 gpg --verify ffchan_*.deb.asc ffchan_*.deb
 rpm --import ffchan-signing-key.asc && rpm -K ffchan-*.rpm
 gpg --verify ffchan-*.pkg.tar.zst.sig ffchan-*.pkg.tar.zst

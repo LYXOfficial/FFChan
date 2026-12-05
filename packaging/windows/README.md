@@ -111,14 +111,14 @@ Wine 下的页面预览（同一份脚本、合成 payload）：[欢迎](preview
 
 - 文件名与「程序和功能」显示 `-Version`（例如 `v26.12.05.1`）；exe 的 `FileVersion/ProductVersion`
   去掉前缀 `v`，`VIProductVersion` 用四段数字。
-- **不做 Authenticode 签名**：仓库与 CI 没有证书，SmartScreen 可能提示未知发布者。发布完整性由
-  `SHA256SUMS.txt`（GPG 签名）覆盖；将来有证书时可在 `build-installer.ps1` 末尾加 `signtool sign` 可选步骤。
+- **不做 Authenticode 签名**：仓库与 CI 没有证书，SmartScreen 可能提示未知发布者；将来有证书时可在
+  `build-installer.ps1` 末尾加 `signtool sign` 可选步骤。
 
 ## CI
 
 - `ci.yml` 的 Windows job 用合成 payload 编译一次 NSIS 脚本（不重复部署 Qt），捕获脚本回归。
 - `nightly.yml` 的 Windows 矩阵在 `package.ps1` 后传 `-Installer`，上传
-  `FFChan-<version>-windows-{x64,arm64}-setup.exe`，由 `publish-nightly` 一并挂到 Release 与校验和。
+  `FFChan-<version>-windows-{x64,arm64}-setup.exe`，由 `publish-nightly` 一并挂到 Release。
 - 安装器体积约 80 MB 量级（含 FFmpeg）；不想要 FFmpeg 的用户在组件页取消即可，无需单独的
   `_with_ffmpeg` 安装器变体。
 
