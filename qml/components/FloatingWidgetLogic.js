@@ -20,15 +20,24 @@ function computePanelRect(widget, shell, ox, oy, panelW, panelH) {
     }
 }
 
-function handleOrbMoved(widget, shell, orb, rootItem, lx, ly) {
+function clampAbs(widget, shell, x, y, w, h) {
+    var b = shell.widgetScreenBounds()
+    return {
+        x: Math.max(8, Math.min(Math.round(x), b.width - w - 8)),
+        y: Math.max(8, Math.min(Math.round(y), b.height - h - 8))
+    }
+}
+
+// Layer-shell drags run on a temporary fullscreen drag surface, so the pointer
+// coordinates reported by the QML items are screen coordinates minus
+// widget.surfaceOrigin (0,0 once the drag surface is up). Everything below is
+// expressed as an absolute screen position, which is what the widget needs to
+// keep the orb under the pointer and to place it when the drag ends.
+function handleOrbMoved(widget, shell, localX, localY) {
     if (!widget.pressed)
         return
-    var pt = orb.mapToItem(rootItem, lx, ly)
-    var gp = shell.cursorPos()
-    var dx = widget.wayland ? (pt.x - widget.pressX) : (gp.x - widget.pressGlobalX)
-    var dy = widget.wayland ? (pt.y - widget.pressY) : (gp.y - widget.pressGlobalY)
     if (!widget.moved) {
-        if (Math.abs(dx) + Math.abs(dy) < widget.dragThreshold)
+        if (Math.abs(localX - widget.pressLocalX) + Math.abs(localY - widget.pressLocalY) < widget.dragThreshold)
             return
         widget.moved = true
         if (widget.wayland && !widget.layerShell) {
@@ -37,62 +46,65 @@ function handleOrbMoved(widget, shell, orb, rootItem, lx, ly) {
             return
         }
         if (widget.layerShell) {
-            widget.dragSurfaceX = widget.originX
-            widget.dragSurfaceY = widget.originY
-            widget.dragOrbX = widget.originX
-            widget.dragOrbY = widget.originY
+            widget.dragOrbAbsX = widget.dragOriginX
+            widget.dragOrbAbsY = widget.dragOriginY
             widget.layerDragging = true
-            shell.beginLayerDrag()
-        } else {
-            widget.windowDragging = true
+            widget.beginLayerDragSurface()
+            return
         }
+        widget.windowDragging = true
     }
     if (widget.layerShell) {
-        var b = shell.widgetScreenBounds()
-        var gx = widget.layerDragSurfaceReady ? pt.x : (widget.dragSurfaceX + pt.x)
-        var gy = widget.layerDragSurfaceReady ? pt.y : (widget.dragSurfaceY + pt.y)
-        widget.dragOrbX = Math.max(8, Math.min(Math.round(gx - widget.pressX), b.width - widget.orbSize - 8))
-        widget.dragOrbY = Math.max(8, Math.min(Math.round(gy - widget.pressY), b.height - widget.orbSize - 8))
+        if (!widget.layerDragging)
+            return
+        var abs = clampAbs(widget, shell,
+                           widget.surfaceOriginX + localX - widget.pressLocalX,
+                           widget.surfaceOriginY + localY - widget.pressLocalY,
+                           widget.orbSize, widget.orbSize)
+        widget.dragOrbAbsX = abs.x
+        widget.dragOrbAbsY = abs.y
         return
     }
-    widget.x = widget.originX + dx
-    widget.y = widget.originY + dy
+    var gp = shell.cursorPos()
+    widget.x = widget.dragOriginX + (gp.x - widget.pressGlobalX)
+    widget.y = widget.dragOriginY + (gp.y - widget.pressGlobalY)
     widget.clampIntoScreen()
 }
 
-function handlePanelDragStart(widget, shell, wx, wy) {
+function handlePanelDragStart(widget, shell, localX, localY) {
     if (widget.layerShell) {
-        widget.pressX = wx
-        widget.pressY = wy
-        widget.dragSurfaceX = widget.panelPosX
-        widget.dragSurfaceY = widget.panelPosY
-        widget.dragPanelX = widget.panelPosX
-        widget.dragPanelY = widget.panelPosY
+        widget.pressLocalX = localX
+        widget.pressLocalY = localY
+        widget.dragPanelAbsX = widget.panelPosX
+        widget.dragPanelAbsY = widget.panelPosY
         widget.layerDragging = true
-        shell.beginLayerDrag()
+        widget.beginLayerDragSurface()
     } else if (!widget.wayland) {
         var gp = shell.cursorPos()
         widget.pressGlobalX = gp.x
         widget.pressGlobalY = gp.y
-        widget.originX = widget.x
-        widget.originY = widget.y
+        widget.dragOriginX = widget.x
+        widget.dragOriginY = widget.y
         widget.windowDragging = true
     }
 }
 
-function handlePanelDragMove(widget, shell, panel, wx, wy) {
-    if (widget.layerDragging) {
-        var b = shell.widgetScreenBounds()
+function handlePanelDragMove(widget, shell, panel, localX, localY) {
+    if (widget.layerShell) {
+        if (!widget.layerDragging)
+            return
         var pw = widget.panelWidth + widget.panelPad * 2
         var ph = Math.round(panel.implicitHeight) + widget.panelPad * 2
-        var gx = widget.layerDragSurfaceReady ? wx : (widget.dragSurfaceX + wx)
-        var gy = widget.layerDragSurfaceReady ? wy : (widget.dragSurfaceY + wy)
-        widget.dragPanelX = Math.max(8, Math.min(Math.round(gx - widget.pressX), b.width - pw - 8))
-        widget.dragPanelY = Math.max(8, Math.min(Math.round(gy - widget.pressY), b.height - ph - 8))
+        var abs = clampAbs(widget, shell,
+                           widget.surfaceOriginX + localX - widget.pressLocalX,
+                           widget.surfaceOriginY + localY - widget.pressLocalY,
+                           pw, ph)
+        widget.dragPanelAbsX = abs.x
+        widget.dragPanelAbsY = abs.y
     } else if (widget.windowDragging) {
         var gp = shell.cursorPos()
-        widget.x = widget.originX + (gp.x - widget.pressGlobalX)
-        widget.y = widget.originY + (gp.y - widget.pressGlobalY)
+        widget.x = widget.dragOriginX + (gp.x - widget.pressGlobalX)
+        widget.y = widget.dragOriginY + (gp.y - widget.pressGlobalY)
         widget.clampIntoScreen()
         widget.orbX = widget.x + widget.anchorX
         widget.orbY = widget.y + widget.anchorY
@@ -100,16 +112,21 @@ function handlePanelDragMove(widget, shell, panel, wx, wy) {
 }
 
 function handlePanelDragEnd(widget, shell, panel) {
-    if (widget.layerDragging) {
+    if (widget.layerShell) {
+        if (!widget.layerDragging)
+            return
         widget.layerDragging = false
         var pw = widget.panelWidth + widget.panelPad * 2
         var ph = Math.round(panel.implicitHeight) + widget.panelPad * 2
-        widget.panelPosX = widget.dragPanelX
-        widget.panelPosY = widget.dragPanelY
+        widget.panelPosX = widget.dragPanelAbsX
+        widget.panelPosY = widget.dragPanelAbsY
         widget.orbX = widget.panelPosX + widget.anchorX
         widget.orbY = widget.panelPosY + widget.anchorY
-        shell.endLayerDrag(widget.orbX, widget.orbY, true, widget.panelPosX, widget.panelPosY, pw, ph)
-        shell.setLayerInteractive(true)
+        if (widget.dragSurfaceOn)
+            widget.requestLayerDragEnd(widget.orbX, widget.orbY, true,
+                                       widget.panelPosX, widget.panelPosY, pw, ph)
+        else
+            widget.abortLayerDragSurface()
     } else if (widget.windowDragging) {
         widget.windowDragging = false
         widget.orbX = widget.x + widget.anchorX

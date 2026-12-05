@@ -25,26 +25,20 @@ Rectangle {
         rightMargin: 14
         spacing: 2
         clip: true
-        interactive: false
+        // Native flick/wheel handling only runs while interactive is true. A
+        // custom WheelHandler used to stand in for it, but its per-notch
+        // flick(0, ±1200) throws the view ~13 lines per notch (Qt's native
+        // wheel moves ~3), and its -verticalVelocity term can inherit the
+        // previous flick when the wheel reverses. Text selection still works
+        // with flicks enabled because each read-only TextEdit accepts the
+        // press. Keep this native; do not add a WheelHandler here
+        // (docs/arch/qml-pitfalls.md).
+        interactive: true
         flickDeceleration: 2800
         maximumFlickVelocity: 4500
         cacheBuffer: 480
         boundsBehavior: Flickable.StopAtBounds
         model: parent.visible ? page.previewChunks : []
-
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: (event) => {
-                if (event.pixelDelta.y !== 0) {
-                    const maxY = Math.max(0, docTextList.contentHeight - docTextList.height)
-                    docTextList.contentY = Math.max(0, Math.min(maxY, docTextList.contentY - event.pixelDelta.y * 1.6))
-                } else {
-                    const nextVel = Math.max(-4500, Math.min(4500, -docTextList.verticalVelocity + event.angleDelta.y * 10))
-                    docTextList.flick(0, nextVel)
-                }
-                event.accepted = true
-            }
-        }
 
         ScrollBar.vertical: ScrollBar {
             policy: ScrollBar.AsNeeded

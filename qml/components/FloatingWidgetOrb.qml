@@ -18,6 +18,11 @@ Item {
     signal pointerMoved(real localX, real localY)
     signal pointerFinished(bool allowExpand, int button)
 
+    // Windows keeps its own drop shadow. On Linux the orb shadow is painted in
+    // QML too: a compositor shadow is sized to the whole surface, so it cannot
+    // be used while the surface is a fullscreen drag surface, and enabling it
+    // around a resize flashes a big rectangle (the "big -> shrink" on release
+    // and the second collapse animation). The panel still uses the compositor.
     MultiEffect {
         visible: orb.windowsHost
         source: plate
@@ -29,6 +34,20 @@ Item {
         shadowVerticalOffset: 3
         shadowHorizontalOffset: 0
         autoPaddingEnabled: false
+    }
+
+    MultiEffect {
+        visible: !orb.windowsHost
+        source: plate
+        anchors.fill: plate
+        scale: plate.scale
+        autoPaddingEnabled: true
+        blurMax: 12
+        shadowEnabled: true
+        shadowColor: theme.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.35)
+        shadowBlur: 0.7
+        shadowVerticalOffset: 3
+        shadowHorizontalOffset: 0
     }
 
     Rectangle {

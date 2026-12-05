@@ -26,7 +26,8 @@ namespace {
 
 constexpr auto kWidgetUrl = "qrc:/qml/components/FloatingDropWidget.qml";
 constexpr auto kTrayMenuUrl = "qrc:/qml/components/TrayContextMenu.qml";
-constexpr int kWidgetSize = 60;
+// Must stay in sync with FloatingDropWidget.orbSize (50 + 2 * orbMargin).
+constexpr int kWidgetSize = 78;
 constexpr auto kWidgetCaption = "FFChanWidget";
 constexpr auto kKwinService = "org.kde.KWin";
 constexpr auto kKwinScriptingPath = "/Scripting";
@@ -203,8 +204,6 @@ void AppShell::placeWidget() {
     const QScreen *screen = widgetScreen(m_widget);
     const QRect full = screen ? screen->geometry() : QRect(0, 0, 1920, 1080);
     const QRect avail = screen ? screen->availableGeometry() : full;
-    m_layerDragWidth = full.width();
-    m_layerDragHeight = full.height();
     int x = getSettingInt(QStringLiteral("widget/x"), -1, -1, 100000);
     int y = getSettingInt(QStringLiteral("widget/y"), -1, -1, 100000);
     if (x < 0 || y < 0) {
@@ -289,13 +288,41 @@ void AppShell::beginLayerDrag() {
   m_layerDragging = true;
   m_layerDragWidth = full.width();
   m_layerDragHeight = full.height();
-  updateWindowShadow(m_widget, 16, 0, false);
+  // Grow the surface where it stands. Margins are deliberately left alone here:
+  // moving them in the same commit as the old 60px buffer is what made the orb
+  // flash in the screen corner when a drag started.
+  if (auto *layerWin = LayerShellQt::Window::get(m_widget))
+    layerWin->setDesiredSize(full.size());
+  m_widget->update();
+#endif
+}
+
+void AppShell::beginLayerExpand(int w, int h) {
+#ifdef FFCHAN_HAVE_LAYERSHELLQT
+  if (!m_layerShellActive || !m_widget)
+    return;
+  // Resize where the orb currently is; setLayerWidgetRect() moves the surface
+  // to the panel rect only once the panel-sized buffer exists.
+  if (auto *layerWin = LayerShellQt::Window::get(m_widget))
+    layerWin->setDesiredSize(QSize(w, h));
+  m_widget->update();
+#else
+  Q_UNUSED(w)
+  Q_UNUSED(h)
+#endif
+}
+
+void AppShell::enterLayerDragSurface() {
+#ifdef FFCHAN_HAVE_LAYERSHELLQT
+  if (!m_layerShellActive || !m_widget)
+    return;
   if (auto *layerWin = LayerShellQt::Window::get(m_widget)) {
     layerWin->setMargins(QMargins(0, 0, 0, 0));
-    layerWin->setDesiredSize(full.size());
+    layerWin->setDesiredSize(QSize(m_layerDragWidth, m_layerDragHeight));
   }
+  // The next commit carries the new margins together with a fullscreen buffer,
+  // so the widget never renders at the old size in the new place.
   m_widget->update();
-  emit layerGeometryChanged();
 #endif
 }
 
@@ -303,18 +330,42 @@ void AppShell::endLayerDrag(int orbX, int orbY, bool expanded, int panelX, int p
 #ifdef FFCHAN_HAVE_LAYERSHELLQT
   if (!m_layerShellActive || !m_widget)
     return;
+  m_layerDropPending = true;
+  m_layerDropOrbX = orbX;
+  m_layerDropOrbY = orbY;
+  m_layerDropExpanded = expanded;
+  m_layerDropPanelX = panelX;
+  m_layerDropPanelY = panelY;
+  m_layerDropPanelW = panelW;
+  m_layerDropPanelH = panelH;
+  const QSize target = expanded ? QSize(panelW, panelH) : QSize(kWidgetSize, kWidgetSize);
+  if (auto *layerWin = LayerShellQt::Window::get(m_widget))
+    layerWin->setDesiredSize(target);
+  m_widget->update();
+  if (m_widget->size() == target)
+    finishLayerDrag(); // nothing for the compositor to resize
+#endif
+}
+
+void AppShell::finishLayerDrag() {
+#ifdef FFCHAN_HAVE_LAYERSHELLQT
+  if (!m_layerDropPending || !m_layerShellActive || !m_widget) {
+    m_layerDragging = false;
+    return;
+  }
+  m_layerDropPending = false;
+  m_layerDragging = false;
   const QScreen *screen = widgetScreen(m_widget);
   const QRect full = screen ? screen->geometry() : QRect(0, 0, 1920, 1080);
-  m_layerDragging = false;
-  m_layerX = qBound(8, orbX, qMax(8, full.width() - kWidgetSize - 8));
-  m_layerY = qBound(8, orbY, qMax(8, full.height() - kWidgetSize - 8));
+  m_layerX = qBound(8, m_layerDropOrbX, qMax(8, full.width() - kWidgetSize - 8));
+  m_layerY = qBound(8, m_layerDropOrbY, qMax(8, full.height() - kWidgetSize - 8));
   saveWidgetPosition(m_layerX, m_layerY);
   if (auto *layerWin = LayerShellQt::Window::get(m_widget)) {
-    if (expanded) {
-      const int clampedPx = qBound(8, panelX, qMax(8, full.width() - panelW - 8));
-      const int clampedPy = qBound(8, panelY, qMax(8, full.height() - panelH - 8));
+    if (m_layerDropExpanded) {
+      const int clampedPx = qBound(8, m_layerDropPanelX, qMax(8, full.width() - m_layerDropPanelW - 8));
+      const int clampedPy = qBound(8, m_layerDropPanelY, qMax(8, full.height() - m_layerDropPanelH - 8));
       layerWin->setMargins(QMargins(clampedPx, clampedPy, 0, 0));
-      layerWin->setDesiredSize(QSize(panelW, panelH));
+      layerWin->setDesiredSize(QSize(m_layerDropPanelW, m_layerDropPanelH));
     } else {
       layerWin->setMargins(QMargins(m_layerX, m_layerY, 0, 0));
       layerWin->setDesiredSize(QSize(kWidgetSize, kWidgetSize));
@@ -323,14 +374,14 @@ void AppShell::endLayerDrag(int orbX, int orbY, bool expanded, int panelX, int p
   m_widget->update();
   emit layerGeometryChanged();
 #else
-  Q_UNUSED(orbX)
-  Q_UNUSED(orbY)
-  Q_UNUSED(expanded)
-  Q_UNUSED(panelX)
-  Q_UNUSED(panelY)
-  Q_UNUSED(panelW)
-  Q_UNUSED(panelH)
+  m_layerDragging = false;
+  m_layerDropPending = false;
 #endif
+}
+
+void AppShell::cancelLayerDrag() {
+  m_layerDragging = false;
+  m_layerDropPending = false;
 }
 
 void AppShell::setLayerWidgetRect(int x, int y, int w, int h) {
