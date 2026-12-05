@@ -82,4 +82,6 @@ print("i18n OK:", len(zh), "keys")
 - **产物体积**：不引入未使用的 `qt_add_qml_module` 动态库或多余 Controls 样式。
 - **测试**：新功能默认不写测试；只给「曾经坏过 / 高风险」的点补，放 `tests/unit/tst_*.cpp`，CMake glob 自动发现。
 - **交付说明**：只写构建目录/类型 + 冒烟结果，不复述改动清单。
-- **文档**：`.agents/` 只保留 `OPEN_ISSUES.md` 与 `TEST_METHODOLOGY.md`；不要新建轮次报告、归档目录或截图。
+- **文档**：`.agents/` 只保留 `OPEN_ISSUES.md` 与 `TEST_METHODOLOGY.md`；不建轮次报告、归档目录、截图。
+- **临时文件**：一律放 `.agents/_work/`（已 gitignore）；会话开始/结束各清一次，不提交。
+- **交接报告**：只在 token 快用完时写 `.agents/HANDOFF.md`（已 gitignore、**单文件覆盖**、完成即删），≤1 屏，只写：目标 / 已完成 / 下一步 / 阻塞 / 涉及文件。超过 1 屏就是该拆任务。

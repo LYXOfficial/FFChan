@@ -20,8 +20,10 @@ ffchan_history.json
 .agents/archive/round3/screenshots/
 aqtinstall.log
 
-# Agent scratch space (drafts, one-off patch scripts); do not commit
+# Agent scratch space (drafts, one-off patch scripts, logs, screenshots); do not commit
 .agents/_work/
+# Single live handoff note, overwritten in place; do not commit
+.agents/HANDOFF.md
 
 # Local GUI test / tooling artifacts
 xvfb.pid
