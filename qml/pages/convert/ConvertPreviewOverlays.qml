@@ -33,7 +33,9 @@ Rectangle {
                   : ffmpeg.previewBusy
                     ? (i18n.locale, i18n.tr("convert.previewRendering"))
                     : page.showingReversePreview
-                      ? (i18n.locale, i18n.tr("convert.reversePreviewActive"))
+                      ? ((page.reverseVideo || page.reverseAudio)
+                         ? (i18n.locale, i18n.tr("convert.reversePreviewActive"))
+                         : (i18n.locale, i18n.tr("convert.speedPreviewActive")))
                       : (page.audioMixActive && ffmpeg.liveMixActive)
                         ? (i18n.locale, i18n.tr("convert.liveMixBadge"))
                         : (i18n.locale, i18n.tr("convert.compatProxyActive"))

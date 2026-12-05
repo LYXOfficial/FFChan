@@ -125,8 +125,9 @@ void FFmpegService::startLiveMixAudio(const QVariantMap &opts, double startSec, 
   QVariantMap streamOpts = opts;
   // Streaming PCM preview skips reverseAudio (areverse must buffer entire track)
   streamOpts["reverseAudio"] = false;
+  const double audioSpeed = resolvedSpeedFactor(opts.value("audioSpeed", 1.0));
   const QStringList afilters = buildAudioFilters(streamOpts, true);
-  m_audioEngine->start(ffmpegPath(), inputPath, afilters, qMax(0.0, startSec), volume);
+  m_audioEngine->start(ffmpegPath(), inputPath, afilters, qMax(0.0, startSec), volume, audioSpeed);
 }
 
 void FFmpegService::stopLiveMixAudio() {

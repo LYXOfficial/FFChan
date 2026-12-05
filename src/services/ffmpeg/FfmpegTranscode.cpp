@@ -167,6 +167,11 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
   }
 
   const bool hasTrimDur = (endTime > startTime && endTime > 0.0);
+  const double videoSpeed = resolvedSpeedFactor(opts.value("videoSpeed", 1.0));
+  const double audioSpeed = resolvedSpeedFactor(opts.value("audioSpeed", 1.0));
+  const bool hasInputSpeedTrim =
+      hasTrimDur && ((keepVideo && videoCodec != QStringLiteral("copy") && hasSpeedChange(videoSpeed)) ||
+                     (keepAudio && audioCodec != QStringLiteral("copy") && hasSpeedChange(audioSpeed)));
   const int loopCount = qBound(1, opts.value("loopCount", 1).toInt(), 100);
   const double synthDur =
       synthVideo ? (hasTrimDur ? (endTime - startTime) : qMax(0.0, opts.value("durationSec", 0.0).toDouble())) : 0.0;
@@ -176,6 +181,11 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
   }
   if (startTime > 0.0) {
     args << QStringLiteral("-ss") << QString::number(startTime, 'f', 3);
+  }
+  if (hasInputSpeedTrim) {
+    // When speed changes are active, trim the *input* window before -i so
+    // independent video/audio speeds are never truncated by an output -t.
+    args << QStringLiteral("-t") << QString::number(endTime - startTime, 'f', 3);
   }
   args << QStringLiteral("-i") << inputPath;
   if (synthVideo) {
@@ -196,11 +206,14 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
     if (startTime > 0.0) {
       args << QStringLiteral("-ss") << QString::number(startTime, 'f', 3);
     }
+    if (hasInputSpeedTrim) {
+      args << QStringLiteral("-t") << QString::number(endTime - startTime, 'f', 3);
+    }
     args << QStringLiteral("-i") << track.value(QStringLiteral("path")).toString();
     track[QStringLiteral("inputIndex")] = nextSubtitleInput++;
     softTracks[i] = track;
   }
-  if (hasTrimDur) {
+  if (hasTrimDur && !hasInputSpeedTrim) {
     args << QStringLiteral("-t") << QString::number(endTime - startTime, 'f', 3);
   }
   const auto appendSubtitleMap = [&args](const QVariantMap &track) {

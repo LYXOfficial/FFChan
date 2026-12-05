@@ -172,7 +172,7 @@ bool AudioPreviewEngine::configureFormat(const QAudioDevice &device, QAudioForma
 }
 
 void AudioPreviewEngine::start(const QString &ffmpegBin, const QString &inputPath, const QStringList &audioFilters,
-                               double startSec, double volume) {
+                               double startSec, double volume, double audioSpeed) {
   cleanupResources();
   m_volume = qBound(0.0, volume, 1.0);
   setActive(false);
@@ -216,8 +216,13 @@ void AudioPreviewEngine::start(const QString &ffmpegBin, const QString &inputPat
   }
 
   QStringList args;
-  args << QStringLiteral("-hide_banner") << QStringLiteral("-loglevel") << QStringLiteral("error")
-       << QStringLiteral("-re");
+  args << QStringLiteral("-hide_banner") << QStringLiteral("-loglevel") << QStringLiteral("error");
+  // -re throttles input reading to 1.0x real-time, which starves >1x speed
+  // filters and drifts <1x filters; when speed != 1.0 let QAudioSink + pipe
+  // backpressure pace the already speed-adjusted PCM stream naturally.
+  if (qAbs(audioSpeed - 1.0) <= 0.001) {
+    args << QStringLiteral("-re");
+  }
   if (startSec > 0.01) {
     args << QStringLiteral("-ss") << QString::number(startSec, 'f', 3);
   }

@@ -94,6 +94,11 @@ Item {
     MediaPlayer {
         id: mediaPlayer
         videoOutput: playback.videoOutputItem
+        playbackRate: (page.studioMode !== 0 || page.showingReversePreview || page.showOriginalVideo || page.pendingFirstFrame)
+                      ? 1.0
+                      : ((page.allowVideoFx && page.selectedVideoCodecId() !== "none")
+                         ? page.videoSpeed
+                         : (page.mediaInfo.hasAudio ? page.audioSpeed : 1.0))
         audioOutput: AudioOutput {
             // Live Master Volume preview when playing dry source; muted when AudioPreviewEngine streams live FX!
             volume: Math.max(0, Math.min(1.0, (page.previewVolSlider ? page.previewVolSlider.value : 0.8) * (page.bypassVisualFx ? 1.0 : (page.masterVolumeMuted ? 0.0 : Math.pow(10, page.masterVolumeDb / 20.0)))))

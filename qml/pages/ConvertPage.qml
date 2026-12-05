@@ -83,7 +83,9 @@ ColumnLayout {
     // Video FX & Reverse state
     property int vRotateDeg: 0; property bool vFlipH: false
     property bool vFlipV: false; property bool reverseVideo: false
-    property bool reverseAudio: false; property int vBrightness: 0
+    property bool reverseAudio: false; property double videoSpeed: 1.0
+    property double audioSpeed: 1.0; property string audioSpeedMode: "stretch"
+    property int vBrightness: 0
     property int vContrast: 0; property int vSaturation: 0
     property string vFilterPreset: "none"; property int vBlurRadius: 0
     property string vBlurAlgo: "gaussian"; property int vSharpen: 0
@@ -120,9 +122,11 @@ ColumnLayout {
     readonly property real sourceDispH: videoSurface && videoSurface.sourceRect.height > 0
                                         ? videoSurface.sourceRect.height
                                         : Number(mediaInfo.displayHeight || mediaInfo.height || 0)
-    readonly property var previewSizeInfo: derivedState.previewSizeInfo; readonly property bool audioMixActive: inputPath.length > 0 && mediaInfo.hasAudio === true &&
+    readonly property var previewSizeInfo: derivedState.previewSizeInfo; readonly property bool audioMixActive: studioMode === 0 && inputPath.length > 0 && mediaInfo.hasAudio === true &&
                                            !showingReversePreview && !showOriginalVideo &&
-                                           hasActiveMixingFx() &&
+                                           (hasActiveMixingFx() ||
+                                            (audioSpeedMode === "resample" && Math.abs(audioSpeed - 1.0) > 0.001) ||
+                                            (allowVideoFx && selectedVideoCodecId() !== "none" && Math.abs(audioSpeed - videoSpeed) > 0.001)) &&
                                            selectedAudioCodecId() !== "none" && selectedAudioCodecId() !== "copy"
     readonly property int vFilterModeInt: vFilterPreset === "grayscale" ? 1
                                           : vFilterPreset === "sepia" ? 2

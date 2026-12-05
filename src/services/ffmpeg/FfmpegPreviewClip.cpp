@@ -1,4 +1,5 @@
 #include "services/FFmpegService.h"
+#include "services/ffmpeg/FfmpegUtils.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -46,13 +47,23 @@ void FFmpegService::renderPreviewClip(const QVariantMap &opts) {
       QStringLiteral("ffchan_preview_%1_%2.%3").arg(QCoreApplication::applicationPid()).arg(++m_previewSeq).arg(ext));
   m_tempFiles << outPath;
 
+  const double videoSpeed = ffmpeg::resolvedSpeedFactor(opts.value("videoSpeed", 1.0));
+  const double audioSpeed = ffmpeg::resolvedSpeedFactor(opts.value("audioSpeed", 1.0));
+  const bool hasInputSpeedTrim = ffmpeg::hasSpeedChange(videoSpeed) || ffmpeg::hasSpeedChange(audioSpeed);
+
   QStringList args;
   args << QStringLiteral("-y") << QStringLiteral("-hide_banner") << QStringLiteral("-loglevel")
        << QStringLiteral("error");
   if (startSec > 0.0) {
     args << QStringLiteral("-ss") << QString::number(startSec, 'f', 3);
   }
-  args << QStringLiteral("-i") << inputPath << QStringLiteral("-t") << QString::number(durSec, 'f', 2);
+  if (hasInputSpeedTrim) {
+    args << QStringLiteral("-t") << QString::number(durSec, 'f', 2);
+  }
+  args << QStringLiteral("-i") << inputPath;
+  if (!hasInputSpeedTrim) {
+    args << QStringLiteral("-t") << QString::number(durSec, 'f', 2);
+  }
 
   if (hasVideo) {
     args << QStringLiteral("-c:v") << QStringLiteral("libx264") << QStringLiteral("-preset")

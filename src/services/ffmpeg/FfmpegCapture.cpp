@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QStringList>
+#include <cmath>
 
 namespace FFChan {
 
@@ -138,13 +139,14 @@ QString FFmpegService::suggestOutputPath(const QString &inputPath, const QString
 }
 
 QString FFmpegService::formatTime(double seconds) const {
-  if (seconds < 0.0)
+  if (!std::isfinite(seconds) || seconds < 0.0)
     seconds = 0.0;
-  const int totalMs = static_cast<int>(qRound(seconds * 1000.0));
-  const int hrs = totalMs / 3600000;
-  const int mins = (totalMs % 3600000) / 60000;
-  const int secs = (totalMs % 60000) / 1000;
-  const int tenths = (totalMs % 1000) / 100;
+  seconds = qMin(seconds, 35999999.0);
+  const qint64 totalMs = qRound64(seconds * 1000.0);
+  const qint64 hrs = totalMs / 3600000;
+  const qint64 mins = (totalMs % 3600000) / 60000;
+  const qint64 secs = (totalMs % 60000) / 1000;
+  const qint64 tenths = (totalMs % 1000) / 100;
   if (hrs > 0) {
     return QStringLiteral("%1:%2:%3.%4")
         .arg(hrs, 2, 10, QLatin1Char('0'))

@@ -97,16 +97,22 @@ Card {
             onClicked: { page.startSec = 0; page.endSec = 0 }
         }
         Item { Layout.fillWidth: true }
-        // Reverse Preview Clip button (only shown when non-streamable Reverse is enabled)
+        // Preview Clip button (shown when non-streamable Reverse or mismatched A/V speeds are active)
         PillButton {
-            visible: page.studioMode === 0 && (page.reverseVideo || page.reverseAudio || page.showingReversePreview)
+            readonly property bool hasReverse: page.reverseVideo || page.reverseAudio
+            readonly property bool hasSpeedMismatch: page.allowVideoFx && page.selectedVideoCodecId() !== "none"
+                                                     && (page.mediaInfo.hasAudio === true) && page.selectedAudioCodecId() !== "none"
+                                                     && Math.abs(page.videoSpeed - page.audioSpeed) > 0.001
+            visible: page.studioMode === 0 && (hasReverse || hasSpeedMismatch || page.showingReversePreview)
             active: page.showingReversePreview
             enabled: !ffmpeg.previewBusy
             horizontalPadding: 10; verticalPadding: 5
             iconName: page.showingReversePreview ? "undo" : "history"
             text: ffmpeg.previewBusy
                   ? (i18n.locale, i18n.tr("convert.previewRendering"))
-                  : (page.showingReversePreview ? (i18n.locale, i18n.tr("convert.backToSource")) : (i18n.locale, i18n.tr("convert.previewReverse")))
+                  : (page.showingReversePreview
+                     ? (i18n.locale, i18n.tr("convert.backToSource"))
+                     : (hasReverse ? (i18n.locale, i18n.tr("convert.previewReverse")) : (i18n.locale, i18n.tr("convert.previewSpeedSync"))))
             onClicked: {
                 if (page.showingReversePreview) page.exitReversePreview()
                 else page.renderReversePreview()

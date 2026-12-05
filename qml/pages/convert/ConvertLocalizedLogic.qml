@@ -159,8 +159,9 @@ QtObject {
                     return (i18n.locale, i18n.tr("convert.comboError.dnxhr444"))
                 if (code === "vc2Mp4Mov")
                     return (i18n.locale, i18n.tr("convert.comboError.vc2Mp4Mov"))
-                if (code === "apvUnavailable")
-                    return (i18n.locale, i18n.tr("convert.comboError.apvUnavailable"))
+                if (code === "apvUnavailable") return (i18n.locale, i18n.tr("convert.comboError.apvUnavailable"))
+                if (code === "videoSpeedCopy") return (i18n.locale, i18n.tr("convert.comboError.videoSpeedCopy"))
+                if (code === "audioSpeedCopy") return (i18n.locale, i18n.tr("convert.comboError.audioSpeedCopy"))
                 return String(item.message || "")
 
         }

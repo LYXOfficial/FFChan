@@ -113,6 +113,13 @@ Item {
         function onInputPathChanged() { page.scheduleSubtitlePreviewRefresh() }
         function onSelectedContainerChanged() { page.refreshSubtitlePlanState() }
         function onAudioMixActiveChanged() { page.syncLiveMixAudio() }
+        function onVideoSpeedChanged() {
+            if (page.audioMixActive && page.mediaPlayer && page.mediaPlayer.playbackState === MediaPlayer.PlayingState && !page.pendingFirstFrame) {
+                page.scheduleMixUpdate()
+            }
+        }
+        function onAudioSpeedChanged() { page.scheduleMixUpdate() }
+        function onAudioSpeedModeChanged() { page.scheduleMixUpdate() }
         function onPreviewMutedChanged() { ffmpeg.setLiveMixVolume(page.effectiveMixOutVolume()) }
         function onEqBandsChanged() { page.scheduleMixUpdate() }
         function onReverbPresetChanged() { page.scheduleMixUpdate() }

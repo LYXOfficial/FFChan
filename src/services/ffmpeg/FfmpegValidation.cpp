@@ -1,4 +1,5 @@
 #include "services/FFmpegService.h"
+#include "services/ffmpeg/FfmpegUtils.h"
 
 #include <QStringList>
 #include <QVariantList>
@@ -39,6 +40,14 @@ QVariantList FFmpegService::validateCombinationItems(const QVariantMap &opts) co
   const bool keepVideo = !container.isEmpty() && !isAudioOnlyContainer(container) && !videoCodec.isEmpty() &&
                          videoCodec != QStringLiteral("none");
   const bool keepAudio = !audioCodec.isEmpty() && audioCodec != QStringLiteral("none");
+  const double videoSpeed = ffmpeg::resolvedSpeedFactor(opts.value(QStringLiteral("videoSpeed"), 1.0));
+  const double audioSpeed = ffmpeg::resolvedSpeedFactor(opts.value(QStringLiteral("audioSpeed"), 1.0));
+  if (keepVideo && videoCodec == QStringLiteral("copy") && ffmpeg::hasSpeedChange(videoSpeed))
+    pushIssue(QStringLiteral("videoSpeedCopy"), {},
+              QStringLiteral("Video speed change requires re-encoding (cannot use Stream copy)"));
+  if (keepAudio && audioCodec == QStringLiteral("copy") && ffmpeg::hasSpeedChange(audioSpeed))
+    pushIssue(QStringLiteral("audioSpeedCopy"), {},
+              QStringLiteral("Audio speed change requires re-encoding (cannot use Stream copy)"));
 
   // Subtitle plan: surface blocking/capability failures; non-blocking track-cap
   // fallbacks (burn-track-limit, hls-multiple-subtitle-tracks-unsupported) are

@@ -958,5 +958,21 @@
   "pictures.largeMode.rotateTitle": "Rotate & Flip",
   "drop.unsupportedType": "Unsupported file type: %1",
   "pictures.loadWarning.animTruncated": "Too many animation frames: only the first %1 of %2 frames were loaded (memory limit %3 MB)",
-  "convert.subtitleLanguageCodes": "Language codes: %1"
+  "convert.subtitleLanguageCodes": "Language codes: %1",
+  "convert.speedTitle": "Playback Speed",
+  "convert.videoSpeed": "Video Speed",
+  "convert.audioSpeed": "Audio Speed",
+  "convert.audioSpeedMode": "Audio Speed Mode",
+  "convert.speedMode.stretch": "Time-stretch",
+  "convert.speedMode.resample": "Resample",
+  "convert.syncAudioSpeed": "Match Video",
+  "convert.help.videoSpeed": "Changes video playback speed independently via frame timestamps (setpts). Requires re-encoding the video stream.",
+  "convert.help.audioSpeed": "Time-stretch (atempo): adjusts speed while keeping the original pitch.\nResample (asetrate): adjusts speed by changing sample rate, which affects pitch (faster raises pitch, slower lowers pitch).",
+  "convert.speedCopyWarn": "Stream copy cannot apply speed changes; choose an encoder.",
+  "convert.previewSpeedSync": "Preview Clip",
+  "convert.speedPreviewActive": "Clip Effect Preview",
+  "convert.comboError.videoSpeedCopy": "Video speed change requires re-encoding (cannot use Stream copy)",
+  "convert.comboError.audioSpeedCopy": "Audio speed change requires re-encoding (cannot use Stream copy)",
+  "convert.expectedOutDuration": "Output duration: %1",
+  "convert.expectedOutDurationSplit": "Output: Video %1 · Audio %2"
 }

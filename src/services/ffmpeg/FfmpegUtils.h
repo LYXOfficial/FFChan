@@ -34,6 +34,8 @@ QVariantMap makeUncommonOption(const QString &id, const QString &label);
 
 double parseRationalFps(const QString &rateStr);
 QString sanitizeScaleAlgo(const QString &algo);
+double resolvedSpeedFactor(const QVariant &value);
+bool hasSpeedChange(double speed);
 
 // Stale temp-file cleanup needs to know whether the owning PID is still alive.
 bool isProcessAlive(qint64 pid);

@@ -60,6 +60,7 @@
     <file alias="qml/pages/convert/ConvertPlayback.qml">../qml/pages/convert/ConvertPlayback.qml</file>
     <file alias="qml/pages/convert/ConvertPreviewOverlays.qml">../qml/pages/convert/ConvertPreviewOverlays.qml</file>
     <file alias="qml/pages/convert/ConvertRateControlSection.qml">../qml/pages/convert/ConvertRateControlSection.qml</file>
+    <file alias="qml/pages/convert/ConvertSpeedCard.qml">../qml/pages/convert/ConvertSpeedCard.qml</file>
     <file alias="qml/pages/convert/ConvertStylePickers.qml">../qml/pages/convert/ConvertStylePickers.qml</file>
     <file alias="qml/pages/convert/ConvertSubtitleColorField.qml">../qml/pages/convert/ConvertSubtitleColorField.qml</file>
     <file alias="qml/pages/convert/ConvertSubtitleLogic.js">../qml/pages/convert/ConvertSubtitleLogic.js</file>

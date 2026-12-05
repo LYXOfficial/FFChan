@@ -140,6 +140,7 @@ private slots:
   void convertPage_subtitleBatchPayload();
   void convertPage_subtitleDropAppendsTrack();
   void convertPage_codecConstraintsAndCombination();
+  void convertPage_speedControlsAndCoordination();
   void wizard_fiveStepFlow();
   void cleanupTestCase();
 
@@ -3028,6 +3029,78 @@ void TestQmlSmoke::convertPage_codecConstraintsAndCombination() {
 
   QVERIFY2(checkpoint(QStringLiteral("ConvertPage codec constraints")),
            "QML warnings/errors after codec constraint checks");
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "clearLoadedFile", Qt::DirectConnection));
+}
+
+void TestQmlSmoke::convertPage_speedControlsAndCoordination() {
+  QVERIFY(m_convertPage);
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(250);
+  QVERIFY(m_convertPage->setProperty("studioMode", 0));
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+
+  QVERIFY(m_convertPage->setProperty("inspectorTab", 4));
+  QTest::qWait(200);
+  QCOMPARE(readProperty(m_convertPage, "videoSpeed").toDouble(), 1.0);
+  QCOMPARE(readProperty(m_convertPage, "audioSpeed").toDouble(), 1.0);
+  QCOMPARE(readProperty(m_convertPage, "audioSpeedMode").toString(), QStringLiteral("stretch"));
+
+  QObject *player = readProperty(m_convertPage, "mediaPlayer").value<QObject *>();
+  QVERIFY2(player, "ConvertPage.mediaPlayer is null");
+
+  const double baseDur = readProperty(m_convertPage, "mediaInfo").toMap().value(QStringLiteral("duration")).toDouble();
+  QVERIFY(baseDur > 0.5);
+
+  // Independent video (2.0x) and audio (0.5x) speeds: playbackRate follows video,
+  // audioMixActive turns on for mismatched A/V speed, and effectiveDuration is max(vDur, aDur).
+  QVERIFY(m_convertPage->setProperty("videoSpeed", 2.0));
+  QVERIFY(m_convertPage->setProperty("audioSpeed", 0.5));
+  QTest::qWait(100);
+  QCOMPARE(player->property("playbackRate").toDouble(), 2.0);
+  QVERIFY(readProperty(m_convertPage, "audioMixActive").toBool());
+  QVariant effDur;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "effectiveDuration", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, effDur)));
+  QVERIFY2(std::abs(effDur.toDouble() - baseDur * 2.0) < 0.05,
+           qPrintable(QStringLiteral("expected effectiveDuration=%1, got %2").arg(baseDur * 2.0).arg(effDur.toDouble())));
+
+  // Matched 2.0x in resample mode keeps audioMixActive true (pitch-shifted PCM stream).
+  QVERIFY(m_convertPage->setProperty("audioSpeed", 2.0));
+  QVERIFY(m_convertPage->setProperty("audioSpeedMode", QStringLiteral("resample")));
+  QTest::qWait(100);
+  QVERIFY(readProperty(m_convertPage, "audioMixActive").toBool());
+
+  // Matched 2.0x in stretch mode with no mixing FX lets MediaPlayer handle native speed.
+  QVERIFY(m_convertPage->setProperty("audioSpeedMode", QStringLiteral("stretch")));
+  QTest::qWait(100);
+  QVERIFY(!readProperty(m_convertPage, "audioMixActive").toBool());
+
+  // "Show Original" bypasses playbackRate back to 1.0x.
+  QVERIFY(m_convertPage->setProperty("showOriginalVideo", true));
+  QTest::qWait(100);
+  QCOMPARE(player->property("playbackRate").toDouble(), 1.0);
+  QVERIFY(m_convertPage->setProperty("showOriginalVideo", false));
+  QTest::qWait(100);
+  QCOMPARE(player->property("playbackRate").toDouble(), 2.0);
+
+  // Stream copy + videoSpeed != 1.0 surfaces combinationError.
+  QVERIFY(invokeQmlFunction(m_convertPage, "selectVideoCodecById", QStringLiteral("copy")));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "combinationError").toString().length() > 0, 5000);
+
+  // Reloading a file without preserveParams resets speeds back to defaults.
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))));
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "videoSpeed").toDouble() == 1.0, 5000);
+  QCOMPARE(readProperty(m_convertPage, "audioSpeed").toDouble(), 1.0);
+  QCOMPARE(readProperty(m_convertPage, "audioSpeedMode").toString(), QStringLiteral("stretch"));
+
+  QVERIFY2(checkpoint(QStringLiteral("ConvertPage speed controls")),
+           "QML warnings/errors during speed control checks");
   QVERIFY(QMetaObject::invokeMethod(m_convertPage, "clearLoadedFile", Qt::DirectConnection));
 }
 

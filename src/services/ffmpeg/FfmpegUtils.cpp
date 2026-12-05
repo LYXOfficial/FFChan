@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <cmath>
 
 #if defined(Q_OS_WIN)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -207,6 +208,16 @@ QString sanitizeScaleAlgo(const QString &algo) {
                                     QStringLiteral("neighbor"), QStringLiteral("spline"),  QStringLiteral("area")};
   return valid.contains(algo) ? algo : QStringLiteral("lanczos");
 }
+
+double resolvedSpeedFactor(const QVariant &value) {
+  bool ok = false;
+  const double v = value.toDouble(&ok);
+  if (!ok || !std::isfinite(v) || v <= 0.0)
+    return 1.0;
+  return qBound(0.1, v, 16.0);
+}
+
+bool hasSpeedChange(double speed) { return qAbs(speed - 1.0) > 0.001; }
 
 bool isProcessAlive(qint64 pid) {
   if (pid <= 0)

@@ -41,6 +41,10 @@ function currentArgs(page) {
                     flipV: vFlipV,
                     reverseVideo: reverseVideo,
                     reverseAudio: reverseAudio,
+                    videoSpeed: videoSpeed,
+                    audioSpeed: audioSpeed,
+                    audioSpeedMode: audioSpeedMode,
+                    sourceSampleRate: Number(mediaInfo.sampleRate || 0),
                     brightness: vBrightness,
                     contrast: vContrast,
                     saturation: vSaturation,
@@ -122,11 +126,30 @@ function currentArgs(page) {
 function effectiveDuration(page) {
     with (page) {
             const total = Number(mediaInfo.duration || 0)
-            if (endSec > startSec && endSec > 0) return endSec - startSec
+            const s = Math.max(0, startSec)
             const mult = isGifInput ? Math.max(1, gifLoopCount) : 1
             const loopedTotal = total * mult
-            if (startSec > 0 && loopedTotal > startSec) return loopedTotal - startSec
-            return loopedTotal
+            const e = (total > 0 && endSec > 0) ? Math.min(total, endSec) : endSec
+            let baseDur = loopedTotal
+            if (e > s && e > 0) {
+                baseDur = e - s
+            } else if (s > 0 && loopedTotal > s) {
+                baseDur = loopedTotal - s
+            }
+            if (studioMode !== 0 || baseDur <= 0) return baseDur
+            const vc = selectedVideoCodecId()
+            const ac = selectedAudioCodecId()
+            const hasVOut = !audioOnlyOutput && vc !== "none" && vc.length > 0 && (mediaInfo.hasVideo === true || syntheticVideoActive)
+            const hasAOut = (mediaInfo.valid ? mediaInfo.hasAudio === true : true) && ac !== "none" && ac.length > 0
+            const vSpd = (hasVOut && vc !== "copy") ? Math.max(0.1, Math.min(16.0, videoSpeed)) : 1.0
+            const aSpd = (hasAOut && ac !== "copy") ? Math.max(0.1, Math.min(16.0, audioSpeed)) : 1.0
+            const vDur = hasVOut ? (baseDur / vSpd) : 0
+            const aDur = hasAOut ? (baseDur / aSpd) : 0
+            if (syntheticVideoActive && hasVOut && hasAOut) return Math.min(vDur, aDur)
+            if (hasVOut && hasAOut) return Math.max(vDur, aDur)
+            if (hasVOut) return vDur
+            if (hasAOut) return aDur
+            return baseDur
 
     }
 }

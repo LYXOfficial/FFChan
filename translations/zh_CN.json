@@ -958,5 +958,21 @@
   "pictures.largeMode.rotateTitle": "旋转与翻转",
   "drop.unsupportedType": "不支持的文件类型：%1",
   "pictures.loadWarning.animTruncated": "动图帧数过多，仅加载前 %1 帧（共 %2 帧，内存上限 %3 MB）",
-  "convert.subtitleLanguageCodes": "语言代码：%1"
+  "convert.subtitleLanguageCodes": "语言代码：%1",
+  "convert.speedTitle": "倍速控制",
+  "convert.videoSpeed": "视频倍速",
+  "convert.audioSpeed": "音频倍速",
+  "convert.audioSpeedMode": "音频变速方式",
+  "convert.speedMode.stretch": "时间拉伸",
+  "convert.speedMode.resample": "重采样",
+  "convert.syncAudioSpeed": "同步视频倍速",
+  "convert.help.videoSpeed": "通过调整视频帧时间戳（setpts）独立改变画面播放速度，需要重新编码视频流。",
+  "convert.help.audioSpeed": "时间拉伸（atempo）：改变速度的同时保持原始音高不变。\n重采样（asetrate）：通过改变采样率实现倍速，会影响音高（加速音调变高、减速音调变低）。",
+  "convert.speedCopyWarn": "流复制模式无法应用倍速，请选择编码器。",
+  "convert.previewSpeedSync": "生成效果预览",
+  "convert.speedPreviewActive": "片段效果预览",
+  "convert.comboError.videoSpeedCopy": "修改视频倍速需要重新编码（不能使用流复制）",
+  "convert.comboError.audioSpeedCopy": "修改音频倍速需要重新编码（不能使用流复制）",
+  "convert.expectedOutDuration": "预计输出时长：%1",
+  "convert.expectedOutDurationSplit": "预计输出：视频 %1 · 音频 %2"
 }

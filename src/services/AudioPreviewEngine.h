@@ -33,7 +33,7 @@ public:
   bool active() const { return m_active; }
 
   void start(const QString &ffmpegBin, const QString &inputPath, const QStringList &audioFilters, double startSec,
-             double volume);
+             double volume, double audioSpeed = 1.0);
   void stop();
   void setVolume(double volume);
 

@@ -211,6 +211,10 @@ function buildBatchArgsForEntry(page, entry, dstPath) {
                 flipV: vFlipV,
                 reverseVideo: reverseVideo,
                 reverseAudio: reverseAudio,
+                videoSpeed: videoSpeed,
+                audioSpeed: audioSpeed,
+                audioSpeedMode: audioSpeedMode,
+                sourceSampleRate: Number(info.sampleRate || 0),
                 brightness: vBrightness,
                 contrast: vContrast,
                 saturation: vSaturation,
@@ -313,7 +317,21 @@ function enqueueBatchTasks(page) {
                 const dst = reserveUniqueOutputPath(computeBatchOutputPath(entry.path, i + 1), reserved)
                 const args = buildBatchArgsForEntry(entry, dst)
                 if (args.length === 0) continue
-                const dur = Number((entry.info && entry.info.duration) || 0)
+                let dur = Number((entry.info && entry.info.duration) || 0)
+                if (studioMode === 0 && dur > 0) {
+                    const hasV = entry.info && entry.info.hasVideo === true
+                    const hasA = entry.info && entry.info.hasAudio === true
+                    const cont = currentContainer()
+                    const vc = selectedVideoCodecId()
+                    const ac = selectedAudioCodecId()
+                    const hasVOut = !ffmpegRef.isAudioOnlyContainer(cont) && hasV && vc !== "none"
+                    const hasAOut = hasA && ac !== "none"
+                    const vSpd = (hasVOut && vc !== "copy") ? Math.max(0.1, Math.min(16.0, videoSpeed)) : 1.0
+                    const aSpd = (hasAOut && ac !== "copy") ? Math.max(0.1, Math.min(16.0, audioSpeed)) : 1.0
+                    if (hasVOut && hasAOut) dur = Math.max(dur / vSpd, dur / aSpd)
+                    else if (hasVOut) dur = dur / vSpd
+                    else if (hasAOut) dur = dur / aSpd
+                }
                 taskQueueRef.enqueueFFmpegTask(sysfetchRef.fileName(entry.path) + suffixLbl, entry.path, dst, args, dur, cpuPriorityMode)
             }
 

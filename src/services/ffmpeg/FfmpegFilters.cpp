@@ -9,6 +9,63 @@ namespace FFChan {
 
 using namespace ffmpeg;
 
+namespace {
+
+void appendAudioReverseFilter(QStringList &afilters, const QVariantMap &opts, bool forPreview) {
+  double trimDur = 0.0;
+  if (forPreview) {
+    trimDur = qBound(1.0, opts.value("previewDurationSec", 8.0).toDouble(), 15.0);
+  } else {
+    const double startTime = qMax(0.0, opts.value("startTime", 0.0).toDouble());
+    const double endTime = opts.value("endTime", 0.0).toDouble();
+    if (endTime > startTime && endTime > 0.0) {
+      trimDur = endTime - startTime;
+    }
+  }
+  if (trimDur > 0.0) {
+    afilters << QStringLiteral("atrim=duration=%1").arg(trimDur, 0, 'f', 3) << QStringLiteral("asetpts=PTS-STARTPTS");
+  }
+  afilters << QStringLiteral("areverse");
+}
+
+void appendAudioSpeedFilter(QStringList &afilters, const QVariantMap &opts, const FFmpegService *service,
+                            double audioSpeed, bool forPreview) {
+  const QString speedMode =
+      opts.value(QStringLiteral("audioSpeedMode"), QStringLiteral("stretch")).toString().trimmed().toLower();
+  if (speedMode == QStringLiteral("resample")) {
+    int srcSr = opts.value(QStringLiteral("sourceSampleRate"), 0).toInt();
+    if (srcSr <= 0 && service) {
+      const QString inputPath = opts.value(QStringLiteral("inputPath")).toString();
+      if (!inputPath.isEmpty()) {
+        srcSr = service->probeMedia(inputPath).value(QStringLiteral("sampleRate"), 0).toInt();
+      }
+    }
+    if (srcSr <= 0) {
+      srcSr = 48000;
+      afilters << QStringLiteral("aresample=48000");
+    }
+    const int scaledRate = qMax(1, qRound(srcSr * audioSpeed));
+    const int requestedSr = opts.value(QStringLiteral("sampleRate"), 0).toInt();
+    const int outSr = requestedSr > 0 ? requestedSr : (forPreview ? 48000 : srcSr);
+    afilters << QStringLiteral("asetrate=%1").arg(scaledRate) << QStringLiteral("aresample=%1").arg(outSr);
+  } else {
+    double remaining = audioSpeed;
+    while (remaining > 2.0 + 1e-6) {
+      afilters << QStringLiteral("atempo=2.0");
+      remaining /= 2.0;
+    }
+    while (remaining < 0.5 - 1e-6) {
+      afilters << QStringLiteral("atempo=0.5");
+      remaining /= 0.5;
+    }
+    if (qAbs(remaining - 1.0) > 1e-4) {
+      afilters << QStringLiteral("atempo=%1").arg(remaining, 0, 'g', 6);
+    }
+  }
+}
+
+} // namespace
+
 QStringList FFmpegService::buildVideoFilters(const QVariantMap &opts, bool forPreview, bool appendVaapiUpload) const {
   QStringList vfilters;
 
@@ -123,6 +180,11 @@ QStringList FFmpegService::buildVideoFilters(const QVariantMap &opts, bool forPr
     vfilters << QStringLiteral("reverse");
   }
 
+  const double videoSpeed = resolvedSpeedFactor(opts.value("videoSpeed", 1.0));
+  if (hasSpeedChange(videoSpeed)) {
+    vfilters << QStringLiteral("setpts=(PTS-STARTPTS)/%1").arg(videoSpeed, 0, 'g', 6);
+  }
+
   if (appendVaapiUpload) {
     vfilters << QStringLiteral("format=nv12") << QStringLiteral("hwupload");
   }
@@ -131,8 +193,21 @@ QStringList FFmpegService::buildVideoFilters(const QVariantMap &opts, bool forPr
 }
 
 QStringList FFmpegService::buildAudioFilters(const QVariantMap &opts, bool forPreview) const {
-  Q_UNUSED(forPreview);
   QStringList afilters;
+
+  const double audioSpeed = resolvedSpeedFactor(opts.value("audioSpeed", 1.0));
+  const bool speedActive = hasSpeedChange(audioSpeed);
+  const bool reverseAudio = opts.value("reverseAudio", false).toBool();
+
+  // When speed change is active, trim/reverse on source time first, then apply
+  // speed (so loudnorm's 192 kHz internal rate never distorts asetrate and
+  // atrim always measures the source clip window).
+  if (speedActive) {
+    if (reverseAudio) {
+      appendAudioReverseFilter(afilters, opts, forPreview);
+    }
+    appendAudioSpeedFilter(afilters, opts, this, audioSpeed, forPreview);
+  }
 
   // 1. Musical 5-band Equalizer (Low-Shelf 100Hz, Bells 250Hz / 1kHz / 3.5kHz, High-Shelf 8kHz)
   const QVariantList eqBands = opts.value("eqBands").toList();
@@ -229,22 +304,9 @@ QStringList FFmpegService::buildAudioFilters(const QVariantMap &opts, bool forPr
     afilters << QStringLiteral("loudnorm=I=%1:TP=-1.5:LRA=11").arg(targetI, 0, 'f', 1);
   }
 
-  // 7. Reverse Audio
-  if (opts.value("reverseAudio", false).toBool()) {
-    double trimDur = 0.0;
-    if (forPreview) {
-      trimDur = qBound(1.0, opts.value("previewDurationSec", 8.0).toDouble(), 15.0);
-    } else {
-      const double startTime = qMax(0.0, opts.value("startTime", 0.0).toDouble());
-      const double endTime = opts.value("endTime", 0.0).toDouble();
-      if (endTime > startTime && endTime > 0.0) {
-        trimDur = endTime - startTime;
-      }
-    }
-    if (trimDur > 0.0) {
-      afilters << QStringLiteral("atrim=duration=%1").arg(trimDur, 0, 'f', 3) << QStringLiteral("asetpts=PTS-STARTPTS");
-    }
-    afilters << QStringLiteral("areverse");
+  // 7. Reverse Audio (kept at end when speed == 1.0 for filter-chain compatibility)
+  if (!speedActive && reverseAudio) {
+    appendAudioReverseFilter(afilters, opts, forPreview);
   }
 
   return afilters;

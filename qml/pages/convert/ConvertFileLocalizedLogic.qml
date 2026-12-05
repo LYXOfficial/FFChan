@@ -42,6 +42,7 @@ QtObject {
                     startSec = 0; endSec = 0; frameTimestampSec = 0; gifLoopCount = 1
                     vRotateDeg = 0; vFlipH = false; vFlipV = false
                     reverseVideo = false; reverseAudio = false
+                    videoSpeed = 1.0; audioSpeed = 1.0; audioSpeedMode = "stretch"
                     vBrightness = 0; vContrast = 0; vSaturation = 0
                     vFilterPreset = "none"; vBlurRadius = 0; vBlurAlgo = "gaussian"; vSharpen = 0
                     eqBands = [0, 0, 0, 0, 0]

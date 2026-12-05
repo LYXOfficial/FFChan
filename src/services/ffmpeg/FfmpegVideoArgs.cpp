@@ -288,10 +288,14 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
         vfilters.insert(hwUploadInsertPos(), QStringLiteral("scale='max(2,trunc(iw/2)*2)':'max(2,trunc(ih/2)*2)'"));
       }
       if (burnSub) {
-        // Insert before the hardware upload tail so FFmpeg applies the
-        // subtitle overlay while frames are still in system memory.  Burn-in
-        // tracks are already ordered (primary first, secondary above it).
+        // Insert before the hardware upload tail and before any trailing speed
+        // setpts so libass renders cues at the original timestamps prior to
+        // speed scaling.  Burn-in tracks are already ordered (primary first,
+        // secondary above it).
         int insertAt = hwUploadInsertPos();
+        if (insertAt > 0 && vfilters.at(insertAt - 1).startsWith(QStringLiteral("setpts=(PTS-STARTPTS)/"))) {
+          --insertAt;
+        }
         const QVariantMap primaryTrack = burnTracks.first().toMap();
         const QVariantMap primaryStyle = primaryTrack.value(QStringLiteral("style")).toMap();
         const int primaryFontSize = qBound(8, primaryStyle.value(QStringLiteral("fontSize"), 24).toInt(), 96);

@@ -82,6 +82,9 @@ function currentMixOpts(page) {
     with (page) {
             return {
                 inputPath: inputPath,
+                audioSpeed: audioSpeed,
+                audioSpeedMode: audioSpeedMode,
+                sourceSampleRate: Number(mediaInfo.sampleRate || 0),
                 volumeDb: masterVolumeDb,
                 eqBands: eqBands,
                 reverbPreset: reverbPreset,
@@ -187,6 +190,10 @@ function renderReversePreview(page) {
                 flipV: vFlipV,
                 reverseVideo: reverseVideo,
                 reverseAudio: reverseAudio,
+                videoSpeed: allowVideoFx ? videoSpeed : 1.0,
+                audioSpeed: audioSpeed,
+                audioSpeedMode: audioSpeedMode,
+                sourceSampleRate: Number(mediaInfo.sampleRate || 0),
                 brightness: vBrightness,
                 contrast: vContrast,
                 saturation: vSaturation,
