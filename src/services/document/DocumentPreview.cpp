@@ -345,7 +345,7 @@ QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIn
   }
   return res;
 }
-void DocumentService::requestRichPreview(const QString &filePath, int pageIndex) {
+void DocumentService::requestRichPreview(const QString &filePath, int pageIndex, bool force) {
   if (filePath.isEmpty() || !QFileInfo::exists(filePath))
     return;
   if (!hasPdfRender())
@@ -381,6 +381,19 @@ void DocumentService::requestRichPreview(const QString &filePath, int pageIndex)
     if (rendered.value(QStringLiteral("mode")).toString() == QLatin1String("image")) {
       emit richPreviewReady(filePath, rendered);
     }
+    return;
+  }
+
+  // A large Office/RTF input needs a full engine → PDF pass before the first
+  // page exists. Blocking the preview pool for a minute on load makes the whole
+  // page look hung, so the first pass is skipped: QML shows the native text
+  // preview plus a "preview anyway" affordance that calls back with force=true.
+  if (!force && isLargeInput(filePath)) {
+    if (m_previewLoading) {
+      m_previewLoading = false;
+      emit previewLoadingChanged();
+    }
+    emit richPreviewSkipped(filePath);
     return;
   }
 

@@ -33,6 +33,7 @@
 #include <QTextDocument>
 #include <QTextStream>
 #include <QThreadPool>
+#include <QUuid>
 #include <QTimer>
 #include <QUrl>
 #include <QXmlStreamReader>
@@ -53,6 +54,11 @@ namespace FFChan {
 using namespace document;
 
 DocumentService::DocumentService(QObject *parent) : QObject(parent) {
+  // Stamped on every engine child's environment so a timeout/cancel can reap
+  // the whole process tree (see killEngineTree()).
+  m_engineToken = QStringLiteral("ffchan-eng-%1-%2")
+                      .arg(QCoreApplication::applicationPid())
+                      .arg(QUuid::createUuid().toString(QUuid::Id128));
   const QString savedPrio = getSetting("doc/engine-priority");
   if (!savedPrio.isEmpty())
     m_enginePriority = savedPrio;
@@ -129,6 +135,13 @@ bool DocumentService::hasPdfRender() const {
   QMutexLocker locker(&m_engineMutex);
   return !m_pdftoppmPath.isEmpty();
 #endif
+}
+
+bool DocumentService::isLargeInput(const QString &filePath) const {
+  if (filePath.isEmpty())
+    return false;
+  const QFileInfo fi(filePath);
+  return fi.isFile() && fi.size() >= kLargeInputBytes;
 }
 void DocumentService::detectEngines() { detectEnginesInternal(true); }
 QString DocumentService::pandocPathSnapshot() const {

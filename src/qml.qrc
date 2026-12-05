@@ -7,7 +7,6 @@
     <file alias="qml/components/AppComboBox.qml">../qml/components/AppComboBox.qml</file>
     <file alias="qml/components/AppContextMenu.qml">../qml/components/AppContextMenu.qml</file>
     <file alias="qml/components/AppProgressBar.qml">../qml/components/AppProgressBar.qml</file>
-    <file alias="qml/components/AppScrollView.qml">../qml/components/AppScrollView.qml</file>
     <file alias="qml/components/AppSlider.qml">../qml/components/AppSlider.qml</file>
     <file alias="qml/components/AppSpinBox.qml">../qml/components/AppSpinBox.qml</file>
     <file alias="qml/components/FontPicker.qml">../qml/components/FontPicker.qml</file>

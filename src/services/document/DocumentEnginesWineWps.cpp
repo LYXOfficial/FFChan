@@ -297,15 +297,15 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
     env.insert(QStringLiteral("WINEPREFIX"), winePrefix);
     env.insert(QStringLiteral("WINEDEBUG"), QStringLiteral("-all"));
     env.insert(QStringLiteral("DXVK_LOG_LEVEL"), QStringLiteral("none"));
-    proc.setProcessEnvironment(env);
+    proc.setProcessEnvironment(engineEnvironment(env));
     proc.start(wineBin, QStringList() << cscriptCmd << QStringLiteral("//Nologo") << vbsWinPath);
     if (!proc.waitForStarted(15000)) {
       exitCodeOut = -1;
       outputOut = localizeText(QStringLiteral("无法启动 Wine: %1")).arg(proc.errorString());
       return false;
     }
-    if (!proc.waitForFinished(90000)) {
-      proc.kill();
+    if (!waitForProcessCancellable(proc, 90000)) {
+      killEngineTree(proc);
       proc.waitForFinished(2000);
       exitCodeOut = -1;
       outputOut = localizeText(QStringLiteral("Wine cscript 超时 (90s)"));
@@ -469,6 +469,7 @@ bool DocumentService::tryLinuxWpsConvert(const QString &inPath, const QString &i
 
   QProcess proc;
   proc.setProcessChannelMode(QProcess::MergedChannels);
+  proc.setProcessEnvironment(engineEnvironment());
   const QStringList pyArgs = {QStringLiteral("-c"),
                               pyScript,
                               kind,
@@ -481,8 +482,8 @@ bool DocumentService::tryLinuxWpsConvert(const QString &inPath, const QString &i
     errorOut = localizeText(QStringLiteral("无法启动 Linux WPS 转换进程: %1")).arg(proc.errorString());
     return false;
   }
-  if (!proc.waitForFinished(60000)) {
-    proc.kill();
+  if (!waitForProcessCancellable(proc, 60000)) {
+    killEngineTree(proc);
     proc.waitForFinished(2000);
     errorOut = localizeText(QStringLiteral("Linux WPS 转换超时（60 秒），已终止进程"));
     return false;

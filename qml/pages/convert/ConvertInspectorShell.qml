@@ -29,7 +29,7 @@ Rectangle {
             color: theme.borderColor
         }
 
-        AppScrollView {
+        ScrollView {
             id: inspectorScroll
             objectName: "inspectorScroll"
             Layout.fillWidth: true

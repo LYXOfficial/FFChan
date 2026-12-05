@@ -164,6 +164,23 @@ TaskQueueManager::Job *TaskQueueManager::primaryJob() const {
   return m_jobs.isEmpty() ? nullptr : m_jobs.constBegin().value();
 }
 
+const TaskQueueManager::Job *TaskQueueManager::liveJob() const {
+  for (const Job *job : m_jobs) {
+    if (job && !job->cancelRequested)
+      return job;
+  }
+  return nullptr;
+}
+
+int TaskQueueManager::runningCount() const {
+  int count = 0;
+  for (const Job *job : m_jobs) {
+    if (job && !job->cancelRequested)
+      ++count;
+  }
+  return count;
+}
+
 int TaskQueueManager::primaryTaskId() const { return m_jobs.isEmpty() ? 0 : m_jobs.constBegin().key(); }
 
 bool TaskQueueManager::paused() const {
@@ -177,22 +194,28 @@ bool TaskQueueManager::paused() const {
 int TaskQueueManager::runningTaskId() const { return primaryTaskId(); }
 
 double TaskQueueManager::currentProgress() const {
-  const int idx = findTaskIndex(primaryTaskId());
+  const Job *job = liveJob();
+  if (!job)
+    return 0.0;
+  const int idx = findTaskIndex(job->taskId);
   return idx >= 0 ? m_tasks[idx].progress : 0.0;
 }
 
 QString TaskQueueManager::runningStats() const {
-  const Job *job = primaryJob();
+  const Job *job = liveJob();
   return job ? job->stats : QString();
 }
 
 QString TaskQueueManager::runningEta() const {
-  const Job *job = primaryJob();
+  const Job *job = liveJob();
   return job ? job->eta : QString();
 }
 
 QString TaskQueueManager::currentTitle() const {
-  const int idx = findTaskIndex(primaryTaskId());
+  const Job *job = liveJob();
+  if (!job)
+    return QString();
+  const int idx = findTaskIndex(job->taskId);
   return idx >= 0 ? m_tasks[idx].title : QString();
 }
 

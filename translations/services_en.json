@@ -94,6 +94,7 @@
   "当前环境未检测到可用包管理器，请复制命令或从官网安装": "No package manager was detected. Copy the command or install from the official site.",
   "当前系统不支持便携安装，请使用包管理器": "Portable installation is not supported on this system; use the package manager",
   "拼图分页保存失败": "Could not save the stitched page image",
+  "文件较大，转换可能需要较久": "This file is large; conversion may take a while",
   "文档导出图片失败": "Document-to-image export failed",
   "文档服务不可用": "The document service is unavailable",
   "无法保存 ICO 文件：%1": "Could not save the ICO file: %1",

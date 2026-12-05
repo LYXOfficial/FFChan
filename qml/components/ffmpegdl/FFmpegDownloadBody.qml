@@ -65,7 +65,7 @@ ColumnLayout {
     }
 
     // Scrollable middle section
-    AppScrollView {
+    ScrollView {
         Layout.fillWidth: true
         Layout.fillHeight: true
         contentWidth: availableWidth
@@ -309,7 +309,7 @@ ColumnLayout {
                     border.width: 1
                     border.color: theme.borderColor
 
-                    AppScrollView {
+                    ScrollView {
                         anchors.fill: parent
                         anchors.margins: 6
                         clip: true

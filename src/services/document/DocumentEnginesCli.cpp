@@ -42,6 +42,10 @@
 #include <algorithm>
 #include <atomic>
 #include <utility>
+
+#if !defined(Q_OS_WIN)
+#include <csignal>
+#endif
 #include <yaml-cpp/yaml.h>
 
 #ifdef FFCHAN_HAS_QT_PDF
@@ -54,22 +58,68 @@ namespace FFChan {
 
 using namespace document;
 
-namespace {
-// P2-6: poll in short slices so shutdown can abort a hung external converter
-// instead of leaving the destructor to wait out the full engine timeout.
-bool waitForProcessCancellable(QProcess &proc, int timeoutMs, const std::atomic_bool &cancelled) {
+QProcessEnvironment DocumentService::engineEnvironment(const QProcessEnvironment &base) const {
+  QProcessEnvironment env = base;
+  env.insert(QStringLiteral("FFCHAN_ENGINE_TOKEN"), m_engineToken);
+  return env;
+}
+
+QProcessEnvironment DocumentService::engineEnvironment() const {
+  return engineEnvironment(QProcessEnvironment::systemEnvironment());
+}
+
+void DocumentService::killEngineTree(QProcess &proc) const {
+  const qint64 pid = proc.processId();
+  // Sweep every process that inherited the engine token: grandchildren such as
+  // soffice.bin (forked by oosplash) and the WPS automation server do not die
+  // with their direct parent, and a leftover one burns a whole core forever.
+  const QByteArray needle = m_engineToken.toUtf8();
+  if (!needle.isEmpty()) {
+    const qint64 self = QCoreApplication::applicationPid();
+#if defined(Q_OS_WIN)
+    if (pid > 0) {
+      QProcess killer;
+      killer.start(QStringLiteral("taskkill"), QStringList() << QStringLiteral("/F") << QStringLiteral("/T")
+                                                             << QStringLiteral("/PID") << QString::number(pid));
+      killer.waitForFinished(3000);
+    }
+#else
+    const QDir procDir(QStringLiteral("/proc"));
+    const QStringList entries = procDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &entry : entries) {
+      bool ok = false;
+      const qint64 other = entry.toLongLong(&ok);
+      if (!ok || other == self)
+        continue;
+      QFile envFile(procDir.filePath(entry) + QStringLiteral("/environ"));
+      if (!envFile.open(QIODevice::ReadOnly))
+        continue;
+      if (!envFile.readAll().contains(needle))
+        continue;
+      ::kill(static_cast<pid_t>(other), SIGKILL);
+    }
+    if (pid > 0)
+      ::kill(static_cast<pid_t>(pid), SIGKILL);
+#endif
+  }
+  if (proc.state() != QProcess::NotRunning)
+    proc.kill();
+}
+
+bool DocumentService::waitForProcessCancellable(QProcess &proc, int timeoutMs) const {
+  // P2-6: poll in short slices so shutdown or a queue cancel can abort a hung
+  // external converter instead of blocking for the whole engine timeout.
   QElapsedTimer elapsed;
   elapsed.start();
   while (!proc.waitForFinished(100)) {
-    if (cancelled.load() || elapsed.elapsed() >= timeoutMs) {
-      proc.kill();
+    if (m_shuttingDown.load() || m_abortConversion.load() || elapsed.elapsed() >= timeoutMs) {
+      killEngineTree(proc);
       proc.waitForFinished(200);
       return false;
     }
   }
   return true;
 }
-} // namespace
 
 bool DocumentService::tryPandocConvert(const QString &inPath, const QString &outPath, QString &errorOut) const {
   const QString pandoc = pandocPathSnapshot();
@@ -109,15 +159,17 @@ bool DocumentService::tryPandocConvert(const QString &inPath, const QString &out
 
   QProcess proc;
   proc.setProcessChannelMode(QProcess::SeparateChannels);
+  proc.setProcessEnvironment(engineEnvironment());
   proc.start(pandoc, args);
   if (!proc.waitForStarted(10000)) {
     errorOut = localizeText(QStringLiteral("无法启动 Pandoc（%1）: %2")).arg(pandoc, proc.errorString());
     return false;
   }
-  if (!waitForProcessCancellable(proc, 60000, m_shuttingDown)) {
+  const int pandocTimeoutMs = QFileInfo(inPath).size() >= kLargeInputBytes ? 180000 : 60000;
+  if (!waitForProcessCancellable(proc, pandocTimeoutMs)) {
     // A hung Pandoc used to block the caller for 30 s and leave the child running
     // (docs review DOCE3-09/R3-P1-08).
-    proc.kill();
+    killEngineTree(proc);
     proc.waitForFinished(2000);
     errorOut = localizeText(QStringLiteral("Pandoc 转换超时（60 秒），已终止进程"));
     return false;
@@ -170,15 +222,19 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
   args << QStringLiteral("--convert-to") << outExt << QStringLiteral("--outdir") << tmpDir.path() << inPath;
 
   QProcess proc;
+  proc.setProcessEnvironment(engineEnvironment());
   proc.start(lo, args);
   if (!proc.waitForStarted(15000)) {
     errorOut = localizeText(QStringLiteral("无法启动 LibreOffice（%1）: %2")).arg(lo, proc.errorString());
     return false;
   }
-  if (!waitForProcessCancellable(proc, 60000, m_shuttingDown)) {
+  // A 26 MB deck legitimately needs minutes; killing it at 60 s only makes the
+  // fallback chain grind through the same file with a worse engine.
+  const int loTimeoutMs = QFileInfo(inPath).size() >= kLargeInputBytes ? 180000 : 60000;
+  if (!waitForProcessCancellable(proc, loTimeoutMs)) {
     // Never leave an orphan soffice.bin behind: a timed-out conversion used to return while the
     // process kept running for hours (docs review R3-P1-05).
-    proc.kill();
+    killEngineTree(proc);
     proc.waitForFinished(2000);
     errorOut = localizeText(QStringLiteral("LibreOffice 转换超时（60 秒），已终止进程"));
     return false;
@@ -322,6 +378,7 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
 
   QProcess proc;
   proc.setProcessChannelMode(QProcess::MergedChannels);
+  proc.setProcessEnvironment(engineEnvironment());
   proc.start(QStringLiteral("powershell.exe"), QStringList()
                                                    << QStringLiteral("-NoProfile") << QStringLiteral("-NonInteractive")
                                                    << QStringLiteral("-ExecutionPolicy") << QStringLiteral("Bypass")
@@ -330,11 +387,12 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
     errorOut = localizeText(QStringLiteral("无法启动 PowerShell: %1")).arg(proc.errorString());
     return false;
   }
-  // PDF Reflow and long Word documents legitimately need more than one minute; keep the
-  // generic Office budget at 60 s but give PDF import 3 minutes before killing it.
-  const int comTimeoutMs = (inExt == QLatin1String("pdf")) ? 180000 : 60000;
-  if (!waitForProcessCancellable(proc, comTimeoutMs, m_shuttingDown)) {
-    proc.kill();
+  // PDF Reflow, long Word documents and large inputs legitimately need more than
+  // one minute: keep the generic Office budget at 60 s, give those 3 minutes.
+  const bool comLarge = QFileInfo(inPath).size() >= kLargeInputBytes;
+  const int comTimeoutMs = (inExt == QLatin1String("pdf") || comLarge) ? 180000 : 60000;
+  if (!waitForProcessCancellable(proc, comTimeoutMs)) {
+    killEngineTree(proc);
     proc.waitForFinished(2000);
     errorOut = localizeText(QStringLiteral("Office COM 转换超时（%1 秒），已终止进程")).arg(comTimeoutMs / 1000);
     return false;

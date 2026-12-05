@@ -5,7 +5,7 @@ import "../components/HwAccelLabels.js" as HwAccelLabels
 import "../components"
 import "settings"
 
-AppScrollView {
+ScrollView {
     id: settingsPage
     contentWidth: availableWidth
     clip: true

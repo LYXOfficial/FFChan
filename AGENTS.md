@@ -5,7 +5,8 @@
 ## 0. 铁律（违反就返工）
 
 - **并发 ≤4，重型任务串行**：构建 / ctest / lint 不同时跑；禁 `-j$(nproc)`、裸 `--parallel`。
-- **交付前只做两件事**：`cmake --build build -j4`，再跑 `QT_QPA_PLATFORM=offscreen timeout 2s ./build/src/FFChan`（期望 `EXIT=124`）。**不跑全量测试、不跑 lint**。
+- **交付前只做两件事**：`cmake --build build -j4`，再跑 `tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan`（期望 `EXIT=124`）。**不跑全量测试、不跑 lint**。
+- **禁止直接运行 `./build/src/FFChan`**：一律走 `tools/test/run-isolated.sh [--offscreen] <命令>`。直接跑会把窗口泄漏到用户桌面，并与用户自己的实例抢单实例锁。
 - **测试不是开发步骤**：自动化只保留 5 个纯逻辑单测（命令见 `docs/BUILD_AND_CI.md`）；夜间手动慢测看 `.agents/TEST_METHODOLOGY.md`。测试红了记台账，第二天再修。
 - **问题只记一处**：`.agents/OPEN_ISSUES.md`。不写轮次报告、不存归档截图。
 - **行为变了改对应文档**：`AGENTS.md` 或 `docs/arch/<主题>.md`；不写 changelog。
@@ -35,9 +36,9 @@ Windows 便携包另带可选的 `FFChanShell.dll`（Win11 右键菜单 COM 处�
 # 构建（无网络时加 OFFLINE=1 或 -DFETCHCONTENT_UPDATES_DISCONNECTED=ON）
 cmake --build build -j4
 
-# 冒烟：每次改完 QML / 着色器 / 导出属性后跑
-QT_QPA_PLATFORM=offscreen FFCHAN_ALLOW_MULTI_INSTANCE=1 timeout 2s ./build/src/FFChan; echo "EXIT=$?"
-# 期望 EXIT=124
+# 冒烟：每次改完 QML / 着色器 / 导出属性后跑（隔离环境，不碰桌面）
+tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan; echo "EXIT=$?"
+# 期望 EXIT=124；需要看真实窗口时去掉 --offscreen（自动起私有 Xvfb）
 
 # 自动化单测：只有 5 个纯逻辑用例；夜间批 / 发版才跑
 JOBS=4 tools/test/build_tests.sh

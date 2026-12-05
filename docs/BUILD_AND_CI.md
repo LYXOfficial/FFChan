@@ -36,6 +36,7 @@ make check         # lint + test
 
 ## 测试环境
 
-- 不发真实声音：`source tests/support/quiet-audio.env`。
+- **启动应用/测试一律用 `tools/test/run-isolated.sh [--offscreen] <命令>`**：它隔离配置目录、清 DBus/Wayland、必要时起私有 Xvfb，避免窗口泄漏到桌面或与用户实例抢锁。
+- 不发真实声音：`source tests/support/quiet-audio.env`（启动器已自动 source）。
 - GUI / 截图测试必须自建 Xvfb，并清空 `DBUS_SESSION_BUS_ADDRESS`、`WAYLAND_DISPLAY`、`XDG_CURRENT_DESKTOP`。
 - `QT_QUICK_BACKEND=software` 下 `VideoOutput` 会黑屏，只能做无视频冒烟。

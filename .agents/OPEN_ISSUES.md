@@ -95,6 +95,7 @@
 
 | 编号 | 一句话 | 轮次 / 提交 |
 |---|---|---|
+| R6-SCROLL-01 | 自定义 `WheelHandler` 直接改 `contentY`（216px 瞬移、无缓动）且默认 blocking 吞事件 → 删除 `AppScrollView`，13 处恢复原生 `ScrollView` | 2026-12-05 工作树 |
 | R6-12 | 输出路径框初载滚到末尾 → `AppTextField` 非聚焦时 `cursorPosition = 0` | 2026-12-05 工作树（测试已随瘦身删除） |
 | M-8 | 切语言后字幕模式重置 → ComboBox `requestedMode` 跨模型重建恢复 | 2026-12-05 工作树（测试已随瘦身删除） |
 | R6-18 | Pandoc/LO 错误输出未清洗 → 统一 `cleanEngineOutput()` | 2026-12-05 工作树 |

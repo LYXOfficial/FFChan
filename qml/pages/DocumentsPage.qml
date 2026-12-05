@@ -43,6 +43,11 @@ RowLayout {
     property real pdfPanY: 0.0
     property bool pdfTextOverlay: false
     property bool richPreviewActive: false
+    // Large Office/RTF inputs skip the slow engine → PDF round trip on load.
+    // richPreviewSkipped drives the hint (with a "preview anyway" button) and
+    // richPreviewForce keeps that choice for later page turns.
+    property bool richPreviewSkipped: false
+    property bool richPreviewForce: false
     // Debounced preview: pending flag drives the loading pill, lastPreviewKey
     // caches the file+page already parsed by docService.previewDocument().
     property bool previewPending: false
@@ -151,12 +156,18 @@ RowLayout {
             docsPage.lastPreviewKey = key
             docsPage.lastPreviewData = p
             docsPage.applyPreviewResult(p)
-            if (docService.hasPdfRender && docsPage.previewTableRows.length === 0)
-                docService.requestRichPreview(filePath, pageIndex)
+            if (docService.hasPdfRender && docsPage.previewTableRows.length === 0
+                    && (docsPage.richPreviewForce || !docsPage.richPreviewSkipped))
+                docService.requestRichPreview(filePath, pageIndex, docsPage.richPreviewForce)
+        }
+        function onRichPreviewSkipped(filePath) {
+            if (filePath !== docsPage.inputPath) return
+            docsPage.richPreviewSkipped = true
         }
         function onRichPreviewReady(filePath, p) {
             if (filePath !== docsPage.inputPath) return
             if (p && p.mode === "image" && p.imageUrl && p.imageUrl.length > 0) {
+                docsPage.richPreviewSkipped = false
                 docsPage.richPreviewActive = true
                 docsPage.resetPdfView()
                 docsPage.previewMode = "image"
@@ -294,9 +305,13 @@ RowLayout {
                 batchStripHeight: docsBatchStrip.height
             }
 
-            // Subtle High-Fidelity Office Page Rendering Pill
+            // Subtle High-Fidelity Office Page Rendering Pill (or the large-file
+            // "preview skipped" affordance)
             DocRenderHint {
-                visible: docsPage.inputPath.length > 0 && (docService.previewLoading || docsPage.previewPending)
+                page: docsPage
+                visible: docsPage.inputPath.length > 0
+                         && (docService.previewLoading || docsPage.previewPending
+                             || docsPage.richPreviewSkipped)
             }
 
             // Binary Document Fallback Card (when no native preview is available)
@@ -345,7 +360,7 @@ RowLayout {
             anchors.fill: parent
             spacing: 0
 
-            AppScrollView {
+            ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth

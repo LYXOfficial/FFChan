@@ -51,6 +51,11 @@ Item {
             }
 
             Label {
+                id: queueBtnLabel
+                // Keep the glyphs centred inside the label box so the icon +
+                // percentage pair stays symmetric even if the box is wider
+                // than the text (shorter progress strings, font fallbacks).
+                horizontalAlignment: Text.AlignHCenter
                 text: taskQueue.running
                       ? (taskQueue.runningCount > 1
                          ? (taskQueue.runningCount + "×")
@@ -62,9 +67,13 @@ Item {
             }
 
             Rectangle {
+                // Zero the hints while hidden: some Qt versions still count a
+                // hidden child's Layout.preferred* in the RowLayout's
+                // implicitWidth, which pads the right side and pushes the pill
+                // content off-centre.
                 visible: taskQueue.activeCount > 0
-                Layout.preferredWidth: Math.max(20, qCntLbl.implicitWidth + 10)
-                Layout.preferredHeight: 20
+                Layout.preferredWidth: visible ? Math.max(20, qCntLbl.implicitWidth + 10) : 0
+                Layout.preferredHeight: visible ? 20 : 0
                 radius: 10
                 color: taskQueue.paused ? "#E59400" : theme.color
 

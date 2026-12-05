@@ -72,6 +72,8 @@ function refreshPreviewNow(page, pageIdx) {
     page.activeSelectedText = ""
     if (page.inputPath.length === 0) {
         page.richPreviewActive = false
+        page.richPreviewSkipped = false
+        page.richPreviewForce = false
         page.pdfTextOverlay = false
         page.previewMode = "none"
         page.previewText = ""
@@ -90,7 +92,7 @@ function refreshPreviewNow(page, pageIdx) {
         return
     }
     if (page.richPreviewActive && pageIdx !== undefined && pageIdx >= 0) {
-        page.docServiceRef.requestRichPreview(page.inputPath, pageIdx)
+        page.docServiceRef.requestRichPreview(page.inputPath, pageIdx, page.richPreviewForce)
         return
     }
     const pageNo = (pageIdx === undefined || pageIdx < 0) ? 0 : pageIdx

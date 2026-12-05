@@ -21,6 +21,8 @@ function previewBatchItem(page, idx) {
     page.batchActiveIndex = idx
     page.inputPath = page.batchFiles[idx]
     page.richPreviewActive = false
+    page.richPreviewSkipped = false
+    page.richPreviewForce = false
     page.pdfTextOverlay = false
     page.refreshPreview(0)
     updateOutputSuggestion(page)
@@ -33,6 +35,8 @@ function loadInputFile(page, path, preserveParams) {
     page.batchActiveIndex = 0
     page.inputPath = path
     page.richPreviewActive = false
+    page.richPreviewSkipped = false
+    page.richPreviewForce = false
     page.pdfTextOverlay = false
     page.userEditedOutputStem = false
     page.lastExportedPath = ""
@@ -163,6 +167,9 @@ function clearLoadedFile(page) {
     page.previewPending = false
     page.lastPreviewKey = ""
     page.lastPreviewData = ({})
+    page.richPreviewActive = false
+    page.richPreviewSkipped = false
+    page.richPreviewForce = false
     page.targetFormats = page.docServiceRef.allTargetFormats()
     page.targetIndex = 0
 }

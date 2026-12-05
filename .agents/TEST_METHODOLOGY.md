@@ -60,22 +60,25 @@ export QT_FORCE_STDERR_LOGGING=1        # 非 TTY 也能抓到 qWarning/QML 告�
 export TMPDIR=/media/Coding/.ffchan-tmp # /tmp 是 tmpfs，大样本会写满
 ```
 
-**真实 GUI 渲染（手动 / 拖放 / 截图）**：必须自建 Xvfb，别用 `:0`
+**所有手动 / Agent 启动一律走隔离启动器**，不要直接跑二进制：
 
 ```bash
-Xvfb :97 -screen 0 1600x1000x24 -nolisten tcp &
-env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY -u XDG_CURRENT_DESKTOP \
-  DISPLAY=:97 QT_QPA_PLATFORM=xcb QT_QPA_PLATFORMTHEME=none QT_FORCE_STDERR_LOGGING=1 \
-  FFCHAN_CONFIG_DIR=/media/Coding/.ffchan-tmp/qa/config \
-  build/src/FFChan
+# 无窗口冒烟
+tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan
+
+# 真实 GUI（自动起私有 Xvfb）
+tools/test/run-isolated.sh ./build/src/FFChan
 ```
+
+启动器自动做：独立 `FFCHAN_CONFIG_DIR` / XDG / `TMPDIR`、清空 `DBUS_SESSION_BUS_ADDRESS` / `WAYLAND_DISPLAY`、私有 Xvfb、`FFCHAN_ALLOW_MULTI_INSTANCE=1`、退出时清理。
+
+测单实例行为时加 `--single-instance`：保留锁（私有配置目录已与用户实例隔离），默认则跳过锁。
 
 要点：
 
 - **必须清 `DBUS_SESSION_BUS_ADDRESS` / `WAYLAND_DISPLAY` / `XDG_CURRENT_DESKTOP`**：否则 `QFileDialog` 会经 xdg-desktop-portal 弹到真实桌面。
-- **必须独立 `FFCHAN_CONFIG_DIR`**：不污染用户配置；不同目录的实例还能并行（单实例锁按目录哈希隔离）。
+- **必须独立 `FFCHAN_CONFIG_DIR`**：不污染用户配置；单实例锁按目录哈希隔离，否则会和用户自己的实例互斥。
 - 视频预览必须走 OpenGL/xcb；`QT_QUICK_BACKEND=software` 下 `VideoOutput` 一定黑屏——这是环境限制，**不要据此报缺陷**。
-- 冒烟 / 多实例测试设 `FFCHAN_ALLOW_MULTI_INSTANCE=1`。
 
 ---
 

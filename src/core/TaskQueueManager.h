@@ -78,10 +78,13 @@ public:
 
   QVariantList tasks() const;
   int activeCount() const;
-  bool running() const { return !m_jobs.isEmpty(); }
+  // "Running" means "still doing work the user is waiting on": a soft-cancelled
+  // document/image job keeps its slot until the service call returns, but it
+  // must no longer drive the running badge, percentage or live stats.
+  bool running() const { return liveJob() != nullptr; }
   bool paused() const;
   int runningTaskId() const;
-  int runningCount() const { return static_cast<int>(m_jobs.size()); }
+  int runningCount() const;
   int maxConcurrency() const { return m_maxConcurrency; }
   Q_INVOKABLE void setMaxConcurrency(int value);
   double currentProgress() const;
@@ -173,7 +176,7 @@ private:
     QString lastFps;
     QString lastSpeed;
     QElapsedTimer timer;
-    bool placebo = false; // document/image worker: ease progress toward the placebo cap
+    bool placebo = false; // document worker: crawl progress toward the 90 % placebo cap
     qint64 pausedAccumMs = 0;
     qint64 pauseStartMs = -1;
     // Streaming decoder: multi-byte UTF-8 chars split across readAllStandardError
@@ -185,6 +188,9 @@ private:
   QueueTask *taskAt(int id);
   Job *jobFor(int taskId) const;
   Job *primaryJob() const;
+  // First job that has not been soft-cancelled (nullptr when only cancelled
+  // zombies are unwinding).
+  const Job *liveJob() const;
   int primaryTaskId() const;
 
   // --- output safety / conflict helpers -------------------------------

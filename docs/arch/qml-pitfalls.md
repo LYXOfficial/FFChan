@@ -6,7 +6,7 @@
 
 - **QML 语法**：不要在对象绑定块后紧跟分号再写属性（如 `validator: IntValidator { ... }; onTextEdited: ...` 会直接报语法错误，应去掉 `;`）。
 - **Fluent 切页动画（`AnimatedTabContainer.qml`）**：不要对 `anchors.fill: parent` 的元素直接做 `y` 属性动画（应使用 `transform: Translate { y: ... }`）；不要同时声明式绑定 `opacity: active ? 1 : 0` 并用 `enterAnim` 驱动透明度（会导致切换前闪 1 帧）。
-- **长页滚动速度（`qml/components/AppScrollView.qml`）**：页面/弹窗里可滚动的主体统一用 `AppScrollView`，不要直接写裸 `ScrollView`。Qt Flickable 默认每格约 `wheelScrollLines * 24` 像素且带滚轮加速，长页面会觉得发黏；`AppScrollView` 固定 216 px/格（鼠标滚轮），触控板仍走原生 pixelDelta 保持惯性，嵌套滚动到边界时不拦截事件以便父级继续滚。
+- **长页滚动**：页面/弹窗主体直接用原生 `ScrollView`，**不要再包一层自定义 `WheelHandler`**。Qt 的 `WheelHandler` 默认 `blocking: true`，会先把事件标记为已接受再发 `onWheel`，触控板/像素级滚轮会被吞掉；若在 `onWheel` 里直接改 `contentY`，又会绕过 Flickable 原生的 300ms 缓动，表现成「瞬间跳一大段、没有动画」。滚轮速度交给系统/Qt 原生；确实要调，先改系统滚轮行数，别在 QML 里重写滚动。
 - **任务队列防抽搐（`TaskQueueManager`）**：高频进度与日志更新必须发轻量的 `runningProgressChanged()` / `logRevisionChanged()`，避免频繁发 `tasksChanged()` 导致 QML `Repeater` 重建委托。
 - **倍速卡布局稳定性（`qml/pages/convert/ConvertSpeedCard.qml`）**：`Flow` 里的预设按钮必须设 `boldWhenActive: false`——`PillButton` 的 active 态默认会加粗，文字变宽会让 Flow 重新折行，拖动滑块经过某个预设（尤其 1.0×）时整卡高度抖动；「同步视频倍速」按钮要「始终占位 + `opacity` 淡入淡出」，不能用 `visible` 条件显隐，否则音频行行高会跳。手动：拖动倍速滑块经过 1.0×，确认卡片高度不抖。
 - **右上角悬浮队列按钮避让**：右侧参数栏顶部（`PicturesPage`、`CodeShotPage`、`DocumentsPage`、`HomePage` 及 `ConvertPage` 顶栏）需保留顶部/右侧安全边距，防止选项卡与悬浮「队列」按钮重叠。

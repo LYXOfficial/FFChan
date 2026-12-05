@@ -149,7 +149,7 @@ Popup {
             }
         }
 
-        AppScrollView {
+        ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: availableWidth

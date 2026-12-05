@@ -31,6 +31,17 @@
 
 namespace FFChan {
 
+namespace {
+// Workers with no real progress signal (document conversion) get a placebo
+// ramp: ease the bar toward kPlaceboCap and lock it there, so the jump to
+// 100 % on completion is only the reserved last 10 %.
+constexpr double kPlaceboCap = 0.9;
+constexpr double kPlaceboTauSec = 10.0;
+// 0.5 %: snap to the cap as soon as the rounded display would read 90 %, so a
+// long job never lingers on a stuck 89 % (and the timer stops emitting).
+constexpr double kPlaceboSettleEps = 0.005;
+} // namespace
+
 TaskQueueManager::TaskQueueManager(FFmpegService *ffmpeg, ImageService *image, DocumentService *doc, QObject *parent)
     : QObject(parent), m_ffmpeg(ffmpeg), m_image(image), m_doc(doc) {
   m_workerPool.setMaxThreadCount(1);
@@ -198,6 +209,12 @@ void TaskQueueManager::cancelTask(int id) {
       job->cancelRequested = true;
       m_tasks[idx].status = QStringLiteral("cancelled");
       m_tasks[idx].message = localizeText(QStringLiteral("已取消"));
+      // Free the CPU the user just cancelled: for document conversions the
+      // engine child (LibreOffice/Office COM/Pandoc/WPS) is killed from its wait
+      // loop, so the worker unwinds in ~100 ms instead of burning a core to the
+      // end of the conversion.
+      if (m_doc && m_tasks[idx].category == QLatin1String("doc"))
+        m_doc->requestConversionAbort();
       emit tasksChanged();
       return;
     }
@@ -309,11 +326,15 @@ void TaskQueueManager::updatePlaceboProgress() {
     QueueTask &task = m_tasks[idx];
     if (task.status != QStringLiteral("running"))
       continue;
-    // Ease toward, but never reach, 20%: fast initial movement then a slow crawl.
+    // Ease toward the 90 % placebo cap: ≈23 % at 3 s, ≈57 % at 10 s, ≈86 % at
+    // 30 s. The tail is snapped to exactly 90 % once it would display as 90 %,
+    // so a long document parks at a steady 90 % instead of hovering at 89 %.
     const double seconds = job->timer.elapsed() / 1000.0;
-    const double placeboProgress = 0.2 * (1.0 - std::exp(-seconds / 1.6));
+    double placeboProgress = kPlaceboCap * (1.0 - std::exp(-seconds / kPlaceboTauSec));
+    if (placeboProgress >= kPlaceboCap - kPlaceboSettleEps)
+      placeboProgress = kPlaceboCap;
     if (placeboProgress > task.progress) {
-      task.progress = qMin(placeboProgress, 0.2);
+      task.progress = placeboProgress;
       changed = true;
     }
   }

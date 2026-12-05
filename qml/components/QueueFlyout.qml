@@ -221,7 +221,7 @@ Popup {
         }
 
         // Task list
-        AppScrollView {
+        ScrollView {
             visible: taskQueue.tasks.length > 0
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(410, listCol.implicitHeight + 6)

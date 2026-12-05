@@ -80,6 +80,17 @@ ColumnLayout {
         }
     }
 
+    // Large inputs need the full engine pass, which can take minutes: say so
+    // before the queue row starts crawling.
+    Label {
+        visible: !page.batchMode && page.inputPath.length > 0 && docService.isLargeInput(page.inputPath)
+        Layout.fillWidth: true
+        text: (i18n.locale, i18n.tr("docs.largeFileHint"))
+        color: theme.mutedTextColor
+        font.pixelSize: 11
+        wrapMode: Text.Wrap
+    }
+
     PillButton {
         Layout.fillWidth: true
         primary: true

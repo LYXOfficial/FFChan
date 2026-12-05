@@ -83,8 +83,14 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
     DocumentService *docSvc = m_doc;
     job->timer.start();
     job->placebo = true;
+    // The placebo bar cannot say how long a big document really needs, so say
+    // it in words on the task row instead.
+    if (docSvc->isLargeInput(inPath))
+      job->stats = localizeText(QStringLiteral("文件较大，转换可能需要较久"));
     if (!m_placeboTimer->isActive())
       m_placeboTimer->start();
+    // A cancel from the previous run must not abort this fresh conversion.
+    docSvc->resetConversionAbort();
     m_workerPool.start([this, taskId, docSvc, inPath, outPath, opts]() {
       if (m_shuttingDown.load())
         return;
@@ -97,6 +103,10 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
       QMetaObject::invokeMethod(
           this,
           [this, taskId, ok, msg, log]() {
+            // The run is over (finished or aborted): do not let a stale cancel
+            // abort the next conversion.
+            if (m_doc)
+              m_doc->resetConversionAbort();
             if (!log.isEmpty()) {
               const int idx = findTaskIndex(taskId);
               if (idx >= 0)

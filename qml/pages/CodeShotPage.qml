@@ -344,7 +344,7 @@ RowLayout {
                 Layout.fillWidth: true
             }
 
-            AppScrollView {
+            ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth

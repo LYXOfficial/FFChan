@@ -115,20 +115,37 @@ public:
   Q_INVOKABLE QStringList compatibleTargets(const QString &inputPathOrExt) const;
   Q_INVOKABLE QString missingEngineFor(const QString &inputPathOrExt, const QString &targetExt) const;
   Q_INVOKABLE bool isImageTarget(const QString &targetExt) const;
+  // Office / PDF round-trip inputs at or above this size are the ones that can
+  // take minutes: the UI skips their high-fidelity preview on the first pass
+  // and warns that conversion may be slow.
+  static constexpr qint64 kLargeInputBytes = 16LL * 1024 * 1024;
+  Q_INVOKABLE bool isLargeInput(const QString &filePath) const;
   Q_INVOKABLE QString readTextPreview(const QString &filePath, int maxChars = 6000) const;
   Q_INVOKABLE QVariantMap previewDocument(const QString &filePath, int pageIndex = 0, int maxChars = 16000) const;
-  Q_INVOKABLE void requestRichPreview(const QString &filePath, int pageIndex = 0);
+  // |force| skips the large-input guard: the user explicitly asked for the
+  // slow Office → PDF render of a big document.
+  Q_INVOKABLE void requestRichPreview(const QString &filePath, int pageIndex = 0, bool force = false);
   // P2-10: parse a preview page off the GUI thread; emits textPreviewReady.
   Q_INVOKABLE void requestTextPreview(const QString &filePath, int pageIndex = 0, int maxChars = 16000);
   Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &targetExt) const;
   Q_INVOKABLE QVariantMap convertDocument(const QString &inputPath, const QString &outputPath,
                                           const QVariantMap &opts = {}) const;
 
+  // Cancelling a queued conversion cannot interrupt the worker thread, but it
+  // must stop the CPU it is burning: the engine child process (LibreOffice,
+  // Pandoc, Office COM, WPS) is killed from its wait loop within ~100 ms.
+  // The queue sets this on cancel and clears it before the next dispatch.
+  void requestConversionAbort() { m_abortConversion.store(true); }
+  void resetConversionAbort() { m_abortConversion.store(false); }
+
 signals:
   void enginesChanged();
   void enginePriorityChanged();
   void previewLoadingChanged();
   void richPreviewReady(const QString &filePath, const QVariantMap &preview);
+  // The Office → PDF round trip was skipped because the input is large; QML
+  // shows the "preview anyway" affordance instead of the rendering pill.
+  void richPreviewSkipped(const QString &filePath);
   void textPreviewReady(const QString &filePath, int pageIndex, const QVariantMap &preview);
   void installingChanged();
   void installLogChanged();
@@ -139,6 +156,17 @@ private:
   QString pandocPathSnapshot() const;
   QString libreOfficePathSnapshot() const;
 
+  // Polls in 100 ms slices and kills the child when the app is shutting down or
+  // the current conversion was cancelled; false means "did not finish".
+  bool waitForProcessCancellable(QProcess &proc, int timeoutMs) const;
+  // A timed-out / cancelled engine child must take its whole tree with it:
+  // LibreOffice's oosplash forks soffice.bin and the WPS automation server is
+  // double-forked, so a plain QProcess::kill() leaves a 100 %-CPU orphan behind
+  // (the orphan then starves every later conversion). Every engine child is
+  // stamped with a per-run token, which is what the sweep looks for.
+  void killEngineTree(QProcess &proc) const;
+  QProcessEnvironment engineEnvironment() const;
+  QProcessEnvironment engineEnvironment(const QProcessEnvironment &base) const;
   bool tryNativeConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                         QString &errorOut) const;
   bool tryRenderPdfToImages(const QString &pdfPath, const QString &outPath, const QString &imgFormat, int dpi,
@@ -173,6 +201,10 @@ private:
   bool m_hasLinuxWpsPyRpc = false;
   bool m_previewLoading = false;
   std::atomic<bool> m_shuttingDown{false};
+  std::atomic_bool m_abortConversion{false};
+  // Unique per app run and stamped on every engine child's environment; written
+  // once in the constructor, read by killEngineTree() from worker threads.
+  QString m_engineToken;
   std::atomic<quint64> m_previewReqId{0};
   QStringList m_previewTempPdfs;
   QProcess *m_installProc = nullptr;
