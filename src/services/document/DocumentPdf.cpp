@@ -229,15 +229,65 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
     QMutexLocker locker(&m_engineMutex);
     pdftoppmPath = m_pdftoppmPath;
   }
+
+  const QFileInfo outInfo(outPath);
+  const QDir dir = outInfo.dir();
+  const QString base = outInfo.completeBaseName();
+  const QString ext = imgFormat.toLower();
+  const bool stitch = stitchLongImage;
+
+  auto pageStem = [&](int pageIndex) -> QString {
+    QString custom = indexedPageStem(base, pageIndex, pageIndexRegex, pageIndexReplace);
+    if (!custom.isEmpty())
+      return custom;
+    return QStringLiteral("%1_p%2").arg(base).arg(pageIndex, 2, 10, QLatin1Char('0'));
+  };
+  auto pageOutputPath = [&](int pageIndex) -> QString {
+    return dir.filePath(pageStem(pageIndex) + QLatin1Char('.') + ext);
+  };
+  auto toPaper = [](const QImage &rendered) {
+    QImage pageImg(rendered.size(), QImage::Format_RGB32);
+    pageImg.fill(Qt::white);
+    QPainter p(&pageImg);
+    p.drawImage(0, 0, rendered);
+    p.end();
+    return pageImg;
+  };
+
   QList<QImage> pages;
+  bool savedAny = false;
 
 #ifdef FFCHAN_HAS_QT_PDF
   QPdfDocument pdf;
   if (pdf.load(pdfPath) == QPdfDocument::Error::None && pdf.pageCount() > 0) {
     const int count = pdf.pageCount();
     const double scale = safeDpi / 72.0;
-    // Pre-compute the memory the export would need; a 300-page 300 DPI PDF used to allocate
-    // ~10 GB of page bitmaps before failing (docs review D9/R3-P1-10).
+
+    // D9: a plain multi-page export must not keep the whole document in memory.
+    // Render one page, write it, drop it. Only stitched output accumulates pages.
+    if (!stitch) {
+      for (int i = 0; i < count; ++i) {
+        const QSizeF ptSize = pdf.pagePointSize(i);
+        const QSize pxSize(qMax(1, qRound(ptSize.width() * scale)), qMax(1, qRound(ptSize.height() * scale)));
+        if (static_cast<qint64>(pxSize.width()) * pxSize.height() > kMaxStitchPixels) {
+          errorOut = localizeText(QStringLiteral("PDF 单页像素超出导出上限，请降低 DPI"));
+          return false;
+        }
+        const QImage rendered = pdf.render(i, pxSize);
+        if (rendered.isNull())
+          continue;
+        const QString target = (count == 1) ? outPath : pageOutputPath(i + 1);
+        if (saveImageWithFormat(toPaper(rendered), target, imgFormat))
+          savedAny = true;
+      }
+      if (!savedAny) {
+        errorOut = localizeText(QStringLiteral("分页图片保存失败"));
+        return false;
+      }
+      return true;
+    }
+
+    // Stitched exports genuinely need every page; keep the pre-computed budget.
     qint64 estimatedPixels = 0;
     for (int i = 0; i < count; ++i) {
       const QSizeF ptSize = pdf.pagePointSize(i);
@@ -252,16 +302,9 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
     for (int i = 0; i < count; ++i) {
       const QSizeF ptSize = pdf.pagePointSize(i);
       const QSize pxSize(qMax(1, qRound(ptSize.width() * scale)), qMax(1, qRound(ptSize.height() * scale)));
-      QImage rendered = pdf.render(i, pxSize);
-      if (!rendered.isNull()) {
-        // Ensure white paper background
-        QImage pageImg(rendered.size(), QImage::Format_RGB32);
-        pageImg.fill(Qt::white);
-        QPainter p(&pageImg);
-        p.drawImage(0, 0, rendered);
-        p.end();
-        pages << pageImg;
-      }
+      const QImage rendered = pdf.render(i, pxSize);
+      if (!rendered.isNull())
+        pages << toPaper(rendered);
     }
   }
 #endif
@@ -274,15 +317,34 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
       proc.start(pdftoppmPath, QStringList() << QStringLiteral("-png") << QStringLiteral("-r")
                                              << QString::number(safeDpi) << pdfPath << prefix);
       if (proc.waitForStarted(10000) && proc.waitForFinished(45000) && proc.exitCode() == 0) {
-        QStringList files = QDir(tmpDir.path()).entryList(QStringList() << "page-*.png", QDir::Files, QDir::Name);
+        const QStringList files =
+            QDir(tmpDir.path()).entryList(QStringList() << "page-*.png", QDir::Files, QDir::Name);
+
+        if (!stitch) {
+          for (int i = 0; i < files.size(); ++i) {
+            const QImage img(QDir(tmpDir.path()).filePath(files.at(i)));
+            if (img.isNull())
+              continue;
+            const QString target = (files.size() == 1) ? outPath : pageOutputPath(i + 1);
+            if (saveImageWithFormat(img, target, imgFormat))
+              savedAny = true;
+          }
+          if (!savedAny) {
+            errorOut = localizeText(QStringLiteral("分页图片保存失败"));
+            return false;
+          }
+          return true;
+        }
+
         qint64 totalPixels = 0;
         for (const QString &fn : files) {
-          QImage img(QDir(tmpDir.path()).filePath(fn));
+          const QImage img(QDir(tmpDir.path()).filePath(fn));
           if (img.isNull())
             continue;
           totalPixels += static_cast<qint64>(img.width()) * img.height();
           if (totalPixels > kMaxStitchPixels) {
-            errorOut = localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
+            errorOut =
+                localizeText(QStringLiteral("PDF 页面总像素超出导出上限（约 1 亿像素），请降低 DPI、减少页数或分批导出"));
             return false;
           }
           pages << img;
@@ -296,72 +358,45 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
     return false;
   }
 
-  const QFileInfo outInfo(outPath);
-  const QDir dir = outInfo.dir();
-  const QString base = outInfo.completeBaseName();
-  const QString ext = imgFormat.toLower();
-  // 1-based indexed page/sheet naming shared by both multi-file branches. Defaults to the legacy
-  // zero-padded "<base>_pNN" when no (or an invalid) user rule was supplied.
-  auto pageStem = [&](int pageIndex) -> QString {
-    QString custom = indexedPageStem(base, pageIndex, pageIndexRegex, pageIndexReplace);
-    if (!custom.isEmpty())
-      return custom;
-    return QStringLiteral("%1_p%2").arg(base).arg(pageIndex, 2, 10, QLatin1Char('0'));
-  };
-  auto pageOutputPath = [&](int pageIndex) -> QString {
-    return dir.filePath(pageStem(pageIndex) + QLatin1Char('.') + ext);
-  };
-
-  if (stitchLongImage || pages.size() == 1) {
-    const int cols = qBound(1, stitchCols, 10);
-    const int rows = qBound(0, stitchRows, 50);
-    const int perSheet = (rows > 0) ? (cols * rows) : pages.size();
-    if (pages.size() <= perSheet) {
-      QImage finalImg = stitchPagesGrid(pages, cols);
-      if (finalImg.isNull()) {
-        errorOut = localizeText(QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限"));
-        return false;
-      }
-      if (!saveImageWithFormat(finalImg, outPath, imgFormat)) {
-        errorOut = localizeText(QStringLiteral("图片写入失败"));
-        return false;
-      }
-      return true;
-    }
-    // Fixed C x R grid across multiple sheets -> <base>_p01.<ext>, <base>_p02.<ext> ...
-    // (or the user's indexed rule, applied to the 1-based sheet index).
-    bool firstSaved = false;
-    int sheetIdx = 0;
-    for (int start = 0; start < pages.size(); start += perSheet) {
-      const QList<QImage> slice = pages.mid(start, perSheet);
-      const QImage sheetImg = stitchPagesGrid(slice, cols);
-      if (sheetImg.isNull()) {
-        errorOut = localizeText(QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限"));
-        return false;
-      }
-      const QString sheetPath = pageOutputPath(++sheetIdx);
-      if (saveImageWithFormat(sheetImg, sheetPath, ext)) {
-        firstSaved = true;
-      }
-    }
-    if (!firstSaved) {
-      errorOut = localizeText(QStringLiteral("拼图分页保存失败"));
+  if (pages.size() == 1) {
+    if (!saveImageWithFormat(pages.first(), outPath, imgFormat)) {
+      errorOut = localizeText(QStringLiteral("图片写入失败"));
       return false;
     }
     return true;
   }
 
-  // Multi-page export: save each page as <base>_p01.<ext>, <base>_p02.<ext> ... (default), or
-  // with the user's indexed rule (pageIndexRegex/pageIndexReplace).
-  bool firstSaved = false;
-  for (int i = 0; i < pages.size(); ++i) {
-    const QString pagePath = pageOutputPath(i + 1);
-    if (saveImageWithFormat(pages[i], pagePath, ext)) {
-      firstSaved = true;
+  const int cols = qBound(1, stitchCols, 10);
+  const int rows = qBound(0, stitchRows, 50);
+  const int perSheet = (rows > 0) ? (cols * rows) : pages.size();
+  if (pages.size() <= perSheet) {
+    QImage finalImg = stitchPagesGrid(pages, cols);
+    if (finalImg.isNull()) {
+      errorOut = localizeText(QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限"));
+      return false;
     }
+    if (!saveImageWithFormat(finalImg, outPath, imgFormat)) {
+      errorOut = localizeText(QStringLiteral("图片写入失败"));
+      return false;
+    }
+    return true;
+  }
+
+  bool firstSaved = false;
+  int sheetIdx = 0;
+  for (int start = 0; start < pages.size(); start += perSheet) {
+    const QList<QImage> slice = pages.mid(start, perSheet);
+    const QImage sheetImg = stitchPagesGrid(slice, cols);
+    if (sheetImg.isNull()) {
+      errorOut = localizeText(QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限"));
+      return false;
+    }
+    const QString sheetPath = pageOutputPath(++sheetIdx);
+    if (saveImageWithFormat(sheetImg, sheetPath, ext))
+      firstSaved = true;
   }
   if (!firstSaved) {
-    errorOut = localizeText(QStringLiteral("分页图片保存失败"));
+    errorOut = localizeText(QStringLiteral("拼图分页保存失败"));
     return false;
   }
   return true;
