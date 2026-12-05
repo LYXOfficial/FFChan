@@ -2,43 +2,28 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
+import "SettingsPalette.js" as SettingsPalette
 
 ColumnLayout {
-    spacing: 20
+    Layout.fillWidth: true
+    spacing: 12
 
-    // Default Output Naming Rule Card (Regex pattern + replacement, shared across single & batch)
-    Card {
+    // Single-file / batch output name rule.
+    SettingsCard {
         id: namingCard
-        Layout.fillWidth: true
-        contentPadding: 18
-        contentSpacing: 10
+
+        title: (i18n.locale, i18n.tr("settings.namingTitle"))
+        description: (i18n.locale, i18n.tr("settings.namingDesc"))
+        helpText: (i18n.locale, i18n.tr("settings.help.naming"))
 
         property string namePattern: settings.get("output/name-regex", "(.+)")
         property string nameReplace: settings.get("output/name-replace", "\\1_out")
         readonly property bool patternValid: sysfetch.isValidRegex(namePattern)
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 2
-                RowLayout {
-                    spacing: 6
-                    Label { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("settings.namingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                    HelpTip {
-                        Layout.alignment: Qt.AlignVCenter
-                        text: (i18n.locale, i18n.tr("settings.help.naming"))
-                    }
-                }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.namingDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
-            }
-            PillButton {
+        actions: [
+            SettingsButton {
                 iconName: "undo"
                 text: (i18n.locale, i18n.tr("common.reset"))
-                verticalPadding: 4; horizontalPadding: 9
                 onClicked: {
                     namingCard.namePattern = "(.+)"
                     namingCard.nameReplace = "\\1_out"
@@ -50,96 +35,93 @@ ColumnLayout {
                     settings.set("output/name-replace", "\\1_out")
                 }
             }
-        }
+        ]
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-
-            ColumnLayout {
+        SettingsStack {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 4
-                Label { text: (i18n.locale, i18n.tr("settings.namingPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                AppTextField {
-                    id: namePatternField
+                spacing: 12
+
+                ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
                     Layout.minimumWidth: 0
-                    text: namingCard.namePattern
-                    placeholderText: "(.+)"
-                    onTextEdited: {
-                        namingCard.namePattern = text
-                        if (sysfetch.isValidRegex(text)) settings.set("output/name-regex", text)
+                    spacing: 4
+
+                    Label {
+                        text: (i18n.locale, i18n.tr("settings.namingPattern"))
+                        color: theme.mutedTextColor
+                        font.pixelSize: 11
+                    }
+                    AppTextField {
+                        id: namePatternField
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: namingCard.namePattern
+                        placeholderText: "(.+)"
+                        onTextEdited: {
+                            namingCard.namePattern = text
+                            if (sysfetch.isValidRegex(text)) settings.set("output/name-regex", text)
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
+                    spacing: 4
+
+                    Label {
+                        text: (i18n.locale, i18n.tr("settings.namingReplace"))
+                        color: theme.mutedTextColor
+                        font.pixelSize: 11
+                    }
+                    AppTextField {
+                        id: nameReplaceField
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: namingCard.nameReplace
+                        placeholderText: "\\1_out"
+                        onTextEdited: {
+                            namingCard.nameReplace = text
+                            settings.set("output/name-replace", text)
+                        }
                     }
                 }
             }
 
-            ColumnLayout {
+            Label {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 4
-                Label { text: (i18n.locale, i18n.tr("settings.namingReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                AppTextField {
-                    id: nameReplaceField
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: namingCard.nameReplace
-                    placeholderText: "\\1_out"
-                    onTextEdited: {
-                        namingCard.nameReplace = text
-                        settings.set("output/name-replace", text)
-                    }
-                }
+                text: namingCard.patternValid
+                      ? ((i18n.locale, i18n.tr("settings.namingPreview")) + ": sample_01 → "
+                         + sysfetch.formatOutputStem("sample_01", namingCard.namePattern, namingCard.nameReplace) + ".mp4")
+                      : (i18n.locale, i18n.tr("settings.namingInvalid"))
+                color: namingCard.patternValid
+                       ? theme.accentTextColor
+                       : SettingsPalette.danger(theme.dark)
+                font.pixelSize: 11
+                elide: Text.ElideRight
             }
-        }
-
-        Label {
-            Layout.fillWidth: true
-            text: namingCard.patternValid
-                  ? ((i18n.locale, i18n.tr("settings.namingPreview")) + ": sample_01 → "
-                     + sysfetch.formatOutputStem("sample_01", namingCard.namePattern, namingCard.nameReplace) + ".mp4")
-                  : (i18n.locale, i18n.tr("settings.namingInvalid"))
-            color: namingCard.patternValid ? theme.accentTextColor : "#E54D42"
-            font.pixelSize: 11
-            elide: Text.ElideRight
         }
     }
 
-    // Multi-page / sequence numbering rule (shared by document page export, code-shot pagination and batch numbering)
-    Card {
+    // Multi-page / sequence numbering rule (document pages, code-shot paging, batches).
+    SettingsCard {
         id: indexedNamingCard
-        Layout.fillWidth: true
-        contentPadding: 18
-        contentSpacing: 10
+
+        title: (i18n.locale, i18n.tr("settings.indexNamingTitle"))
+        description: (i18n.locale, i18n.tr("settings.indexNamingDesc"))
+        helpText: (i18n.locale, i18n.tr("settings.help.indexNaming"))
 
         property string indexPattern: settings.get("output/index-regex", "(.+)")
         property string indexReplace: settings.get("output/index-replace", "\\1_{n}")
         readonly property bool patternValid: sysfetch.isValidRegex(indexPattern)
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 2
-                RowLayout {
-                    spacing: 6
-                    Label { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("settings.indexNamingTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                    HelpTip {
-                        Layout.alignment: Qt.AlignVCenter
-                        text: (i18n.locale, i18n.tr("settings.help.indexNaming"))
-                    }
-                }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.indexNamingDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
-            }
-            PillButton {
+        actions: [
+            SettingsButton {
                 iconName: "undo"
                 text: (i18n.locale, i18n.tr("common.reset"))
-                verticalPadding: 4; horizontalPadding: 9
                 onClicked: {
                     indexedNamingCard.indexPattern = "(.+)"
                     indexedNamingCard.indexReplace = "\\1_{n}"
@@ -149,59 +131,75 @@ ColumnLayout {
                     settings.set("output/index-replace", "\\1_{n}")
                 }
             }
-        }
+        ]
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 10
-            ColumnLayout {
+        SettingsStack {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 4
-                Label { text: (i18n.locale, i18n.tr("settings.indexPattern")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                AppTextField {
-                    id: indexPatternField
+                spacing: 12
+
+                ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
                     Layout.minimumWidth: 0
-                    text: indexedNamingCard.indexPattern
-                    placeholderText: "(.+)"
-                    onTextEdited: {
-                        indexedNamingCard.indexPattern = text
-                        if (sysfetch.isValidRegex(text)) settings.set("output/index-regex", text)
+                    spacing: 4
+
+                    Label {
+                        text: (i18n.locale, i18n.tr("settings.indexPattern"))
+                        color: theme.mutedTextColor
+                        font.pixelSize: 11
+                    }
+                    AppTextField {
+                        id: indexPatternField
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: indexedNamingCard.indexPattern
+                        placeholderText: "(.+)"
+                        onTextEdited: {
+                            indexedNamingCard.indexPattern = text
+                            if (sysfetch.isValidRegex(text)) settings.set("output/index-regex", text)
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
+                    spacing: 4
+
+                    Label {
+                        text: (i18n.locale, i18n.tr("settings.indexReplace"))
+                        color: theme.mutedTextColor
+                        font.pixelSize: 11
+                    }
+                    AppTextField {
+                        id: indexReplaceField
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: indexedNamingCard.indexReplace
+                        placeholderText: "\\1_{n}"
+                        onTextEdited: {
+                            indexedNamingCard.indexReplace = text
+                            settings.set("output/index-replace", text)
+                        }
                     }
                 }
             }
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 4
-                Label { text: (i18n.locale, i18n.tr("settings.indexReplace")); color: theme.mutedTextColor; font.pixelSize: 11 }
-                AppTextField {
-                    id: indexReplaceField
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: indexedNamingCard.indexReplace
-                    placeholderText: "\\1_{n}"
-                    onTextEdited: {
-                        indexedNamingCard.indexReplace = text
-                        settings.set("output/index-replace", text)
-                    }
-                }
-            }
-        }
 
-        Label {
-            Layout.fillWidth: true
-            text: indexedNamingCard.patternValid
-                  ? ((i18n.locale, i18n.tr("settings.indexPreview")) + ": sample → "
-                     + sysfetch.previewIndexedStem("sample", 1) + ".png / "
-                     + sysfetch.previewIndexedStem("sample", 2) + ".png")
-                  : (i18n.locale, i18n.tr("settings.indexInvalid"))
-            color: indexedNamingCard.patternValid ? theme.accentTextColor : "#E54D42"
-            font.pixelSize: 11
-            wrapMode: Text.WordWrap
+            Label {
+                Layout.fillWidth: true
+                text: indexedNamingCard.patternValid
+                      ? ((i18n.locale, i18n.tr("settings.indexPreview")) + ": sample → "
+                         + sysfetch.previewIndexedStem("sample", 1) + ".png / "
+                         + sysfetch.previewIndexedStem("sample", 2) + ".png")
+                      : (i18n.locale, i18n.tr("settings.indexInvalid"))
+                color: indexedNamingCard.patternValid
+                       ? theme.accentTextColor
+                       : SettingsPalette.danger(theme.dark)
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
         }
     }
 }

@@ -3,105 +3,141 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
-Card {
+SettingsCard {
+    id: card
+
     required property var picker
     signal resetRequested()
 
-    contentPadding: 18
-    contentSpacing: 12
+    title: (i18n.locale, i18n.tr("settings.checkerboard"))
+    description: (i18n.locale, i18n.tr("settings.checkerboardDesc"))
+    helpText: (i18n.locale, i18n.tr("settings.help.checkerboard"))
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 6
-
-        Label {
-            text: (i18n.locale, i18n.tr("settings.checkerboard"))
-            color: theme.textColor
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
-        }
-        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("settings.help.checkerboard")) }
-        Item { Layout.fillWidth: true }
-        PillButton {
+    actions: [
+        SettingsButton {
             iconName: "undo"
             text: (i18n.locale, i18n.tr("settings.checkerReset"))
-            verticalPadding: 4
-            horizontalPadding: 10
-            onClicked: resetRequested()
+            onClicked: card.resetRequested()
+        }
+    ]
+
+    component CheckerPreview: Rectangle {
+        id: preview
+        required property color baseColor
+        required property color altColor
+        Layout.preferredWidth: 108
+        Layout.preferredHeight: 34
+        color: "transparent"
+        border.width: 1
+        border.color: theme.borderColor
+        clip: true
+
+        Canvas {
+            id: gridCanvas
+            anchors.fill: parent
+            anchors.margins: 1
+            property color c1: preview.baseColor
+            property color c2: preview.altColor
+            onC1Changed: requestPaint()
+            onC2Changed: requestPaint()
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                const ctx = getContext("2d")
+                if (!ctx || width <= 0 || height <= 0)
+                    return
+                const step = 8
+                ctx.save()
+                ctx.fillStyle = c1.toString()
+                ctx.fillRect(0, 0, width, height)
+                ctx.fillStyle = c2.toString()
+                for (let y = 0; y < height; y += step) {
+                    const rowOdd = Math.floor(y / step) % 2
+                    for (let x = rowOdd ? step : 0; x < width; x += step * 2) {
+                        ctx.fillRect(x, y, step, step)
+                    }
+                }
+                ctx.restore()
+            }
         }
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
+    component ColorSwatch: Rectangle {
+        id: swatch
+        required property string target
+        required property color value
+        signal picked(string target)
 
-        Label {
-            Layout.preferredWidth: 96
-            text: (i18n.locale, i18n.tr("settings.checkerLight"))
-            color: theme.mutedTextColor
-            font.pixelSize: 12
+        Layout.preferredWidth: 34
+        Layout.preferredHeight: 34
+        radius: 9
+        color: swatch.value
+        border.width: 1
+        border.color: theme.borderColor
+
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: swatch.picked(swatch.target)
         }
-        Rectangle {
-            Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 9
-            color: settings.checkerLightBase
-            border.width: 1; border.color: theme.borderColor
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    picker.target = "light-base"
-                    picker.openWithColor(settings.checkerLightBase)
-                }
-            }
-        }
-        Rectangle {
-            Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 9
-            color: settings.checkerLightAlt
-            border.width: 1; border.color: theme.borderColor
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    picker.target = "light-alt"
-                    picker.openWithColor(settings.checkerLightAlt)
-                }
-            }
-        }
-        Item { Layout.fillWidth: true }
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
+    SettingsRow {
+        title: (i18n.locale, i18n.tr("settings.checkerLight"))
 
-        Label {
-            Layout.preferredWidth: 96
-            text: (i18n.locale, i18n.tr("settings.checkerDark"))
-            color: theme.mutedTextColor
-            font.pixelSize: 12
-        }
-        Rectangle {
-            Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 9
-            color: settings.checkerDarkBase
-            border.width: 1; border.color: theme.borderColor
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    picker.target = "dark-base"
-                    picker.openWithColor(settings.checkerDarkBase)
+        RowLayout {
+            spacing: 8
+
+            ColorSwatch {
+                target: "light-base"
+                value: settings.checkerLightBase
+                onPicked: (target) => {
+                    card.picker.target = target
+                    card.picker.openWithColor(settings.checkerLightBase)
                 }
             }
-        }
-        Rectangle {
-            Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 9
-            color: settings.checkerDarkAlt
-            border.width: 1; border.color: theme.borderColor
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    picker.target = "dark-alt"
-                    picker.openWithColor(settings.checkerDarkAlt)
+            ColorSwatch {
+                target: "light-alt"
+                value: settings.checkerLightAlt
+                onPicked: (target) => {
+                    card.picker.target = target
+                    card.picker.openWithColor(settings.checkerLightAlt)
                 }
             }
+            CheckerPreview {
+                baseColor: settings.checkerLightBase
+                altColor: settings.checkerLightAlt
+            }
         }
-        Item { Layout.fillWidth: true }
+    }
+
+    SettingsRow {
+        title: (i18n.locale, i18n.tr("settings.checkerDark"))
+
+        RowLayout {
+            spacing: 8
+
+            ColorSwatch {
+                target: "dark-base"
+                value: settings.checkerDarkBase
+                onPicked: (target) => {
+                    card.picker.target = target
+                    card.picker.openWithColor(settings.checkerDarkBase)
+                }
+            }
+            ColorSwatch {
+                target: "dark-alt"
+                value: settings.checkerDarkAlt
+                onPicked: (target) => {
+                    card.picker.target = target
+                    card.picker.openWithColor(settings.checkerDarkAlt)
+                }
+            }
+            CheckerPreview {
+                baseColor: settings.checkerDarkBase
+                altColor: settings.checkerDarkAlt
+            }
+        }
     }
 }

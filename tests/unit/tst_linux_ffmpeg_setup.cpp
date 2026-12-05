@@ -139,7 +139,7 @@ void TestLinuxFFmpegSetup::binaryDownloadUrl_buildsBtbNUrls_data() {
   QTest::newRow("win64-static-gpl") << "x86_64" << true << false
                                     << base + QStringLiteral("ffmpeg-master-latest-win64-gpl.zip");
   QTest::newRow("winarm64-mirror") << "aarch64" << true << true
-                                   << QStringLiteral("https://gh-proxy.com/") + base +
+                                   << QStringLiteral("https://gh-proxy.org/") + base +
                                           QStringLiteral("ffmpeg-master-latest-winarm64-gpl.zip");
   // Regression: the Linux portable URL must stay exactly what the existing
   // sh/tar.xz installer has always downloaded.
@@ -147,7 +147,7 @@ void TestLinuxFFmpegSetup::binaryDownloadUrl_buildsBtbNUrls_data() {
                                  << base + QStringLiteral("ffmpeg-master-latest-linux64-gpl.tar.xz");
   QTest::newRow("linuxarm64-tarxz-mirror")
       << "arm64" << false << true
-      << QStringLiteral("https://gh-proxy.com/") + base + QStringLiteral("ffmpeg-master-latest-linuxarm64-gpl.tar.xz");
+      << QStringLiteral("https://gh-proxy.org/") + base + QStringLiteral("ffmpeg-master-latest-linuxarm64-gpl.tar.xz");
 }
 
 void TestLinuxFFmpegSetup::binaryDownloadUrl_buildsBtbNUrls() {
@@ -265,7 +265,7 @@ void TestLinuxFFmpegSetup::binaryDownloadUrlForSource_buildsPerSourceUrls_data()
                                               "https://mirror.lzu.edu.cn/jellyfin/ffmpeg/linux/8.x/8.1.3-2/"
                                               "arm64/jellyfin-ffmpeg_8.1.3-2_portable_linuxarm64-gpl.tar.xz");
   QTest::newRow("ghproxy-winarm64") << "ghproxy" << "aarch64" << true
-                                    << QStringLiteral("https://gh-proxy.com/") + winArm;
+                                    << QStringLiteral("https://gh-proxy.org/") + winArm;
   QTest::newRow("ghfast-linux64") << "ghfast" << "x86_64" << false << QStringLiteral("https://ghfast.top/") + linux64;
   QTest::newRow("ghfast-linuxarm64") << "ghfast" << "arm64" << false
                                      << QStringLiteral("https://ghfast.top/") + linuxArm;
@@ -276,7 +276,7 @@ void TestLinuxFFmpegSetup::binaryDownloadUrlForSource_buildsPerSourceUrls_data()
   QTest::newRow("gyan-linux-falls-back") << "gyan" << "x86_64" << false << linux64;
   QTest::newRow("unknown-source-falls-back") << "definitely-not-a-source" << "x86_64" << true << win64;
   QTest::newRow("gh-proxy-alias") << "GH-PROXY" << "x86_64" << false
-                                  << QStringLiteral("https://gh-proxy.com/") + linux64;
+                                  << QStringLiteral("https://gh-proxy.org/") + linux64;
 }
 
 void TestLinuxFFmpegSetup::binaryDownloadUrlForSource_buildsPerSourceUrls() {

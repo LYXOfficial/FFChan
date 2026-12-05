@@ -23,7 +23,7 @@ Item {
         }
     }
 
-    ScrollView {
+    AppScrollView {
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true

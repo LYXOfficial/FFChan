@@ -54,6 +54,7 @@ public:
   Q_INVOKABLE QVariantList themes() const;
   Q_INVOKABLE QVariantList frames() const;
   Q_INVOKABLE QStringList fontFamilies() const;
+  Q_INVOKABLE QStringList recommendedFonts(const QString &category = QStringLiteral("sans")) const;
   Q_INVOKABLE QString defaultFontFamily() const;
   // CJK-capable family used for glyphs the selected code font lacks (Chinese
   // comments, Japanese strings, ...). Empty when the system has no usable

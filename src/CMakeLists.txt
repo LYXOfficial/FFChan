@@ -1,16 +1,32 @@
 set(FFCHAN_CORE_SOURCES
+  app/AppShell.cpp
+  app/AppShell.h
+  app/AppShellWidget.cpp
   app/Loader.cpp
   app/Loader.h
   app/Settings.cpp
   app/Settings.h
   app/settings/SettingsInternals.h
+  app/settings/SettingsStore.h
   app/settings/SettingsYaml.cpp
   app/SettingsBridge.cpp
   app/SettingsBridge.h
+  app/WindowShadow.cpp
+  app/WindowShadow.h
   core/AppPaths.cpp
   core/AppPaths.h
   core/Localization.cpp
   core/Localization.h
+  core/ShellIntegration.cpp
+  core/ShellIntegration.h
+  core/shell/ShellCli.cpp
+  core/shell/ShellCli.h
+  core/shell/LinuxContextMenu.cpp
+  core/shell/LinuxContextMenu.h
+  core/shell/LinuxMenuFiles.cpp
+  core/shell/LinuxMenuFiles.h
+  core/shell/ShellRegistry.cpp
+  core/shell/ShellRegistry.h
   core/Sysfetch.cpp
   core/Sysfetch.h
   core/sysfetch/FFmpegDiscovery.cpp
@@ -204,6 +220,16 @@ if(WIN32)
   target_link_libraries(ffchan_core PUBLIC dxgi)
 endif()
 
+if(TARGET KF6::WindowSystem)
+  target_link_libraries(ffchan_core PUBLIC KF6::WindowSystem)
+  target_compile_definitions(ffchan_core PUBLIC FFCHAN_HAVE_KWINDOWSHADOW=1)
+endif()
+
+if(TARGET LayerShellQt::Interface)
+  target_link_libraries(ffchan_core PUBLIC LayerShellQt::Interface)
+  target_compile_definitions(ffchan_core PUBLIC FFCHAN_HAVE_LAYERSHELLQT=1)
+endif()
+
 target_compile_definitions(ffchan_core PUBLIC
   FFCHAN_VERSION_STRING="${FFCHAN_VERSION}")
 
@@ -255,7 +281,38 @@ set_target_properties(FFChan PROPERTIES
   MACOSX_BUNDLE TRUE
 )
 
+# Windows 11 context-menu handler. Explorer loads this in-process COM DLL for
+# the modern menu (the classic menu uses plain registry verbs written by
+# FFChan.exe). It runs inside explorer.exe, so it stays dependency-free: no Qt,
+# a static runtime, and it lives next to FFChan.exe.
+if(WIN32)
+  add_library(ffchan_shell MODULE shell/FFChanShell.cpp)
+  set_target_properties(ffchan_shell PROPERTIES
+    PREFIX ""
+    OUTPUT_NAME "FFChanShell"
+    SUFFIX ".dll"
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+  )
+  target_link_libraries(ffchan_shell PRIVATE ole32 shell32 advapi32)
+  if(NOT FFCHAN_MSVC_LIKE)
+    target_compile_options(ffchan_shell PRIVATE -fno-exceptions -fno-rtti)
+    target_link_options(ffchan_shell PRIVATE -static -static-libgcc -static-libstdc++)
+  endif()
+  if(FFCHAN_STRICT_WARNINGS)
+    if(FFCHAN_MSVC_LIKE)
+      target_compile_options(ffchan_shell PRIVATE /W4)
+    else()
+      target_compile_options(ffchan_shell PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+  endif()
+endif()
+
 target_link_libraries(FFChan PRIVATE ffchan_core)
+
+# System install rule used by the Linux distribution packages (see
+# packaging/linux). Data files (desktop entry, icon, license, docs) are
+# installed from the top-level CMakeLists.txt.
+install(TARGETS FFChan RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 if(FFCHAN_STRICT_WARNINGS)
   if(FFCHAN_MSVC_LIKE)

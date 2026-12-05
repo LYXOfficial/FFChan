@@ -1,0 +1,164 @@
+#include "core/ShellIntegration.h"
+
+#include "app/Settings.h"
+#include "core/Translator.h"
+#include "core/shell/LinuxContextMenu.h"
+
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QVariantMap>
+
+namespace FFChan {
+
+namespace {
+
+constexpr auto kContextMenuSetting = "shell/context-menu";
+constexpr auto kAutostartSetting = "tray/autostart";
+
+} // namespace
+
+ShellIntegration::ShellIntegration(Translator *translator, QObject *parent)
+    : QObject(parent), m_translator(translator) {}
+
+bool ShellIntegration::contextMenuSupported() const {
+#ifdef Q_OS_WIN
+  return ShellRegistry::contextMenuSupported();
+#elif defined(Q_OS_LINUX)
+  return LinuxContextMenu::supported();
+#else
+  return false;
+#endif
+}
+
+bool ShellIntegration::contextMenuRegistered() const {
+#ifdef Q_OS_WIN
+  return ShellRegistry::contextMenuRegisteredFor(executablePath());
+#elif defined(Q_OS_LINUX)
+  return LinuxContextMenu::anyInstalled(executablePath(), labels());
+#else
+  return false;
+#endif
+}
+
+bool ShellIntegration::contextMenuWin11Available() const {
+  return ShellRegistry::win11MenuAvailable(executablePath());
+}
+
+bool ShellIntegration::contextMenuWin11Registered() const {
+  return ShellRegistry::win11MenuRegisteredFor(executablePath());
+}
+
+QVariantList ShellIntegration::contextMenuBackends() const {
+  QVariantList out;
+#ifdef Q_OS_LINUX
+  for (const LinuxContextMenu::BackendInfo &info : LinuxContextMenu::backends(executablePath(), labels())) {
+    QVariantMap entry;
+    entry.insert(QStringLiteral("key"), info.key);
+    entry.insert(QStringLiteral("detected"), info.detected);
+    entry.insert(QStringLiteral("installed"), info.installed);
+    out.append(entry);
+  }
+#endif
+  return out;
+}
+
+bool ShellIntegration::autostartSupported() const { return ShellRegistry::autostartSupported(); }
+
+bool ShellIntegration::autostartEnabled() const { return !ShellRegistry::autostartCommand().isEmpty(); }
+
+QString ShellIntegration::executablePath() {
+  // Inside an AppImage the running binary lives in a throw-away mount; the
+  // launcher users actually start (and that must be registered) is $APPIMAGE.
+  const QString appImage = qEnvironmentVariable("APPIMAGE");
+  if (!appImage.isEmpty() && QFileInfo::exists(appImage))
+    return QFileInfo(appImage).absoluteFilePath();
+  return QCoreApplication::applicationFilePath();
+}
+
+QString ShellIntegration::label(const char *key, const char *fallback) const {
+  const QString name = QString::fromLatin1(key);
+  if (!m_translator)
+    return QString::fromLatin1(fallback);
+  // Translator::tr() echoes unknown keys back; never register a raw key.
+  const QString text = m_translator->tr(name);
+  return text == name ? QString::fromLatin1(fallback) : text;
+}
+
+ShellMenuLabels ShellIntegration::labels() const {
+  ShellMenuLabels out;
+  out.root = QStringLiteral("FFChan");
+  out.open = label("shell.menu.open", "Open with FFChan");
+  return out;
+}
+
+bool ShellIntegration::setContextMenuEnabled(bool enabled) {
+  m_contextMenuError.clear();
+  m_win11Error.clear();
+  bool ok = false;
+#ifdef Q_OS_LINUX
+  if (enabled)
+    ok = LinuxContextMenu::install(executablePath(), labels(), &m_contextMenuError);
+  else
+    ok = LinuxContextMenu::uninstall(&m_contextMenuError);
+#else
+  if (enabled) {
+    const ShellRegistry::ContextMenuResult result = ShellRegistry::registerContextMenu(executablePath(), labels());
+    ok = result.classic;
+    m_contextMenuError = result.error;
+    m_win11Error = result.win11Error;
+  } else {
+    ok = ShellRegistry::unregisterContextMenu(&m_contextMenuError);
+  }
+#endif
+  // Persist what is really registered, so a failed attempt never leaves the
+  // setting claiming an integration that does not exist.
+  setSetting(QLatin1String(kContextMenuSetting), contextMenuRegistered());
+  emit stateChanged();
+  return ok;
+}
+
+bool ShellIntegration::setAutostartEnabled(bool enabled) {
+  m_autostartError.clear();
+  const bool ok = ShellRegistry::setAutostart(enabled, executablePath(), &m_autostartError);
+  setSetting(QLatin1String(kAutostartSetting), autostartEnabled());
+  emit stateChanged();
+  return ok;
+}
+
+void ShellIntegration::syncWithSettings() {
+  m_contextMenuError.clear();
+  m_win11Error.clear();
+  m_autostartError.clear();
+  const QString exe = executablePath();
+#ifdef Q_OS_LINUX
+  if (getSettingBool(QLatin1String(kContextMenuSetting), false)) {
+    // The portable copy moved, the UI language changed or another file
+    // manager was installed since the last run: rewrite the stale menus.
+    if (!LinuxContextMenu::installedFor(exe, labels()))
+      LinuxContextMenu::install(exe, labels(), &m_contextMenuError);
+  } else if (LinuxContextMenu::anyInstalled(exe, labels())) {
+    // The setting is off but menu files survived (an older build, a deleted
+    // portable config): remove them so no dead entry stays behind.
+    LinuxContextMenu::uninstall(&m_contextMenuError);
+  }
+#else
+  if (getSettingBool(QLatin1String(kContextMenuSetting), false)) {
+    // The portable copy moved, the entry was removed by hand or the handler
+    // DLL was added since the last run: refresh whatever is stale.
+    const bool stale = !ShellRegistry::contextMenuRegisteredFor(exe) ||
+                       (ShellRegistry::win11MenuAvailable(exe) && !ShellRegistry::win11MenuRegisteredFor(exe));
+    if (stale) {
+      const ShellRegistry::ContextMenuResult result = ShellRegistry::registerContextMenu(exe, labels());
+      m_contextMenuError = result.error;
+      m_win11Error = result.win11Error;
+    }
+  }
+#endif
+  if (getSettingBool(QLatin1String(kAutostartSetting), false) &&
+      ShellRegistry::autostartCommand() != ShellRegistry::autostartCommandFor(exe)) {
+    ShellRegistry::setAutostart(true, exe, &m_autostartError);
+  }
+  emit stateChanged();
+}
+
+} // namespace FFChan

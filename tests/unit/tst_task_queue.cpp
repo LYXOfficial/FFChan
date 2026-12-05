@@ -21,7 +21,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -165,6 +164,8 @@ private slots:
   void taskLogTail_isBounded();
   void history_corruptFileBackedUp();
   void history_persistsCpuPriority();
+  void history_toggleOffAndOnPreservesHistory();
+  void history_reEnableMergesWithCurrentSessionTasks();
   void resolveAllConflicts_replaceAll();
   void resolveAllConflicts_renameAllUnique();
   void resolveAllConflicts_skipAll();
@@ -184,8 +185,6 @@ void TestTaskQueue::initTestCase() {
   QVERIFY(m_settingsDir->isValid());
   QCoreApplication::setOrganizationName(QStringLiteral("FFChanTests"));
   QCoreApplication::setApplicationName(QStringLiteral("TaskQueueTest"));
-  QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
   FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
   FFChan::setSetting(QStringLiteral("ffmpeg-path"), FFChanTest::ffmpegBin());
 
@@ -616,6 +615,92 @@ void TestTaskQueue::history_persistsCpuPriority() {
   const QJsonArray tasks = doc.object().value(QStringLiteral("tasks")).toArray();
   QCOMPARE(tasks.size(), 1);
   QCOMPARE(tasks.at(0).toObject().value(QStringLiteral("cpuPriority")).toString(), QStringLiteral("low"));
+}
+
+void TestTaskQueue::history_toggleOffAndOnPreservesHistory() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString historyPath = dir.filePath(QStringLiteral("ffchan_history.json"));
+
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  const QString output = outDir.filePath(QStringLiteral("kept.mp4"));
+
+  {
+    TaskQueueManager queue(m_ffmpeg.get(), m_image.get(), m_doc.get());
+    queue.initHistory(historyPath, true);
+    queue.setMaxConcurrency(1);
+    const int id = queue.enqueueFFmpegTask(QStringLiteral("saved-task"),
+                                           FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output,
+                                           fastVideoArgs(output), 1.0);
+    QVERIFY(id > 0);
+    QVERIFY(waitForStatus(queue, id, QStringLiteral("completed")));
+    QTest::qWait(700); // wait for the 400 ms debounced history write
+
+    // Turning history off must stop writing without deleting existing history.
+    queue.setHistoryEnabled(false);
+    QVERIFY(QFileInfo::exists(historyPath));
+  }
+
+  // Reopen with history disabled (nothing loaded), then turn history back on.
+  TaskQueueManager reopened(m_ffmpeg.get(), m_image.get(), m_doc.get());
+  reopened.initHistory(historyPath, false);
+  QVERIFY(reopened.tasks().isEmpty());
+
+  reopened.setHistoryEnabled(true);
+  const QVariantList restored = reopened.tasks();
+  QCOMPARE(restored.size(), 1);
+  QCOMPARE(restored.at(0).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("saved-task"));
+
+  QFile file(historyPath);
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+  QCOMPARE(doc.object().value(QStringLiteral("tasks")).toArray().size(), 1);
+}
+
+void TestTaskQueue::history_reEnableMergesWithCurrentSessionTasks() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString historyPath = dir.filePath(QStringLiteral("ffchan_history.json"));
+
+  QJsonObject oldTask;
+  oldTask[QStringLiteral("id")] = 1;
+  oldTask[QStringLiteral("title")] = QStringLiteral("previous-session");
+  oldTask[QStringLiteral("category")] = QStringLiteral("media");
+  oldTask[QStringLiteral("inputPath")] = FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"));
+  oldTask[QStringLiteral("outputPath")] = dir.filePath(QStringLiteral("old.mp4"));
+  oldTask[QStringLiteral("status")] = QStringLiteral("completed");
+  QJsonObject root;
+  root[QStringLiteral("version")] = 1;
+  root[QStringLiteral("tasks")] = QJsonArray{oldTask};
+  {
+    QFile file(historyPath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QJsonDocument(root).toJson());
+  }
+
+  QTemporaryDir outDir;
+  QVERIFY(outDir.isValid());
+  const QString output = outDir.filePath(QStringLiteral("new.mp4"));
+
+  TaskQueueManager queue(m_ffmpeg.get(), m_image.get(), m_doc.get());
+  queue.initHistory(historyPath, false);
+  queue.setMaxConcurrency(1);
+  const int liveId = queue.enqueueFFmpegTask(QStringLiteral("current-session"),
+                                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4")), output,
+                                             fastVideoArgs(output), 1.0);
+  QCOMPARE(liveId, 1);
+  QVERIFY(waitForStatus(queue, liveId, QStringLiteral("completed")));
+
+  // Re-enabling mid-session must load previous-session (reassigning colliding ID 1)
+  // and keep current-session first in newest-first order.
+  queue.setHistoryEnabled(true);
+  const QVariantList all = queue.tasks();
+  QCOMPARE(all.size(), 2);
+  QCOMPARE(all.at(0).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("current-session"));
+  QCOMPARE(all.at(1).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("previous-session"));
+  QVERIFY(all.at(0).toMap().value(QStringLiteral("id")).toInt() !=
+          all.at(1).toMap().value(QStringLiteral("id")).toInt());
 }
 
 void TestTaskQueue::resolveAllConflicts_replaceAll() {

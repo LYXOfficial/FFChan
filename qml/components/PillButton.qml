@@ -9,6 +9,11 @@ Rectangle {
     property string iconName: ""
     property bool active: false
     property bool primary: false
+    // Idle text weight is used for inactive pills. When false the label keeps
+    // the idle weight while active, so the pill size never changes with
+    // `active` — required for pills living in a wrapping Flow (a bold label is
+    // wider and would re-flow the row while the user drags a slider).
+    property bool boldWhenActive: true
     // Marks focusable action buttons so window-level Space shortcuts can defer
     // to the focused button instead of hijacking the key.
     readonly property bool isActionButton: true
@@ -99,7 +104,7 @@ Rectangle {
             text: root.text
             color: root.fgColor
             font.pixelSize: 13
-            font.weight: (root.primary || root.active) ? Font.DemiBold : Font.Medium
+            font.weight: (root.primary || (root.active && root.boldWhenActive)) ? Font.DemiBold : Font.Medium
         }
     }
 }

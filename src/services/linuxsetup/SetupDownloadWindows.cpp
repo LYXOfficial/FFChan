@@ -60,13 +60,32 @@ $target = '__TARGET__'
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 New-Item -ItemType Directory -Force -Path $extract | Out-Null
 try {
-  Write-Output "Downloading $url ..."
-  if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-    & curl.exe -fL --retry 2 --progress-bar -o $zip $url
-    if ($LASTEXITCODE -ne 0) { throw "curl.exe failed with exit code $LASTEXITCODE" }
-  } else {
-    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+  $urls = @($url)
+  if ($url -match '^https://(gh-proxy\.org|ghfast\.top|ghproxy\.net|githubproxy\.cc|gh-proxy\.com)/(https://github\.com/.+)$') {
+    $origin = $Matches[2]
+    foreach ($prefix in @('https://gh-proxy.org/', 'https://ghfast.top/', 'https://ghproxy.net/', 'https://githubproxy.cc/')) {
+      $candidate = $prefix + $origin
+      if ($urls -notcontains $candidate) { $urls += $candidate }
+    }
   }
+  $hasCurl = [bool](Get-Command curl.exe -ErrorAction SilentlyContinue)
+  $downloaded = $false
+  foreach ($candidate in $urls) {
+    Write-Output "Downloading $candidate ..."
+    try {
+      if ($hasCurl) {
+        & curl.exe -fL --connect-timeout 15 --retry 1 --progress-bar -o $zip $candidate
+        if ($LASTEXITCODE -eq 0) { $downloaded = $true; break }
+      } else {
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri $candidate -OutFile $zip
+        $downloaded = $true
+        break
+      }
+    } catch {
+      Write-Output "Mirror failed: $($_.Exception.Message)"
+    }
+  }
+  if (-not $downloaded) { throw "Download failed across all candidate mirrors ($($urls.Count))" }
   Write-Output "Extracting ffmpeg & ffprobe to $target ..."
   if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
     & tar.exe -xf $zip -C $extract

@@ -1,0 +1,156 @@
+#pragma once
+
+#include "core/ShellIntegration.h"
+
+#include <QObject>
+#include <QPoint>
+#include <QPointer>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+class QAction;
+class QMenu;
+class QQmlApplicationEngine;
+class QQuickWindow;
+class QSystemTrayIcon;
+class SettingsBridge; // global namespace, see app/SettingsBridge.h
+
+namespace FFChan {
+
+class TaskQueueManager;
+class Translator;
+class WindowShadowController;
+
+// Background residency: the system-tray icon and its menu, "close hides the
+// window instead of quitting", the always-on floating drop widget and the
+// "open these files" routing used by the Windows context menu, the autostart
+// entry and second-instance launches.
+class AppShell : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool trayAvailable READ trayAvailable CONSTANT)
+  Q_PROPERTY(bool trayEnabled READ trayEnabled NOTIFY stateChanged)
+  Q_PROPERTY(bool closeToTray READ closeToTray NOTIFY stateChanged)
+  Q_PROPERTY(bool closePrompted READ closePrompted NOTIFY stateChanged)
+  Q_PROPERTY(bool startMinimized READ startMinimized NOTIFY stateChanged)
+  Q_PROPERTY(bool widgetEnabled READ widgetEnabled NOTIFY stateChanged)
+  // True on Wayland sessions, where clients may neither position nor stack
+  // their own windows: the widget has to be moved by the compositor and the
+  // "stay above / no taskbar entry" rules are applied through KWin (or LayerShellQt).
+  Q_PROPERTY(bool waylandSession READ waylandSession CONSTANT)
+  Q_PROPERTY(bool layerShellActive READ layerShellActive CONSTANT)
+  Q_PROPERTY(int layerX READ layerX NOTIFY layerGeometryChanged)
+  Q_PROPERTY(int layerY READ layerY NOTIFY layerGeometryChanged)
+  Q_PROPERTY(int layerDragWidth READ layerDragWidth NOTIFY layerGeometryChanged)
+  Q_PROPERTY(int layerDragHeight READ layerDragHeight NOTIFY layerGeometryChanged)
+  Q_PROPERTY(QVariantList recentFiles READ recentFiles NOTIFY recentFilesChanged)
+  Q_PROPERTY(ShellIntegration *shell READ shell CONSTANT)
+public:
+  explicit AppShell(Translator *translator, QObject *parent = nullptr);
+  ~AppShell() override;
+
+  // Files / quick action / hidden start requested on the command line. Must be
+  // called before the QML is loaded so MainWindow can consume it on attach.
+  void setStartupRequest(const QStringList &paths, const QString &action, bool hidden);
+  // Wires the shell to the running engine; call once before loading QML.
+  void start(QQmlApplicationEngine &engine, SettingsBridge *settings, TaskQueueManager *taskQueue = nullptr);
+
+  bool trayAvailable() const { return m_trayAvailable; }
+  bool trayEnabled() const { return m_trayEnabled; }
+  // Effective value: hiding the window is only possible with a usable tray.
+  bool closeToTray() const;
+  bool closePrompted() const { return m_closePrompted; }
+  bool startMinimized() const { return m_startMinimized; }
+  bool widgetEnabled() const { return m_widgetEnabled; }
+  bool waylandSession() const { return m_wayland; }
+  bool layerShellActive() const { return m_layerShellActive; }
+  int layerX() const { return m_layerX; }
+  int layerY() const { return m_layerY; }
+  int layerDragWidth() const { return m_layerDragWidth; }
+  int layerDragHeight() const { return m_layerDragHeight; }
+  QVariantList recentFiles() const { return m_recentFiles; }
+  ShellIntegration *shell() const { return m_shell; }
+
+  Q_INVOKABLE void attachMainWindow(QObject *window);
+  Q_INVOKABLE void showMainWindow();
+  Q_INVOKABLE void openSettings();
+  Q_INVOKABLE void openFiles(const QStringList &paths, const QString &action = QString());
+  Q_INVOKABLE void recordRecentFiles(const QStringList &paths);
+  Q_INVOKABLE void setWidgetEnabled(bool enabled);
+  Q_INVOKABLE void saveWidgetPosition(int x, int y);
+  Q_INVOKABLE QPoint cursorPos() const;
+  Q_INVOKABLE QVariantMap widgetScreenBounds() const;
+  Q_INVOKABLE void beginLayerDrag();
+  Q_INVOKABLE void endLayerDrag(int orbX, int orbY, bool expanded, int panelX, int panelY, int panelW, int panelH);
+  Q_INVOKABLE void setLayerWidgetRect(int x, int y, int w, int h);
+  Q_INVOKABLE void setLayerInteractive(bool interactive);
+  Q_INVOKABLE void setWidgetInteractive(bool interactive);
+  Q_INVOKABLE void showTrayContextMenu(const QPoint &globalPos);
+  Q_INVOKABLE void updateWindowShadow(QObject *window, int radius, int innerMargin, bool enabled);
+  Q_INVOKABLE void confirmCloseToTray(bool remember);
+  Q_INVOKABLE void confirmCloseQuit();
+  Q_INVOKABLE void quit();
+
+signals:
+  void stateChanged();
+  void recentFilesChanged();
+  void layerGeometryChanged();
+
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+  void reloadSettings();
+  void applySetting(const QString &key);
+  void updateTray();
+  void rebuildTrayMenu();
+  void syncQuitOnLastWindowClosed();
+  void updateWidget();
+  void ensureWidget();
+  void ensureTrayMenuWindow();
+  void placeWidget();
+  void scheduleWindowRules();
+  void applyWidgetWindowRules();
+  void flushPending();
+  void routeToMainWindow(const QStringList &paths, const QString &action);
+  bool trayUsable() const { return m_trayAvailable && m_trayEnabled; }
+  bool hasActiveTasks() const;
+  QString translate(const char *key, const char *fallback) const;
+
+  Translator *m_translator = nullptr;
+  SettingsBridge *m_settings = nullptr;
+  TaskQueueManager *m_taskQueue = nullptr;
+  QQmlApplicationEngine *m_engine = nullptr;
+  ShellIntegration *m_shell = nullptr;
+  WindowShadowController *m_shadowController = nullptr;
+  QPointer<QQuickWindow> m_mainWindow;
+  QPointer<QQuickWindow> m_widget;
+  QPointer<QQuickWindow> m_trayMenuWin;
+  QSystemTrayIcon *m_tray = nullptr;
+  QMenu *m_trayMenu = nullptr;
+  QAction *m_widgetAction = nullptr;
+  bool m_trayAvailable = false;
+  bool m_trayEnabled = true;
+  bool m_closeToTray = false;
+  bool m_closePrompted = false;
+  bool m_startMinimized = false;
+  bool m_widgetEnabled = false;
+  bool m_wayland = false;
+  bool m_layerShellActive = false;
+  bool m_kdeSession = false;
+  bool m_layerDragging = false;
+  int m_layerX = -1;
+  int m_layerY = -1;
+  int m_layerDragWidth = 0;
+  int m_layerDragHeight = 0;
+  bool m_kwinRulesApplied = false;
+  bool m_kwinRulesWarned = false;
+  bool m_quitting = false;
+  bool m_hiddenStart = false;
+  QStringList m_pendingFiles;
+  QString m_pendingAction;
+  QVariantList m_recentFiles;
+};
+
+} // namespace FFChan

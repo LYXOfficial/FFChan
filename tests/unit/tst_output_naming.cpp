@@ -1,11 +1,11 @@
 // Unified multi-file / sequence naming: Sysfetch::formatIndexedStem + the
 // output/index-* and font/* settings round-trip.
 #include "app/Settings.h"
+#include "app/settings/SettingsStore.h"
 #include "core/Sysfetch.h"
 
 #include <QDir>
 #include <QFile>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -36,9 +36,6 @@ private:
 void TestOutputNaming::initTestCase() {
   m_settingsDir = std::make_unique<QTemporaryDir>();
   QVERIFY(m_settingsDir->isValid());
-  QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
-  QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_settingsDir->path());
   initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
 }
 
@@ -115,7 +112,7 @@ void TestOutputNaming::settings_roundTripIndexAndFontKeys() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
   {
-    QSettings src(dir.filePath(QStringLiteral("src.ini")), QSettings::IniFormat);
+    SettingsStore src;
     src.setValue("output/index-regex", QStringLiteral("^(.*)$"));
     src.setValue("output/index-replace", QStringLiteral("\\1_{n:04d}"));
     src.setValue("font/recent", QStringLiteral("[\"Noto Sans\",\"JetBrains Mono\"]"));
@@ -124,7 +121,7 @@ void TestOutputNaming::settings_roundTripIndexAndFontKeys() {
     const QString yamlPath = dir.filePath(QStringLiteral("ffchan_config.yaml"));
     QVERIFY(mgr.saveYaml(yamlPath, src));
 
-    QSettings dst(dir.filePath(QStringLiteral("dst.ini")), QSettings::IniFormat);
+    SettingsStore dst;
     QVERIFY(mgr.loadYaml(yamlPath, dst));
     QCOMPARE(dst.value("output/index-regex").toString(), QStringLiteral("^(.*)$"));
     QCOMPARE(dst.value("output/index-replace").toString(), QStringLiteral("\\1_{n:04d}"));
@@ -139,7 +136,7 @@ void TestOutputNaming::settings_roundTripIndexAndFontKeys() {
     QVERIFY(f.open(QIODevice::WriteOnly));
     f.write("language: en\n");
   }
-  QSettings loaded(dir.filePath(QStringLiteral("loaded.ini")), QSettings::IniFormat);
+  SettingsStore loaded;
   // Loading a valid minimal file must not fail.
   SettingsManager mgr;
   QVERIFY(mgr.loadYaml(minimal, loaded));

@@ -26,6 +26,7 @@ ColumnLayout {
             Label {
                 Layout.fillWidth: true
                 text: page.fontFamily
+                font.family: page.fontFamily
                 color: theme.textColor
                 font.pixelSize: 12
                 elide: Text.ElideRight
@@ -84,6 +85,11 @@ ColumnLayout {
 
             Label {
                 Layout.fillWidth: true
+                readonly property string previewFamily: {
+                    if (page.fallbackFontFamily !== "" && page.fallbackFontFamily !== "none")
+                        return page.fallbackFontFamily
+                    return page.resolvedFallbackFont
+                }
                 text: {
                     const _locale = i18n.locale
                     if (page.fallbackFontFamily === "") {
@@ -94,6 +100,7 @@ ColumnLayout {
                     }
                     return page.fallbackFontFamily
                 }
+                font.family: previewFamily.length > 0 ? previewFamily : Qt.application.font.family
                 color: theme.textColor
                 font.pixelSize: 12
                 elide: Text.ElideRight
@@ -107,7 +114,7 @@ ColumnLayout {
                                page.fallbackFontFamily !== ""
                                && page.fallbackFontFamily !== "none"
                                ? page.fallbackFontFamily
-                               : page.resolvedFallbackFont)
+                               : "")
             }
 
             PillButton {
@@ -200,8 +207,11 @@ ColumnLayout {
     FontPicker {
         id: codeFontPicker
         objectName: "codeFontPicker"
+        fontCategory: "mono"
+        allowAuto: true
+        autoLabel: (i18n.locale, i18n.tr("codeShot.fallbackFont.auto")) + " · " + codeShot.defaultFontFamily()
         onFontSelected: (family) => {
-            page.fontFamily = family
+            page.fontFamily = family.length > 0 ? family : codeShot.defaultFontFamily()
             page.requestPreview()
         }
     }
@@ -209,6 +219,14 @@ ColumnLayout {
     FontPicker {
         id: codeFallbackFontPicker
         objectName: "codeFallbackFontPicker"
+        fontCategory: "fallback"
+        allowAuto: true
+        autoLabel: {
+            const _locale = i18n.locale
+            return page.resolvedFallbackFont.length > 0
+                    ? i18n.tr("codeShot.fallbackFont.auto") + " · " + page.resolvedFallbackFont
+                    : i18n.tr("codeShot.fallbackFont.auto")
+        }
         onFontSelected: (family) => {
             page.fallbackFontFamily = family
             page.requestPreview()

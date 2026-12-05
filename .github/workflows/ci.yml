@@ -14,8 +14,8 @@ env:
   QT_VERSION: '6.8.3'
 
 jobs:
-  test-linux:
-    name: Linux · tests + lint
+  build-linux:
+    name: Linux · build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -59,26 +59,10 @@ jobs:
       - name: Build
         run: cmake --build build-tests --parallel
 
-      - name: Run test suite
-        env:
-          QT_QPA_PLATFORM: offscreen
-          QT_FORCE_STDERR_LOGGING: "1"
-        run: ctest --test-dir build-tests --output-on-failure
-
-      - name: Lint (QML / i18n / qrc / shell / C++)
-        env:
-          QT_QML_IMPORT_PATH: ${{ env.QT_ROOT_DIR }}/qml
-        run: python3 tools/lint/run_lint.py --all --jobs 4
-
-      - name: Upload test logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-test-logs
-          path: |
-            build-tests/Testing
-            build-tests/test-fixtures
-          if-no-files-found: ignore
+      # Full ctest + lint moved to nightly.yml's `quality` job and manual runs
+      # (see .agents/TEST_METHODOLOGY.md §0). Push CI stays build-only so feature
+      # work is not blocked by the full suite. The Windows job still runs the one
+      # platform-independent core test because it is cheap and catches MSVC issues.
 
   build-windows:
     name: Windows · build + unit tests
@@ -120,3 +104,27 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           QT_FORCE_STDERR_LOGGING: "1"
         run: ctest --test-dir build-tests --output-on-failure -R tst_core_utils
+
+      - name: Windows installer script smoke test
+        # Compile the NSIS wizard against a tiny synthetic payload so packaging
+        # regressions are caught on every push without deploying Qt twice.
+        shell: pwsh
+        run: |
+          $payload = "dist/installer-smoke"
+          $dirs = @(
+            "$payload/qml/QtQuick/Controls/Basic",
+            "$payload/platforms",
+            "$payload/imageformats"
+          )
+          New-Item -ItemType Directory -Force -Path $dirs | Out-Null
+          foreach ($file in @("FFChan.exe", "FFChanShell.dll", "Qt6Core.dll", "Qt6Quick.dll", "Qt6Qml.dll", "vcruntime140.dll")) {
+            Set-Content -Path "$payload/$file" -Value "stub"
+          }
+          Set-Content -Path "$payload/qml/QtQuick/qmldir" -Value "module QtQuick"
+          Set-Content -Path "$payload/qml/QtQuick/Controls/Basic/qmldir" -Value "module QtQuick.Controls.Basic"
+          Set-Content -Path "$payload/platforms/qwindows.dll" -Value "stub"
+          Set-Content -Path "$payload/imageformats/qjpeg.dll" -Value "stub"
+          ./packaging/windows/build-installer.ps1 -DistDir $payload -Version v0.0.0-ci -Arch x64 -OutputDir dist
+          $setup = "dist/FFChan-v0.0.0-ci-windows-x64-setup.exe"
+          if (-not (Test-Path $setup)) { throw "installer was not produced" }
+          Get-Item $setup | Select-Object Name, Length

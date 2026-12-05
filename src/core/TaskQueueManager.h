@@ -239,6 +239,7 @@ private:
 
   QString m_historyPath;
   bool m_historyEnabled = false;
+  bool m_historyLoaded = false;
   bool m_overwriteWarnEnabled = false;
   QTimer *m_saveTimer = nullptr;
   QTimer *m_placeboTimer = nullptr;

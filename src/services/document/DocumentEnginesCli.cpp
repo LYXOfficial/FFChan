@@ -27,7 +27,6 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTemporaryDir>
@@ -105,7 +104,7 @@ bool DocumentService::tryPandocConvert(const QString &inPath, const QString &out
     errorOut = localizeText(QStringLiteral("Pandoc 转换超时（60 秒），已终止进程"));
     return false;
   }
-  const QString stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+  const QString stderrText = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardError()));
   if (proc.exitStatus() == QProcess::CrashExit) {
     errorOut = stderrText.isEmpty() ? localizeText(QStringLiteral("Pandoc 进程崩溃"))
                                     : localizeText(QStringLiteral("Pandoc 进程崩溃: %1")).arg(stderrText);
@@ -166,7 +165,7 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
     errorOut = localizeText(QStringLiteral("LibreOffice 转换超时（60 秒），已终止进程"));
     return false;
   }
-  const QString stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+  const QString stderrText = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardError()));
   if (proc.exitStatus() == QProcess::CrashExit) {
     errorOut = stderrText.isEmpty() ? localizeText(QStringLiteral("LibreOffice 进程崩溃"))
                                     : localizeText(QStringLiteral("LibreOffice 进程崩溃: %1")).arg(stderrText);

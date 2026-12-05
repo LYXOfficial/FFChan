@@ -245,6 +245,7 @@ private slots:
   void compatibleTargets_advertisesNativeTargets_data();
   void compatibleTargets_advertisesNativeTargets();
   void compatibleTargets_invariants();
+  void pdfInputDefaultsToPng();
   void missingEngineFor_contextual();
   void inspectInstallOptions_exposesOfficeFields();
 
@@ -456,6 +457,14 @@ void TestDocumentService::compatibleTargets_invariants() {
                qPrintable(QStringLiteral("compatibleTargets(%1) 返回了未定义的 %2").arg(input, target)));
     }
   }
+}
+
+void TestDocumentService::pdfInputDefaultsToPng() {
+  // R6-22: PDF -> PDF is an identity conversion; images are the useful default.
+  DocumentService svc;
+  const QStringList targets = svc.compatibleTargets(QStringLiteral("scan.pdf"));
+  QVERIFY2(!targets.isEmpty(), "PDF has no compatible targets");
+  QCOMPARE(targets.first(), QStringLiteral("png"));
 }
 
 void TestDocumentService::suggestOutputPath() {

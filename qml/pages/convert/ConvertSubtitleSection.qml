@@ -45,11 +45,15 @@ ColumnLayout {
             objectName: "subtitleModeBox"
             Layout.fillWidth: true
             textRole: "label"
+            // M-8: the label list is rebuilt on locale changes, which makes ComboBox reset
+            // currentIndex to 0. Remember the requested mode and restore it afterwards.
+            property int requestedMode: 0
             model: [
                 { id: "none", label: (i18n.locale, i18n.tr("convert.subtitleMode.none")) },
                 { id: "soft", label: (i18n.locale, i18n.tr("convert.subtitleMode.soft")) },
                 { id: "burn", label: (i18n.locale, i18n.tr("convert.subtitleMode.burn")) }
             ]
+            onModelChanged: currentIndex = requestedMode
             onActivated: page.setSubtitlePanelMode(currentIndex)
         }
         PillButton {

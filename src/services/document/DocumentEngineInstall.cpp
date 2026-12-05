@@ -27,7 +27,6 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTemporaryDir>
@@ -119,7 +118,7 @@ QVariantMap DocumentService::inspectInstallOptions() const {
   // Direct users to the China mirrors instead of the upstream project pages;
   // these are the same downloads, just cached locally.
   info[QStringLiteral("libreOfficeWebsite")] = QStringLiteral("https://mirrors.tuna.tsinghua.edu.cn/libreoffice/");
-  info[QStringLiteral("pandocWebsite")] = QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/");
+  info[QStringLiteral("pandocWebsite")] = QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/");
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
   info[QStringLiteral("canBinaryInstallPandoc")] = true;
 #else
@@ -354,7 +353,6 @@ void DocumentService::installBinaryEngine(const QString &engineId, bool useChina
   }
   if (engineId != QLatin1String("pandoc"))
     return;
-  Q_UNUSED(useChinaMirror);
 
   const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
   const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
@@ -364,28 +362,57 @@ void DocumentService::installBinaryEngine(const QString &engineId, bool useChina
   QString stdinScript;
   QString logHeader;
 
+  const QString ver = QStringLiteral("3.14");
 #if defined(Q_OS_WIN)
-  const QString url = QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/pandoc%203.14/"
-                                     "pandoc-3.14-windows-x86_64.zip");
+  const QString assetName = QStringLiteral("pandoc-%1-windows-x86_64.zip").arg(ver);
+  const QString officialUrl =
+      QStringLiteral("https://github.com/jgm/pandoc/releases/download/%1/%2").arg(ver, assetName);
+  const QString lzuUrl =
+      QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/pandoc%20%1/%2").arg(ver, assetName);
+  QStringList urls;
+  if (useChinaMirror) {
+    urls << lzuUrl
+         << QStringLiteral("https://gh-proxy.org/") + officialUrl
+         << QStringLiteral("https://ghfast.top/") + officialUrl
+         << QStringLiteral("https://ghproxy.net/") + officialUrl
+         << QStringLiteral("https://githubproxy.cc/") + officialUrl;
+  }
+  urls << officialUrl;
+
   const auto psQuote = [](QString value) {
     value.replace(QLatin1Char('\''), QStringLiteral("''"));
     return value;
   };
+  QStringList quotedUrls;
+  for (const QString &u : urls)
+    quotedUrls << (QLatin1Char('\'') + psQuote(u) + QLatin1Char('\''));
+
   stdinScript = QStringLiteral(R"PS1($ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$url = '__URL__'
+$urls = @(__URLS__)
 $zip = Join-Path $env:TEMP 'ffchan-pandoc.zip'
 $extract = Join-Path $env:TEMP 'ffchan-pandoc-extract'
 $target = '__TARGET__'
 Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $extract
 New-Item -ItemType Directory -Force -Path $target, $extract | Out-Null
-Write-Output "Downloading pandoc ..."
-if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
-  & curl.exe -fL --retry 2 --progress-bar -o $zip $url
-  if ($LASTEXITCODE -ne 0) { throw "curl.exe failed with exit code $LASTEXITCODE" }
-} else {
-  Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+$hasCurl = [bool](Get-Command curl.exe -ErrorAction SilentlyContinue)
+$downloaded = $false
+foreach ($url in $urls) {
+  Write-Output "Downloading $url ..."
+  try {
+    if ($hasCurl) {
+      & curl.exe -fL --connect-timeout 15 --retry 1 --progress-bar -o $zip $url
+      if ($LASTEXITCODE -eq 0) { $downloaded = $true; break }
+    } else {
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri $url -OutFile $zip
+      $downloaded = $true
+      break
+    }
+  } catch {
+    Write-Output "Mirror failed: $($_.Exception.Message)"
+  }
 }
+if (-not $downloaded) { throw 'Failed to download pandoc from all candidate URLs' }
 Write-Output "Extracting pandoc to $target ..."
 if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
   & tar.exe -xf $zip -C $extract
@@ -404,41 +431,72 @@ Remove-Item -Force -Recurse -ErrorAction SilentlyContinue $extract
 Remove-Item -Force -ErrorAction SilentlyContinue $zip
 & (Join-Path $target 'pandoc.exe') --version | Select-Object -First 1 | Write-Output
 )PS1");
-  stdinScript.replace(QStringLiteral("__URL__"), psQuote(url));
+  stdinScript.replace(QStringLiteral("__URLS__"), quotedUrls.join(QStringLiteral(", ")));
   stdinScript.replace(QStringLiteral("__TARGET__"), psQuote(targetDir));
   program = QStandardPaths::findExecutable(QStringLiteral("powershell"));
   if (program.isEmpty())
     program = QStringLiteral("powershell.exe");
   args << QStringLiteral("-NoProfile") << QStringLiteral("-NonInteractive") << QStringLiteral("-ExecutionPolicy")
        << QStringLiteral("Bypass") << QStringLiteral("-Command") << QStringLiteral("-");
-  logHeader = QStringLiteral("Windows · portable Pandoc 3.14 (%1, LZU mirror)")
-                  .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"));
+  logHeader = QStringLiteral("Windows · portable Pandoc %1 (%2, %3)")
+                  .arg(ver, isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"),
+                       useChinaMirror ? QStringLiteral("CN mirror + fallback") : QStringLiteral("GitHub"));
 #elif defined(Q_OS_LINUX)
   const QString archSuffix = isArm64 ? QStringLiteral("arm64") : QStringLiteral("amd64");
-  const QString ver = QStringLiteral("3.14");
-  // LZU mirrors GitHub releases; the version directory contains a space, which
-  // must stay percent-encoded when passed to curl/wget.
-  const QString url =
-      QStringLiteral("https://mirrors.lzu.edu.cn/github-release/jgm/pandoc/pandoc%203.14/pandoc-%1-linux-%2.tar.gz")
-          .arg(ver, archSuffix);
+  const QString assetName = QStringLiteral("pandoc-%1-linux-%2.tar.gz").arg(ver, archSuffix);
+  const QString officialUrl =
+      QStringLiteral("https://github.com/jgm/pandoc/releases/download/%1/%2").arg(ver, assetName);
+  const QString lzuUrl =
+      QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/pandoc%20%1/%2").arg(ver, assetName);
+  QStringList urls;
+  if (useChinaMirror) {
+    urls << lzuUrl
+         << QStringLiteral("https://gh-proxy.org/") + officialUrl
+         << QStringLiteral("https://ghfast.top/") + officialUrl
+         << QStringLiteral("https://ghproxy.net/") + officialUrl
+         << QStringLiteral("https://githubproxy.cc/") + officialUrl;
+  }
+  urls << officialUrl;
+
+  QString downloadChain;
+  for (const QString &candidate : urls) {
+    const QString quoted = shellSingleQuote(candidate);
+    downloadChain += QStringLiteral(
+                         "if [ \"$DOWNLOADED\" -eq 0 ]; then\n"
+                         "  echo 'Downloading '%1' ...'\n"
+                         "  if command -v curl >/dev/null 2>&1; then\n"
+                         "    if curl -fL --connect-timeout 15 --retry 1 --progress-bar %1 -o \"$TMP_TGZ\"; then\n"
+                         "      DOWNLOADED=1\n"
+                         "    fi\n"
+                         "  else\n"
+                         "    if wget --timeout=15 -O \"$TMP_TGZ\" %1; then\n"
+                         "      DOWNLOADED=1\n"
+                         "    fi\n"
+                         "  fi\n"
+                         "fi\n")
+                         .arg(quoted);
+  }
+
   QString script =
       QStringLiteral("set -e\n"
                      "TARGET_DIR=%1\n"
                      "mkdir -p \"$TARGET_DIR\"\n"
                      "TMP_TGZ=\"$TARGET_DIR/pandoc.tar.gz\"\n"
-                     "echo 'Downloading pandoc ...'\n"
-                     "if command -v curl >/dev/null 2>&1; then curl -fL --progress-bar %2 -o \"$TMP_TGZ\"; "
-                     "else wget -O \"$TMP_TGZ\" %2; fi\n"
+                     "rm -f \"$TMP_TGZ\"\n"
+                     "DOWNLOADED=0\n"
+                     "%2"
+                     "if [ \"$DOWNLOADED\" -ne 1 ]; then echo 'All download mirrors failed.' >&2; rm -f \"$TMP_TGZ\"; exit 1; fi\n"
                      "echo 'Extracting pandoc ...'\n"
                      "tar -xzf \"$TMP_TGZ\" -C \"$TARGET_DIR\" --strip-components=1\n"
                      "rm -f \"$TMP_TGZ\"\n"
                      "chmod +x \"$TARGET_DIR/bin/pandoc\" 2>/dev/null || true\n"
                      "echo 'Done.'\n")
-          .arg(shellSingleQuote(targetDir), shellSingleQuote(url));
+          .arg(shellSingleQuote(targetDir), downloadChain);
   program = QStringLiteral("/bin/sh");
   args << QStringLiteral("-c") << script;
-  logHeader = QStringLiteral("Linux · portable Pandoc 3.14 (LZU mirror, %1)")
-                  .arg(isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"));
+  logHeader = QStringLiteral("Linux · portable Pandoc %1 (%2, %3)")
+                  .arg(ver, isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"),
+                       useChinaMirror ? QStringLiteral("CN mirror + fallback") : QStringLiteral("GitHub"));
 #else
   Q_UNUSED(useChinaMirror);
   emit installFinished(false, localizeText(QStringLiteral("当前系统不支持便携安装，请使用包管理器")));

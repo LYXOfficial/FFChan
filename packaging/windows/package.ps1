@@ -27,8 +27,12 @@ param(
     [string]$OutputDir = (Get-Location).Path,
     [string]$Windeployqt = "",
     [string]$SevenZip = "",
+    [string]$Version = "v.dev",
     [switch]$SkipDeploy,
-    [switch]$NoSevenZip
+    [switch]$NoSevenZip,
+    # Also produce the NSIS installer (see build-installer.ps1). The installer
+    # embeds the FFmpeg component by default and lets the user opt out.
+    [switch]$Installer
 )
 
 $ErrorActionPreference = "Stop"
@@ -106,8 +110,46 @@ $DistDir = (Resolve-Path $DistDir).Path
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $OutputDir = (Resolve-Path $OutputDir).Path
 
+# ---------------------------------------------------------------------------
+# 1a. Scrub stale runtime config from the staging directory (defensive only)
+# ---------------------------------------------------------------------------
+# In portable mode FFChan writes ffchan_config.yaml / ffchan_history.json next
+# to its executable, so running FFChan.exe from $DistDir leaves those files
+# behind, and New-Item -Force happily reuses the directory on the next run.
+# They must never reach a release archive: a bundled config would skip the
+# first-run wizard and inherit the packing machine's paths and settings
+# (see docs/CONFIG.md). This is a safety net, not packaged content. Remove
+# exactly these two flat files; never recurse and never touch anything else.
+$staleConfigNames = @("ffchan_config.yaml", "ffchan_history.json")
+$removedStale = @()
+foreach ($name in $staleConfigNames) {
+    $stale = Join-Path $DistDir $name
+    if (-not (Test-Path -LiteralPath $stale -PathType Leaf)) { continue }
+    Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $stale -PathType Leaf) {
+        Write-Warning "package: could not remove stale $name from $DistDir; it would be archived"
+    } else {
+        $removedStale += $name
+    }
+}
+if ($removedStale.Count -gt 0) {
+    Write-Step "removed stale runtime config from staging: $($removedStale -join ', ')"
+} else {
+    Write-Step "no stale runtime config in staging"
+}
+
 $target = Join-Path $DistDir "FFChan.exe"
 Copy-Item $Binary $target -Force
+
+# Windows 11 context-menu handler (optional: without it only the classic menu
+# is registered). It is built next to FFChan.exe and must stay next to it.
+$shellDll = Join-Path (Split-Path -Parent (Resolve-Path $Binary).Path) "FFChanShell.dll"
+if (Test-Path $shellDll) {
+    Copy-Item $shellDll (Join-Path $DistDir "FFChanShell.dll") -Force
+    Write-Step "bundled Windows 11 context-menu handler"
+} else {
+    Write-Warning "package: FFChanShell.dll not found next to $Binary; the Windows 11 context menu will not be available"
+}
 if (Test-Path "LICENSE.md") { Copy-Item "LICENSE.md" (Join-Path $DistDir "LICENSE.md") -Force }
 
 # ---------------------------------------------------------------------------
@@ -273,5 +315,22 @@ Write-Step "bundle: $(Format-Size $bundleBytes)"
 foreach ($archive in @($zipPath, $fullZipPath)) {
     if (Test-Path $archive) {
         Write-Step "$([System.IO.Path]::GetFileName($archive)): $(Format-Size (Get-Item $archive).Length)"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 8. Optional Windows installer (same payload, FFmpeg stays opt-out)
+# ---------------------------------------------------------------------------
+if ($Installer) {
+    $archLabel = switch ($arch) {
+        "arm64" { "arm64" }
+        "x64" { "x64" }
+        default { Stop-Packaging "the Windows installer supports x64 and arm64 only (got '$arch')" }
+    }
+    Write-Step "building installer ($archLabel, version $Version)"
+    $installerScript = Join-Path $PSScriptRoot "build-installer.ps1"
+    & $installerScript -DistDir $DistDir -Version $Version -Arch $archLabel -OutputDir $OutputDir
+    if (-not $? -or ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0)) {
+        Stop-Packaging "installer build failed"
     }
 }

@@ -17,7 +17,7 @@
 // (AMD VA-API only); their argument construction is verified statically and
 // explicitly marked "not executed" in the report (.agents/findings-hw-params.md).
 //
-// All media outputs go to QTemporaryDir directories; QSettings are redirected
+// All media outputs go to QTemporaryDir directories; the settings store is redirected
 // to a temporary config so the developer's real configuration is untouched.
 #include "support/ffchan_test.h"
 
@@ -34,7 +34,6 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -321,11 +320,9 @@ void TestHwParams::initTestCase() {
   m_outDir = std::make_unique<QTemporaryDir>();
   QVERIFY(m_outDir->isValid());
 
-  // Isolate QSettings from the developer's real ~/.config.
+  // Keep the settings store away from the developer's real ~/.config.
   QCoreApplication::setOrganizationName(QStringLiteral("FFChanTests"));
   QCoreApplication::setApplicationName(QStringLiteral("HwParamsTest"));
-  QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
   FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
   setSetting(QStringLiteral("ffmpeg/hwaccel"), QStringLiteral("vaapi"));
   setSetting(QStringLiteral("ffmpeg/vaapi-device"), kRenderNode);

@@ -121,12 +121,11 @@ ColumnLayout {
             textRole: "label"
             currentIndex: {
                 const sources = downloadDialog.platformSources
-                const chosen = downloadDialog.sourceId
+                const chosen = downloadDialog.sourceId.length > 0
+                               ? downloadDialog.sourceId
+                               : downloadDialog.defaultSource()
                 for (let i = 0; i < sources.length; i++) {
                     if (sources[i].id === chosen) return i
-                }
-                for (let i = 0; i < sources.length; i++) {
-                    if (sources[i].id === "github") return i
                 }
                 return 0
             }

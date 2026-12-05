@@ -24,7 +24,6 @@
 #include <QJsonObject>
 #include <QMediaDevices>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QSet>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -696,14 +695,12 @@ void TestFFmpegService::initTestCase() {
   QVERIFY2(executableExists(FFChanTest::ffmpegBin()),
            qPrintable(QStringLiteral("ffmpeg not runnable: %1").arg(FFChanTest::ffmpegBin())));
 
-  // Isolate QSettings from the developer's real ~/.config so the tests are
-  // deterministic and never mutate the user's configuration.
+  // Point the global settings singleton at a temporary YAML file so the
+  // tests are deterministic and never mutate the user's configuration.
   m_settingsDir = std::make_unique<QTemporaryDir>();
   QVERIFY(m_settingsDir->isValid());
   QCoreApplication::setOrganizationName(QStringLiteral("FFChanTests"));
   QCoreApplication::setApplicationName(QStringLiteral("FFmpegServiceTest"));
-  QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
   FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
 
   m_service = std::make_unique<FFmpegService>();

@@ -29,7 +29,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -294,8 +293,6 @@ void TestCodecMatrix::initTestCase() {
   QVERIFY(m_settingsDir->isValid());
   QCoreApplication::setOrganizationName(QStringLiteral("FFChanTests"));
   QCoreApplication::setApplicationName(QStringLiteral("CodecMatrixTest"));
-  QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
   FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
 
   m_service = std::make_unique<FFmpegService>();

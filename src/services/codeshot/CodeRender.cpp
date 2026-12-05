@@ -184,6 +184,7 @@ QImage renderCodePage(const LayoutPlan &plan, const PageSlice &slice, const Page
   scaled.showTitleBar = firstPage;
   scaled.forcedContentWidth = pages.forcedContentWidth;
   scaled.forcedLineNumberCount = pages.forcedLineNumberCount;
+  scaled.lineNumberOffset = slice.firstLine;
 
   PreparedText pageText;
   const int count = qMax(0, slice.lastLine - slice.firstLine);

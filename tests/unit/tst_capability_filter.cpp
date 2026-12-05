@@ -18,7 +18,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -85,8 +84,6 @@ void TestCapabilityFilter::initTestCase() {
 
   QCoreApplication::setOrganizationName(QStringLiteral("FFChanTests"));
   QCoreApplication::setApplicationName(QStringLiteral("CapabilityFilterTest"));
-  QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
   FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
   FFChan::setSetting(QStringLiteral("ffmpeg/use-bundled"), QStringLiteral("false"));
 #endif

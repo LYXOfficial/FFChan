@@ -14,6 +14,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTimer>
 
 #include <cmath>
@@ -32,6 +33,7 @@ namespace FFChan {
 void TaskQueueManager::initHistory(const QString &path, bool enabled) {
   m_historyPath = path;
   m_historyEnabled = enabled;
+  m_historyLoaded = false;
   if (enabled)
     loadHistory();
 }
@@ -48,12 +50,14 @@ void TaskQueueManager::setHistoryEnabled(bool enabled) {
     return;
   m_historyEnabled = enabled;
   if (enabled) {
+    // History stays unparsed while disabled; load any preserved records first
+    // so re-enabling after a restart never overwrites the file with an empty queue.
+    if (!m_historyLoaded)
+      loadHistory();
     saveHistory();
   } else {
     if (m_saveTimer)
       m_saveTimer->stop();
-    if (!m_historyPath.isEmpty())
-      QFile::remove(m_historyPath);
   }
 }
 
@@ -134,6 +138,7 @@ bool TaskQueueManager::backupCorruptHistory() {
 }
 
 void TaskQueueManager::loadHistory() {
+  m_historyLoaded = true;
   if (m_historyPath.isEmpty())
     return;
   QFile f(m_historyPath);
@@ -162,13 +167,30 @@ void TaskQueueManager::loadHistory() {
                                   QStringLiteral("conflict")};
   const QStringList validPriorities{QStringLiteral("normal"), QStringLiteral("low"), QStringLiteral("idle")};
 
+  QSet<int> usedIds;
+  int maxId = m_nextId - 1;
+  for (const QueueTask &existing : m_tasks) {
+    usedIds.insert(existing.id);
+    maxId = qMax(maxId, existing.id);
+  }
+  for (const auto &v : arr)
+    maxId = qMax(maxId, v.toObject().value(QStringLiteral("id")).toInt());
+  int nextFreeId = qMax(m_nextId, maxId + 1);
+
   m_loadingHistory = true;
+  QVector<QueueTask> loaded;
+  QSet<int> seenDiskIds;
   for (const auto &v : arr) {
     const QJsonObject o = v.toObject();
     QueueTask t;
-    t.id = o["id"].toInt();
-    if (t.id <= 0 || findTaskIndex(t.id) >= 0)
+    const int diskId = o["id"].toInt();
+    if (diskId <= 0 || seenDiskIds.contains(diskId))
       continue;
+    seenDiskIds.insert(diskId);
+    // Keep live session task IDs intact (running jobs reference them) and
+    // reassign colliding historical IDs instead of dropping older entries.
+    t.id = usedIds.contains(diskId) ? nextFreeId++ : diskId;
+    usedIds.insert(t.id);
     t.title = o["title"].toString();
     t.category = o["category"].toString();
     if (!validCategories.contains(t.category)) {
@@ -199,10 +221,14 @@ void TaskQueueManager::loadHistory() {
     t.payloadOpts = o["payloadOpts"].toObject().toVariantMap();
     // Historical tasks never own a live temp file.
     t.writePath.clear();
-    m_tasks.append(t);
-    m_nextId = qMax(m_nextId, t.id + 1);
+    loaded.append(t);
   }
-  emit tasksChanged();
+  m_nextId = qMax(m_nextId, nextFreeId);
+  if (!loaded.isEmpty()) {
+    loaded += m_tasks;
+    m_tasks = std::move(loaded);
+    emit tasksChanged();
+  }
   m_loadingHistory = false;
 }
 

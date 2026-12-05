@@ -76,6 +76,10 @@ QStringList CodeShotService::fontFamilies() const {
   return families;
 }
 
+QStringList CodeShotService::recommendedFonts(const QString &category) const {
+  return codeshot::recommendedFonts(category);
+}
+
 QString CodeShotService::defaultFontFamily() const { return pickDefaultFontFamily(); }
 
 QString CodeShotService::fallbackFontFor(const QString &fontFamily, const QString &sampleText) const {

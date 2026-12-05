@@ -1,0 +1,203 @@
+import QtQuick
+
+// Routes dropped and externally-opened files into the matching MainWindow page
+// while recording accepted drops into the shared session recent-files list.
+QtObject {
+    id: router
+
+    required property var mainWindow
+    required property var convertPage
+    required property var picturesPage
+    required property var codeShotPage
+    required property var docsPage
+    required property var globalConfirm
+
+    function dropBehavior() { return settings.get("open/behavior", "replace") }
+    function dropClearParams() { return settings.get("open/clear-params", "true") === "true" }
+    function dropConfirmClear() { return settings.get("open/confirm-clear", "true") === "true" }
+
+    function routeDroppedFile(localPath) {
+        if (!localPath || localPath.length === 0) return
+        const isMedia = ffmpeg.isMediaFile(localPath)
+        const isImage = ffmpeg.isImageFile(localPath)
+        const isDoc = ffmpeg.isDocumentFile(localPath)
+        const isCode = codeShot.isCodeFile(localPath)
+        const append = dropBehavior() === "append"
+        const keepParams = !dropClearParams()
+
+        if (mainWindow.currentTab === 1 && ffmpeg.isSubtitleFile(localPath) && convertPage.inputPath.length > 0) {
+            if (convertPage.appendSubtitleFile(localPath)) {
+                appShell.recordRecentFiles([localPath])
+                return
+            }
+            // M-7: a dropped subtitle is not "unknown type" when the container just cannot
+            // carry a soft track; say why instead of falling through to the generic toast.
+            if (!ffmpeg.softSubtitleSupported(convertPage.currentContainer())) {
+                mainWindow.showDropToast((i18n.locale, i18n.tr("convert.subtitleSoftUnsupported")))
+                return
+            }
+        }
+        if (mainWindow.currentTab === 1 && isMedia) {
+            appShell.recordRecentFiles([localPath])
+            if (append && convertPage.inputPath.length > 0) convertPage.loadInputFiles([localPath], true)
+            else confirmThenLoad("media", function() { mainWindow.openInConvert(localPath, "", keepParams, true) })
+            return
+        }
+        if (mainWindow.currentTab === 3 && isCode) {
+            appShell.recordRecentFiles([localPath])
+            confirmThenLoad("codeshot", function() { mainWindow.openInCodeShot(localPath) })
+            return
+        }
+        if (mainWindow.currentTab === 4 && isDoc) {
+            appShell.recordRecentFiles([localPath])
+            if (append && docsPage.inputPath.length > 0) docsPage.loadInputFiles([localPath], true)
+            else confirmThenLoad("document", function() { mainWindow.openInDocuments(localPath, keepParams) })
+            return
+        }
+        if (isImage) {
+            appShell.recordRecentFiles([localPath])
+            if (mainWindow.currentTab === 2 && append && picturesPage.inputPath.length > 0)
+                picturesPage.loadInputFiles([localPath], true)
+            else
+                confirmThenLoad("image", function() { mainWindow.openInPictures(localPath, "", keepParams, true) })
+        } else if (isCode) {
+            appShell.recordRecentFiles([localPath])
+            confirmThenLoad("codeshot", function() { mainWindow.openInCodeShot(localPath) })
+        } else if (isDoc) {
+            appShell.recordRecentFiles([localPath])
+            if (mainWindow.currentTab === 4 && append && docsPage.inputPath.length > 0)
+                docsPage.loadInputFiles([localPath], true)
+            else
+                confirmThenLoad("document", function() { mainWindow.openInDocuments(localPath, keepParams) })
+        } else if (isMedia) {
+            appShell.recordRecentFiles([localPath])
+            if (mainWindow.currentTab === 1 && append && convertPage.inputPath.length > 0)
+                convertPage.loadInputFiles([localPath], true)
+            else
+                confirmThenLoad("media", function() { mainWindow.openInConvert(localPath, "", keepParams, true) })
+        } else {
+            mainWindow.showDropToast((i18n.locale, i18n.tr("drop.unsupportedType")).replace("%1", sysfetch.fileName(localPath)))
+        }
+    }
+
+    function confirmThenLoad(kind, loadCallback) {
+        const pageHasFile = (kind === "media" && convertPage.inputPath.length > 0)
+                          || (kind === "image" && picturesPage.inputPath.length > 0)
+                          || (kind === "document" && docsPage.inputPath.length > 0)
+                          || (kind === "codeshot" && codeShotPage.openedFileName.length > 0)
+        if (!pageHasFile || !dropClearParams() || !dropConfirmClear()) {
+            loadCallback()
+            return
+        }
+        const copyPrefix = kind === "image" ? "confirm.dropReplaceImage"
+                         : kind === "document" ? "confirm.dropReplaceDocument"
+                         : kind === "codeshot" ? "confirm.dropReplaceCode"
+                         : "confirm.dropReplace"
+        globalConfirm.ask(
+            (i18n.locale, i18n.tr(copyPrefix + "Title")),
+            (i18n.locale, i18n.tr(copyPrefix + "Body")),
+            (i18n.locale, i18n.tr(copyPrefix + "Action")),
+            loadCallback
+        )
+    }
+
+    function routeDroppedFiles(paths) {
+        if (!paths || paths.length === 0) return
+        const append = dropBehavior() === "append"
+        if (paths.length === 1) {
+            routeDroppedFile(paths[0])
+            return
+        }
+        let mediaFiles = []
+        let imageFiles = []
+        let codeFiles = []
+        let docFiles = []
+        let subtitleFiles = []
+        const preferCode = mainWindow.currentTab !== 4
+        for (let i = 0; i < paths.length; i++) {
+            const p = paths[i]
+            if (!p || p.length === 0) continue
+            if (mainWindow.currentTab === 1 && ffmpeg.isSubtitleFile(p)) {
+                subtitleFiles.push(p)
+            } else if (mainWindow.currentTab === 1 && ffmpeg.isMediaFile(p)) {
+                mediaFiles.push(p)
+            } else if (ffmpeg.isImageFile(p)) {
+                imageFiles.push(p)
+            } else if (preferCode && codeShot.isCodeFile(p)) {
+                codeFiles.push(p)
+            } else if (ffmpeg.isDocumentFile(p)) {
+                docFiles.push(p)
+            } else if (!preferCode && codeShot.isCodeFile(p)) {
+                codeFiles.push(p)
+            } else if (ffmpeg.isMediaFile(p)) {
+                mediaFiles.push(p)
+            }
+        }
+        let target = ""
+        let load = null
+        if (mainWindow.currentTab === 1 && subtitleFiles.length > 0
+                && mediaFiles.length === 0 && imageFiles.length === 0
+                && codeFiles.length === 0 && docFiles.length === 0) {
+            appShell.recordRecentFiles(subtitleFiles)
+            for (let i = 0; i < subtitleFiles.length; i++)
+                convertPage.appendSubtitleFile(subtitleFiles[i])
+            return
+        } else if (mainWindow.currentTab === 1 && mediaFiles.length > 0) {
+            target = "media"
+            appShell.recordRecentFiles(mediaFiles)
+            load = () => convertPage.loadInputFiles(mediaFiles, append)
+        } else if (mainWindow.currentTab === 2 && imageFiles.length > 0) {
+            target = "image"
+            appShell.recordRecentFiles(imageFiles)
+            load = () => picturesPage.loadInputFiles(imageFiles, append)
+        } else if (mainWindow.currentTab === 3 && codeFiles.length > 0) {
+            target = "codeshot"
+            appShell.recordRecentFiles(codeFiles)
+            load = () => { mainWindow.currentTab = 3; codeShotPage.openCodePath(codeFiles[0]) }
+        } else if (mainWindow.currentTab === 4 && docFiles.length > 0) {
+            target = "document"
+            appShell.recordRecentFiles(docFiles)
+            load = () => docsPage.loadInputFiles(docFiles, append)
+        } else if (mediaFiles.length >= imageFiles.length && mediaFiles.length >= docFiles.length
+                   && mediaFiles.length >= codeFiles.length && mediaFiles.length > 0) {
+            target = "media"
+            appShell.recordRecentFiles(mediaFiles)
+            load = () => { mainWindow.currentTab = 1; convertPage.loadInputFiles(mediaFiles, append) }
+        } else if (imageFiles.length >= docFiles.length && imageFiles.length >= codeFiles.length && imageFiles.length > 0) {
+            target = "image"
+            appShell.recordRecentFiles(imageFiles)
+            load = () => { mainWindow.currentTab = 2; picturesPage.loadInputFiles(imageFiles, append) }
+        } else if (codeFiles.length > 0) {
+            target = "codeshot"
+            appShell.recordRecentFiles(codeFiles)
+            load = () => { mainWindow.currentTab = 3; codeShotPage.openCodePath(codeFiles[0]) }
+        } else if (docFiles.length > 0) {
+            target = "document"
+            appShell.recordRecentFiles(docFiles)
+            load = () => { mainWindow.currentTab = 4; docsPage.loadInputFiles(docFiles, append) }
+        }
+        if (!load) return
+        if (append) {
+            load()
+        } else {
+            const savedTarget = target
+            confirmThenLoad(savedTarget, load)
+        }
+    }
+
+    function openExternalFiles(paths, action) {
+        if (!paths || paths.length === 0) return
+        if (action && action.length > 0) {
+            const media = []
+            for (let i = 0; i < paths.length; i++) {
+                if (ffmpeg.isMediaFile(paths[i])) media.push(paths[i])
+            }
+            if (media.length > 0) {
+                mainWindow.openInConvert(media[0], action, false, true)
+                if (media.length > 1) convertPage.loadInputFiles(media, true)
+                return
+            }
+        }
+        routeDroppedFiles(paths)
+    }
+}

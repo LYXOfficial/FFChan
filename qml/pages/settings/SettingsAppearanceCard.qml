@@ -3,25 +3,17 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
-Card {
+SettingsCard {
+    id: card
+
     required property var accentColors
     required property var colorPicker
 
-    contentPadding: 0
-    contentSpacing: 0
+    title: (i18n.locale, i18n.tr("settings.appearanceTitle"))
+    description: (i18n.locale, i18n.tr("settings.appearanceDesc"))
 
-    // Theme Mode Cards
-    ColumnLayout {
-        Layout.fillWidth: true
-        Layout.margins: 18
-        spacing: 12
-
-        Label {
-            text: (i18n.locale, i18n.tr("wizard.theme.mode"))
-            color: theme.textColor
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
-        }
+    SettingsStack {
+        title: (i18n.locale, i18n.tr("wizard.theme.mode"))
 
         RowLayout {
             Layout.fillWidth: true
@@ -38,7 +30,7 @@ Card {
                     id: modeTile
                     Layout.fillWidth: true
                     Layout.preferredHeight: 64
-                    radius: 12
+                    radius: 10
                     readonly property bool selected: theme.mode === modelData.id
 
                     color: selected
@@ -82,31 +74,9 @@ Card {
         }
     }
 
-    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
-
-    // Accent Color Swatches
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.margins: 18
-        spacing: 12
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-
-            Label {
-                text: (i18n.locale, i18n.tr("wizard.theme.color"))
-                color: theme.textColor
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
-            }
-            Label {
-                text: theme.color.toString().toUpperCase()
-                color: theme.mutedTextColor
-                font.family: "monospace"
-                font.pixelSize: 11
-            }
-        }
+    SettingsRow {
+        title: (i18n.locale, i18n.tr("wizard.theme.color"))
+        description: theme.color.toString().toUpperCase()
 
         RowLayout {
             spacing: 8
@@ -114,8 +84,9 @@ Card {
             Repeater {
                 model: {
                     const sys = sysfetch.getSystemThemeColor().toString().toLowerCase()
-                    return [sys].concat(accentColors.filter(c => c !== sys))
+                    return [sys].concat(card.accentColors.filter(c => c !== sys))
                 }
+
                 delegate: Rectangle {
                     readonly property bool selected: theme.color.toString().toLowerCase() === modelData
                     Layout.preferredWidth: 26
@@ -132,7 +103,14 @@ Card {
                         size: 11
                         color: theme.onAccentColor
                     }
-                        FaIcon { visible: index === 0 && !parent.selected; anchors.centerIn: parent; name: "desktop"; size: 11; color: theme.onAccentColor }
+
+                    FaIcon {
+                        visible: index === 0 && !parent.selected
+                        anchors.centerIn: parent
+                        name: "desktop"
+                        size: 11
+                        color: theme.onAccentColor
+                    }
 
                     MouseArea {
                         anchors.fill: parent
@@ -142,34 +120,20 @@ Card {
                 }
             }
 
-            PillButton {
+            SettingsButton {
                 iconName: "palette"
                 text: (i18n.locale, i18n.tr("common.customColor"))
-                verticalPadding: 4
-                horizontalPadding: 10
-                onClicked: colorPicker.openWithColor(theme.color)
+                onClicked: card.colorPicker.openWithColor(theme.color)
             }
         }
     }
 
-    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
-
-    // Language Row
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.margins: 18
-        spacing: 12
-
-        Label {
-            Layout.fillWidth: true
-            text: (i18n.locale, i18n.tr("wizard.language"))
-            color: theme.textColor
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
-        }
+    SettingsRow {
+        title: (i18n.locale, i18n.tr("wizard.language"))
+        controlWidth: 220
 
         AppComboBox {
-            Layout.preferredWidth: 190
+            Layout.fillWidth: true
             model: {
                 let arr = []
                 for (let i = 0; i < i18n.availableLocales.length; i++) {

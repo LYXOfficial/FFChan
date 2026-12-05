@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 project(FFChan VERSION 0.2.0 LANGUAGES CXX)
 
+# GNU-style install directories (bin / share / ...) used by the Linux
+# distribution packages in packaging/linux. Defined early so src/ can use them.
+include(GNUInstallDirs)
+
 # Application display version. Local/dev builds intentionally show v.dev;
 # deployment/packaging jobs should pass -DFFCHAN_VERSION=vYY.MM.DD.N via
 # `tools/version.sh` (or VERSION=... on the Makefile command line).
@@ -48,6 +52,10 @@ endif()
 find_package(Qt6 COMPONENTS Quick QuickControls2 Widgets Qml Multimedia ShaderTools REQUIRED)
 find_package(Qt6 COMPONENTS Pdf QUIET)
 find_package(Qt6 COMPONENTS Test QUIET)
+if(UNIX AND NOT APPLE)
+  find_package(KF6WindowSystem QUIET)
+  find_package(LayerShellQt QUIET)
+endif()
 
 find_program(FFMPEG_EXECUTABLE NAMES ffmpeg)
 if(NOT FFMPEG_EXECUTABLE)
@@ -109,15 +117,44 @@ else()
 endif()
 
 # QtAwesome (Font Awesome vector icon provider)
+# QtAwesome ships unconditional install() rules for its own static library and
+# headers. EXCLUDE_FROM_ALL (CMake >= 3.28) keeps them out of `cmake --install`
+# so a system install only contains FFChan itself; older CMake versions keep the
+# previous behaviour. QtAwesome is still built because FFChan links it.
+set(FFCHAN_QTAWESOME_EXCLUDE "")
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.28")
+  set(FFCHAN_QTAWESOME_EXCLUDE EXCLUDE_FROM_ALL)
+endif()
 FetchContent_Declare(
   QtAwesome
   GIT_REPOSITORY https://github.com/gamecreature/QtAwesome.git
   GIT_TAG        main
   GIT_SHALLOW    TRUE
+  ${FFCHAN_QTAWESOME_EXCLUDE}
 )
 FetchContent_MakeAvailable(QtAwesome)
 
 add_subdirectory(src)
+
+# ---------------------------------------------------------------------------
+# Linux install layout for distribution packages (deb / rpm / pacman).
+#
+# `packaging/linux/build-packages.sh` stages these files with
+# `cmake --install` and feeds them to nFPM, so this is the single source of
+# truth for the package payload. Keep the paths in sync with
+# packaging/linux/nfpm.yaml when adding/removing installed data files.
+# ---------------------------------------------------------------------------
+if(UNIX AND NOT APPLE)
+  install(FILES "${CMAKE_SOURCE_DIR}/packaging/ffchan.desktop"
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+  install(FILES "${CMAKE_SOURCE_DIR}/icon.png"
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/128x128/apps"
+          RENAME ffchan.png)
+  install(FILES "${CMAKE_SOURCE_DIR}/LICENSE.md"
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/ffchan")
+  install(FILES "${CMAKE_SOURCE_DIR}/packaging/FFMPEG_BUNDLE.md"
+          DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/ffchan")
+endif()
 
 if(FFCHAN_BUILD_TESTS)
   if(NOT TARGET Qt6::Test)

@@ -3,70 +3,49 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
-Card {
+SettingsCard {
+    id: card
+
     required property var hwAccelOptions
 
     readonly property alias hwBox: settingsHwBox
     readonly property alias vaapiDeviceField: vaapiField
 
-    contentPadding: 18
-    contentSpacing: 12
+    title: (i18n.locale, i18n.tr("settings.hwAccelTitle"))
+    description: ffmpeg.gpuVendors.length > 0 ? ffmpeg.gpuVendors.join(" / ") : ""
+    statusText: ffmpeg.hwEncoders.length > 0
+                ? (i18n.locale, i18n.tr("settings.hwDetected")) + " · " + ffmpeg.hwEncoders.length
+                : (i18n.locale, i18n.tr("settings.hwNone"))
+    statusTone: ffmpeg.hwEncoders.length > 0 ? "ok" : "muted"
 
-    RowLayout {
-        Layout.fillWidth: true
-        Label {
-            text: (i18n.locale, i18n.tr("settings.hwAccelTitle"))
-            color: theme.textColor
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
-        }
-        Label {
-            visible: ffmpeg.gpuVendors.length > 0
-            text: "· " + ffmpeg.gpuVendors.join(" / ")
-            color: theme.accentTextColor
-            font.pixelSize: 12
-            font.weight: Font.Medium
-        }
-        Item { Layout.fillWidth: true }
-        Label {
-            text: ffmpeg.hwEncoders.length > 0
-                  ? ((i18n.locale, i18n.tr("settings.hwDetected")) + ": " + ffmpeg.hwEncoders.length)
-                  : (i18n.locale, i18n.tr("settings.hwNone"))
-            color: ffmpeg.hwEncoders.length > 0 ? "#2EB872" : theme.mutedTextColor
-            font.pixelSize: 12
-        }
-    }
-
-    Flow {
-        Layout.fillWidth: true
-        spacing: 6
+    SettingsStack {
         visible: ffmpeg.hwEncoders.length > 0
-        Repeater {
-            model: ffmpeg.hwEncoders
-            delegate: Rectangle {
-                height: 24
-                width: hwLbl.implicitWidth + 16
-                radius: 12
-                color: theme.accentSoftColor
-                border.width: 1; border.color: theme.accentBorderColor
-                Label { id: hwLbl; anchors.centerIn: parent; text: modelData; color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.Medium }
+        title: (i18n.locale, i18n.tr("settings.hwEncodersTitle"))
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Repeater {
+                model: ffmpeg.hwEncoders
+                delegate: SettingsChip {
+                    text: modelData
+                    tone: "accent"
+                }
             }
         }
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
+    SettingsRow {
         visible: ffmpeg.hwEncoders.length > 0
-        Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.hwApiSelect")); color: theme.textColor; font.pixelSize: 13 }
-        HelpTip {
-            Layout.alignment: Qt.AlignVCenter
-            text: (i18n.locale, i18n.tr("settings.help.hwAccel"))
-        }
+        title: (i18n.locale, i18n.tr("settings.hwApiSelect"))
+        helpText: (i18n.locale, i18n.tr("settings.help.hwAccel"))
+        controlWidth: 220
+
         AppComboBox {
             id: settingsHwBox
-            Layout.preferredWidth: 230
-            model: hwAccelOptions
+            Layout.fillWidth: true
+            model: card.hwAccelOptions
             textRole: "label"
             Component.onCompleted: {
                 const saved = settings.get("ffmpeg/hwaccel", "auto")
@@ -78,18 +57,15 @@ Card {
         }
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
+    SettingsRow {
         visible: Qt.platform.os === "linux"
-        Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.vaapiDevice")); color: theme.textColor; font.pixelSize: 13 }
-        HelpTip {
-            Layout.alignment: Qt.AlignVCenter
-            text: (i18n.locale, i18n.tr("settings.help.vaapiDevice"))
-        }
+        title: (i18n.locale, i18n.tr("settings.vaapiDevice"))
+        helpText: (i18n.locale, i18n.tr("settings.help.vaapiDevice"))
+        controlWidth: 220
+
         AppTextField {
             id: vaapiField
-            Layout.preferredWidth: 230
+            Layout.fillWidth: true
             text: settings.get("ffmpeg/vaapi-device", "/dev/dri/renderD128")
             onEditingFinished: {
                 settings.set("ffmpeg/vaapi-device", text)

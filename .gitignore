@@ -1,7 +1,10 @@
 build
 build-tests
+build-win
 build-lint
 dist
+.playwright-mcp/
+.agents/archive/
 ffchan_config.yaml
 src/output
 tests/fixtures/media
@@ -14,8 +17,11 @@ ffchan_history.json
 # Test screenshots are local artifacts, not repository content
 .agents/screenshots/
 .agents/screenshots-round2/
-.agents/round3/screenshots/
+.agents/archive/round3/screenshots/
 aqtinstall.log
+
+# Agent scratch space (drafts, one-off patch scripts); do not commit
+.agents/_work/
 
 # Local GUI test / tooling artifacts
 xvfb.pid

@@ -1,0 +1,143 @@
+# nFPM package definition for FFChan's Linux distribution packages.
+#
+# This one file drives all three packagers (deb, rpm, archlinux). Per-format
+# dependency names live in the `overrides:` block because every distribution
+# names its Qt 6 packages differently.
+#
+# The build script (packaging/linux/build-packages.sh) exports:
+#   PKG_ARCH     deb/rpm architecture in Go naming: amd64 or arm64
+#   PKG_VERSION  sanitized version, e.g. 26.12.05.1
+#   PKG_STAGE    staging root populated by `cmake --install` (contains usr/)
+#
+# Build each format inside its target distribution: the binary links the
+# distribution Qt 6 and expects the distribution FFmpeg, so a package built on
+# another distribution would silently raise the glibc/Qt floor. CI does this in
+# .github/workflows/packages.yml.
+name: ffchan
+arch: ${PKG_ARCH}
+platform: linux
+version: "${PKG_VERSION}"
+# `v26.12.05.1` is not semver; keep the version verbatim instead of letting
+# nFPM split it into semver parts.
+version_schema: none
+release: "1"
+section: graphics
+priority: optional
+maintainer: LYXOfficial <lyx2010official@outlook.com>
+description: FFChan media, image and document studio (Qt6)
+vendor: LYXOfficial
+homepage: https://github.com/LYXOfficial/FFChan
+license: MIT
+
+contents:
+  - src: ${PKG_STAGE}/usr/bin/FFChan
+    dst: /usr/bin/FFChan
+    expand: true
+    file_info:
+      mode: 493 # 0755
+  - src: ${PKG_STAGE}/usr/share/applications/ffchan.desktop
+    dst: /usr/share/applications/ffchan.desktop
+    expand: true
+    file_info:
+      mode: 420 # 0644
+  - src: ${PKG_STAGE}/usr/share/icons/hicolor/128x128/apps/ffchan.png
+    dst: /usr/share/icons/hicolor/128x128/apps/ffchan.png
+    expand: true
+    file_info:
+      mode: 420 # 0644
+
+  # License text. Debian policy puts it in /usr/share/doc/<pkg>/copyright;
+  # RPM and pacman convention is /usr/share/licenses/<pkg>/.
+  - src: ${PKG_STAGE}/usr/share/doc/ffchan/LICENSE.md
+    dst: /usr/share/licenses/ffchan/LICENSE.md
+    expand: true
+    type: license
+    packager: rpm
+  - src: ${PKG_STAGE}/usr/share/doc/ffchan/LICENSE.md
+    dst: /usr/share/licenses/ffchan/LICENSE.md
+    expand: true
+    packager: archlinux
+  - src: ${PKG_STAGE}/usr/share/doc/ffchan/LICENSE.md
+    dst: /usr/share/doc/ffchan/copyright
+    expand: true
+    packager: deb
+
+  # Bundled-FFmpeg licensing notes live in the package docs for every format.
+  - src: ${PKG_STAGE}/usr/share/doc/ffchan/FFMPEG_BUNDLE.md
+    dst: /usr/share/doc/ffchan/FFMPEG_BUNDLE.md
+    expand: true
+
+overrides:
+  # Debian 13 (trixie) / Ubuntu 25.04+: Qt 6.8 from the distribution.
+  # libqt6gui6 also ships the xcb/offscreen platform plugins; Wayland support
+  # comes from qt6-wayland (optional: XWayland works without it).
+  deb:
+    depends:
+      - libqt6core6t64
+      - libqt6gui6
+      - libqt6widgets6
+      - libqt6network6
+      - libqt6qml6
+      - libqt6quick6
+      - libqt6quickcontrols2-6
+      - libqt6quicktemplates2-6
+      - libqt6multimedia6
+      - libqt6pdf6
+      - qml6-module-qtquick
+      - qml6-module-qtquick-controls
+      - qml6-module-qtquick-layouts
+      - qml6-module-qtquick-effects
+      - qml6-module-qtmultimedia
+      - qt6-image-formats-plugins
+      - ffmpeg
+    recommends:
+      - poppler-utils
+      - qt6-wayland
+    suggests:
+      - libreoffice
+      - pandoc
+
+  # Fedora (current stable). Qt Quick Controls 2 and its QML modules ship in
+  # qt6-qtdeclarative; Qt PDF is the small qt6-qtpdf package. Fedora's official
+  # repos ship `ffmpeg-free` while RPM Fusion ships `ffmpeg`; requiring the CLI
+  # by file path accepts whichever provider the user has instead of forcing a
+  # package swap.
+  rpm:
+    depends:
+      - qt6-qtbase
+      - qt6-qtbase-gui
+      - qt6-qtdeclarative
+      - qt6-qtmultimedia
+      - qt6-qtpdf
+      - qt6-qtimageformats
+      - /usr/bin/ffmpeg
+      - /usr/bin/ffprobe
+    recommends:
+      - poppler-utils
+    suggests:
+      - libreoffice
+      - pandoc
+    rpm:
+      group: Applications/Multimedia
+      summary: FFChan media, image and document studio
+      # Reproducible metadata: do not embed the CI runner's hostname.
+      buildhost: build.ffchan.invalid
+
+  # Arch Linux (rolling). Arch has no standalone Qt PDF package: libQt6Pdf
+  # only ships inside the 280 MiB qt6-webengine package, so the Arch build is
+  # built without Qt PDF and uses poppler (pdftotext / pdftoppm) for PDF text
+  # and page rendering instead. See packaging/linux/README.md.
+  archlinux:
+    depends:
+      - qt6-base
+      - qt6-declarative
+      - qt6-multimedia
+      - qt6-multimedia-ffmpeg
+      - qt6-imageformats
+      - ffmpeg
+      - poppler
+    recommends:
+      - "libreoffice: advanced office document conversion"
+      - "pandoc: Markdown and HTML document conversion"
+    archlinux:
+      packager: LYXOfficial <lyx2010official@outlook.com>

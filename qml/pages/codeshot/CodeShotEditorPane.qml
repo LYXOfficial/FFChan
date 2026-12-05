@@ -165,7 +165,7 @@ Item {
                     color: theme.borderColor
                 }
 
-                ScrollView {
+                AppScrollView {
                     id: editorScroll
                     Layout.fillWidth: true
                     Layout.fillHeight: true

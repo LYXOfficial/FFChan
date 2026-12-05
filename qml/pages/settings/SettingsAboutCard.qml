@@ -5,7 +5,8 @@ import "../../components"
 
 Card {
     subtle: true
-    contentPadding: 14
+    Layout.fillWidth: true
+    contentPadding: 18
 
     RowLayout {
         Layout.fillWidth: true
@@ -22,18 +23,21 @@ Card {
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 2
+            spacing: 3
 
             Row {
                 spacing: 6
-            Label {
-                text: "FFChan"
-                color: theme.textColor
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-            }
+
                 Label {
-                    anchors.baseline: parent.children[0].baseline
+                    id: nameLabel
+                    text: "FFChan"
+                    color: theme.textColor
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+
+                Label {
+                    anchors.baseline: nameLabel.baseline
                     text: appVersion
                     color: theme.mutedTextColor
                     opacity: 0.6

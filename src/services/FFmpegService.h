@@ -103,6 +103,7 @@ public:
   Q_INVOKABLE QVariantList probeSubtitleStreams(const QString &path) const;
   Q_INVOKABLE QString normalizeSubtitleLanguageCode(const QString &code) const;
   Q_INVOKABLE QString detectSubtitleLanguageFromPath(const QString &path) const;
+  Q_INVOKABLE QString defaultSubtitleFontForLanguage(const QString &language) const;
   Q_INVOKABLE QVariantList subtitleCues(const QString &path, int streamIndex = -1, int maxCues = 2000) const;
   // Returns { tracks: [resolved track maps], reasons: [fallback reason tokens] }
   // so the UI can show exactly which tracks will be encoded and why a requested

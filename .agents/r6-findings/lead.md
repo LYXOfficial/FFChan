@@ -26,7 +26,7 @@
   把所有未识别的文件都当成媒体处理。
 - **证据**：`.agents/screenshots/r6/lead/21-drop-unknown.png`（替换确认弹窗）、
   `.agents/screenshots/r6/lead/22-drop-unknown-confirmed.png`（跳到音视频页 + 红条）。
-- **对照**：`FIX_ROUND4.md §8` 只覆盖了「代码文件拖入」，未覆盖未知扩展名。
+- **对照**：`.agents/archive/round4/FIX_ROUND4.md §8` 只覆盖了「代码文件拖入」，未覆盖未知扩展名。
 
 ## L-02（P1，已知线索已复现）大图模式底部警告：英文界面仍中文 + 与缩放浮条重叠 + 与右侧通知重复 + 单位不一致
 

@@ -1,4 +1,5 @@
 #include "app/Loader.h"
+#include "app/AppShell.h"
 #include "app/Settings.h"
 #include "app/SettingsBridge.h"
 #include "core/Sysfetch.h"
@@ -24,7 +25,10 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QTimer>
 #include <QUrl>
+
+#include <memory>
 
 namespace FFChan {
 
@@ -78,24 +82,68 @@ QString instanceServerName() {
   return QStringLiteral("ffchan-activate-%1").arg(static_cast<qulonglong>(qHash(AppPaths::dataDirectory())));
 }
 
-void raiseMainWindow(QQmlApplicationEngine &engine) {
-  if (engine.rootObjects().isEmpty())
-    return;
-  auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
-  if (!window)
-    return;
-  if (window->visibility() == QWindow::Minimized)
-    window->showNormal();
-  if (!window->isVisible())
-    window->show();
-  window->raise();
-  window->requestActivate();
+// Payload of the second-instance channel: the first line is "activate" or
+// "open <action>", every following line is one file path.
+QByteArray buildActivationPayload(const ShellCli::Request &request) {
+  QByteArray payload = request.files.isEmpty() ? QByteArrayLiteral("activate\n")
+                                               : QByteArrayLiteral("open ") + request.action.toUtf8() + '\n';
+  for (const QString &path : request.files)
+    payload += path.toUtf8() + '\n';
+  return payload;
 }
 
-// Answers the second process' activation request by raising this window. The
-// second process also shows the "already running" dialog as a reminder, so the
-// handshake itself is fire-and-forget.
-void startActivationServer(QLocalServer &server, QQmlApplicationEngine &engine) {
+void handleActivationRequest(const QByteArray &payload, AppShell &shell) {
+  const QList<QByteArray> lines = payload.split('\n');
+  const QString command = QString::fromUtf8(lines.value(0)).trimmed();
+  QStringList paths;
+  for (int i = 1; i < lines.size(); ++i) {
+    const QString path = QString::fromUtf8(lines.at(i)).trimmed();
+    if (!path.isEmpty())
+      paths.append(path);
+  }
+  if (command.startsWith(QLatin1String("open")))
+    shell.openFiles(paths, command.mid(4).trimmed());
+  else
+    shell.showMainWindow();
+}
+
+// Collects one second-instance request. The payload is handled as soon as the
+// peer disconnects; a fast client (write + disconnect) can finish before this
+// socket is handed out, so already-buffered data and an already-closed
+// connection are both checked explicitly instead of relying on the signals.
+void serveActivationConnection(QLocalSocket *socket, AppShell &shell) {
+  auto buffer = std::make_shared<QByteArray>();
+  auto handled = std::make_shared<bool>(false);
+  auto *idle = new QTimer(socket);
+  idle->setSingleShot(true);
+  idle->setInterval(1000); // a client that never disconnects must not hang the request
+
+  const auto finish = [socket, buffer, handled, &shell]() {
+    if (*handled)
+      return;
+    *handled = true;
+    buffer->append(socket->readAll());
+    handleActivationRequest(*buffer, shell);
+    socket->deleteLater();
+  };
+
+  QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket, buffer, idle]() {
+    buffer->append(socket->readAll());
+    idle->start(); // restart on every chunk: the payload may span several reads
+  });
+  QObject::connect(socket, &QLocalSocket::disconnected, socket, finish);
+  QObject::connect(idle, &QTimer::timeout, socket, finish);
+
+  buffer->append(socket->readAll());
+  if (socket->state() == QLocalSocket::UnconnectedState)
+    finish();
+  else if (!buffer->isEmpty())
+    idle->start();
+}
+
+// Answers the second process' activation request by raising this window and
+// opening the files it was launched with (Explorer context menu, "open with").
+void startActivationServer(QLocalServer &server, AppShell &shell) {
   if (!singleInstanceEnabled())
     return;
   const QString name = instanceServerName();
@@ -104,13 +152,9 @@ void startActivationServer(QLocalServer &server, QQmlApplicationEngine &engine) 
     qWarning() << "FFChan: cannot start single-instance activation server" << server.errorString();
     return;
   }
-  QObject::connect(&server, &QLocalServer::newConnection, &engine, [&server, &engine]() {
-    while (QLocalSocket *socket = server.nextPendingConnection()) {
-      QObject::connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
-      socket->readAll();
-      raiseMainWindow(engine);
-      socket->disconnectFromServer();
-    }
+  QObject::connect(&server, &QLocalServer::newConnection, &server, [&server, &shell]() {
+    while (QLocalSocket *socket = server.nextPendingConnection())
+      serveActivationConnection(socket, shell);
   });
 }
 
@@ -143,17 +187,20 @@ void applyTheme(ThemeManager &themeManager, Sysfetch &sysfetch) {
 
 } // namespace
 
-bool activateRunningInstance() {
+bool requestRunningInstance(const ShellCli::Request &request) {
   if (!singleInstanceEnabled())
     return false;
   QLocalSocket socket;
   socket.connectToServer(instanceServerName());
   if (!socket.waitForConnected(500))
     return false;
-  socket.write("activate\n");
+  socket.write(buildActivationPayload(request));
   socket.flush();
   socket.waitForBytesWritten(300);
   socket.disconnectFromServer();
+  // Give the running instance a moment to read the payload before this process
+  // (and the socket) goes away.
+  socket.waitForDisconnected(200);
   return true;
 }
 
@@ -163,7 +210,7 @@ bool prepareSettings(const QString &cfgPath) {
   return existed;
 }
 
-int initializeAndRunEngine() {
+int initializeAndRunEngine(const ShellCli::Request &request) {
   const QString cfgPath = AppPaths::configFilePath();
   const bool configExisted = prepareSettings(cfgPath);
 
@@ -197,6 +244,9 @@ int initializeAndRunEngine() {
     taskQueue.setMaxConcurrency(getSettingInt("queue/concurrency", 2, 1, 8));
 
     QQmlApplicationEngine engine; // destroyed before the services above
+    // AppShell owns the tray icon and the floating widget window (a QML object
+    // created from |engine|), so it must be destroyed before the engine.
+    AppShell appShell(&translator);
     registerCommonContext(engine, translator, themeManager, sysfetch);
     engine.rootContext()->setContextProperty("settings", &settingsBridge);
     engine.rootContext()->setContextProperty("ffmpeg", &ffmpegService);
@@ -207,6 +257,7 @@ int initializeAndRunEngine() {
     engine.rootContext()->setContextProperty("docService", &docService);
     engine.rootContext()->setContextProperty("linuxFFmpegSetup", &linuxFFmpegSetup);
     engine.rootContext()->setContextProperty("taskQueue", &taskQueue);
+    engine.rootContext()->setContextProperty("appShell", &appShell);
 
     // FontAwesome icon provider
     fa::QtAwesome *awesome = new fa::QtAwesome(qApp);
@@ -239,6 +290,11 @@ int initializeAndRunEngine() {
     // Dismiss text-editing focus when the user clicks outside an editor.
     qApp->installEventFilter(new TextFocusDismisser(qApp));
 
+    // Tray / floating widget / command-line files. Started before the QML is
+    // loaded so MainWindow can attach itself and consume the startup request.
+    appShell.setStartupRequest(request.files, request.action, request.hidden);
+    appShell.start(engine, &settingsBridge, &taskQueue);
+
     if (configExisted) {
       engine.load(QUrl(QStringLiteral("qrc:/qml/MainWindow.qml")));
     } else {
@@ -249,10 +305,10 @@ int initializeAndRunEngine() {
       return -1;
     }
 
-    // Activation channel for the second instance (declared after the engine so
+    // Activation channel for the second instance (declared after the shell so
     // it is destroyed before it).
     QLocalServer activationServer;
-    startActivationServer(activationServer, engine);
+    startActivationServer(activationServer, appShell);
 
     exitCode = QCoreApplication::exec();
   }

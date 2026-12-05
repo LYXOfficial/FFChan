@@ -278,8 +278,10 @@ function addSubtitleTrack(page, track) {
                 entry.styleJson = JSON.stringify(entryStyle)
             }
             subtitleTrackModel.append(entry)
-            if (subtitlePanelMode === 0 && subtitleModeBox)
+            if (subtitlePanelMode === 0 && subtitleModeBox) {
+                subtitleModeBox.requestedMode = 1
                 subtitleModeBox.currentIndex = 1
+            }
             subtitleRevision++
             refreshSubtitlePreviewState()
             refreshSubtitlePlanState()
@@ -469,6 +471,7 @@ function setSubtitlePanelMode(page, index) {
                     }
                 }
             }
+            subtitleModeBox.requestedMode = index
             subtitleModeBox.currentIndex = index
             subtitleRevision++
             refreshSubtitlePreviewState()
@@ -494,8 +497,10 @@ function resetSubtitleTracks(page) {
             subtitlePreviewSubStyle = defaultSubtitleStyle()
             subtitlePlanReasonTokens = []
             subtitleRevision++
-            if (subtitleModeBox)
+            if (subtitleModeBox) {
+                subtitleModeBox.requestedMode = 0
                 subtitleModeBox.currentIndex = 0
+            }
 
     }
 }
@@ -840,11 +845,29 @@ function openSubtitleColor(page, index, field) {
     }
 }
 
+function resolvedSubtitleFontName(page, index) {
+    with (page) {
+            if (index < 0 || index >= subtitleTrackModel.count)
+                return ""
+            const style = subtitleTrackStyle(index)
+            const explicit = String(style.font || "").trim()
+            if (explicit.length > 0)
+                return explicit
+            const row = subtitleTrackModel.get(index)
+            const lang = String(row.language || "").trim() || uiSubtitleLanguage()
+            return (typeof ffmpegRef !== "undefined" && typeof ffmpegRef.defaultSubtitleFontForLanguage === "function")
+                   ? String(ffmpegRef.defaultSubtitleFontForLanguage(lang) || "")
+                   : ""
+    }
+}
+
 function openSubtitleFont(page, index) {
     with (page) {
             if (index < 0 || index >= subtitleTrackModel.count)
                 return
             subtitleColorTarget = { index: index, field: "font" }
+            const autoFont = resolvedSubtitleFontName(page, index)
+            fontPicker.autoLabel = autoFont.length > 0 ? autoFont : i18nRef.tr("convert.subtitleFontAuto")
             fontPicker.openWithFont(String(subtitleTrackStyle(index).font || ""))
 
     }

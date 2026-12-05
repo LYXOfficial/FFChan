@@ -25,17 +25,54 @@ namespace FFChan {
 namespace {
 
 QRecursiveMutex g_mutex;
-QSettings *g_settings = nullptr;
+SettingsStore *g_settings = nullptr;
 QString g_configPath;
 
 // Plain constexpr C strings: a namespace-scope QStringList would be a
 // dynamically-initialized global that may throw during static init.
-constexpr const char *kBoolSettingKeys[]{
-    "history/enabled", "overwrite/warn", "open/clear-params", "open/confirm-clear", "ffmpeg/use-bundled",
+struct BoolSettingDefault {
+  const char *key;
+  bool value;
+};
+constexpr BoolSettingDefault kBoolSettings[]{
+    {"history/enabled", false},
+    {"overwrite/warn", true},
+    {"open/clear-params", true},
+    {"open/confirm-clear", true},
+    {"ffmpeg/use-bundled", true},
+    // Background residency: tray icon on by default, everything that keeps the
+    // process alive after the window closes is opt-in.
+    {"tray/enabled", true},
+    {"tray/close-to-tray", false},
+    {"tray/close-prompted", false},
+    {"tray/start-minimized", false},
+    {"tray/autostart", false},
+    {"widget/enabled", false},
+    {"shell/context-menu", false},
 };
 
+// Floating-widget position: -1 means "not placed yet, use the default spot".
+constexpr int kWidgetPositionMax = 100000;
+constexpr const char *kWidgetPositionKeys[]{"widget/x", "widget/y"};
+
 bool isBoolSettingKey(const QString &key) {
-  for (const char *candidate : kBoolSettingKeys) {
+  for (const BoolSettingDefault &entry : kBoolSettings) {
+    if (key == QLatin1String(entry.key))
+      return true;
+  }
+  return false;
+}
+
+bool boolSettingDefault(const QString &key) {
+  for (const BoolSettingDefault &entry : kBoolSettings) {
+    if (key == QLatin1String(entry.key))
+      return entry.value;
+  }
+  return false;
+}
+
+bool isWidgetPositionKey(const QString &key) {
+  for (const char *candidate : kWidgetPositionKeys) {
     if (key == QLatin1String(candidate))
       return true;
   }
@@ -60,12 +97,16 @@ bool parseBoolSetting(const QString &raw, bool defaultValue) {
 
 // Normalize the in-memory store after loading so a malformed value can never
 // reach the UI/queue as-is.
-void normalizeSettings(QSettings &settings) {
-  for (const char *candidate : kBoolSettingKeys) {
+void normalizeSettings(SettingsStore &settings) {
+  for (const BoolSettingDefault &entry : kBoolSettings) {
+    const QString key = QString::fromLatin1(entry.key);
+    const QString raw = settings.value(key, boolToString(entry.value)).toString();
+    writeBoolSetting(settings, key, raw, entry.value);
+  }
+
+  for (const char *candidate : kWidgetPositionKeys) {
     const QString key = QString::fromLatin1(candidate);
-    const bool defaultValue = key != QLatin1String("history/enabled");
-    const QString raw = settings.value(key, boolToString(defaultValue)).toString();
-    writeBoolSetting(settings, key, raw, defaultValue);
+    settings.setValue(key, normalizedWidgetPosition(settings.value(key, QStringLiteral("-1")).toString()));
   }
 
   bool ok = false;
@@ -111,32 +152,39 @@ void cleanupGlobalSettings() {
   QMutexLocker locker(&g_mutex);
   if (!g_settings)
     return;
-  g_settings->sync();
   delete g_settings;
   g_settings = nullptr;
 }
 
 } // namespace
 
+QString normalizedWidgetPosition(const QString &raw) {
+  bool ok = false;
+  const int value = raw.toInt(&ok);
+  return QString::number(ok ? qBound(-1, value, kWidgetPositionMax) : -1);
+}
+
 void initializeSettings(const QString &configPath) {
   QMutexLocker locker(&g_mutex);
   if (g_settings)
     return;
 
-  const QString org =
-      QCoreApplication::organizationName().isEmpty() ? QStringLiteral("FFChan") : QCoreApplication::organizationName();
-  const QString app =
-      QCoreApplication::applicationName().isEmpty() ? QStringLiteral("FFChan") : QCoreApplication::applicationName();
-  // Use IniFormat with explicit org/app fallbacks so unit tests that omit
-  // organizationName() never hit QSettings::AccessError on Windows Registry.
-  g_settings = new QSettings(QSettings::IniFormat, QSettings::UserScope, org, app);
+  // Purely in-memory store: YAML is the single persistent source of truth and
+  // no INI/conf/registry copy is ever written.
+  g_settings = new SettingsStore();
   g_configPath = configPath;
   qAddPostRoutine(&cleanupGlobalSettings);
 
-  // YAML is the single source of truth: start from a clean store so values that
-  // no longer exist in ffchan_config.yaml cannot leak back from a stale
-  // QSettings backend (the old code only ever set values, never cleared).
+  // Start from a clean store so values that no longer exist in
+  // ffchan_config.yaml cannot leak back from an older run.
   g_settings->clear();
+
+  // One-time cleanup of pre-YAML artifacts (FFChan.conf/FFChan.ini and the old
+  // Windows HKCU\Software\FFChan registry key). Only do this for the real
+  // config path: unit tests pass a temporary path and must never touch the
+  // developer's ~/.config.
+  if (QDir::cleanPath(configPath) == QDir::cleanPath(AppPaths::configFilePath()))
+    AppPaths::cleanupLegacyArtifacts();
 
   // Defaults from the system when the config file does not provide them.
   g_settings->setValue("theme/color", Sysfetch().getSystemThemeColor().name());
@@ -172,7 +220,7 @@ void initializeSettings(const QString &configPath) {
     mgr.saveYaml(configPath, *g_settings);
 }
 
-QSettings &globalSettings() {
+SettingsStore &globalSettings() {
   QMutexLocker locker(&g_mutex);
   if (!g_settings)
     initializeSettings(AppPaths::configFilePath());
@@ -181,13 +229,13 @@ QSettings &globalSettings() {
 
 QString getSetting(const QString &key, const QString &defaultValue) {
   QMutexLocker locker(&g_mutex);
-  QSettings &s = globalSettings();
+  SettingsStore &s = globalSettings();
   return s.value(key, defaultValue).toString();
 }
 
 bool getSettingBool(const QString &key, bool defaultValue) {
   QMutexLocker locker(&g_mutex);
-  QSettings &s = globalSettings();
+  SettingsStore &s = globalSettings();
   const QVariant value = s.value(key);
   if (!value.isValid())
     return defaultValue;
@@ -196,7 +244,7 @@ bool getSettingBool(const QString &key, bool defaultValue) {
 
 int getSettingInt(const QString &key, int defaultValue, int min, int max) {
   QMutexLocker locker(&g_mutex);
-  QSettings &s = globalSettings();
+  SettingsStore &s = globalSettings();
   bool ok = false;
   const int value = s.value(key).toString().toInt(&ok);
   if (!ok)
@@ -206,13 +254,14 @@ int getSettingInt(const QString &key, int defaultValue, int min, int max) {
 
 void setSetting(const QString &key, const QVariant &value) {
   QMutexLocker locker(&g_mutex);
-  QSettings &s = globalSettings();
+  SettingsStore &s = globalSettings();
 
   QVariant normalized = value;
   const QString text = value.toString();
   if (isBoolSettingKey(key)) {
-    const bool defaultValue = key != QLatin1String("history/enabled");
-    normalized = boolToString(parseBoolSetting(text, defaultValue));
+    normalized = boolToString(parseBoolSetting(text, boolSettingDefault(key)));
+  } else if (isWidgetPositionKey(key)) {
+    normalized = normalizedWidgetPosition(text);
   } else if (key == QLatin1String("queue/concurrency")) {
     bool ok = false;
     int concurrency = text.toInt(&ok);
@@ -249,7 +298,7 @@ QString sanitizedYamlScalar(const YAML::Node &node) {
   }
 }
 
-void writeBoolSetting(QSettings &settings, const QString &key, const QString &raw, bool defaultValue) {
+void writeBoolSetting(SettingsStore &settings, const QString &key, const QString &raw, bool defaultValue) {
   settings.setValue(key, boolToString(parseBoolSetting(raw, defaultValue)));
 }
 

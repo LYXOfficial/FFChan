@@ -14,7 +14,7 @@
 //      Markdown preview wiring).
 //
 // Every case that can execute media really runs ffmpeg/ffprobe and fully
-// decodes the output. All outputs go to QTemporaryDir; QSettings are
+// decodes the output. All outputs go to QTemporaryDir; the settings store is
 // redirected to a temporary config so the developer's real configuration is
 // untouched. Audio output is never opened (CTA/quiet-audio.env is applied by
 // the harness), and no QML/desktop dialog is started.
@@ -35,7 +35,6 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -412,11 +411,9 @@ void TestRound2Features::initTestCase() {
   QVERIFY(m_mediaDir->isValid());
   QVERIFY(m_outDir->isValid());
 
-  // Isolate QSettings from the developer's real ~/.config.
+  // Keep the settings store away from the developer's real ~/.config.
   QCoreApplication::setOrganizationName(QStringLiteral("FFChanTests"));
   QCoreApplication::setApplicationName(QStringLiteral("Round2FeaturesTest"));
-  QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir->path());
   FFChan::initializeSettings(m_settingsDir->filePath(QStringLiteral("ffchan_config.yaml")));
   FFChan::setSetting(QStringLiteral("ffmpeg/hwaccel"), QStringLiteral("vaapi"));
   FFChan::setSetting(QStringLiteral("ffmpeg/vaapi-device"), kRenderNode);

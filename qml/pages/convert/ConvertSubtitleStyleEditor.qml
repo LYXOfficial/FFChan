@@ -11,6 +11,7 @@ Rectangle {
     required property var page
     required property int trackIndex
     required property var trackStyle
+    property string trackLanguage: ""
     required property bool expanded
     required property bool burnTrack
     Layout.fillWidth: true
@@ -70,9 +71,15 @@ Rectangle {
                     Label {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: String(trackStyle.font || "").trim().length > 0
-                              ? String(trackStyle.font)
-                              : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
+                        readonly property string effectiveFont: {
+                            const explicit = String(trackStyle.font || "").trim()
+                            if (explicit.length > 0)
+                                return explicit
+                            const lang = String(trackLanguage || "").trim() || (i18n.locale === "zh_CN" ? "zho" : "eng")
+                            return ffmpeg.defaultSubtitleFontForLanguage(lang)
+                        }
+                        text: effectiveFont.length > 0 ? effectiveFont : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
+                        font.family: effectiveFont.length > 0 ? effectiveFont : Qt.application.font.family
                         color: theme.textColor
                         font.pixelSize: 12
                         elide: Text.ElideRight

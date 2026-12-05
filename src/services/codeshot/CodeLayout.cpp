@@ -105,7 +105,7 @@ LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options
     const QString &line = prepared.lines.at(lineIndex);
     const QVector<Span> &spans = prepared.spans.at(lineIndex);
     layout.firstRowByLine[lineIndex] = layout.rows.size();
-    const int lineNumber = lineIndex + 1;
+    const int lineNumber = lineIndex + 1 + options.lineNumberOffset;
     const double width = measureLine(line, spans, fonts);
 
     if (options.wrapMode == QStringLiteral("nowrap") && width > limit) {
@@ -213,7 +213,7 @@ NaturalLayout computeNaturalLayout(const ParsedOptions &options, const PreparedT
 
   const int logicalLines = qMax(1, layout.rows.logicalLineCount);
   const int visualRows = qMax(1, layout.rows.rows.size());
-  const int numberCount = qMax(logicalLines, options.forcedLineNumberCount);
+  const int numberCount = qMax(logicalLines + options.lineNumberOffset, options.forcedLineNumberCount);
   layout.maxNumberWidth = options.lineNumbers ? advanceText(layout.fonts, QString::number(numberCount)) : 0.0;
   layout.gutterWidth = options.lineNumbers ? layout.maxNumberWidth + 2.0 * layout.spaceWidth : 0.0;
   layout.titleHeight = (options.frameId == QStringLiteral("window") && options.showTitleBar)

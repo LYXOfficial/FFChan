@@ -3,13 +3,26 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
-Card {
-    id: docEnginesCard
+SettingsCard {
+    id: card
 
     signal installRequested()
 
-    contentPadding: 18
-    contentSpacing: 12
+    title: (i18n.locale, i18n.tr("docs.engines"))
+    description: (i18n.locale, i18n.tr("settings.docEnginesDesc"))
+
+    actions: [
+        SettingsButton {
+            iconName: "sync-alt"
+            text: (i18n.locale, i18n.tr("docs.wizardRescan"))
+            onClicked: docService.detectEngines()
+        },
+        SettingsButton {
+            iconName: "magic"
+            text: (i18n.locale, i18n.tr("docs.installEngines"))
+            onClicked: card.installRequested()
+        }
+    ]
 
     readonly property var priorityOptions: {
         const isWin = Qt.platform.os === "windows"
@@ -28,103 +41,68 @@ Card {
         return list
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 8
-        Label {
-            text: (i18n.locale, i18n.tr("docs.engines"))
-            color: theme.textColor
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
-        }
-        HelpTip {
-            Layout.alignment: Qt.AlignVCenter
-            text: (i18n.locale, i18n.tr("settings.help.enginePriority"))
-        }
-        Item { Layout.fillWidth: true }
-        PillButton {
-            iconName: "sync-alt"
-            text: (i18n.locale, i18n.tr("docs.wizardRescan"))
-            verticalPadding: 5
-            horizontalPadding: 10
-            onClicked: docService.detectEngines()
-        }
-        PillButton {
-            iconName: "magic"
-            text: (i18n.locale, i18n.tr("docs.installEngines"))
-            verticalPadding: 5
-            horizontalPadding: 11
-            onClicked: installRequested()
+    SettingsStack {
+        title: (i18n.locale, i18n.tr("settings.engineStatus"))
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 8
+
+            SettingsChip {
+                text: (i18n.locale, i18n.tr("docs.engineBuiltin"))
+                tone: "ok"
+            }
+            SettingsChip {
+                visible: docService.hasOfficeCom
+                text: docService.officeComName
+                tone: "ok"
+            }
+            SettingsChip {
+                visible: docService.hasWineOffice
+                text: docService.wineOfficeName
+                tone: "ok"
+            }
+            SettingsChip {
+                visible: docService.hasLinuxWps || docService.hasLinuxWpsBinary
+                text: docService.hasLinuxWps ? "Linux WPS" : "Linux WPS (pywpsrpc)"
+                tone: docService.hasLinuxWps ? "ok" : "muted"
+            }
+            SettingsChip {
+                text: (i18n.locale, i18n.tr("docs.enginePdfRender"))
+                tone: docService.hasPdfRender ? "ok" : "muted"
+            }
+            SettingsChip {
+                text: "Pandoc"
+                tone: docService.hasPandoc ? "ok" : "muted"
+            }
+            SettingsChip {
+                text: "LibreOffice" + (docService.hasLibreOffice
+                                      ? ""
+                                      : " · " + (i18n.locale, i18n.tr("docs.engineOptional")))
+                tone: docService.hasLibreOffice ? "ok" : "muted"
+            }
         }
     }
 
-    Flow {
-        Layout.fillWidth: true
-        spacing: 12
+    SettingsRow {
+        title: (i18n.locale, i18n.tr("docs.enginePriority"))
+        helpText: (i18n.locale, i18n.tr("settings.help.enginePriority"))
+        controlWidth: 220
 
-        Label { text: "● " + (i18n.locale, i18n.tr("docs.engineBuiltin")); color: "#2EB872"; font.pixelSize: 12 }
-        Label {
-            visible: docService.hasOfficeCom
-            text: "● " + docService.officeComName
-            color: "#2EB872"
-            font.pixelSize: 12
-        }
-        Label {
-            visible: docService.hasWineOffice
-            text: "● " + docService.wineOfficeName
-            color: "#2EB872"
-            font.pixelSize: 12
-        }
-        Label {
-            visible: docService.hasLinuxWps || docService.hasLinuxWpsBinary
-            text: docService.hasLinuxWps ? "● Linux WPS" : "○ Linux WPS (pywpsrpc)"
-            color: docService.hasLinuxWps ? "#2EB872" : theme.mutedTextColor
-            font.pixelSize: 12
-        }
-        Label {
-            text: (docService.hasPdfRender ? "● " : "○ ")
-                  + (i18n.locale, i18n.tr("docs.enginePdfRender"))
-            color: docService.hasPdfRender ? "#2EB872" : theme.mutedTextColor
-            font.pixelSize: 12
-        }
-        Label {
-            text: docService.hasPandoc ? "● Pandoc" : "○ Pandoc"
-            color: docService.hasPandoc ? "#2EB872" : theme.mutedTextColor
-            font.pixelSize: 12
-        }
-        Label {
-            text: "LibreOffice" + (docService.hasLibreOffice
-                                   ? ""
-                                   : " " + (i18n.locale, i18n.tr("docs.engineOptional")))
-            color: docService.hasLibreOffice ? "#2EB872" : theme.mutedTextColor
-            font.pixelSize: 12
-        }
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 10
-        Label {
-            text: (i18n.locale, i18n.tr("docs.enginePriority"))
-            color: theme.mutedTextColor
-            font.pixelSize: 12
-        }
-        Item { Layout.fillWidth: true }
         AppComboBox {
-            Layout.preferredWidth: 230
-            model: docEnginesCard.priorityOptions
+            Layout.fillWidth: true
+            model: card.priorityOptions
             textRole: "label"
             currentIndex: {
                 const p = docService.enginePriority
-                for (let i = 0; i < docEnginesCard.priorityOptions.length; i++) {
-                    if (docEnginesCard.priorityOptions[i].id === p) return i
+                for (let i = 0; i < card.priorityOptions.length; i++) {
+                    if (card.priorityOptions[i].id === p) return i
                 }
                 return 0
             }
             onActivated: (idx) => {
-                if (idx >= 0 && idx < docEnginesCard.priorityOptions.length) {
-                    docService.enginePriority = docEnginesCard.priorityOptions[idx].id
-                }
+                if (idx >= 0 && idx < card.priorityOptions.length)
+                    docService.enginePriority = card.priorityOptions[idx].id
             }
         }
     }

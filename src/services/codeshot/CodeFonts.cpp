@@ -1,8 +1,9 @@
 #include "services/codeshot/CodeShotInternal.h"
 
 #include <QFontDatabase>
-#include <QSet>
+#include <QFontInfo>
 #include <QPainter>
+#include <QSet>
 
 namespace FFChan {
 namespace codeshot {
@@ -12,13 +13,28 @@ QString pickDefaultFontFamily() {
       QStringLiteral("JetBrains Mono"),
       QStringLiteral("JetBrainsMono Nerd Font"),
       QStringLiteral("JetBrainsMonoNL Nerd Font"),
+      QStringLiteral("Maple Mono NF CN"),
+      QStringLiteral("Maple Mono CN"),
+      QStringLiteral("Maple Mono NF"),
+      QStringLiteral("Maple Mono"),
       QStringLiteral("Fira Code"),
-      QStringLiteral("Source Code Pro"),
+      QStringLiteral("FiraCode Nerd Font"),
       QStringLiteral("Cascadia Code"),
+      QStringLiteral("Cascadia Mono"),
+      QStringLiteral("Source Code Pro"),
+      QStringLiteral("IBM Plex Mono"),
+      QStringLiteral("Intel One Mono"),
+      QStringLiteral("Hack"),
       QStringLiteral("Consolas"),
+      QStringLiteral("Sarasa Mono SC"),
+      QStringLiteral("等距更纱黑体 SC"),
+      QStringLiteral("Noto Sans Mono CJK SC"),
       QStringLiteral("DejaVu Sans Mono"),
       QStringLiteral("Noto Sans Mono"),
-      QStringLiteral("Sarasa Mono SC"),
+      QStringLiteral("Liberation Mono"),
+      QStringLiteral("SF Mono"),
+      QStringLiteral("Menlo"),
+      QStringLiteral("Monaco"),
       QStringLiteral("Adwaita Mono"),
   };
   const QStringList families = QFontDatabase::families();
@@ -28,80 +44,17 @@ QString pickDefaultFontFamily() {
         return family;
     }
   }
+  for (const QString &family : families) {
+    if (QFontDatabase::isFixedPitch(family) && QFontDatabase::isScalable(family))
+      return family;
+  }
   QString fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
   if (!fixed.isEmpty())
     return fixed;
   return families.isEmpty() ? QStringLiteral("monospace") : families.first();
 }
 
-QFont makeFont(const ParsedOptions &options) {
-  QFont font(options.fontFamily.isEmpty() ? pickDefaultFontFamily() : options.fontFamily);
-  font.setPixelSize(options.fontSize);
-  font.setStyleHint(QFont::Monospace, QFont::PreferAntialias);
-  font.setStyleStrategy(QFont::PreferAntialias);
-  return font;
-}
-
 namespace {
-
-// Preferred CJK-capable families used when the chosen code font has no glyph for a
-// character (Chinese comments, Japanese strings, Korean identifiers, box drawing...).
-// Monospace CJK fonts come first so Latin code keeps its column alignment when the
-// whole line is Chinese; proportional system fonts are only a last resort.
-const QStringList &fallbackFontCandidates() {
-  // Ordered by "good default for a Simplified-Chinese desktop, then Japanese and
-  // Korean systems". The picker only accepts a family when it actually covers
-  // the text being rendered (see below), so a Korean-only or Adobe-* font can no
-  // longer win just because it was first in QFontDatabase order.
-  static const QStringList candidates = {
-      // Cross-platform / macOS fonts
-      QStringLiteral("PingFang SC"),
-      QStringLiteral("Hiragino Sans GB"),
-      // Windows Simplified-Chinese UI fonts
-      QStringLiteral("Microsoft YaHei UI"),
-      QStringLiteral("Microsoft YaHei"),
-      QStringLiteral("微软雅黑"),
-      QStringLiteral("DengXian"),
-      QStringLiteral("等线"),
-      QStringLiteral("SimHei"),
-      QStringLiteral("黑体"),
-      QStringLiteral("SimSun"),
-      QStringLiteral("NSimSun"),
-      QStringLiteral("宋体"),
-      // Bundled-style pan-CJK fonts (Dev/CI machines)
-      QStringLiteral("Sarasa Mono SC"),
-      QStringLiteral("Sarasa Mono HC"),
-      QStringLiteral("Sarasa Term SC"),
-      QStringLiteral("Sarasa Fixed SC"),
-      QStringLiteral("Noto Sans Mono CJK SC"),
-      QStringLiteral("Noto Sans Mono CJK TC"),
-      QStringLiteral("Source Han Mono SC"),
-      QStringLiteral("Source Han Mono"),
-      QStringLiteral("Noto Sans CJK SC"),
-      QStringLiteral("Noto Sans CJK TC"),
-      QStringLiteral("Source Han Sans SC"),
-      QStringLiteral("Source Han Sans"),
-      QStringLiteral("Microsoft YaHei Mono"),
-      // Linux fallbacks
-      QStringLiteral("WenQuanYi Micro Hei"),
-      QStringLiteral("WenQuanYi Zen Hei"),
-      QStringLiteral("Droid Sans Fallback"),
-      // Japanese systems
-      QStringLiteral("Yu Gothic UI"),
-      QStringLiteral("Yu Gothic"),
-      QStringLiteral("Meiryo"),
-      QStringLiteral("MS Gothic"),
-      QStringLiteral("Hiragino Kaku Gothic ProN"),
-      // Korean systems
-      QStringLiteral("Malgun Gothic"),
-      QStringLiteral("Apple SD Gothic Neo"),
-      QStringLiteral("NanumGothic"),
-      QStringLiteral("Gulim"),
-      // Last resort that still has partial coverage on minimal installs
-      QStringLiteral("DejaVu Sans"),
-  };
-  return candidates;
-}
 
 QString findFamily(const QStringList &families, const QString &name) {
   for (const QString &family : families) {
@@ -111,121 +64,184 @@ QString findFamily(const QStringList &families, const QString &name) {
   return QString();
 }
 
+void collectAliasSlots(const QStringList &families, const QVector<QStringList> &slotsList, QStringList &out,
+                       int maxCount, bool requireCjk = false) {
+  for (const QStringList &aliases : slotsList) {
+    if (out.size() >= maxCount)
+      break;
+    for (const QString &alias : aliases) {
+      const QString match = findFamily(families, alias);
+      if (match.isEmpty() || out.contains(match, Qt::CaseInsensitive))
+        continue;
+      if (requireCjk) {
+        const QRawFont raw = QRawFont::fromFont(QFont(match));
+        if (!raw.isValid() || !raw.supportsCharacter(0x4E2D))
+          continue;
+      }
+      out.append(match);
+      break;
+    }
+  }
+}
+
+const QVector<QStringList> &monoFontSlots() {
+  static const QVector<QStringList> slotsList = {
+      {QStringLiteral("JetBrains Mono")},
+      {QStringLiteral("JetBrainsMono Nerd Font"), QStringLiteral("JetBrainsMonoNL Nerd Font")},
+      {QStringLiteral("Maple Mono NF CN"), QStringLiteral("Maple Mono CN")},
+      {QStringLiteral("Maple Mono NF"), QStringLiteral("Maple Mono")},
+      {QStringLiteral("Fira Code"), QStringLiteral("FiraCode Nerd Font")},
+      {QStringLiteral("Cascadia Code"), QStringLiteral("Cascadia Mono")},
+      {QStringLiteral("Sarasa Mono SC"), QStringLiteral("等距更纱黑体 SC")},
+      {QStringLiteral("Noto Sans Mono CJK SC"), QStringLiteral("Source Han Mono SC")},
+      {QStringLiteral("Source Code Pro")},
+      {QStringLiteral("IBM Plex Mono")},
+      {QStringLiteral("Hack"), QStringLiteral("Hack Nerd Font")},
+      {QStringLiteral("Consolas")},
+      {QStringLiteral("SF Mono"), QStringLiteral("Menlo"), QStringLiteral("Monaco")},
+      {QStringLiteral("Noto Sans Mono")},
+      {QStringLiteral("Ubuntu Mono")},
+      {QStringLiteral("DejaVu Sans Mono")},
+      {QStringLiteral("Liberation Mono")},
+      {QStringLiteral("Courier New")},
+  };
+  return slotsList;
+}
+
+const QVector<QStringList> &cjkSansSlots() {
+  static const QVector<QStringList> slotsList = {
+      {QStringLiteral("PingFang SC"), QStringLiteral("苹方-简")},
+      {QStringLiteral("Microsoft YaHei UI")},
+      {QStringLiteral("Microsoft YaHei"), QStringLiteral("微软雅黑")},
+      {QStringLiteral("HarmonyOS Sans SC"), QStringLiteral("Harmony Sans SC"), QStringLiteral("HarmonyOS Sans"),
+       QStringLiteral("鸿蒙黑体")},
+      {QStringLiteral("MiSans"), QStringLiteral("MiSans VF")},
+      {QStringLiteral("Sarasa Gothic SC"), QStringLiteral("更纱黑体 SC"), QStringLiteral("Sarasa UI SC"),
+       QStringLiteral("更纱黑体 UI SC")},
+      {QStringLiteral("Noto Sans CJK SC"), QStringLiteral("Noto Sans SC")},
+      {QStringLiteral("Source Han Sans SC"), QStringLiteral("Source Han Sans CN"), QStringLiteral("思源黑体"),
+       QStringLiteral("思源黑体 CN")},
+      {QStringLiteral("OPPOSans")},
+      {QStringLiteral("Alibaba PuHuiTi 3.0"), QStringLiteral("Alibaba PuHuiTi 2.0"), QStringLiteral("Alibaba PuHuiTi"),
+       QStringLiteral("阿里巴巴普惠体")},
+      {QStringLiteral("DengXian"), QStringLiteral("等线")},
+      {QStringLiteral("WenQuanYi Micro Hei"), QStringLiteral("文泉驿微米黑"), QStringLiteral("WenQuanYi Zen Hei"),
+       QStringLiteral("文泉驿正黑")},
+      {QStringLiteral("SimHei"), QStringLiteral("黑体")},
+      {QStringLiteral("SimSun"), QStringLiteral("宋体"), QStringLiteral("NSimSun"), QStringLiteral("新宋体")},
+  };
+  return slotsList;
+}
+
+const QVector<QStringList> &uiSansSlots() {
+  static const QVector<QStringList> slotsList = {
+      {QStringLiteral("Segoe UI")},       {QStringLiteral("Inter")},
+      {QStringLiteral("Noto Sans")},      {QStringLiteral("Roboto")},
+      {QStringLiteral("SF Pro Text")},    {QStringLiteral("Arial")},
+      {QStringLiteral("Liberation Sans")}, {QStringLiteral("DejaVu Sans")},
+  };
+  return slotsList;
+}
+
+} // namespace
+
+QStringList recommendedFonts(const QString &category) {
+  constexpr int kMaxRecommended = 14;
+  const QStringList families = QFontDatabase::families();
+  QStringList out;
+  const QString mode = category.trimmed().toLower();
+
+  if (mode == QLatin1String("mono")) {
+    collectAliasSlots(families, monoFontSlots(), out, kMaxRecommended);
+    if (out.size() < 8) {
+      for (const QString &family : families) {
+        if (out.size() >= 8)
+          break;
+        if (QFontDatabase::isFixedPitch(family) && QFontDatabase::isScalable(family) &&
+            !out.contains(family, Qt::CaseInsensitive)) {
+          out.append(family);
+        }
+      }
+    }
+  } else if (mode == QLatin1String("fallback")) {
+    static const QVector<QStringList> fallbackExtra = {
+        {QStringLiteral("Sarasa Mono SC"), QStringLiteral("等距更纱黑体 SC")},
+        {QStringLiteral("Maple Mono NF CN"), QStringLiteral("Maple Mono CN")},
+        {QStringLiteral("Noto Sans Mono CJK SC"), QStringLiteral("Source Han Mono SC")},
+    };
+    collectAliasSlots(families, cjkSansSlots(), out, kMaxRecommended, true);
+    collectAliasSlots(families, fallbackExtra, out, kMaxRecommended, true);
+    if (out.isEmpty()) {
+      for (const QString &family : families) {
+        if (out.size() >= 8)
+          break;
+        if (!QFontDatabase::isScalable(family))
+          continue;
+        const QRawFont raw = QRawFont::fromFont(QFont(family));
+        if (raw.isValid() && raw.supportsCharacter(0x4E2D) && !out.contains(family, Qt::CaseInsensitive))
+          out.append(family);
+      }
+    }
+    if (out.isEmpty())
+      collectAliasSlots(families, uiSansSlots(), out, kMaxRecommended);
+  } else {
+    collectAliasSlots(families, cjkSansSlots(), out, kMaxRecommended);
+    collectAliasSlots(families, uiSansSlots(), out, kMaxRecommended);
+  }
+
+  if (out.isEmpty()) {
+    for (const QString &family : families) {
+      if (out.size() >= 6)
+        break;
+      if (QFontDatabase::isScalable(family) && !out.contains(family, Qt::CaseInsensitive))
+        out.append(family);
+    }
+    for (const QString &family : families) {
+      if (out.size() >= 6)
+        break;
+      if (!out.contains(family, Qt::CaseInsensitive))
+        out.append(family);
+    }
+  }
+  return out;
+}
+
+QFont makeFont(const ParsedOptions &options) {
+  const QString family = options.fontFamily.isEmpty() ? pickDefaultFontFamily() : options.fontFamily;
+  QFont font(family);
+  font.setPixelSize(options.fontSize);
+  const auto hint = QFontDatabase::isFixedPitch(family) ? QFont::Monospace : QFont::SansSerif;
+  font.setStyleHint(hint, QFont::PreferAntialias);
+  font.setStyleStrategy(QFont::PreferAntialias);
+  return font;
+}
+
+namespace {
+
+QString systemSansFontFamily() {
+  QString family = QFontDatabase::systemFont(QFontDatabase::GeneralFont).family().trimmed();
+  if (!family.isEmpty())
+    return family;
+  QFont sans;
+  sans.setStyleHint(QFont::SansSerif, QFont::PreferAntialias);
+  return QFontInfo(sans).family().trimmed();
+}
+
 bool rawFontSupports(const QRawFont &raw, uint ucs4) { return raw.isValid() && raw.supportsCharacter(ucs4); }
 
 } // namespace
 
 bool FontSet::usesFallback(uint ucs4) const {
-  return hasFallback && primaryRaw && fallbackRaw && !rawFontSupports(*primaryRaw, ucs4) &&
-         rawFontSupports(*fallbackRaw, ucs4);
+  return hasFallback && primaryRaw && !rawFontSupports(*primaryRaw, ucs4);
 }
 
-namespace {
-
-// Characters that must render for the fallback to be useful. "中/简/们" are
-// Simplified-Chinese-only shapes a Korean Hanja font does not carry, "あ" covers
-// Japanese kana and the pair keeps a Latin-only font from ever being chosen.
-QSet<uint> defaultProbeCodePoints() {
-  return QSet<uint>{0x4E2D, 0x7B80, 0x4EEC, 0x3042};
-}
-
-// Distinct non-Latin code points of the text actually being rendered (bounded so
-// a huge paste does not turn font selection into O(n) work per family).
-QSet<uint> sampleCodePoints(const QString &text) {
-  QSet<uint> points;
-  constexpr int kMaxPoints = 512;
-  for (int i = 0; i < text.size() && points.size() < kMaxPoints;) {
-    const uint first = text.at(i).unicode();
-    uint ucs4 = first;
-    int length = 1;
-    if (QChar::isHighSurrogate(first) && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
-      ucs4 = QChar::surrogateToUcs4(text.at(i), text.at(i + 1));
-      length = 2;
-    }
-    // Latin/symbols are usually covered by the primary font; only CJK-ish and
-    // pictographic code points decide the fallback.
-    if (ucs4 >= 0x2E80)
-      points.insert(ucs4);
-    i += length;
-  }
-  return points;
-}
-
-int coveredCount(const QRawFont &raw, const QSet<uint> &points) {
-  if (!raw.isValid())
-    return 0;
-  int covered = 0;
-  for (uint ucs4 : points) {
-    if (raw.supportsCharacter(ucs4))
-      ++covered;
-  }
-  return covered;
-}
-
-} // namespace
-
-// Picks a CJK-capable family different from the primary code font. The text
-// being rendered is taken into account: with Simplified Chinese content a
-// Chinese font wins over a Korean-only font, and a Korean/Japanese document
-// selects the matching system font. Without sample text (used by the QML label
-// that shows the resolved auto font) a Simplified-Chinese probe is used.
-// Returns an empty string when no installed font improves on the primary one.
-QString pickFallbackFontFamily(const QString &primaryFamily, const QString &sampleText) {
-  QSet<uint> required = sampleCodePoints(sampleText);
-  if (required.isEmpty())
-    required = defaultProbeCodePoints();
-  if (required.isEmpty())
+// Auto fallback uses the system sans font directly so Qt's native font merging
+// resolves CJK/symbol glyphs without probing individual installed font files.
+QString pickFallbackFontFamily(const QString &primaryFamily, const QString & /*sampleText*/) {
+  QString sans = systemSansFontFamily();
+  if (sans.isEmpty() || sans.compare(primaryFamily, Qt::CaseInsensitive) == 0)
     return QString();
-
-  const QStringList families = QFontDatabase::families();
-  const QRawFont primaryRaw = QRawFont::fromFont(QFont(primaryFamily));
-  if (!primaryFamily.isEmpty() && coveredCount(primaryRaw, required) == required.size())
-    return QString();
-
-  const int needed = required.size();
-  QRawFont bestRaw;
-  QString bestFamily;
-  int bestCoverage = 0;
-
-  // Preferred list first: the first family covering every required character is
-  // the answer. Otherwise remember the one with the best (partial) coverage.
-  for (const QString &candidate : fallbackFontCandidates()) {
-    const QString family = findFamily(families, candidate);
-    if (family.isEmpty() || family.compare(primaryFamily, Qt::CaseInsensitive) == 0)
-      continue;
-    const QRawFont raw = QRawFont::fromFont(QFont(family));
-    const int covered = coveredCount(raw, required);
-    if (covered > bestCoverage) {
-      bestCoverage = covered;
-      bestFamily = family;
-      bestRaw = raw;
-    }
-    if (covered == needed)
-      return family;
-  }
-
-  // Minimal installs may not carry any of the well-known families: scan the
-  // installed list instead (bounded so a pathological font list stays cheap).
-  const int scanLimit = qMin(families.size(), 256);
-  for (int i = 0; i < scanLimit; ++i) {
-    const QString &family = families.at(i);
-    if (family.compare(primaryFamily, Qt::CaseInsensitive) == 0)
-      continue;
-    const QRawFont raw = QRawFont::fromFont(QFont(family));
-    const int covered = coveredCount(raw, required);
-    if (covered > bestCoverage) {
-      bestCoverage = covered;
-      bestFamily = family;
-      bestRaw = raw;
-    }
-    if (covered == needed)
-      return family;
-  }
-
-  // Partial coverage is still better than no fallback at all (mixed scripts can
-  // legitimately have no single font covering everything); Qt keeps merging the
-  // remaining glyphs from the system at paint time.
-  return bestCoverage > 0 ? bestFamily : QString();
+  return sans;
 }
 
 FontSet makeFontSet(const ParsedOptions &options, const QString &sampleText) {
@@ -250,11 +266,12 @@ FontSet makeFontSet(const ParsedOptions &options, const QString &sampleText) {
   }
   if (!fallbackFamily.isEmpty()) {
     set.fallback = set.primary;
+    set.fallback.setStyleHint(QFont::SansSerif, QFont::PreferAntialias);
     set.fallback.setFamily(fallbackFamily);
     set.fallback.setFamilies(QStringList{fallbackFamily});
     set.fallbackMetrics = QFontMetricsF(set.fallback);
     set.fallbackRaw = QRawFont::fromFont(set.fallback);
-    set.hasFallback = set.fallbackRaw->isValid();
+    set.hasFallback = true;
   }
   return set;
 }

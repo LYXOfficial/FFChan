@@ -1,0 +1,229 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "../../components"
+
+// Background residency: tray icon and menu, close-to-tray, hidden start,
+// autostart, the always-on floating drop widget and the Windows context menu.
+ColumnLayout {
+    id: root
+    Layout.fillWidth: true
+    spacing: 12
+
+    readonly property var shell: appShell.shell
+    readonly property bool trayUsable: appShell.trayAvailable && appShell.trayEnabled
+
+    SettingsCard {
+        Layout.fillWidth: true
+        title: (i18n.locale, i18n.tr("settings.trayTitle"))
+        description: (i18n.locale, i18n.tr("settings.trayDesc"))
+
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.trayIconTitle"))
+            description: appShell.trayAvailable
+                         ? (i18n.locale, i18n.tr("settings.trayIconDesc"))
+                         : (i18n.locale, i18n.tr("settings.trayUnavailable"))
+
+            AppSwitch {
+                enabled: appShell.trayAvailable
+                checked: settings.get("tray/enabled", "true") === "true"
+                onToggled: settings.set("tray/enabled", checked ? "true" : "false")
+            }
+        }
+
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.closeToTrayTitle"))
+            description: (i18n.locale, i18n.tr("settings.closeToTrayDesc"))
+
+            AppSwitch {
+                id: closeToTraySwitch
+                enabled: root.trayUsable
+                checked: settings.get("tray/close-to-tray", "false") === "true"
+                onToggled: {
+                    settings.set("tray/close-to-tray", checked ? "true" : "false")
+                    settings.set("tray/close-prompted", "true")
+                }
+                Connections {
+                    target: appShell
+                    function onStateChanged() {
+                        closeToTraySwitch.checked = settings.get("tray/close-to-tray", "false") === "true"
+                    }
+                }
+            }
+        }
+
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.startMinimizedTitle"))
+            description: (i18n.locale, i18n.tr("settings.startMinimizedDesc"))
+
+            AppSwitch {
+                enabled: root.trayUsable
+                checked: settings.get("tray/start-minimized", "false") === "true"
+                onToggled: settings.set("tray/start-minimized", checked ? "true" : "false")
+            }
+        }
+
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.autostartTitle"))
+            description: root.shell.autostartError.length > 0
+                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.autostartError)
+                         : (i18n.locale, i18n.tr("settings.autostartDesc"))
+
+            AppSwitch {
+                enabled: root.shell.autostartSupported
+                checked: root.shell.autostartEnabled
+                // clicked (not toggled): re-bind afterwards so a refused
+                // registration snaps the switch back to the real state.
+                onClicked: {
+                    root.shell.setAutostartEnabled(checked)
+                    checked = Qt.binding(function() { return root.shell.autostartEnabled })
+                }
+            }
+        }
+    }
+
+    // Always-on floating drop / summon widget.
+    SettingsCard {
+        Layout.fillWidth: true
+        title: (i18n.locale, i18n.tr("settings.widgetTitle"))
+        description: (i18n.locale, i18n.tr("settings.widgetDesc"))
+
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.widgetEnabledTitle"))
+            description: (i18n.locale, i18n.tr("settings.widgetEnabledDesc"))
+
+            AppSwitch {
+                checked: appShell.widgetEnabled
+                onClicked: {
+                    appShell.setWidgetEnabled(checked)
+                    checked = Qt.binding(function() { return appShell.widgetEnabled })
+                }
+            }
+        }
+    }
+
+    // Explorer / desktop file-manager context menu (per-user registration, no
+    // admin needed). Windows uses the registry; Linux writes the native menu
+    // files of KDE, GNOME, Nemo, Thunar and Caja.
+    SettingsCard {
+        id: shellCard
+        Layout.fillWidth: true
+        visible: Qt.platform.os === "windows" || Qt.platform.os === "linux"
+
+        readonly property bool windowsHost: Qt.platform.os === "windows"
+        readonly property bool linuxHost: Qt.platform.os === "linux"
+
+        title: (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellTitle" : "settings.shellTitleLinux"))
+        description: root.shell.contextMenuSupported
+                     ? (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellDesc" : "settings.shellDescLinux"))
+                     : (i18n.locale, i18n.tr("settings.shellUnsupported"))
+
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.shellEnableTitle"))
+            description: (i18n.locale, i18n.tr(shellCard.windowsHost
+                                               ? "settings.shellEnableDesc"
+                                               : "settings.shellEnableDescLinux"))
+
+            AppSwitch {
+                enabled: root.shell.contextMenuSupported
+                checked: root.shell.contextMenuRegistered
+                onClicked: {
+                    root.shell.setContextMenuEnabled(checked)
+                    checked = Qt.binding(function() { return root.shell.contextMenuRegistered })
+                }
+            }
+        }
+
+        // Linux: which native menu files were written for which file manager.
+        SettingsStack {
+            visible: shellCard.linuxHost
+            title: (i18n.locale, i18n.tr("settings.shellBackendTitle"))
+            description: root.shell.contextMenuError.length > 0
+                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.contextMenuError)
+                         : ""
+
+            Flow {
+                Layout.fillWidth: true
+                Layout.preferredHeight: childrenRect.height
+                spacing: 8
+
+                Repeater {
+                    model: root.shell.contextMenuBackends
+
+                    delegate: SettingsChip {
+                        required property var modelData
+                        text: (i18n.locale, i18n.tr("settings.shellBackend." + modelData.key) + " · "
+                               + i18n.tr(modelData.installed
+                                         ? "settings.shellStatusEnabled"
+                                         : (modelData.detected ? "settings.shellStatusReady"
+                                                               : "settings.shellStatusAbsent")))
+                        tone: modelData.installed ? "ok" : "muted"
+                    }
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: (i18n.locale, i18n.tr("settings.shellLinuxHint"))
+                color: theme.mutedTextColor
+                font.pixelSize: 11
+            }
+        }
+
+        // Windows: classic verbs and the Windows 11 COM handler.
+        SettingsRow {
+            visible: shellCard.windowsHost && root.shell.contextMenuSupported
+            title: (i18n.locale, i18n.tr("settings.shellClassic"))
+            description: root.shell.contextMenuError.length > 0
+                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.contextMenuError)
+                         : ""
+
+            SettingsChip {
+                text: (i18n.locale, i18n.tr(root.shell.contextMenuRegistered ? "settings.shellStatusOn"
+                                                                             : "settings.shellStatusOff"))
+                tone: root.shell.contextMenuRegistered ? "ok" : "muted"
+            }
+        }
+
+        SettingsRow {
+            visible: shellCard.windowsHost && root.shell.contextMenuSupported
+            title: (i18n.locale, i18n.tr("settings.shellWin11"))
+            description: !root.shell.contextMenuWin11Available
+                         ? (i18n.locale, i18n.tr("settings.shellWin11Missing"))
+                         : (root.shell.contextMenuWin11Error.length > 0
+                            ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.contextMenuWin11Error)
+                            : "")
+
+            SettingsChip {
+                text: (i18n.locale, i18n.tr(root.shell.contextMenuWin11Registered ? "settings.shellStatusOn"
+                                                                                  : "settings.shellStatusOff"))
+                tone: root.shell.contextMenuWin11Registered ? "ok" : "muted"
+            }
+        }
+
+        SettingsStack {
+            visible: root.shell.contextMenuRegistered || root.shell.contextMenuWin11Registered
+            title: (i18n.locale, i18n.tr("settings.shellMenuState"))
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellRestartHint"
+                                                                  : "settings.shellRestartHintLinux"))
+                color: theme.mutedTextColor
+                font.pixelSize: 11
+            }
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WrapAnywhere
+                text: (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellRegistered"
+                                                                  : "settings.shellWritten"))
+                      .replace("%1", root.shell.executablePath)
+                color: theme.mutedTextColor
+                font.pixelSize: 11
+            }
+        }
+    }
+}

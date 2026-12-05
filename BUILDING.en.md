@@ -100,7 +100,32 @@ bash packaging/linux/build-appimage.sh \
 - Portable config: `ffchan_config.yaml` / `ffchan_history.json` live next to the `.AppImage`
   (falling back to the user config dir when the AppImage directory is read-only).
 
-### 5. Tests and lint
+### 5. Build distribution packages (deb / rpm / pacman)
+
+`packaging/linux/build-packages.sh` uses [nFPM](https://nfpm.goreleaser.com) to turn the
+`cmake --install` payload into native packages for Debian, Fedora and Arch Linux. The packages
+do **not** bundle Qt or FFmpeg: they link the distribution Qt 6 and depend on the distribution
+FFmpeg, so they must be built inside the target distribution (otherwise the glibc/Qt floor is
+raised). Dependency policy, limitations and CI details live in
+[`packaging/linux/README.md`](packaging/linux/README.md).
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DFFCHAN_ENABLE_LTO=ON
+cmake --build build --parallel
+bash packaging/linux/build-packages.sh \
+  --build-dir build --version "$(bash tools/version.sh)" --format auto --output dist
+```
+
+- `--format` is `deb`, `rpm`, `archlinux` or `auto` (picks this machine's format from
+  `/etc/os-release`).
+- Outputs in `dist/`: `ffchan_<version>-1_amd64.deb`, `ffchan-<version>-1.x86_64.rpm` or
+  `ffchan-<version>-1-x86_64.pkg.tar.zst`.
+- The first run downloads and verifies nFPM (cached in `~/.cache/ffchan-nfpm`); offline builds
+  can pass `NFPM_BIN=/path/to/nfpm`.
+- The Arch package is built without Qt PDF (Arch ships `libQt6Pdf` only inside the large
+  `qt6-webengine` package) and uses `poppler` for PDF handling instead.
+
+### 6. Tests and lint
 
 Requires `ffmpeg`/`ffprobe`, `python3`, `qmllint` and `clang-tidy` on `PATH`
 (on Debian/Ubuntu: `ffmpeg clang-tidy qt6-declarative-dev`).
@@ -164,6 +189,23 @@ cmake --build build --parallel
 .\build\src\FFChan.exe
 ```
 
+### 4. Build the installer (optional)
+
+Prepare a deployed payload first (`nmake package` above or `package.ps1`), then build the NSIS wizard:
+
+```powershell
+pwsh -File packaging/windows/build-installer.ps1 `
+  -DistDir dist/FFChan-Windows-x64 `
+  -Version v26.12.05.1 `
+  -Arch x64
+```
+
+Or pass `-Version v26.12.05.1 -Installer` to `package.ps1` to produce both ZIPs and the installer
+in one run. FFmpeg is an optional, default-checked component, so there is no separate
+`_with_ffmpeg` installer variant. If NSIS is missing the script downloads the official portable
+build once; on Linux use `packaging/windows/build-installer.sh` (native makensis or Wine). See
+[`packaging/windows/README.md`](packaging/windows/README.md).
+
 ---
 
 ## Troubleshooting
@@ -171,7 +213,7 @@ cmake --build build --parallel
 - **Offline configure fails**: The first configure downloads `QtAwesome` (and `zlib`/`yaml-cpp` on Windows) via `FetchContent`. Pass `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON` (or `make OFFLINE=1`) for offline reconfigures.
 - **No video/audio playback on Linux**: Ensure the Qt6 Multimedia FFmpeg plugin (e.g. `qt6-multimedia-ffmpeg` on Arch) and the `ffmpeg` CLI are installed.
 - **Linux VA-API not detected**: Verify `/dev/dri/renderD128` exists, your user belongs to the `video`/`render` groups, and Mesa VA-API drivers are installed.
-- **Automated releases**: [nightly.yml](.github/workflows/nightly.yml) builds `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64` whenever new commits land and publishes a formal versioned release: two Windows ZIPs (slim / `_with_ffmpeg`) plus Linux `.AppImage` and a minimal `.tar.gz`. A release is gated on the CI quality job (full `ctest` + `lint`); when it fails the matrix still builds and uploads artifacts, but no release is created.
+- **Automated releases**: [nightly.yml](.github/workflows/nightly.yml) builds `windows-x64`, `windows-arm64`, `linux-x64`, and `linux-arm64` whenever new commits land and publishes a formal versioned release: two Windows ZIPs (slim / `_with_ffmpeg`), a Windows installer (`setup.exe`), plus Linux `.AppImage` and a minimal `.tar.gz`. A release is gated on the CI quality job (full `ctest` + `lint`); when it fails the matrix still builds and uploads artifacts, but no release is created.
 
 
 ---

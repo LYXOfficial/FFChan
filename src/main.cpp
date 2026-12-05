@@ -1,9 +1,8 @@
 #include "app/Loader.h"
 #include "core/AppPaths.h"
+#include "core/shell/ShellCli.h"
 #include <QApplication>
 #include <QByteArray>
-#include <QDir>
-#include <QFileInfo>
 #include <QFont>
 #include <QIcon>
 #include <QLockFile>
@@ -45,30 +44,31 @@ int main(int argc, char *argv[]) {
   app.setFont(defaultFont);
 
   // Single-instance guard (skip in offscreen smoke tests or when explicitly overridden).
-  // The lock is scoped per data directory so portable copies with different
-  // FFCHAN_CONFIG_DIR may run side by side.
+  // The lock lives in a fixed per-user runtime directory (system temp), never in
+  // the portable data directory: launch folders and read-only installs stay
+  // clean. Its file name still encodes the data directory, so portable copies
+  // with different FFCHAN_CONFIG_DIR may run side by side.
   const bool enforceSingleInstance = qEnvironmentVariable("QT_QPA_PLATFORM") != QLatin1String("offscreen") &&
                                      !qEnvironmentVariableIsSet("FFCHAN_ALLOW_MULTI_INSTANCE");
-  const QString dataDir = FFChan::AppPaths::dataDirectory();
-  // Keep the lock out of QDir::temp(): two launchers with different TMPDIR
-  // values (shell vs. systemd PrivateTmp) would otherwise take different locks
-  // and open two windows. The data directory is already the per-copy namespace;
-  // fall back to the system temp dir only when it is not writable.
-  QString lockDir = dataDir;
-  if (!QFileInfo(lockDir).isWritable())
-    lockDir = QDir::tempPath();
-  QLockFile instanceLock(
-      QDir(lockDir).filePath(QStringLiteral("ffchan_instance_%1.lock").arg(static_cast<qulonglong>(qHash(dataDir)))));
+  QLockFile instanceLock(FFChan::AppPaths::instanceLockPath());
   // 30s is long enough that a live instance is never considered stale, but a
   // crashed process cannot leave a lock that blocks every future launch.
   instanceLock.setStaleLockTime(30000);
+
+  // Files / quick action from the command line (Explorer context menu,
+  // "open with", autostart's --tray).
+  const FFChan::ShellCli::Request request = FFChan::ShellCli::parseCommandLine(QCoreApplication::arguments());
+
   if (enforceSingleInstance && !instanceLock.tryLock(100)) {
-    // Second launch: raise the window of the running instance AND still show the
-    // informational dialog, so a duplicate launch never vanishes silently - the
-    // user gets an explicit "already running" reminder and the old window in front.
-    FFChan::activateRunningInstance();
-    return FFChan::runSingleInstanceDialog();
+    // Second launch: hand the request to the running instance. A plain launch
+    // additionally shows the "already running" dialog so a duplicate launch
+    // never vanishes silently; a launch with files is answered by the running
+    // instance opening them in front of the user, so the dialog is skipped.
+    const bool delivered = FFChan::requestRunningInstance(request);
+    if (request.files.isEmpty() || !delivered)
+      return FFChan::runSingleInstanceDialog();
+    return 0;
   }
 
-  return FFChan::initializeAndRunEngine();
+  return FFChan::initializeAndRunEngine(request);
 }

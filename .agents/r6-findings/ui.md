@@ -52,7 +52,7 @@
 - 实际：三步里左下橙色警告条恒为中文 `超大图片（15000×10000，15000 万像素）：已关闭编辑，仅支持格式转换与输出尺…`；同一屏右侧通知却已是英文 `Large image (over 144 MP): …`（见 A3 截图）。说明该串在 load 时生成、既非 i18n 也不随 locale 重算，重新载入也只会得到同一段中文。
 - 期望：英文界面显示英文（走 `i18n.tr("pictures.largeMode.warning")` 之类键；或把结构参数（宽高/万像素）留在 C++、文案交给 QML）。
 - 截图：`.agents/screenshots/r6/ui/A1-large-zh.png`、`A1-large-zhWarn-in-enUI.png`、`A1-large-en-warning.png`。
-- 已知未修：对照 `.agents/FIX_ROUND4.md` / `FEATURES_ROUND5.md`，Round-5 只把 QML 右栏通知做了 i18n，C++ 侧 `m_loadWarning` 未动 → 属遗留未修。
+- 已知未修：对照 `.agents/archive/round4/FIX_ROUND4.md` / `.agents/archive/round5/FEATURES_ROUND5.md`，Round-5 只把 QML 右栏通知做了 i18n，C++ 侧 `m_loadWarning` 未动 → 属遗留未修。
 
 ### A2（P2）左下警告条与右下缩放浮条视觉重叠（文字被遮）
 
@@ -309,4 +309,4 @@
 | CodeShot 画布告警（`autoCanvasExpanded` 等）触发取证 | 未触发（需构造 >5120 px 画布输入；属 `CodeShotPage.qml:54-57` 映射表在英文下可用的静态判断） |
 | `qml/Wizard.qml` / `LinuxFFmpegWizardDialog.qml` 的模式标签热切换 | 未测（首次向导不出现；向导/下载对话框未在会话中打开） |
 
-> 收尾：`gui_stop` 已执行（`:114`、`:116` 均已关闭）。`git status` 中出现的 7 个 `M` 文件（`AGENTS.md`、`.github/workflows/ci.yml`、`nightly.yml`、`BUILDING.md`、`BUILDING.en.md`、`.agents/BUILD_PACKAGING_NOTES.md`、`tests/unit/tst_codeshot.cpp`，mtime 03:28–03:32）**不是本 stream 的改动**（本 stream 仅写 `.agents/r6-findings/ui.md`、`.agents/screenshots/r6/ui/`、`/media/Coding/.ffchan-tmp/r6/ui/`，前两者被 `.gitignore` 忽略）；未执行任何 build/ctest/make lint。
+> 收尾：`gui_stop` 已执行（`:114`、`:116` 均已关闭）。`git status` 中出现的 7 个 `M` 文件（`AGENTS.md`、`.github/workflows/ci.yml`、`nightly.yml`、`BUILDING.md`、`BUILDING.en.md`、`.agents/archive/reports/BUILD_PACKAGING_NOTES.md`、`tests/unit/tst_codeshot.cpp`，mtime 03:28–03:32）**不是本 stream 的改动**（本 stream 仅写 `.agents/r6-findings/ui.md`、`.agents/screenshots/r6/ui/`、`/media/Coding/.ffchan-tmp/r6/ui/`，前两者被 `.gitignore` 忽略）；未执行任何 build/ctest/make lint。

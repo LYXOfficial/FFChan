@@ -3,13 +3,9 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "ffmpegdl"
 
-// FFmpeg install dialog: package-manager and binary-download tracks.
-// Consumes the shared `linuxFFmpegSetup` context object:
-//   supported / installing / installStatus / installLog / installFinished /
-//   startBinaryInstallFrom(source, useChinaMirror) / wingetAvailable() /
-//   startWingetInstall() / startPackageInstall() / cancelInstall() / clearLog()
-// Source ids: Windows "winget" | "github" | "jellyfin" | "ghproxy" | "ghfast" | "gyan";
-//             Linux  "pkgman" | "github" | "jellyfin" | "ghproxy" | "ghfast".
+// Unified FFmpeg setup & download dialog (package manager by default, with
+// portable binary downloads & mirror fallbacks). Keeps hardware-acceleration
+// setup separate in Settings / the main onboarding wizard.
 Popup {
     id: dlg
 
@@ -21,6 +17,8 @@ Popup {
     property string displayLog: ""
     // Chosen source id; remembered for the lifetime of the dialog instance.
     property string sourceId: ""
+    property var envInfo: ({})
+    property string copiedTag: ""
 
     signal installed(string path)
 
@@ -32,9 +30,6 @@ Popup {
         return Math.max(0, Math.min(100, parseInt(match[1])))
     }
 
-    // winget only exists on Windows and only when the backend can detect it.
-    // The backend probe can take a moment, so it runs when the dialog opens
-    // instead of blocking app/wizard startup on every Windows launch.
     property bool wingetProbed: false
     property bool wingetAvailableCache: false
     readonly property bool wingetReady: wingetProbed && wingetAvailableCache
@@ -49,6 +44,26 @@ Popup {
         } catch (error) {
             wingetAvailableCache = false
         }
+    }
+
+    function refreshEnv() {
+        if (Qt.platform.os === "windows" || !linuxFFmpegSetup.supported)
+            return
+        if (typeof linuxFFmpegSetup.inspectEnvironment === "function") {
+            try {
+                envInfo = linuxFFmpegSetup.inspectEnvironment("")
+            } catch (error) {
+                envInfo = ({})
+            }
+        }
+    }
+
+    function copyCommand(tag, cmd) {
+        if (!cmd || cmd.length === 0) return
+        if (typeof linuxFFmpegSetup.copyToClipboard === "function")
+            linuxFFmpegSetup.copyToClipboard(cmd)
+        copiedTag = tag
+        copyResetTimer.restart()
     }
 
     function sourceLabel(id) {
@@ -66,8 +81,6 @@ Popup {
         return ""
     }
 
-    // Prefer the backend's per-platform list so a build without gyan support
-    // never offers it; fall back to the known ids until the backend lands.
     function backendBinarySources() {
         if (typeof linuxFFmpegSetup.binarySources === "function") {
             try {
@@ -96,7 +109,6 @@ Popup {
         return result
     }
 
-    // Package-manager track: winget on Windows, the distro package manager on Linux.
     readonly property var packageSources: [
         Qt.platform.os === "windows"
         ? {
@@ -132,20 +144,24 @@ Popup {
     }
 
     function defaultSource() {
+        if (Qt.platform.os === "windows") return wingetReady ? "winget" : "jellyfin"
+        return linuxFFmpegSetup.supported ? "system" : "jellyfin"
+    }
+
+    Component.onCompleted: {
         probeWinget()
-        if (Qt.platform.os === "windows") return wingetReady ? "winget" : "github"
-        for (let i = 0; i < binarySources.length; i++) {
-            if (binarySources[i].id === "github") return "github"
-        }
-        return binarySources.length > 0 ? binarySources[0].id : "github"
+        if (sourceId.length === 0)
+            sourceId = defaultSource()
     }
 
     function openDialog(source) {
         resultState = ""
         resultMessage = ""
         installedPath = ""
+        copiedTag = ""
         displayLog = linuxFFmpegSetup.installLog ? String(linuxFFmpegSetup.installLog).slice(-16000) : ""
         probeWinget()
+        refreshEnv()
         if (source !== undefined && source !== null && String(source).length > 0 &&
             isSourceSelectable(String(source))) {
             sourceId = String(source)
@@ -183,8 +199,6 @@ Popup {
             started = linuxFFmpegSetup.startBinaryInstallFrom(
                         sourceId, sourceId === "ghproxy" || sourceId === "ghfast") === true
         } else if (typeof linuxFFmpegSetup.startBinaryInstall === "function") {
-            // Legacy backend fallback until startBinaryInstallFrom() lands: BtbN
-            // official build, optionally through the China proxy.
             started = linuxFFmpegSetup.startBinaryInstall(
                         sourceId === "ghproxy" || sourceId === "ghfast") === true
         }
@@ -197,45 +211,52 @@ Popup {
 
     function resolveInstalledPath(message) {
         const msg = String(message || "")
-        // The backend may report the extracted executable path directly.
         if (msg.indexOf("/") >= 0 || msg.indexOf("\\") >= 0 || msg.indexOf(":") > 0) return msg
         if (ffmpeg.bundledFfmpegPath && ffmpeg.bundledFfmpegPath.length > 0) return ffmpeg.bundledFfmpegPath
         return ffmpeg.ffmpegPath ? ffmpeg.ffmpegPath() : ""
     }
 
-    width: 540
-    implicitHeight: Math.min(660, body.implicitHeight + dlg.topPadding + dlg.bottomPadding)
-    padding: 16
+    width: Math.min(parent ? parent.width - 40 : 560, 560)
+    height: Math.min(parent ? parent.height - 40 : 620, 620)
+    padding: 20
     modal: true
-    dim: true
     focus: true
-    closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+    closePolicy: busy ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
     anchors.centerIn: Overlay.overlay
 
     onClosed: {
         if (busy) {
-            // Never close in the middle of an install; the cancel button is the way out.
             open()
             return
         }
         logTimer.stop()
     }
 
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 180; easing.type: Easing.OutCubic }
+        }
+    }
+    exit: Transition {
+        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 110; easing.type: Easing.InQuad }
+    }
+
     background: Rectangle {
         radius: 16
         color: theme.surfaceColor
         border.width: 1
-        border.color: theme.accentBorderColor
+        border.color: theme.borderColor
+    }
 
-        Rectangle {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 3
-            radius: 16
-            color: theme.color
-            opacity: 0.9
-        }
+    Overlay.modal: Rectangle {
+        color: Qt.rgba(0, 0, 0, theme.dark ? 0.58 : 0.30)
+    }
+
+    Timer {
+        id: copyResetTimer
+        interval: 1600
+        onTriggered: dlg.copiedTag = ""
     }
 
     Connections {
@@ -244,12 +265,12 @@ Popup {
             const msg = String(message || "")
             if (success) {
                 ffmpeg.refreshVersion()
+                dlg.refreshEnv()
                 dlg.resultState = "success"
                 dlg.resultMessage = (i18n.locale, i18n.tr("ffmpegDownload.success"))
                 dlg.installedPath = dlg.resolveInstalledPath(msg)
                 dlg.installed(dlg.installedPath)
             } else {
-                // "Cancelled"/"已取消安装" -> cancelled state, everything else failed.
                 const cancelled = /cancel/i.test(msg) || msg.indexOf("取消") >= 0
                 dlg.resultState = cancelled ? "cancelled" : "failed"
                 dlg.resultMessage = cancelled
@@ -261,7 +282,6 @@ Popup {
         }
     }
 
-    // Poll instead of binding the whole log to text: the backend appends per chunk.
     Timer {
         id: logTimer
         interval: 250
@@ -272,6 +292,7 @@ Popup {
 
     FFmpegDownloadBody {
         id: body
+        anchors.fill: parent
         page: dlg
     }
 }

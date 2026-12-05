@@ -274,7 +274,7 @@ Rectangle {
 
         // Scrollable full failure reason (FFmpeg stderr tail, exit
         // code, document engine error) — no elide/line limit.
-        ScrollView {
+        AppScrollView {
             visible: (task.status === "failed" || task.status === "cancelled") &&
                      errorExpanded
             Layout.fillWidth: true
@@ -304,7 +304,7 @@ Rectangle {
             paused: task.status === "paused"
         }
 
-        ScrollView {
+        AppScrollView {
             visible: logExpanded
             Layout.fillWidth: true
             Layout.preferredHeight: 110

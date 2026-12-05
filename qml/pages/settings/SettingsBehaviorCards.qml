@@ -4,25 +4,18 @@ import QtQuick.Layouts
 import "../../components"
 
 ColumnLayout {
-    spacing: 20
+    Layout.fillWidth: true
+    spacing: 12
 
-    // Task history
-    Card {
-        Layout.fillWidth: true
-        contentPadding: 18
-        contentSpacing: 12
+    // Task queue behaviour: history, overwrite prompts, parallelism.
+    SettingsCard {
+        title: (i18n.locale, i18n.tr("settings.taskQueueTitle"))
+        description: (i18n.locale, i18n.tr("settings.taskQueueDesc"))
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 2
-                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.historyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.historyDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
-            }
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.historyTitle"))
+            description: (i18n.locale, i18n.tr("settings.historyDesc"))
+
             AppSwitch {
                 checked: settings.get("history/enabled", "false") === "true"
                 onToggled: {
@@ -32,19 +25,10 @@ ColumnLayout {
             }
         }
 
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.overwriteWarnTitle"))
+            description: (i18n.locale, i18n.tr("settings.overwriteWarnDesc"))
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 2
-                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.overwriteWarnTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.overwriteWarnDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
-            }
             AppSwitch {
                 checked: settings.get("overwrite/warn", "true") === "true"
                 onToggled: {
@@ -54,22 +38,14 @@ ColumnLayout {
             }
         }
 
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.concurrencyTitle"))
+            description: (i18n.locale, i18n.tr("settings.concurrencyDesc"))
+            controlWidth: 160
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.minimumWidth: 0
-                spacing: 2
-                Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.concurrencyTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.concurrencyDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
-            }
             AppComboBox {
                 id: concurrencyBox
-                Layout.preferredWidth: 120
+                Layout.fillWidth: true
                 model: ["1", "2", "3", "4", "5", "6", "7", "8"]
                 Component.onCompleted: {
                     const saved = parseInt(settings.get("queue/concurrency", "2"))
@@ -86,28 +62,24 @@ ColumnLayout {
         }
     }
 
-    // Dropped-file behavior (replace vs append + parameter clearing)
-    Card {
+    // Dropped-file behaviour: replace vs append, and parameter clearing.
+    SettingsCard {
         id: dropCard
-        Layout.fillWidth: true
-        contentPadding: 18
-        contentSpacing: 12
+
+        title: (i18n.locale, i18n.tr("settings.dropBehaviorTitle"))
+        description: (i18n.locale, i18n.tr("settings.dropCardDesc"))
 
         property string behavior: settings.get("open/behavior", "replace")
         property bool clearParams: settings.get("open/clear-params", "true") === "true"
         readonly property bool replaceMode: behavior !== "append"
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                Label { text: (i18n.locale, i18n.tr("settings.dropBehaviorTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.dropBehaviorDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
-            }
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.dropModeTitle"))
+            description: (i18n.locale, i18n.tr("settings.dropBehaviorDesc"))
+            controlWidth: 220
+
             AppComboBox {
-                Layout.preferredWidth: 150
+                Layout.fillWidth: true
                 model: [(i18n.locale, i18n.tr("settings.dropBehaviorReplace")),
                         (i18n.locale, i18n.tr("settings.dropBehaviorAppend"))]
                 currentIndex: dropCard.replaceMode ? 0 : 1
@@ -118,18 +90,11 @@ ColumnLayout {
             }
         }
 
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor; visible: dropCard.replaceMode }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
+        SettingsRow {
             visible: dropCard.replaceMode
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                Label { text: (i18n.locale, i18n.tr("settings.dropClearParamsTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.dropClearParamsDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
-            }
+            title: (i18n.locale, i18n.tr("settings.dropClearParamsTitle"))
+            description: (i18n.locale, i18n.tr("settings.dropClearParamsDesc"))
+
             AppSwitch {
                 checked: dropCard.clearParams
                 onToggled: {
@@ -139,16 +104,11 @@ ColumnLayout {
             }
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
+        SettingsRow {
             visible: dropCard.replaceMode && dropCard.clearParams
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
-                Label { text: (i18n.locale, i18n.tr("settings.dropConfirmTitle")); color: theme.textColor; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("settings.dropConfirmDesc")); color: theme.mutedTextColor; font.pixelSize: 11 }
-            }
+            title: (i18n.locale, i18n.tr("settings.dropConfirmTitle"))
+            description: (i18n.locale, i18n.tr("settings.dropConfirmDesc"))
+
             AppSwitch {
                 checked: settings.get("open/confirm-clear", "true") === "true"
                 onToggled: settings.set("open/confirm-clear", checked ? "true" : "false")

@@ -97,7 +97,7 @@ bool isLegacyFFChanHistory(const QString &path) {
   return root.value(QStringLiteral("tasks")).isArray();
 }
 
-bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
+bool SettingsManager::loadYaml(const QString &path, SettingsStore &store) {
   // Never use YAML::LoadFile here: yaml-cpp opens a narrow-char std::ifstream,
   // which fails for non-ASCII Windows paths (C:\Users\张三\...).
   QFile file(path);
@@ -119,42 +119,42 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   }
 
   // Apply defaults for keys the file does not provide.
-  if (!qsettings.contains("theme/color")) {
-    qsettings.setValue("theme/color", Sysfetch().getSystemThemeColor().name());
+  if (!store.contains("theme/color")) {
+    store.setValue("theme/color", Sysfetch().getSystemThemeColor().name());
   }
-  if (!qsettings.contains("theme/mode"))
-    qsettings.setValue("theme/mode", "auto");
-  if (!qsettings.contains("ffmpeg-path"))
-    qsettings.setValue("ffmpeg-path", QString());
-  if (!qsettings.contains("language"))
-    qsettings.setValue("language", QStringLiteral("zh_CN"));
+  if (!store.contains("theme/mode"))
+    store.setValue("theme/mode", "auto");
+  if (!store.contains("ffmpeg-path"))
+    store.setValue("ffmpeg-path", QString());
+  if (!store.contains("language"))
+    store.setValue("language", QStringLiteral("zh_CN"));
   for (const CheckerColorDefault &entry : kCheckerColorDefaults) {
     const QString key = QString::fromLatin1(entry.key);
-    if (!qsettings.contains(key))
-      qsettings.setValue(key, QString::fromLatin1(entry.value));
+    if (!store.contains(key))
+      store.setValue(key, QString::fromLatin1(entry.value));
   }
 
   const QString ffmpegPath = sanitizedYamlScalar(config["ffmpeg-path"]);
   if (!ffmpegPath.isEmpty() || (config["ffmpeg-path"] && config["ffmpeg-path"].IsScalar())) {
-    qsettings.setValue("ffmpeg-path", ffmpegPath);
+    store.setValue("ffmpeg-path", ffmpegPath);
   }
 
   const YAML::Node theme = config["theme"];
   if (theme && theme.IsMap()) {
     const QString color = sanitizedYamlScalar(theme["color"]);
     if (!color.isEmpty())
-      qsettings.setValue("theme/color", color);
+      store.setValue("theme/color", color);
     QString mode = sanitizedYamlScalar(theme["mode"]);
     if (!mode.isEmpty()) {
       if (mode != "auto" && mode != "light" && mode != "dark")
         mode = "auto";
-      qsettings.setValue("theme/mode", mode);
+      store.setValue("theme/mode", mode);
     }
   }
 
   const QString language = sanitizedYamlScalar(config["language"]);
   if (!language.isEmpty())
-    qsettings.setValue("language", language);
+    store.setValue("language", language);
 
   const YAML::Node checker = config["checker"];
   if (checker && checker.IsMap()) {
@@ -164,18 +164,18 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
       const QString value = sanitizedYamlScalar(checker[yamlKey.toStdString()]);
       // Invalid colours keep the default instead of painting a black canvas.
       if (!value.isEmpty() && QColor::fromString(value).isValid()) {
-        qsettings.setValue(key, normalizedCheckerColor(value, entry.value));
+        store.setValue(key, normalizedCheckerColor(value, entry.value));
       }
     }
   }
 
   const YAML::Node history = config["history"];
   if (history && history.IsMap() && history["enabled"]) {
-    writeBoolSetting(qsettings, "history/enabled", sanitizedYamlScalar(history["enabled"]), false);
+    writeBoolSetting(store, "history/enabled", sanitizedYamlScalar(history["enabled"]), false);
   }
   const YAML::Node overwrite = config["overwrite"];
   if (overwrite && overwrite.IsMap() && overwrite["warn"]) {
-    writeBoolSetting(qsettings, "overwrite/warn", sanitizedYamlScalar(overwrite["warn"]), true);
+    writeBoolSetting(store, "overwrite/warn", sanitizedYamlScalar(overwrite["warn"]), true);
   }
   const YAML::Node queue = config["queue"];
   if (queue && queue.IsMap() && queue["concurrency"]) {
@@ -183,7 +183,7 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
     int value = sanitizedYamlScalar(queue["concurrency"]).toInt(&ok);
     if (!ok)
       value = 2;
-    qsettings.setValue("queue/concurrency", QString::number(qBound(1, value, 8)));
+    store.setValue("queue/concurrency", QString::number(qBound(1, value, 8)));
   }
   const YAML::Node openNode = config["open"];
   if (openNode && openNode.IsMap()) {
@@ -191,62 +191,96 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
     if (!behavior.isEmpty()) {
       if (behavior != "replace" && behavior != "append")
         behavior = "replace";
-      qsettings.setValue("open/behavior", behavior);
+      store.setValue("open/behavior", behavior);
     }
     if (openNode["clear-params"]) {
-      writeBoolSetting(qsettings, "open/clear-params", sanitizedYamlScalar(openNode["clear-params"]), true);
+      writeBoolSetting(store, "open/clear-params", sanitizedYamlScalar(openNode["clear-params"]), true);
     }
     if (openNode["confirm-clear"]) {
-      writeBoolSetting(qsettings, "open/confirm-clear", sanitizedYamlScalar(openNode["confirm-clear"]), true);
+      writeBoolSetting(store, "open/confirm-clear", sanitizedYamlScalar(openNode["confirm-clear"]), true);
     }
+  }
+  const YAML::Node tray = config["tray"];
+  if (tray && tray.IsMap()) {
+    if (tray["enabled"]) {
+      writeBoolSetting(store, "tray/enabled", sanitizedYamlScalar(tray["enabled"]), true);
+    }
+    if (tray["close-to-tray"]) {
+      writeBoolSetting(store, "tray/close-to-tray", sanitizedYamlScalar(tray["close-to-tray"]), false);
+    }
+    if (tray["close-prompted"]) {
+      writeBoolSetting(store, "tray/close-prompted", sanitizedYamlScalar(tray["close-prompted"]), false);
+    }
+    if (tray["start-minimized"]) {
+      writeBoolSetting(store, "tray/start-minimized", sanitizedYamlScalar(tray["start-minimized"]), false);
+    }
+    if (tray["autostart"]) {
+      writeBoolSetting(store, "tray/autostart", sanitizedYamlScalar(tray["autostart"]), false);
+    }
+  }
+  const YAML::Node widget = config["widget"];
+  if (widget && widget.IsMap()) {
+    if (widget["enabled"]) {
+      writeBoolSetting(store, "widget/enabled", sanitizedYamlScalar(widget["enabled"]), false);
+    }
+    for (const char *axis : {"x", "y"}) {
+      if (widget[axis]) {
+        store.setValue(QStringLiteral("widget/") + QLatin1String(axis),
+                           normalizedWidgetPosition(sanitizedYamlScalar(widget[axis])));
+      }
+    }
+  }
+  const YAML::Node shellNode = config["shell"];
+  if (shellNode && shellNode.IsMap() && shellNode["context-menu"]) {
+    writeBoolSetting(store, "shell/context-menu", sanitizedYamlScalar(shellNode["context-menu"]), false);
   }
   const YAML::Node ff = config["ffmpeg"];
   if (ff && ff.IsMap()) {
     if (ff["hwaccel"]) {
       const QString value = sanitizedYamlScalar(ff["hwaccel"]);
       if (!value.isEmpty())
-        qsettings.setValue("ffmpeg/hwaccel", value);
+        store.setValue("ffmpeg/hwaccel", value);
     }
     if (ff["vaapi-device"]) {
-      qsettings.setValue("ffmpeg/vaapi-device", sanitizedYamlScalar(ff["vaapi-device"]));
+      store.setValue("ffmpeg/vaapi-device", sanitizedYamlScalar(ff["vaapi-device"]));
     }
     if (ff["use-bundled"]) {
-      writeBoolSetting(qsettings, "ffmpeg/use-bundled", sanitizedYamlScalar(ff["use-bundled"]), true);
+      writeBoolSetting(store, "ffmpeg/use-bundled", sanitizedYamlScalar(ff["use-bundled"]), true);
     }
   }
   const YAML::Node outNode = config["output"];
   if (outNode && outNode.IsMap()) {
     if (outNode["name-regex"]) {
-      qsettings.setValue("output/name-regex", sanitizedYamlScalar(outNode["name-regex"]));
+      store.setValue("output/name-regex", sanitizedYamlScalar(outNode["name-regex"]));
     }
     if (outNode["name-replace"]) {
-      qsettings.setValue("output/name-replace", sanitizedYamlScalar(outNode["name-replace"]));
+      store.setValue("output/name-replace", sanitizedYamlScalar(outNode["name-replace"]));
     }
     if (outNode["index-regex"]) {
-      qsettings.setValue("output/index-regex", sanitizedYamlScalar(outNode["index-regex"]));
+      store.setValue("output/index-regex", sanitizedYamlScalar(outNode["index-regex"]));
     }
     if (outNode["index-replace"]) {
-      qsettings.setValue("output/index-replace", sanitizedYamlScalar(outNode["index-replace"]));
+      store.setValue("output/index-replace", sanitizedYamlScalar(outNode["index-replace"]));
     }
   }
   const YAML::Node fontNode = config["font"];
   if (fontNode && fontNode.IsMap()) {
     // JSON-encoded lists (recent fonts / favourites) stored as plain strings.
     if (fontNode["recent"]) {
-      qsettings.setValue("font/recent", sanitizedYamlScalar(fontNode["recent"]));
+      store.setValue("font/recent", sanitizedYamlScalar(fontNode["recent"]));
     }
     if (fontNode["favorites"]) {
-      qsettings.setValue("font/favorites", sanitizedYamlScalar(fontNode["favorites"]));
+      store.setValue("font/favorites", sanitizedYamlScalar(fontNode["favorites"]));
     }
   }
   const YAML::Node docNode = config["doc"];
   if (docNode && docNode.IsMap()) {
     if (docNode["engine-priority"]) {
-      qsettings.setValue("doc/engine-priority", sanitizedYamlScalar(docNode["engine-priority"]));
+      store.setValue("doc/engine-priority", sanitizedYamlScalar(docNode["engine-priority"]));
     }
     for (const char *key : {"libreoffice-path", "pandoc-path", "wine-prefix", "wine-bin", "linux-wps-path"}) {
       if (docNode[key]) {
-        qsettings.setValue(QStringLiteral("doc/") + QLatin1String(key), sanitizedYamlScalar(docNode[key]));
+        store.setValue(QStringLiteral("doc/") + QLatin1String(key), sanitizedYamlScalar(docNode[key]));
       }
     }
   }
@@ -254,7 +288,7 @@ bool SettingsManager::loadYaml(const QString &path, QSettings &qsettings) {
   return true;
 }
 
-bool SettingsManager::saveYaml(const QString &path, const QSettings &qsettings) {
+bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) {
   try {
     YAML::Emitter out;
     out << YAML::BeginMap;
@@ -262,38 +296,38 @@ bool SettingsManager::saveYaml(const QString &path, const QSettings &qsettings) 
     // Explicit ownership marker for legacy detection in AppPaths.
     out << YAML::Key << "app" << YAML::Value << "FFChan";
 
-    if (qsettings.contains("ffmpeg-path")) {
+    if (store.contains("ffmpeg-path")) {
       out << YAML::Key << "ffmpeg-path";
-      out << YAML::Value << qsettings.value("ffmpeg-path").toString().toStdString();
+      out << YAML::Value << store.value("ffmpeg-path").toString().toStdString();
     }
 
     // Write nested theme object
     out << YAML::Key << "theme";
     out << YAML::BeginMap;
-    if (qsettings.contains("theme/color")) {
+    if (store.contains("theme/color")) {
       out << YAML::Key << "color";
-      out << YAML::Value << qsettings.value("theme/color").toString().toStdString();
+      out << YAML::Value << store.value("theme/color").toString().toStdString();
     }
-    if (qsettings.contains("theme/mode")) {
+    if (store.contains("theme/mode")) {
       out << YAML::Key << "mode";
-      out << YAML::Value << qsettings.value("theme/mode").toString().toStdString();
+      out << YAML::Value << store.value("theme/mode").toString().toStdString();
     }
     out << YAML::EndMap;
 
-    if (qsettings.contains("language")) {
+    if (store.contains("language")) {
       out << YAML::Key << "language";
-      out << YAML::Value << qsettings.value("language").toString().toStdString();
+      out << YAML::Value << store.value("language").toString().toStdString();
     }
 
     out << YAML::Key << "history";
     out << YAML::BeginMap;
     out << YAML::Key << "enabled" << YAML::Value
-        << qsettings.value("history/enabled", "false").toString().toStdString();
+        << store.value("history/enabled", "false").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "overwrite";
     out << YAML::BeginMap;
-    out << YAML::Key << "warn" << YAML::Value << qsettings.value("overwrite/warn", "true").toString().toStdString();
+    out << YAML::Key << "warn" << YAML::Value << store.value("overwrite/warn", "true").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "checker";
@@ -301,75 +335,102 @@ bool SettingsManager::saveYaml(const QString &path, const QSettings &qsettings) 
     for (const CheckerColorDefault &entry : kCheckerColorDefaults) {
       const QString key = QString::fromLatin1(entry.key);
       out << YAML::Key << key.section(QLatin1Char('/'), 1).toStdString();
-      out << YAML::Value << qsettings.value(key, QString::fromLatin1(entry.value)).toString().toStdString();
+      out << YAML::Value << store.value(key, QString::fromLatin1(entry.value)).toString().toStdString();
     }
     out << YAML::EndMap;
 
     out << YAML::Key << "queue";
     out << YAML::BeginMap;
     out << YAML::Key << "concurrency" << YAML::Value
-        << qsettings.value("queue/concurrency", "2").toString().toStdString();
+        << store.value("queue/concurrency", "2").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "open";
     out << YAML::BeginMap;
     out << YAML::Key << "behavior" << YAML::Value
-        << qsettings.value("open/behavior", "replace").toString().toStdString();
+        << store.value("open/behavior", "replace").toString().toStdString();
     out << YAML::Key << "clear-params" << YAML::Value
-        << qsettings.value("open/clear-params", "true").toString().toStdString();
+        << store.value("open/clear-params", "true").toString().toStdString();
     out << YAML::Key << "confirm-clear" << YAML::Value
-        << qsettings.value("open/confirm-clear", "true").toString().toStdString();
+        << store.value("open/confirm-clear", "true").toString().toStdString();
+    out << YAML::EndMap;
+
+    out << YAML::Key << "tray";
+    out << YAML::BeginMap;
+    out << YAML::Key << "enabled" << YAML::Value << store.value("tray/enabled", "true").toString().toStdString();
+    out << YAML::Key << "close-to-tray" << YAML::Value
+        << store.value("tray/close-to-tray", "false").toString().toStdString();
+    out << YAML::Key << "close-prompted" << YAML::Value
+        << store.value("tray/close-prompted", "false").toString().toStdString();
+    out << YAML::Key << "start-minimized" << YAML::Value
+        << store.value("tray/start-minimized", "false").toString().toStdString();
+    out << YAML::Key << "autostart" << YAML::Value
+        << store.value("tray/autostart", "false").toString().toStdString();
+    out << YAML::EndMap;
+
+    out << YAML::Key << "widget";
+    out << YAML::BeginMap;
+    out << YAML::Key << "enabled" << YAML::Value
+        << store.value("widget/enabled", "false").toString().toStdString();
+    out << YAML::Key << "x" << YAML::Value << store.value("widget/x", "-1").toString().toStdString();
+    out << YAML::Key << "y" << YAML::Value << store.value("widget/y", "-1").toString().toStdString();
+    out << YAML::EndMap;
+
+    out << YAML::Key << "shell";
+    out << YAML::BeginMap;
+    out << YAML::Key << "context-menu" << YAML::Value
+        << store.value("shell/context-menu", "false").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "ffmpeg";
     out << YAML::BeginMap;
-    out << YAML::Key << "hwaccel" << YAML::Value << qsettings.value("ffmpeg/hwaccel", "none").toString().toStdString();
+    out << YAML::Key << "hwaccel" << YAML::Value << store.value("ffmpeg/hwaccel", "none").toString().toStdString();
     out << YAML::Key << "vaapi-device" << YAML::Value
-        << qsettings.value("ffmpeg/vaapi-device", "/dev/dri/renderD128").toString().toStdString();
+        << store.value("ffmpeg/vaapi-device", "/dev/dri/renderD128").toString().toStdString();
     out << YAML::Key << "use-bundled" << YAML::Value
-        << qsettings.value("ffmpeg/use-bundled", "true").toString().toStdString();
+        << store.value("ffmpeg/use-bundled", "true").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "output";
     out << YAML::BeginMap;
     out << YAML::Key << "name-regex" << YAML::Value
-        << qsettings.value("output/name-regex", "(.+)").toString().toStdString();
+        << store.value("output/name-regex", "(.+)").toString().toStdString();
     out << YAML::Key << "name-replace" << YAML::Value
-        << qsettings.value("output/name-replace", "\\1_out").toString().toStdString();
+        << store.value("output/name-replace", "\\1_out").toString().toStdString();
     out << YAML::Key << "index-regex" << YAML::Value
-        << qsettings.value("output/index-regex", "(.+)").toString().toStdString();
+        << store.value("output/index-regex", "(.+)").toString().toStdString();
     out << YAML::Key << "index-replace" << YAML::Value
-        << qsettings.value("output/index-replace", "\\1_{n}").toString().toStdString();
+        << store.value("output/index-replace", "\\1_{n}").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "font";
     out << YAML::BeginMap;
     // Optional font picker state (JSON-encoded list strings); empty by default.
-    out << YAML::Key << "recent" << YAML::Value << qsettings.value("font/recent", QString()).toString().toStdString();
+    out << YAML::Key << "recent" << YAML::Value << store.value("font/recent", QString()).toString().toStdString();
     out << YAML::Key << "favorites" << YAML::Value
-        << qsettings.value("font/favorites", QString()).toString().toStdString();
+        << store.value("font/favorites", QString()).toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "doc";
     out << YAML::BeginMap;
     out << YAML::Key << "engine-priority" << YAML::Value
-        << qsettings.value("doc/engine-priority", "auto").toString().toStdString();
-    if (qsettings.contains("doc/libreoffice-path")) {
+        << store.value("doc/engine-priority", "auto").toString().toStdString();
+    if (store.contains("doc/libreoffice-path")) {
       out << YAML::Key << "libreoffice-path" << YAML::Value
-          << qsettings.value("doc/libreoffice-path").toString().toStdString();
+          << store.value("doc/libreoffice-path").toString().toStdString();
     }
-    if (qsettings.contains("doc/pandoc-path")) {
-      out << YAML::Key << "pandoc-path" << YAML::Value << qsettings.value("doc/pandoc-path").toString().toStdString();
+    if (store.contains("doc/pandoc-path")) {
+      out << YAML::Key << "pandoc-path" << YAML::Value << store.value("doc/pandoc-path").toString().toStdString();
     }
-    if (qsettings.contains("doc/wine-prefix")) {
-      out << YAML::Key << "wine-prefix" << YAML::Value << qsettings.value("doc/wine-prefix").toString().toStdString();
+    if (store.contains("doc/wine-prefix")) {
+      out << YAML::Key << "wine-prefix" << YAML::Value << store.value("doc/wine-prefix").toString().toStdString();
     }
-    if (qsettings.contains("doc/wine-bin")) {
-      out << YAML::Key << "wine-bin" << YAML::Value << qsettings.value("doc/wine-bin").toString().toStdString();
+    if (store.contains("doc/wine-bin")) {
+      out << YAML::Key << "wine-bin" << YAML::Value << store.value("doc/wine-bin").toString().toStdString();
     }
-    if (qsettings.contains("doc/linux-wps-path")) {
+    if (store.contains("doc/linux-wps-path")) {
       out << YAML::Key << "linux-wps-path" << YAML::Value
-          << qsettings.value("doc/linux-wps-path").toString().toStdString();
+          << store.value("doc/linux-wps-path").toString().toStdString();
     }
     out << YAML::EndMap;
 

@@ -97,7 +97,30 @@ bash packaging/linux/build-appimage.sh \
 - `make package` 生成的 `.tar.gz` 仍是极简包，依赖系统 Qt / FFmpeg；AppImage 是给最终用户的自包含版本。
 - 便携配置：`ffchan_config.yaml` / `ffchan_history.json` 会写在 `.AppImage` 同目录；从只读目录启动时回退到用户配置目录。
 
-### 5. 测试与 lint
+### 5. 构建发行版安装包（deb / rpm / pacman）
+
+`packaging/linux/build-packages.sh` 用 [nFPM](https://nfpm.goreleaser.com) 把 `cmake --install`
+装出来的文件打成目标发行版的原生包：`deb`、`rpm` 和 pacman 的 `.pkg.tar.zst`。包内不捆绑
+Qt / FFmpeg，而是链接发行版 Qt 6 并依赖发行版 FFmpeg，因此**必须在目标发行版里构建**（否则
+会抬高 glibc / Qt 版本下限）。依赖策略、已知限制和 CI 说明见
+[`packaging/linux/README.md`](packaging/linux/README.md)。
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DFFCHAN_ENABLE_LTO=ON
+cmake --build build --parallel
+bash packaging/linux/build-packages.sh \
+  --build-dir build --version "$(bash tools/version.sh)" --format auto --output dist
+```
+
+- `--format` 可选 `deb` / `rpm` / `archlinux` / `auto`（按 `/etc/os-release` 自动选本机格式）。
+- 产物在 `dist/`：`ffchan_<版本>-1_amd64.deb`、`ffchan-<版本>-1.x86_64.rpm` 或
+  `ffchan-<版本>-1-x86_64.pkg.tar.zst`。
+- 首次运行会自动下载并校验 nFPM（缓存在 `~/.cache/ffchan-nfpm`）；离线时用
+  `NFPM_BIN=/path/to/nfpm` 指定。
+- Arch 包不启用 Qt PDF（Arch 的 `libQt6Pdf` 只随体积很大的 `qt6-webengine` 发布），改用
+  `poppler` 处理 PDF。
+
+### 6. 测试与 lint
 
 测试与 lint 需要系统中有 `ffmpeg`/`ffprobe`、`python3`、`qmllint`、`clang-tidy`（Linux 包：`ffmpeg clang-tidy qt6-declarative-dev`）。
 
@@ -157,6 +180,23 @@ cmake --build build --parallel
 .\build\src\FFChan.exe
 ```
 
+### 4. 生成安装程序（可选）
+
+先准备便携 payload（上一节的 `nmake package` 或 `package.ps1`），再用 NSIS 生成安装器：
+
+```powershell
+pwsh -File packaging/windows/build-installer.ps1 `
+  -DistDir dist/FFChan-Windows-x64 `
+  -Version v26.12.05.1 `
+  -Arch x64
+```
+
+也可以在 `package.ps1` 上追加 `-Version v26.12.05.1 -Installer`，一次完成两个 ZIP + 安装器。
+安装器把 FFmpeg 作为可选组件（默认勾选），因此不需要单独的 `_with_ffmpeg` 安装器变体。
+本机没有 NSIS 时脚本会自动下载官方便携版；在 Linux 上可用
+`packaging/windows/build-installer.sh`（原生 makensis 或 Wine）。详见
+[`packaging/windows/README.md`](packaging/windows/README.md)。
+
 ---
 
 ## 常见问题
@@ -164,7 +204,7 @@ cmake --build build --parallel
 - **离线环境配置报错**：首次配置会通过 `FetchContent` 下载 `QtAwesome`（以及 Windows 下的 `zlib`/`yaml-cpp`）。后续断网重新配置请加上 `-DFETCHCONTENT_UPDATES_DISCONNECTED=ON`（或 `make OFFLINE=1`）。
 - **Linux 视频预览无画面/无声**：确认已安装 Qt6 Multimedia 的 FFmpeg 后端（如 Arch 的 `qt6-multimedia-ffmpeg`）以及 `ffmpeg` 命令行工具。
 - **Linux 硬件加速不生效**：AMD / Intel 核显使用 VA-API，确认 `/dev/dri/renderD128` 存在且当前用户在 `video` / `render` 组内，并安装了对应的 Mesa VA-API 驱动。
-- **自动发布**：仓库内置 [nightly.yml](.github/workflows/nightly.yml)，有新提交时自动构建 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64`，并发布带版本号的正式 Release：Windows 双 ZIP（精简 / `_with_ffmpeg`）+ Linux `.AppImage` 与精简 `.tar.gz`。发布前必须先通过同仓 CI 质检（`quality` job：全量 `ctest` + `lint`）；质检不通过时只编译并上传构建 artifact，不创建 Release。
+- **自动发布**：仓库内置 [nightly.yml](.github/workflows/nightly.yml)，有新提交时自动构建 `windows-x64`、`windows-arm64`、`linux-x64`、`linux-arm64`，并发布带版本号的正式 Release：Windows 双 ZIP（精简 / `_with_ffmpeg`）+ Windows 安装程序（`setup.exe`）+ Linux `.AppImage` 与精简 `.tar.gz`。发布前必须先通过同仓 CI 质检（`quality` job：全量 `ctest` + `lint`）；质检不通过时只编译并上传构建 artifact，不创建 Release。
 
 
 ---

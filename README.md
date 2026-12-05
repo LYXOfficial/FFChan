@@ -16,6 +16,8 @@ Alckan 的继任者喵，采用 C++23 / Qt6 / QtQuick 开发的本地媒体、�
 
 ## 大概能干什么
 
+详细用法见 [使用手册 MANUAL.md](./MANUAL.md)，音视频格式与编解码支持见 [CODECS.md](./CODECS.md)。
+
 - **音视频处理**：常见及小众封装/编码互转、硬解硬编（按本机显卡实测启用 VA-API / AMF / NVENC / QSV 等）、单段裁剪、画面调色/滤镜/旋转/框选裁剪实时 GPU 预览、5 段 EQ / 混响 / 压缩器 / 限制器 / 响度标准化实时试听、音视频独立倒放、抽帧、转 GIF；小众格式预览不了时会自动在后台生成兼容预览代理。
 - **图片处理**：常见静图与 GIF/WebP 动图（逐帧选择、动态/静态导出、GIF 调色板与抖动参数），缩放算法、裁剪、旋转圆角、区域抠图、滤镜调色、并排对照以及自定义多尺寸 ICO 生成。
 - **文档处理**：常见办公文档与纯文本/Markdown/PDF 互转及导出图片，支持 OFD 版式文件文本提取；扫描版 PDF 会直接提示改用图片 + OCR，基础转换不强制依赖 LibreOffice，本机有安装时也可作为后端使用。
@@ -24,6 +26,7 @@ Alckan 的继任者喵，采用 C++23 / Qt6 / QtQuick 开发的本地媒体、�
 ## 获取与构建
 
 - **自动发布**：仓库会在有新提交时发布带版本号的正式 Release。Windows（x64 / ARM64）提供 `<版本>-windows-<arch>.zip`（精简，不含 FFmpeg）与 `<版本>-windows-<arch>_with_ffmpeg.zip`（完整，推荐）；Linux（x64 / ARM64）提供 `.AppImage`（内含完整 Qt 运行时与 FFmpeg，可直接运行）和精简 `.tar.gz`。
+- **发行版安装包**：`.github/workflows/packages.yml` 在 Debian / Fedora / Arch 容器里分别构建 `.deb`、`.rpm` 和 pacman 包；nightly 质量门通过后会随 nightly release 发布，并附带 GPG 签名的 `SHA256SUMS.txt`（推 `v*` tag 或手动指定 `release_tag` 也可补包）。包内不捆绑 Qt/FFmpeg，依赖发行版运行时，构建方法、签名与已知限制见 [packaging/linux/README.md](./packaging/linux/README.md)。
 - **从源码构建**：见 [BUILDING.md](./BUILDING.md)。从源码运行需要本机有 `ffmpeg` / `ffprobe`（也可以在设置页手动填路径）；官方 `.AppImage` 与 `_with_ffmpeg` 包已内置。
 - **便携配置**：自身文件为 `ffchan_config.yaml` 与 `ffchan_history.json`，保存在可执行文件 / `.AppImage` 同目录（只读安装位置则回退到用户配置目录）。
 

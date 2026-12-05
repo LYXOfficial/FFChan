@@ -222,6 +222,7 @@ Rectangle {
         page: trackCard.page
         trackIndex: trackCard.trackIndex
         trackStyle: trackCard.trackStyle
+        trackLanguage: trackCard.language
         expanded: trackCard.styleExpanded
         burnTrack: trackCard.burnTrack
     }

@@ -1,0 +1,273 @@
+name: Linux Packages
+
+# Build distribution packages for FFChan:
+#   * .deb        — Debian 13 (trixie) / Ubuntu 25.04+
+#   * .rpm        — Fedora (current stable)
+#   * .pkg.tar.zst — Arch Linux (rolling)
+#
+# Each package is built *inside* its target distribution so it links that
+# distribution's Qt 6 and FFmpeg instead of bundling a runtime. The same job
+# then installs the package from the generated file and boots FFChan headless,
+# which is what actually proves the dependency list is complete.
+#
+# nightly.yml calls this workflow (workflow_call) after its quality gate, so the
+# same packages and signatures ship with every nightly release. Pushing a v* tag
+# additionally attaches them (plus SHA256SUMS) to that tag's release; a manual
+# run can do the same for an existing release via the `release_tag` input.
+
+on:
+  # Called by nightly.yml after the quality gate, with the release version.
+  workflow_call:
+    inputs:
+      version:
+        description: "Package version (default: tools/version.sh, e.g. v26.12.05.1)"
+        required: false
+        type: string
+      # Declared so a called run (nightly) sees an explicit empty value and
+      # never mistakes the caller's workflow_dispatch event for a release run.
+      release_tag:
+        description: "Unused for calls; present so nightly cannot attach a release"
+        required: false
+        default: ""
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (default: tools/version.sh, e.g. v26.12.05.1)"
+        required: false
+        type: string
+      release_tag:
+        description: "Attach the packages to this existing release tag (e.g. v26.12.05.1); leave empty to only upload artifacts"
+        required: false
+        type: string
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - ".github/workflows/packages.yml"
+      - "packaging/**"
+      - "CMakeLists.txt"
+      - "src/CMakeLists.txt"
+      - "icon.png"
+      - "LICENSE.md"
+      - "tools/version.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: packages-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        # Container jobs default to `sh`; the steps below use bash features.
+        shell: bash
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: deb · Debian 13
+            format: deb
+            artifact: ffchan-deb
+            image: debian:trixie
+            # git/ca-certificates are needed before actions/checkout.
+            bootstrap: |
+              apt-get update -o Acquire::Retries=3 \
+                -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+              timeout 600 apt-get install -y --no-install-recommends git ca-certificates
+            deps: |
+              timeout 900 env DEBIAN_FRONTEND=noninteractive \
+                apt-get install -y --no-install-recommends \
+                build-essential cmake ninja-build pkg-config curl \
+                zlib1g-dev qt6-base-dev qt6-declarative-dev \
+                qt6-multimedia-dev qt6-shadertools-dev qt6-pdf-dev gnupg
+          - name: rpm · Fedora
+            format: rpm
+            artifact: ffchan-rpm
+            image: fedora:latest
+            bootstrap: |
+              timeout 600 dnf -y --setopt=retries=3 install git ca-certificates
+            deps: |
+              timeout 900 dnf -y --setopt=retries=3 install \
+                gcc-c++ cmake ninja-build curl zlib-devel \
+                qt6-qtbase-devel qt6-qtdeclarative-devel \
+                qt6-qtmultimedia-devel qt6-qtshadertools qt6-qtshadertools-devel qt6-qtpdf-devel \
+                gnupg2 rpm-sign
+          - name: pacman · Arch Linux
+            format: archlinux
+            artifact: ffchan-pacman
+            image: archlinux:latest
+            bootstrap: |
+              timeout 900 pacman -Syu --noconfirm --needed git ca-certificates
+            deps: |
+              timeout 900 pacman -S --noconfirm --needed \
+                base-devel cmake ninja curl zlib libarchive \
+                qt6-base qt6-declarative qt6-multimedia qt6-shadertools \
+                qt6-imageformats qt6-multimedia-ffmpeg poppler ffmpeg gnupg
+    steps:
+      - name: Bootstrap container
+        run: ${{ matrix.bootstrap }}
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve package version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version || github.event.inputs.version }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_VERSION:-}" ]; then
+            version="$INPUT_VERSION"
+          elif [ "$REF_TYPE" = "tag" ] && [[ "$REF_NAME" =~ ^v[0-9] ]]; then
+            version="$REF_NAME"
+          elif [ -n "${RELEASE_TAG:-}" ] && [[ "$RELEASE_TAG" =~ ^v[0-9] ]]; then
+            version="$RELEASE_TAG"
+          else
+            version="$(bash tools/version.sh)"
+          fi
+          echo "Package version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install build dependencies
+        run: ${{ matrix.deps }}
+
+      - name: Configure (MinSizeRel, distro Qt)
+        # KF6WindowSystem / LayerShellQt are optional integrations. Disable them
+        # explicitly: otherwise a build host that happens to have those headers
+        # would link libraries the package does not declare as dependencies.
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DFFCHAN_ENABLE_LTO=ON \
+            -DFFCHAN_VERSION="${{ steps.version.outputs.version }}" \
+            -DCMAKE_DISABLE_FIND_PACKAGE_KF6WindowSystem=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_LayerShellQt=ON
+
+      - name: Build FFChan
+        run: cmake --build build --parallel
+
+      - name: Build distribution package
+        run: |
+          bash packaging/linux/build-packages.sh \
+            --build-dir build \
+            --version "${{ steps.version.outputs.version }}" \
+            --format "${{ matrix.format }}" \
+            --output dist
+          ls -l dist
+
+      - name: Sign package (optional)
+        # Signing is skipped when FFCHAN_GPG_PRIVATE_KEY is empty, so forks and
+        # pull requests keep working. RPM signing rewrites the file, and the
+        # script refreshes the per-file .sha256 afterwards.
+        env:
+          FFCHAN_GPG_PRIVATE_KEY: ${{ secrets.FFCHAN_GPG_PRIVATE_KEY }}
+          FFCHAN_GPG_PASSPHRASE: ${{ secrets.FFCHAN_GPG_PASSPHRASE }}
+          FFCHAN_GPG_KEY_ID: ${{ vars.FFCHAN_GPG_KEY_ID }}
+        run: bash packaging/linux/sign-artifacts.sh dist
+
+      - name: Install package and run headless smoke test
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          QT_FORCE_STDERR_LOGGING: "1"
+          FFCHAN_ALLOW_MULTI_INSTANCE: "1"
+        run: |
+          set -euo pipefail
+          case "${{ matrix.format }}" in
+            deb)
+              timeout 600 env DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/*.deb
+              ;;
+            rpm)
+              timeout 600 dnf -y --setopt=retries=3 install ./dist/*.rpm
+              ;;
+            archlinux)
+              timeout 300 pacman -U --noconfirm ./dist/*.pkg.tar.zst
+              ;;
+          esac
+
+          test -x /usr/bin/FFChan
+          test -f /usr/share/applications/ffchan.desktop
+          missing="$(ldd /usr/bin/FFChan | grep 'not found' || true)"
+          if [ -n "$missing" ]; then
+            echo "::error::installed FFChan has unresolved shared libraries"
+            printf '%s\n' "$missing"
+            exit 1
+          fi
+
+          work="$(mktemp -d)"
+          cd "$work"
+          export HOME="$work/home"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          mkdir -p "$HOME"
+          set +e
+          timeout 10s FFChan > smoke.log 2>&1
+          rc=$?
+          set -e
+          cat smoke.log
+          if [ "$rc" -ne 124 ]; then
+            echo "::error::FFChan exited (status $rc) instead of running until the timeout"
+            exit 1
+          fi
+          # A missing QML module or resource leaves the process alive but broken,
+          # so fail on the engine's own diagnostics instead of only the exit code.
+          if grep -Eqi 'module ".*" is not installed|QQmlApplicationEngine failed|qrc:/[^ ]+\.qml:[0-9]+: error|Cannot find module' smoke.log; then
+            echo "::error::installed package is missing QML modules or runtime resources"
+            exit 1
+          fi
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Attach packages to the release
+    needs: package
+    # Tag pushes publish automatically; manual runs can attach the packages to
+    # an existing release (e.g. the one nightly just created) via release_tag.
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate and sign checksums
+        env:
+          FFCHAN_GPG_PRIVATE_KEY: ${{ secrets.FFCHAN_GPG_PRIVATE_KEY }}
+          FFCHAN_GPG_PASSPHRASE: ${{ secrets.FFCHAN_GPG_PASSPHRASE }}
+          FFCHAN_GPG_KEY_ID: ${{ vars.FFCHAN_GPG_KEY_ID }}
+        run: |
+          bash packaging/linux/sign-artifacts.sh --checksums artifacts
+          cat artifacts/SHA256SUMS.txt
+
+      - name: Attach packages to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          name: FFChan ${{ inputs.release_tag || github.ref_name }}
+          files: artifacts/*
+          fail_on_unmatched_files: false

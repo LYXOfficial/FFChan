@@ -1,0 +1,72 @@
+#pragma once
+
+#include "core/shell/ShellRegistry.h"
+
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+
+namespace FFChan {
+
+class Translator;
+
+// QML-facing facade over ShellRegistry. Owns the two settings that control OS
+// integration (shell/context-menu, tray/autostart) and keeps the registration
+// in sync with the current executable path and UI language.
+class ShellIntegration : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool contextMenuSupported READ contextMenuSupported CONSTANT)
+  Q_PROPERTY(bool contextMenuRegistered READ contextMenuRegistered NOTIFY stateChanged)
+  Q_PROPERTY(QString contextMenuError READ contextMenuError NOTIFY stateChanged)
+  Q_PROPERTY(bool contextMenuWin11Available READ contextMenuWin11Available CONSTANT)
+  Q_PROPERTY(bool contextMenuWin11Registered READ contextMenuWin11Registered NOTIFY stateChanged)
+  Q_PROPERTY(QString contextMenuWin11Error READ contextMenuWin11Error NOTIFY stateChanged)
+  // Linux: one row per supported file manager ({key, detected, installed}).
+  Q_PROPERTY(QVariantList contextMenuBackends READ contextMenuBackends NOTIFY stateChanged)
+  Q_PROPERTY(QString executablePath READ currentExecutablePath CONSTANT)
+  Q_PROPERTY(bool autostartSupported READ autostartSupported CONSTANT)
+  Q_PROPERTY(bool autostartEnabled READ autostartEnabled NOTIFY stateChanged)
+  Q_PROPERTY(QString autostartError READ autostartError NOTIFY stateChanged)
+public:
+  explicit ShellIntegration(Translator *translator, QObject *parent = nullptr);
+
+  bool contextMenuSupported() const;
+  bool contextMenuRegistered() const;
+  QString contextMenuError() const { return m_contextMenuError; }
+  // Windows 11 menu: the FFChanShell.dll handler is present / registered.
+  bool contextMenuWin11Available() const;
+  bool contextMenuWin11Registered() const;
+  QString contextMenuWin11Error() const { return m_win11Error; }
+  QVariantList contextMenuBackends() const;
+  bool autostartSupported() const;
+  bool autostartEnabled() const;
+  QString autostartError() const { return m_autostartError; }
+
+  // Executable Explorer / the session should launch (AppImage-aware).
+  static QString executablePath();
+  // Non-static accessor for the QML property (moc reads properties on instances).
+  QString currentExecutablePath() const { return executablePath(); }
+
+  // Register / unregister and persist the resulting state. Returns false when
+  // the platform refused; the reason is then in contextMenuError().
+  Q_INVOKABLE bool setContextMenuEnabled(bool enabled);
+  Q_INVOKABLE bool setAutostartEnabled(bool enabled);
+
+  // Re-applies the persisted settings: a portable copy that moved or a
+  // language switch refreshes stale entries, nothing is created otherwise.
+  void syncWithSettings();
+
+signals:
+  void stateChanged();
+
+private:
+  ShellMenuLabels labels() const;
+  QString label(const char *key, const char *fallback) const;
+
+  Translator *m_translator = nullptr;
+  QString m_contextMenuError;
+  QString m_win11Error;
+  QString m_autostartError;
+};
+
+} // namespace FFChan

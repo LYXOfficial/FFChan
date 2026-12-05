@@ -218,7 +218,7 @@ ffprobe -v error -show_streams <file>
 
 > 每条含：现象、根因定位（`文件:行号`，已 `grep -n` 在当前提交复核）、复现、实际 vs 期望、证据。
 > 编号规则：`R6-*` 为本报告主编号；`M-*`（media 流）、`IMG-Q*`（img 流）、`DOC-*`（doc 流）为分报告原编号，保留以便与 `.agents/r6-findings/*.md` 对照。
-> 「新发现」= 未见于 `FIX_ROUND4.md` / `FEATURES_ROUND5.md` / `round3/*.md`。
+> 「新发现」= 未见于 `.agents/archive/round4/FIX_ROUND4.md` / `.agents/archive/round5/FEATURES_ROUND5.md` / `round3/*.md`。
 
 ### P1（严重：英文界面大面积中文，属 i18n 硬伤）
 
@@ -309,7 +309,7 @@ ffprobe -v error -show_streams <file>
 
 ---
 
-## 5. 对照 `FIX_ROUND4.md` / `FEATURES_ROUND5.md`
+## 5. 对照 `.agents/archive/round4/FIX_ROUND4.md` / `.agents/archive/round5/FEATURES_ROUND5.md`
 
 ### 5.1 Round-4 遗留项状态（本轮复核）
 

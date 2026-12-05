@@ -4,7 +4,7 @@
 - 仓库：`/media/Coding/FFChan` @ `30bd329`（= a4a5e09 + Qt6.8 CI 兼容修复；运行中的进程启动于重建前，仅有版本守卫差异，功能行为一致）
 - 会话目录：`/media/Coding/.ffchan-tmp/r6/img/`；截图证据：`.agents/screenshots/r6/img/`
 - 素材：`/media/Coding/.ffchan-tmp/r6/img/work/assets/`（seed 自 `/media/Coding/.ffchan-tmp/r6/assets/`）
-- 基线参考：`.agents/FIX_ROUND4.md`（M-27）、`.agents/FEATURES_ROUND5.md`
+- 基线参考：`.agents/archive/round4/FIX_ROUND4.md`（M-27）、`.agents/archive/round5/FEATURES_ROUND5.md`
 
 ## 0. 已确认结论（增量更新中）
 

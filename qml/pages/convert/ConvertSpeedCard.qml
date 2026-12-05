@@ -7,6 +7,7 @@ import "../../components"
 Card {
     id: speedCard
     required property var page
+    objectName: "speedCard"
 
     Layout.fillWidth: true
     subtle: true
@@ -16,32 +17,16 @@ Card {
     readonly property bool canSpeedVideo: page.allowVideoFx && page.selectedVideoCodecId() !== "none"
     readonly property bool canSpeedAudio: (!page.mediaInfo.valid || page.mediaInfo.hasAudio === true)
                                           && page.selectedAudioCodecId() !== "none"
-    readonly property bool anySpeedModified: Math.abs(page.videoSpeed - 1.0) > 0.001
-                                             || Math.abs(page.audioSpeed - 1.0) > 0.001
-                                             || page.audioSpeedMode !== "stretch"
+    readonly property bool syncAudioSpeedAvailable: canSpeedVideo
+                                                    && Math.abs(page.audioSpeed - page.videoSpeed) > 0.001
     readonly property var speedPresets: [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0]
 
-    RowLayout {
+    Label {
         Layout.fillWidth: true
-        Label {
-            text: (i18n.locale, i18n.tr("convert.speedTitle"))
-            color: theme.textColor
-            font.pixelSize: 12
-            font.weight: Font.DemiBold
-        }
-        Item { Layout.fillWidth: true }
-        PillButton {
-            visible: speedCard.anySpeedModified
-            text: (i18n.locale, i18n.tr("common.reset"))
-            verticalPadding: 3
-            horizontalPadding: 8
-            onClicked: {
-                page.videoSpeed = 1.0
-                page.audioSpeed = 1.0
-                page.audioSpeedMode = "stretch"
-                page.markParamsDirty()
-            }
-        }
+        text: (i18n.locale, i18n.tr("convert.speedTitle"))
+        color: theme.textColor
+        font.pixelSize: 12
+        font.weight: Font.DemiBold
     }
 
     // Video Speed
@@ -74,6 +59,7 @@ Card {
         }
 
         Flow {
+            objectName: "speedVideoPresets"
             Layout.fillWidth: true
             spacing: 5
             Repeater {
@@ -81,6 +67,10 @@ Card {
                 delegate: PillButton {
                     text: modelData + "×"
                     active: Math.abs(page.videoSpeed - modelData) < 0.01
+                    // Same text weight active or idle: a bold label is wider,
+                    // and inside a wrapping Flow that re-flowed the row every
+                    // time the slider crossed a preset (notably 1.0x).
+                    boldWhenActive: false
                     verticalPadding: 3
                     horizontalPadding: 8
                     onClicked: {
@@ -142,11 +132,17 @@ Card {
                 text: (i18n.locale, i18n.tr("convert.help.audioSpeed"))
             }
             Item { Layout.fillWidth: true }
+            // Always reserved in the layout and only faded in/out: keeping the
+            // slot means the audio header row is exactly as tall with or
+            // without the pill, so it cannot shove the rows below while the
+            // user drags the speed through 1.0x.
             PillButton {
-                visible: speedCard.canSpeedVideo && Math.abs(page.audioSpeed - page.videoSpeed) > 0.001
+                objectName: "syncAudioSpeedButton"
                 text: (i18n.locale, i18n.tr("convert.syncAudioSpeed"))
                 verticalPadding: 2
                 horizontalPadding: 7
+                opacity: speedCard.syncAudioSpeedAvailable ? 1 : 0
+                enabled: speedCard.syncAudioSpeedAvailable
                 onClicked: {
                     page.audioSpeed = page.videoSpeed
                     page.markParamsDirty()
@@ -162,6 +158,7 @@ Card {
         }
 
         Flow {
+            objectName: "speedAudioPresets"
             Layout.fillWidth: true
             spacing: 5
             Repeater {
@@ -169,6 +166,7 @@ Card {
                 delegate: PillButton {
                     text: modelData + "×"
                     active: Math.abs(page.audioSpeed - modelData) < 0.01
+                    boldWhenActive: false
                     verticalPadding: 3
                     horizontalPadding: 8
                     onClicked: {

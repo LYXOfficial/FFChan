@@ -37,6 +37,8 @@ Item {
 
     FontPicker {
         id: fontPicker
+        fontCategory: "sans"
+        allowAuto: true
         onFontSelected: (family) => {
             if (!page.subtitleColorTarget || page.subtitleColorTarget.index === undefined || page.subtitleColorTarget.field !== "font")
                 return

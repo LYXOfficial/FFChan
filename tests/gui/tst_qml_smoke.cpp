@@ -16,6 +16,7 @@
 
 #include "support/ffchan_test.h"
 
+#include "app/AppShell.h"
 #include "app/Settings.h"
 #include "app/SettingsBridge.h"
 #include "core/Sysfetch.h"
@@ -40,18 +41,20 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QQuickItem>
 #include <QScopeGuard>
-#include <QSettings>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtTest>
+
+#include <memory>
 
 using namespace FFChan;
 
@@ -110,6 +113,7 @@ class TestQmlSmoke : public QObject {
 private slots:
   void initTestCase();
   void mainWindow_loadsWithoutQmlErrors();
+  void appTextField_cursorResetsOnProgrammaticText();
   void tabs_allSixNavigate();
   void codeShotPage_rendersPreview();
   void codeShotPage_narrowLayout();
@@ -136,11 +140,17 @@ private slots:
   void convertPage_batchRemovePreservesParams();
   void convertPage_bitrateDefaultsFollowSource();
   void convertPage_subtitleTrackEditor();
+  void convertPage_subtitleModeSurvivesLanguageSwitch();
   void convertPage_subtitleBilingualPreview();
   void convertPage_subtitleBatchPayload();
   void convertPage_subtitleDropAppendsTrack();
   void convertPage_codecConstraintsAndCombination();
   void convertPage_speedControlsAndCoordination();
+  void convertPage_speedCardKeepsStableGeometry();
+  // Must run before wizard_fiveStepFlow(): the wizard creates a second
+  // MainWindow that re-attaches itself to the shared AppShell.
+  void shell_routesFilesAndAttachesWindow();
+  void floatingWidget_loadsWithoutQmlErrors();
   void wizard_fiveStepFlow();
   void cleanupTestCase();
 
@@ -184,6 +194,9 @@ private:
   QTemporaryDir m_workDir;
   fa::QtAwesome *m_awesome = nullptr;
   QQmlApplicationEngine m_engine;
+  // Declared after the engine so the shell (and the floating widget window it
+  // owns) is destroyed before the QML engine that created it.
+  AppShell m_appShell{&m_translator};
 
   QQuickWindow *m_window = nullptr;
   QObject *m_convertPage = nullptr;
@@ -463,12 +476,9 @@ void TestQmlSmoke::initTestCase() {
 
   QVERIFY2(QDir::setCurrent(FFChanTest::sourceDir()), "cannot enter repository root");
   QVERIFY(m_workDir.isValid());
-  // Keep ffchan_config.yaml / QSettings side effects out of the repository.
+  // Keep ffchan_config.yaml side effects out of the repository.
   QVERIFY2(QDir::setCurrent(m_workDir.path()), "cannot enter temp dir");
 
-  // Keep QSettings (in addition to ffchan_config.yaml) out of the user's profile.
-  QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, m_workDir.filePath(QStringLiteral("config")));
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_workDir.filePath(QStringLiteral("config")));
   const QString configPath = m_workDir.filePath(QStringLiteral("ffchan_config.yaml"));
   FFChan::initializeSettings(configPath);
 
@@ -527,6 +537,7 @@ void TestQmlSmoke::registerContextProperties(QQmlApplicationEngine &engine) {
   context->setContextProperty("docService", &m_docService);
   context->setContextProperty("linuxFFmpegSetup", &m_linuxFFmpegSetup);
   context->setContextProperty("taskQueue", &m_taskQueue);
+  context->setContextProperty("appShell", &m_appShell);
 
   engine.addImageProvider("imgpreview", new ImagePreviewProvider(&m_imageService));
   engine.addImageProvider("codeshot", new CodeShotPreviewProvider(&m_codeShotService));
@@ -2650,6 +2661,33 @@ void TestQmlSmoke::convertPage_subtitleTrackEditor() {
            "QML warnings/errors after subtitle editor checks");
 }
 
+// M-8: switching the UI language rebuilds the subtitle mode labels; the selected
+// panel mode must survive instead of snapping back to "none".
+void TestQmlSmoke::convertPage_subtitleModeSurvivesLanguageSwitch() {
+  QVERIFY(m_convertPage);
+  QObject *modeBox = m_convertPage->findChild<QObject *>(QStringLiteral("subtitleModeBox"));
+  QVERIFY2(modeBox, "subtitleModeBox objectName not found");
+
+  // Reproduce the user path: pick "burn in" in the combo box, which drives the page mode.
+  modeBox->setProperty("currentIndex", 2);
+  QVERIFY2(invokeQmlFunction(m_convertPage, "setSubtitlePanelMode", 2), "setSubtitlePanelMode is not invokable");
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 2, 2000);
+  QCOMPARE(modeBox->property("currentIndex").toInt(), 2);
+
+  m_settingsBridge.set(QStringLiteral("language"), QStringLiteral("zh_CN"));
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_translator, "locale").toString(), QStringLiteral("zh_CN"), 3000);
+  QTest::qWait(150);
+  QVERIFY2(checkpoint(QStringLiteral("subtitle mode after zh_CN")), "QML defects after language switch");
+  QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 2);
+  QCOMPARE(modeBox->property("currentIndex").toInt(), 2);
+
+  m_settingsBridge.set(QStringLiteral("language"), QStringLiteral("en"));
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(&m_translator, "locale").toString(), QStringLiteral("en"), 3000);
+  QTest::qWait(150);
+  QCOMPARE(readProperty(m_convertPage, "subtitlePanelMode").toInt(), 2);
+  QCOMPARE(modeBox->property("currentIndex").toInt(), 2);
+}
+
 // Batch mode must carry external subtitle tracks (shared file) and drop embedded
 // tracks (per-entry streams) from the queued per-file command.
 void TestQmlSmoke::convertPage_subtitleBilingualPreview() {
@@ -3104,6 +3142,151 @@ void TestQmlSmoke::convertPage_speedControlsAndCoordination() {
   QVERIFY(QMetaObject::invokeMethod(m_convertPage, "clearLoadedFile", Qt::DirectConnection));
 }
 
+// The speed card must never re-flow while the user drags the speed slider across
+// 1.0x: the reset pill and the "sync video speed" pill used to appear/disappear
+// there, and the bold active preset used to change the pill width so the preset
+// Flow re-wrapped (both shoved the sections below around by several pixels).
+void TestQmlSmoke::convertPage_speedCardKeepsStableGeometry() {
+  QVERIFY(m_convertPage);
+  QVERIFY(m_window->setProperty("currentTab", 1));
+  QTest::qWait(250);
+  QVERIFY(m_convertPage->setProperty("studioMode", 0));
+  QVERIFY(m_convertPage->setProperty("hasUnsavedChanges", false));
+  QVERIFY2(invokeQmlFunction(m_convertPage, "requestLoadInputFile",
+                             FFChanTest::fixturePath(QStringLiteral("sample_h264.mp4"))),
+           "ConvertPage.requestLoadInputFile is not invokable");
+  QTRY_VERIFY_WITH_TIMEOUT(readProperty(m_convertPage, "mediaInfo").toMap().value("valid").toBool(), 15000);
+  QVERIFY(m_convertPage->setProperty("inspectorTab", 4));
+  QTest::qWait(300);
+
+  // A stream-copy video codec legitimately grows the card with an amber warning
+  // whenever the speed is not 1.0x; that is not the jitter under test, so make
+  // sure a real encoder is selected.
+  QVariant videoCodecId;
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedVideoCodecId", Qt::DirectConnection,
+                                    Q_RETURN_ARG(QVariant, videoCodecId)));
+  if (videoCodecId.toString() == QStringLiteral("copy")) {
+    const QVariantList codecOptions = readProperty(m_convertPage, "videoCodecOptions").toList();
+    for (const QVariant &option : codecOptions) {
+      const QString id = option.toMap().value(QStringLiteral("id")).toString();
+      if (!id.isEmpty() && id != QStringLiteral("copy") && id != QStringLiteral("none")) {
+        QVERIFY(invokeQmlFunction(m_convertPage, "selectVideoCodecById", id));
+        QTest::qWait(200);
+        break;
+      }
+    }
+    QVERIFY(QMetaObject::invokeMethod(m_convertPage, "selectedVideoCodecId", Qt::DirectConnection,
+                                      Q_RETURN_ARG(QVariant, videoCodecId)));
+    QVERIFY2(videoCodecId.toString() != QStringLiteral("copy"), "could not select a real video codec");
+  }
+
+  QObject *cardObject = m_convertPage->findChild<QObject *>(QStringLiteral("speedCard"));
+  auto *card = qobject_cast<QQuickItem *>(cardObject);
+  QVERIFY2(card, "ConvertSpeedCard (objectName \"speedCard\") was not found");
+  QVERIFY(card->height() > 0);
+
+  auto *videoPresets = qobject_cast<QQuickItem *>(
+      cardObject->findChild<QObject *>(QStringLiteral("speedVideoPresets")));
+  auto *audioPresets = qobject_cast<QQuickItem *>(
+      cardObject->findChild<QObject *>(QStringLiteral("speedAudioPresets")));
+  QVERIFY2(videoPresets && audioPresets, "speed preset rows were not found");
+
+  auto applySpeeds = [&](double video, double audio) {
+    m_convertPage->setProperty("videoSpeed", video);
+    m_convertPage->setProperty("audioSpeed", audio);
+    m_convertPage->setProperty("audioSpeedMode", QStringLiteral("stretch"));
+    QTest::qWait(180);
+  };
+
+  // Moving through 1.00x must leave the card height untouched.
+  applySpeeds(1.0, 1.0);
+  const qreal heightAt100 = card->height();
+  applySpeeds(0.95, 0.95);
+  const qreal heightBelow = card->height();
+  applySpeeds(1.05, 1.05);
+  const qreal heightAbove = card->height();
+  qInfo() << "speed card height at 1.00 / 0.95 / 1.05 =" << heightAt100 << heightBelow << heightAbove;
+  QVERIFY2(qAbs(heightBelow - heightAt100) <= 0.5,
+           qPrintable(QStringLiteral("speed card height jumped below 1.0x: %1 -> %2")
+                          .arg(heightAt100)
+                          .arg(heightBelow)));
+  QVERIFY2(qAbs(heightAbove - heightAt100) <= 0.5,
+           qPrintable(QStringLiteral("speed card height jumped above 1.0x: %1 -> %2")
+                          .arg(heightAt100)
+                          .arg(heightAbove)));
+
+  // Activating a preset pill must not resize it, otherwise the wrapping Flow
+  // and everything below it shifts on every preset crossing.
+  applySpeeds(1.0, 1.0);
+  QQuickItem *onePill = nullptr;
+  for (QQuickItem *child : videoPresets->childItems()) {
+    if (child->property("text").toString() == QStringLiteral("1×")) {
+      onePill = child;
+      break;
+    }
+  }
+  QVERIFY2(onePill, "1x video preset pill was not found");
+  QVERIFY(onePill->property("active").toBool());
+  const qreal activeWidth = onePill->width();
+  const qreal activeHeight = onePill->height();
+  const qreal activeRowHeight = videoPresets->height();
+  applySpeeds(1.25, 1.25);
+  QVERIFY(!onePill->property("active").toBool());
+  const qreal idleWidth = onePill->width();
+  const qreal idleHeight = onePill->height();
+  const qreal idleRowHeight = videoPresets->height();
+  qInfo() << "1x preset width active/idle =" << activeWidth << idleWidth << "height =" << activeHeight << idleHeight
+          << "row height =" << activeRowHeight << idleRowHeight;
+  QVERIFY2(qAbs(idleWidth - activeWidth) <= 0.01,
+           qPrintable(QStringLiteral("preset pill width changed with active state: %1 -> %2")
+                          .arg(activeWidth)
+                          .arg(idleWidth)));
+  QVERIFY2(qAbs(idleHeight - activeHeight) <= 0.01,
+           qPrintable(QStringLiteral("preset pill height changed with active state: %1 -> %2")
+                          .arg(activeHeight)
+                          .arg(idleHeight)));
+  QVERIFY2(qAbs(idleRowHeight - activeRowHeight) <= 0.5,
+           qPrintable(QStringLiteral("preset row height changed with the active pill: %1 -> %2")
+                          .arg(activeRowHeight)
+                          .arg(idleRowHeight)));
+
+  // Showing the "sync video speed" pill (only actionable when audio != video
+  // speed) must not grow or re-flow the audio header row either.
+  auto *syncPill = qobject_cast<QQuickItem *>(
+      cardObject->findChild<QObject *>(QStringLiteral("syncAudioSpeedButton")));
+  QVERIFY2(syncPill, "sync audio speed pill was not found");
+  applySpeeds(2.0, 2.0);
+  const qreal syncHiddenHeight = card->height();
+  const qreal syncHiddenOpacity = syncPill->opacity();
+  QVERIFY2(syncPill->isVisible(), "sync pill left the layout instead of fading out");
+  applySpeeds(2.0, 1.5);
+  const qreal syncShownHeight = card->height();
+  const qreal syncShownOpacity = syncPill->opacity();
+  qInfo() << "speed card height with sync pill hidden/shown =" << syncHiddenHeight << syncShownHeight
+          << "opacity =" << syncHiddenOpacity << syncShownOpacity;
+  QVERIFY2(qAbs(syncShownHeight - syncHiddenHeight) <= 0.5,
+           qPrintable(QStringLiteral("speed card height jumped when the sync pill appeared: %1 -> %2")
+                          .arg(syncHiddenHeight)
+                          .arg(syncShownHeight)));
+  QVERIFY2(syncHiddenOpacity <= 0.05,
+           qPrintable(QStringLiteral("sync pill is not hidden when both speeds match (opacity %1)")
+                          .arg(syncHiddenOpacity)));
+  QVERIFY2(syncShownOpacity >= 0.95,
+           qPrintable(QStringLiteral("sync pill did not fade back in (opacity %1)").arg(syncShownOpacity)));
+
+  // Screenshots: matched speeds (sync pill faded out) and a mismatched pair
+  // (sync pill visible) so the reserved slot can be eyeballed.
+  applySpeeds(1.0, 1.0);
+  grabScreenshot(QStringLiteral("smoke-speed-stable-1.00x"));
+  applySpeeds(1.5, 1.5);
+  grabScreenshot(QStringLiteral("smoke-speed-stable-1.50x"));
+  applySpeeds(2.0, 1.5);
+  grabScreenshot(QStringLiteral("smoke-speed-sync-visible"));
+  QVERIFY2(checkpoint(QStringLiteral("ConvertPage speed card geometry")),
+           "QML warnings/errors while driving the speed card");
+  QVERIFY(QMetaObject::invokeMethod(m_convertPage, "clearLoadedFile", Qt::DirectConnection));
+}
+
 void TestQmlSmoke::wizard_fiveStepFlow() {
   QQmlApplicationEngine wizardEngine;
   registerContextProperties(wizardEngine);
@@ -3155,6 +3338,124 @@ void TestQmlSmoke::wizard_fiveStepFlow() {
   createdWindow->close();
   wizardWindow->close();
   QTest::qWait(200);
+}
+
+void TestQmlSmoke::shell_routesFilesAndAttachesWindow() {
+  // The offscreen platform has no system tray: residency must degrade to the
+  // plain "closing the window quits" behaviour instead of hiding the window.
+  QVERIFY(!m_appShell.trayAvailable());
+  QVERIFY(!m_appShell.closeToTray());
+  QVERIFY(!m_appShell.widgetEnabled());
+  QVERIFY(m_window->isVisible());
+
+  // Files delivered through the shell (floating widget, Explorer context menu,
+  // second launch) must be routed exactly like a drop on the main window.
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString pyPath = dir.filePath(QStringLiteral("hello.py"));
+  QFile file(pyPath);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  file.write("def hello():\n    return 42\n");
+  file.close();
+
+  m_codeShotPage->setProperty("openedFileName", QString());
+  QVERIFY(m_window->setProperty("currentTab", 0));
+  m_appShell.openFiles({pyPath}, QString());
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_window, "currentTab").toInt(), 3, 5000);
+  QTRY_COMPARE_WITH_TIMEOUT(readProperty(m_codeShotPage, "openedFileName").toString(), QStringLiteral("hello.py"),
+                            5000);
+
+  // Paths that do not exist are dropped, and an action never reaches a
+  // non-media file as a media preset.
+  m_appShell.openFiles({dir.filePath(QStringLiteral("missing.mp4"))}, QStringLiteral("mp4_h264"));
+  QTest::qWait(200);
+  QVERIFY2(checkpoint(QStringLiteral("AppShell file routing")), "QML warnings/errors while routing shell files");
+}
+
+void TestQmlSmoke::appTextField_cursorResetsOnProgrammaticText() {
+  // R6-12: a long output path set from C++/QML must show its beginning, not its tail.
+  QQmlComponent component(&m_engine, QUrl(QStringLiteral("qrc:/qml/components/AppTextField.qml")));
+  QVERIFY2(!component.isError(), qPrintable(component.errorString()));
+  std::unique_ptr<QObject> field(component.create());
+  QVERIFY2(field, "AppTextField could not be created");
+
+  const QString stem = QStringLiteral("extremely-long-directory-name/").repeated(20);
+  const QString first = QStringLiteral("/media/Coding/") + stem + QStringLiteral("clip.mp4");
+  field->setProperty("text", first);
+  QCOMPARE(field->property("cursorPosition").toInt(), 0);
+
+  const QString second = QStringLiteral("/home/user/Videos/") + stem + QStringLiteral("out.mp4");
+  field->setProperty("text", second);
+  QCOMPARE(field->property("cursorPosition").toInt(), 0);
+}
+
+void TestQmlSmoke::floatingWidget_loadsWithoutQmlErrors() {
+  QQmlComponent component(&m_engine, QUrl(QStringLiteral("qrc:/qml/components/FloatingDropWidget.qml")));
+  QVERIFY2(!component.isError(), qPrintable(component.errorString()));
+  std::unique_ptr<QObject> widget(component.create());
+  QVERIFY2(widget, "FloatingDropWidget could not be created");
+  auto *window = qobject_cast<QQuickWindow *>(widget.get());
+  QVERIFY(window);
+  // Hidden until AppShell enables it; loading alone must not pop a window up.
+  QCOMPARE(widget->property("visible").toBool(), false);
+  QCOMPARE(widget->property("orbSize").toInt(), 60);
+  QCOMPARE(window->width(), 60);
+  QCOMPARE(window->height(), 60);
+
+  // Even while collapsed, the expanded panel's DashedFrame must keep its full
+  // panel width rather than being squished to the 60 px orb width.
+  auto *dropFrame = window->findChild<QQuickItem *>(QStringLiteral("panelDropDashedFrame"));
+  QVERIFY2(dropFrame, "panelDropDashedFrame missing");
+  QVERIFY2(dropFrame->width() >= 250.0,
+           qPrintable(QStringLiteral("unexpected collapsed DashedFrame width %1").arg(dropFrame->width())));
+
+  // Expand and collapse transitions animate panelProgress and settle cleanly.
+  QVERIFY(QMetaObject::invokeMethod(widget.get(), "setExpanded", Qt::DirectConnection, Q_ARG(QVariant, true)));
+  QCOMPARE(widget->property("expanded").toBool(), true);
+  QCOMPARE(widget->property("panelShown").toBool(), true);
+  QTRY_COMPARE_WITH_TIMEOUT(widget->property("panelProgress").toReal(), 1.0, 2000);
+  QCOMPARE(window->width(), 320);
+  QVERIFY(dropFrame->width() >= 250.0);
+
+  QVERIFY(QMetaObject::invokeMethod(widget.get(), "setExpanded", Qt::DirectConnection, Q_ARG(QVariant, false)));
+  QCOMPARE(widget->property("expanded").toBool(), false);
+  QTRY_COMPARE_WITH_TIMEOUT(widget->property("panelShown").toBool(), false, 2000);
+  QCOMPARE(widget->property("panelProgress").toReal(), 0.0);
+  QCOMPARE(window->width(), 60);
+  QCOMPARE(window->height(), 60);
+
+  // Losing focus / clicking outside auto-collapses an expanded panel.
+  QVERIFY(QMetaObject::invokeMethod(widget.get(), "setExpanded", Qt::DirectConnection, Q_ARG(QVariant, true)));
+  QTRY_COMPARE_WITH_TIMEOUT(widget->property("panelProgress").toReal(), 1.0, 2000);
+  QVERIFY(QMetaObject::invokeMethod(widget.get(), "collapseIfUnpinned", Qt::DirectConnection));
+  QCOMPARE(widget->property("expanded").toBool(), false);
+  QTRY_COMPARE_WITH_TIMEOUT(widget->property("panelShown").toBool(), false, 2000);
+
+  // Custom Fluent tray context menu (used on Windows) loads without QML errors.
+  QQmlComponent trayComp(&m_engine, QUrl(QStringLiteral("qrc:/qml/components/TrayContextMenu.qml")));
+  QVERIFY2(!trayComp.isError(), qPrintable(trayComp.errorString()));
+  std::unique_ptr<QObject> trayMenu(trayComp.create());
+  QVERIFY2(trayMenu, "TrayContextMenu could not be created");
+  auto *trayWin = qobject_cast<QQuickWindow *>(trayMenu.get());
+  QVERIFY(trayWin);
+  QCOMPARE(trayWin->isVisible(), false);
+  QVERIFY(QMetaObject::invokeMethod(trayMenu.get(), "openAt", Qt::DirectConnection, Q_ARG(QVariant, 100),
+                                    Q_ARG(QVariant, 100)));
+  trayWin->setVisible(false);
+
+  // Recent files recorded on AppShell (including from main-window drops) sync to the widget panel.
+  m_appShell.recordRecentFiles({QStringLiteral("/tmp/demo_clip.mp4")});
+  const QVariantList recent = m_appShell.recentFiles();
+  QVERIFY(!recent.isEmpty() && recent.size() <= 5);
+  QCOMPARE(recent.first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("demo_clip.mp4"));
+  QTRY_COMPARE_WITH_TIMEOUT(widget->property("panelShown").toBool(), false, 100);
+
+  // Close confirmation prompt opens cleanly on MainWindow.
+  QVERIFY(QMetaObject::invokeMethod(m_window, "requestCloseConfirmation", Qt::DirectConnection));
+  QTest::qWait(80);
+
+  QVERIFY2(checkpoint(QStringLiteral("FloatingDropWidget load")),
+           "QML warnings/errors while loading the floating widget");
 }
 
 void TestQmlSmoke::cleanupTestCase() {

@@ -1,5 +1,6 @@
 import QtQuick
 import "ConvertLanguageCodes.js" as LanguageCodes
+import "ConvertSubtitleLogic.js" as SubtitleLogic
 
 // Localized (i18n) helper logic for the Convert page; kept in QML so i18n keys stay visible to lint.
 QtObject {
@@ -96,8 +97,8 @@ QtObject {
                 if (index < 0 || index >= subtitleTrackModel.count)
                     return ""
                 const style = subtitleTrackStyle(index)
-                const font = String(style.font || "").trim()
-                const fontLabel = font.length > 0 ? font : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
+                const resolved = SubtitleLogic.resolvedSubtitleFontName(page, index)
+                const fontLabel = resolved.length > 0 ? resolved : (i18n.locale, i18n.tr("convert.subtitleFontAuto"))
                 return (i18n.locale, i18n.tr("convert.subtitleFont")) + ": " + fontLabel + " · "
                        + Number(style.fontSize) + "pt · " + String(style.color)
 

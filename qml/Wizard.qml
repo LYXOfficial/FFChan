@@ -89,17 +89,6 @@ ApplicationWindow {
         return (i18n.locale, i18n.tr("wizard.finish"))
     }
 
-    LinuxFFmpegWizardDialog {
-        id: linuxFFmpegWizard
-        onApplied: (newPath) => {
-            wizardWindow.refreshCandidates()
-            if (newPath && newPath.length > 0) {
-                wizardWindow.selectedFFmpeg = newPath
-            }
-            wizardWindow.verifyCurrent()
-        }
-    }
-
     FFmpegDownloadDialog {
         id: ffmpegDownloadDialog
         onInstalled: (path) => {
@@ -235,13 +224,6 @@ ApplicationWindow {
             }
 
             Item { Layout.fillWidth: true }
-
-            PillButton {
-                visible: wizardWindow.step === 2 && Qt.platform.os === "linux" && linuxFFmpegSetup.supported
-                iconName: "magic"
-                text: (i18n.locale, i18n.tr("linuxWizard.openButton"))
-                onClicked: linuxFFmpegWizard.openWizard(wizardWindow.selectedFFmpeg)
-            }
 
             PillButton {
                 visible: wizardWindow.step === 2

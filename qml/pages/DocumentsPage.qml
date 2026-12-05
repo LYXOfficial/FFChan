@@ -249,6 +249,7 @@ RowLayout {
                             if (p && p.length > 0) paths.push(p)
                         }
                         if (paths.length > 0) {
+                            appShell.recordRecentFiles(paths)
                             docsPage.loadInputFiles(paths, docsPage.batchMode)
                         }
                     }
@@ -338,7 +339,7 @@ RowLayout {
             anchors.fill: parent
             spacing: 0
 
-            ScrollView {
+            AppScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: availableWidth

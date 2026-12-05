@@ -20,6 +20,11 @@ Popup {
     id: picker
 
     property string currentFont: ""
+    // Category passed to codeShot.recommendedFonts(): "mono", "fallback", or "sans".
+    property string fontCategory: "sans"
+    // When true, shows an "Auto" action in the footer that resets the font to "".
+    property bool allowAuto: false
+    property string autoLabel: ""
     // Recently picked families, newest first.
     property var recentFonts: []
     // Pre-installed families that are worth surfacing in the "common" block.
@@ -30,12 +35,6 @@ Popup {
     signal fontFamily(string family)
 
     readonly property var allFonts: codeShot.fontFamilies()
-    readonly property var preferredFonts: [
-        "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", "Source Han Sans SC",
-        "WenQuanYi Micro Hei", "Noto Sans", "DejaVu Sans", "Liberation Sans",
-        "Segoe UI", "Arial", "Noto Sans Mono", "JetBrains Mono", "Fira Code",
-        "Consolas", "Courier New"
-    ]
     readonly property var filteredFonts: {
         const needle = searchField.text.trim().toLowerCase()
         const out = []
@@ -67,21 +66,7 @@ Popup {
     }
 
     function loadCommonFonts() {
-        let present = []
-        const lower = []
-        for (let i = 0; i < allFonts.length; i++) lower.push(String(allFonts[i] || "").toLowerCase())
-        for (let p = 0; p < preferredFonts.length; p++) {
-            const family = preferredFonts[p]
-            if (lower.indexOf(family.toLowerCase()) >= 0) present.push(family)
-        }
-        if (present.length === 0) {
-            // Minimal installs (containers/CI) may only have generic families.
-            for (let f = 0; f < allFonts.length && present.length < 6; f++) {
-                const family = String(allFonts[f] || "")
-                if (family.length > 0 && present.indexOf(family) < 0) present.push(family)
-            }
-        }
-        commonFonts = present
+        commonFonts = codeShot.recommendedFonts(picker.fontCategory)
     }
 
     function rememberFamily(family) {
@@ -107,6 +92,13 @@ Popup {
         close()
     }
 
+    function chooseAuto() {
+        currentFont = ""
+        fontSelected("")
+        fontFamily("")
+        close()
+    }
+
     function openWithFont(family) {
         currentFont = family || ""
         searchField.text = ""
@@ -119,7 +111,7 @@ Popup {
     focus: true
     anchors.centerIn: Overlay.overlay
     width: 360
-    implicitHeight: 460
+    implicitHeight: 500
     padding: 16
 
     enter: Transition {
@@ -162,10 +154,12 @@ Popup {
             }
             Item { Layout.fillWidth: true }
             Label {
-                Layout.maximumWidth: 150
+                Layout.maximumWidth: 180
                 text: picker.currentFont.length > 0
                       ? picker.currentFont
-                      : (i18n.locale, i18n.tr("fontPicker.auto"))
+                      : (picker.autoLabel.length > 0
+                         ? picker.autoLabel
+                         : (i18n.locale, i18n.tr("fontPicker.auto")))
                 color: theme.mutedTextColor
                 font.pixelSize: 11
                 elide: Text.ElideRight
@@ -332,6 +326,12 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+            PillButton {
+                visible: picker.allowAuto
+                text: (i18n.locale, i18n.tr("codeShot.fallbackFont.auto"))
+                verticalPadding: 6
+                onClicked: picker.chooseAuto()
+            }
             Item { Layout.fillWidth: true }
             PillButton {
                 text: (i18n.locale, i18n.tr("common.cancel"))

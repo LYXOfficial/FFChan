@@ -20,6 +20,10 @@ namespace setupdetail {
 // normalised ids before dispatching.
 QString normalizedSourceId(const QString &source);
 
+// Ordered download URL candidates for a source id: mirror tracks include
+// working GitHub-proxy / upstream fallbacks when a public proxy fails.
+QStringList binaryDownloadFallbackUrls(const QString &source, const QString &cpuArch, bool windows);
+
 // Runs "<binary> -version" and returns its first output line when that line
 // contains `expectedToken`; empty on any failure.  Shared by the environment
 // probe, the Windows portable installer and the winget track.

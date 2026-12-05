@@ -2,6 +2,7 @@
 #include "support/ffchan_test.h"
 
 #include "app/Settings.h"
+#include "app/settings/SettingsStore.h"
 #include "core/Localization.h"
 #include "core/Sysfetch.h"
 #include "core/Translator.h"
@@ -9,7 +10,6 @@
 
 #include <QDir>
 #include <QFile>
-#include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -67,7 +67,7 @@ queue:
 )");
   f.close();
 
-  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsStore qs;
   SettingsManager mgr;
   QVERIFY(mgr.loadYaml(path, qs));
 
@@ -88,7 +88,7 @@ void TestCoreUtils::settings_loadYaml_sanitizesThemeMode() {
   f.write("theme:\n  mode: neon\n");
   f.close();
 
-  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsStore qs;
   SettingsManager mgr;
   QVERIFY(mgr.loadYaml(path, qs));
   QCOMPARE(qs.value("theme/mode").toString(), QStringLiteral("auto"));
@@ -107,7 +107,7 @@ void TestCoreUtils::settings_loadYaml_nonAsciiPath() {
   f.write("language: zh_CN\ntheme:\n  color: \"#112233\"\n");
   f.close();
 
-  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsStore qs;
   SettingsManager mgr;
   QVERIFY(mgr.loadYaml(path, qs));
   QCOMPARE(qs.value("language").toString(), QStringLiteral("zh_CN"));
@@ -132,7 +132,7 @@ queue:
 )");
   f.close();
 
-  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsStore qs;
   SettingsManager mgr;
   QVERIFY(mgr.loadYaml(path, qs));
   // Canonical "true"/"false" so QML's `=== "true"` checks keep working.
@@ -146,7 +146,7 @@ queue:
 void TestCoreUtils::settings_saveYaml_isAtomicAndTagged() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
-  QSettings src(dir.filePath("src.ini"), QSettings::IniFormat);
+  SettingsStore src;
   src.setValue("language", "en");
   src.setValue("queue/concurrency", "3");
 
@@ -200,7 +200,7 @@ void TestCoreUtils::settings_recognizesOwnLegacyFiles() {
 void TestCoreUtils::settings_fontKeysRoundTrip() {
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
-  QSettings src(dir.filePath(QStringLiteral("src.ini")), QSettings::IniFormat);
+  SettingsStore src;
   src.setValue("font/recent", QStringLiteral("[\"Noto Sans\",\"JetBrains Mono\"]"));
   src.setValue("font/favorites", QStringLiteral("[\"Fira Code\"]"));
 
@@ -209,7 +209,7 @@ void TestCoreUtils::settings_fontKeysRoundTrip() {
   QVERIFY(mgr.saveYaml(yamlPath, src));
 
   // A restart reads the same values back from YAML (font picker persistence).
-  QSettings dst(dir.filePath(QStringLiteral("dst.ini")), QSettings::IniFormat);
+  SettingsStore dst;
   QVERIFY(mgr.loadYaml(yamlPath, dst));
   QCOMPARE(dst.value("font/recent").toString(), QStringLiteral("[\"Noto Sans\",\"JetBrains Mono\"]"));
   QCOMPARE(dst.value("font/favorites").toString(), QStringLiteral("[\"Fira Code\"]"));
@@ -220,7 +220,7 @@ void TestCoreUtils::settings_fontKeysRoundTrip() {
   QVERIFY(f.open(QIODevice::WriteOnly));
   f.write("language: en\n");
   f.close();
-  QSettings loaded(dir.filePath(QStringLiteral("loaded.ini")), QSettings::IniFormat);
+  SettingsStore loaded;
   QVERIFY(mgr.loadYaml(minimal, loaded));
   QVERIFY(loaded.value("font/recent").toString().isEmpty());
   QVERIFY(loaded.value("font/favorites").toString().isEmpty());
@@ -230,21 +230,6 @@ void TestCoreUtils::settings_globalYamlIsAuthoritative() {
   // Must stay the only test that initializes the global settings singleton.
   QTemporaryDir dir;
   QVERIFY(dir.isValid());
-
-  // Simulate a stale QSettings backend left over from an older run/machine.
-  QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, dir.path());
-  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
-  {
-    const QString org = QCoreApplication::organizationName().isEmpty() ? QStringLiteral("FFChan")
-                                                                       : QCoreApplication::organizationName();
-    const QString app =
-        QCoreApplication::applicationName().isEmpty() ? QStringLiteral("FFChan") : QCoreApplication::applicationName();
-    QSettings stale(QSettings::IniFormat, QSettings::UserScope, org, app);
-    stale.setValue("history/enabled", "true");
-    stale.setValue("output/name-replace", "STALE");
-    stale.sync();
-  }
 
   const QString configPath = dir.filePath("ffchan_config.yaml");
   {
@@ -256,7 +241,7 @@ void TestCoreUtils::settings_globalYamlIsAuthoritative() {
   initializeSettings(configPath);
 
   // YAML is authoritative: values absent from ffchan_config.yaml must fall back
-  // to defaults instead of resurrecting the stale QSettings values.
+  // to defaults instead of resurrecting values from an older run.
   QCOMPARE(getSetting("history/enabled", "false"), QStringLiteral("false"));
   QCOMPARE(getSetting("output/name-replace", "default"), QStringLiteral("default"));
   QVERIFY(!getSettingBool("history/enabled", false));
@@ -273,7 +258,7 @@ void TestCoreUtils::settings_globalYamlIsAuthoritative() {
   // Persisted font-picker state must survive a "restart" (YAML reload).
   setSetting("font/recent", "[\"Noto Sans\"]");
   QCOMPARE(getSetting("font/recent"), QStringLiteral("[\"Noto Sans\"]"));
-  QSettings reloaded(dir.filePath(QStringLiteral("reloaded.ini")), QSettings::IniFormat);
+  SettingsStore reloaded;
   SettingsManager mgr;
   QVERIFY(mgr.loadYaml(configPath, reloaded));
   QCOMPARE(reloaded.value("font/recent").toString(), QStringLiteral("[\"Noto Sans\"]"));
@@ -281,7 +266,7 @@ void TestCoreUtils::settings_globalYamlIsAuthoritative() {
 
 void TestCoreUtils::settings_saveYaml_roundTrip() {
   QTemporaryDir dir;
-  QSettings src(dir.filePath("src.ini"), QSettings::IniFormat);
+  SettingsStore src;
   src.setValue("ffmpeg-path", "/opt/ffmpeg");
   src.setValue("theme/color", "#abcdef");
   src.setValue("theme/mode", "light");
@@ -299,7 +284,7 @@ void TestCoreUtils::settings_saveYaml_roundTrip() {
   QVERIFY(mgr.saveYaml(yamlPath, src));
   QVERIFY(QFileInfo(yamlPath).size() > 0);
 
-  QSettings dst(dir.filePath("dst.ini"), QSettings::IniFormat);
+  SettingsStore dst;
   QVERIFY(mgr.loadYaml(yamlPath, dst));
   QCOMPARE(dst.value("ffmpeg-path").toString(), QStringLiteral("/opt/ffmpeg"));
   QCOMPARE(dst.value("theme/color").toString(), QStringLiteral("#abcdef"));
@@ -324,7 +309,7 @@ void TestCoreUtils::settings_loadYaml_checkerColorFallback() {
   f.write("checker:\n  light-base: not-a-colour\n  light-alt: \"#ABCDEF\"\n");
   f.close();
 
-  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsStore qs;
   SettingsManager mgr;
   QVERIFY(mgr.loadYaml(path, qs));
   // A malformed colour must not reach the canvas: the default stays.
@@ -336,7 +321,7 @@ void TestCoreUtils::settings_loadYaml_checkerColorFallback() {
 
 void TestCoreUtils::settings_loadYaml_missingFileFails() {
   QTemporaryDir dir;
-  QSettings qs(dir.filePath("settings.ini"), QSettings::IniFormat);
+  SettingsStore qs;
   SettingsManager mgr;
   QVERIFY(!mgr.loadYaml(dir.filePath("does-not-exist.yaml"), qs));
 }

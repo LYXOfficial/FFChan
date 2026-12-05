@@ -1,8 +1,10 @@
 #include "services/ffmpeg/FfmpegSubtitleStyle.h"
 
+#include <QFontDatabase>
 #include <QMap>
 #include <QRegularExpression>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 namespace FFChan {
@@ -118,19 +120,61 @@ QString sanitizeForceStyleValue(QString value) {
   return value.simplified();
 }
 
-QString defaultSubtitleFontForLanguage(const QString &language) {
-  const QString lang = language.trimmed().toLower();
-  if (lang == "chi" || lang == "zho" || lang == "zh" || lang.startsWith("zh-") || lang.startsWith("zh_") ||
-      lang == "chs" || lang == "cht")
-    return QStringLiteral("Noto Sans CJK SC");
-  if (lang == "jpn" || lang == "ja" || lang == "jp")
-    return QStringLiteral("Noto Sans CJK JP");
-  if (lang == "kor" || lang == "ko" || lang == "kr")
-    return QStringLiteral("Noto Sans CJK KR");
-  return QStringLiteral("DejaVu Sans");
+QString pickInstalledFont(const QStringList &families, const QStringList &candidates, const QString &fallback) {
+  for (const QString &candidate : candidates) {
+    for (const QString &family : families) {
+      if (family.compare(candidate, Qt::CaseInsensitive) == 0)
+        return family;
+    }
+  }
+  return fallback;
 }
 
 } // namespace
+
+QString defaultSubtitleFontForLanguage(const QString &language) {
+  const QString lang = language.trimmed().toLower();
+  const QStringList families = QFontDatabase::families();
+  if (lang == "chi" || lang == "zho" || lang == "zh" || lang.startsWith("zh-") || lang.startsWith("zh_") ||
+      lang == "chs" || lang == "cht") {
+    static const QStringList zhCandidates = {
+        QStringLiteral("Noto Sans CJK SC"),   QStringLiteral("Source Han Sans SC"),
+        QStringLiteral("Source Han Sans CN"), QStringLiteral("PingFang SC"),
+        QStringLiteral("苹方-简"),            QStringLiteral("Microsoft YaHei UI"),
+        QStringLiteral("Microsoft YaHei"),    QStringLiteral("微软雅黑"),
+        QStringLiteral("HarmonyOS Sans SC"),  QStringLiteral("Harmony Sans SC"),
+        QStringLiteral("HarmonyOS Sans"),     QStringLiteral("MiSans"),
+        QStringLiteral("Sarasa Gothic SC"),   QStringLiteral("更纱黑体 SC"),
+        QStringLiteral("WenQuanYi Micro Hei"), QStringLiteral("DengXian"),
+        QStringLiteral("SimHei"),             QStringLiteral("黑体"),
+    };
+    return pickInstalledFont(families, zhCandidates, QStringLiteral("Noto Sans CJK SC"));
+  }
+  if (lang == "jpn" || lang == "ja" || lang == "jp") {
+    static const QStringList jaCandidates = {
+        QStringLiteral("Noto Sans CJK JP"),         QStringLiteral("Source Han Sans JP"),
+        QStringLiteral("Hiragino Sans"),            QStringLiteral("Hiragino Kaku Gothic ProN"),
+        QStringLiteral("Yu Gothic UI"),             QStringLiteral("Yu Gothic"),
+        QStringLiteral("Meiryo"),                   QStringLiteral("MS Gothic"),
+    };
+    return pickInstalledFont(families, jaCandidates, QStringLiteral("Noto Sans CJK JP"));
+  }
+  if (lang == "kor" || lang == "ko" || lang == "kr") {
+    static const QStringList koCandidates = {
+        QStringLiteral("Noto Sans CJK KR"), QStringLiteral("Source Han Sans K"),
+        QStringLiteral("Apple SD Gothic Neo"), QStringLiteral("Malgun Gothic"),
+        QStringLiteral("NanumGothic"),      QStringLiteral("Gulim"),
+    };
+    return pickInstalledFont(families, koCandidates, QStringLiteral("Noto Sans CJK KR"));
+  }
+  static const QStringList latinCandidates = {
+      QStringLiteral("DejaVu Sans"), QStringLiteral("Noto Sans"),
+      QStringLiteral("Segoe UI"),    QStringLiteral("Inter"),
+      QStringLiteral("Liberation Sans"), QStringLiteral("Arial"),
+      QStringLiteral("Helvetica"),
+  };
+  return pickInstalledFont(families, latinCandidates, QStringLiteral("DejaVu Sans"));
+}
 
 // Builds the complete libass force_style body for one burn-in track.  When
 // `isSecondary` is true and the track does not pin its own MarginV, the line is

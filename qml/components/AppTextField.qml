@@ -15,6 +15,10 @@ TextField {
     selectByMouse: true
     hoverEnabled: true
 
+    // R6-12: a programmatic text update (e.g. a new long output path) would otherwise leave
+    // the cursor at the end, scrolling the beginning of the path out of view.
+    onTextChanged: if (!activeFocus) cursorPosition = 0
+
     background: Rectangle {
         radius: 9
         color: !control.enabled

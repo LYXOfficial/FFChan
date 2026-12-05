@@ -1,4 +1,6 @@
 // Portable data-directory resolution: config/history live next to the app.
+// The launch working directory is intentionally not a candidate anymore, so a
+// random `cd` can never scatter another ffchan_config.yaml.
 #include "core/AppPaths.h"
 #include "core/Sysfetch.h"
 
@@ -6,7 +8,9 @@
 #include <QFile>
 #include <QFileDevice>
 #include <QFileInfo>
+#include <QLockFile>
 #include <QSet>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -42,18 +46,20 @@ class TestAppPaths : public QObject {
 private slots:
   void cleanup();
   void existingConfigInAppDirWins();
-  void legacyConfigInCwdIsFound();
+  void legacyConfigInAppDirIsFound();
   void appImageDirTakesPriority();
-  void writableAppDirBeatsCwd();
-  void readOnlyAppDirFallsBackToCwd();
+  void writableAppDirWins();
+  void readOnlyAppDirFallsBackToUserDir();
   void readOnlyCandidatesFallBackToUserDir();
   void dataDirectoryMigratesLegacyFiles();
   void dataDirectoryKeepsForeignLegacyFilesUntouched();
   void dataDirectoryIgnoresDirectoryNamedLikeConfig();
-  void readOnlyConfigDirFallsBackToWritableCandidate();
+  void readOnlyConfigDirFallsBackToUserDir();
   void dataDirectoryHonoursEnvOverride();
   void dataDirectoryNormalizesRelativeEnvOverride();
+  void cleanupLegacyArtifactsBacksUpOldBackends();
   void appImageDirectoryReadsEnv();
+  void instanceLockPathLivesOutsideDataDirectory();
   void ffmpegScan_isStrictAndDeduplicated();
 };
 
@@ -73,22 +79,21 @@ void TestAppPaths::existingConfigInAppDirWins() {
   QVERIFY(writeFile(QDir(appDir).filePath(QStringLiteral("ffchan_config.yaml"))));
   QVERIFY(writeFile(QDir(cwd).filePath(QStringLiteral("ffchan_config.yaml"))));
 
-  QCOMPARE(AppPaths::resolveDataDirectory(QString(), appDir, cwd, root.filePath(QStringLiteral("user"))),
+  QCOMPARE(AppPaths::resolveDataDirectory(QString(), appDir, root.filePath(QStringLiteral("user"))),
            QDir::cleanPath(appDir));
 }
 
-void TestAppPaths::legacyConfigInCwdIsFound() {
+void TestAppPaths::legacyConfigInAppDirIsFound() {
   QTemporaryDir root;
   QVERIFY(root.isValid());
   const QString appDir = root.filePath(QStringLiteral("app"));
-  const QString cwd = root.filePath(QStringLiteral("cwd"));
   QVERIFY(QDir().mkpath(appDir));
-  QVERIFY(QDir().mkpath(cwd));
   // Only a legacy file that really looks like an FFChan config is migrated.
-  QVERIFY(writeFile(QDir(cwd).filePath(QStringLiteral("config.yaml")), "ffmpeg-path: /usr/bin/ffmpeg\nlanguage: en\n"));
+  QVERIFY(writeFile(QDir(appDir).filePath(QStringLiteral("config.yaml")),
+                    "ffmpeg-path: /usr/bin/ffmpeg\nlanguage: en\n"));
 
-  QCOMPARE(AppPaths::resolveDataDirectory(QString(), appDir, cwd, root.filePath(QStringLiteral("user"))),
-           QDir::cleanPath(cwd));
+  QCOMPARE(AppPaths::resolveDataDirectory(QString(), appDir, root.filePath(QStringLiteral("user"))),
+           QDir::cleanPath(appDir));
 }
 
 void TestAppPaths::appImageDirTakesPriority() {
@@ -101,24 +106,21 @@ void TestAppPaths::appImageDirTakesPriority() {
   QVERIFY(writeFile(QDir(imageDir).filePath(QStringLiteral("ffchan_config.yaml"))));
   QVERIFY(writeFile(QDir(appDir).filePath(QStringLiteral("ffchan_config.yaml"))));
 
-  QCOMPARE(AppPaths::resolveDataDirectory(imageDir, appDir, root.filePath(QStringLiteral("cwd")),
-                                          root.filePath(QStringLiteral("user"))),
+  QCOMPARE(AppPaths::resolveDataDirectory(imageDir, appDir, root.filePath(QStringLiteral("user"))),
            QDir::cleanPath(imageDir));
 }
 
-void TestAppPaths::writableAppDirBeatsCwd() {
+void TestAppPaths::writableAppDirWins() {
   QTemporaryDir root;
   QVERIFY(root.isValid());
   const QString appDir = root.filePath(QStringLiteral("app"));
-  const QString cwd = root.filePath(QStringLiteral("cwd"));
   QVERIFY(QDir().mkpath(appDir));
-  QVERIFY(QDir().mkpath(cwd));
 
-  QCOMPARE(AppPaths::resolveDataDirectory(QString(), appDir, cwd, root.filePath(QStringLiteral("user"))),
+  QCOMPARE(AppPaths::resolveDataDirectory(QString(), appDir, root.filePath(QStringLiteral("user"))),
            QDir::cleanPath(appDir));
 }
 
-void TestAppPaths::readOnlyAppDirFallsBackToCwd() {
+void TestAppPaths::readOnlyAppDirFallsBackToUserDir() {
 #if defined(Q_OS_UNIX)
   if (::geteuid() == 0)
     QSKIP("permission checks are bypassed for root");
@@ -126,15 +128,15 @@ void TestAppPaths::readOnlyAppDirFallsBackToCwd() {
   QTemporaryDir root;
   QVERIFY(root.isValid());
   const QString appDir = root.filePath(QStringLiteral("app"));
-  const QString cwd = root.filePath(QStringLiteral("cwd"));
+  const QString userDir = root.filePath(QStringLiteral("user"));
   QVERIFY(QDir().mkpath(appDir));
-  QVERIFY(QDir().mkpath(cwd));
   QVERIFY(makeReadOnly(appDir));
 
-  const QString resolved =
-      AppPaths::resolveDataDirectory(QString(), appDir, cwd, root.filePath(QStringLiteral("user")));
+  const QString resolved = AppPaths::resolveDataDirectory(QString(), appDir, userDir);
   QVERIFY(makeWritable(appDir));
-  QCOMPARE(resolved, QDir::cleanPath(cwd));
+  // The launch directory is no longer a candidate: fall straight through to the
+  // user config directory instead of writing next to a read-only install.
+  QCOMPARE(resolved, QDir::cleanPath(userDir));
 }
 
 void TestAppPaths::readOnlyCandidatesFallBackToUserDir() {
@@ -145,16 +147,12 @@ void TestAppPaths::readOnlyCandidatesFallBackToUserDir() {
   QTemporaryDir root;
   QVERIFY(root.isValid());
   const QString appDir = root.filePath(QStringLiteral("app"));
-  const QString cwd = root.filePath(QStringLiteral("cwd"));
   const QString userDir = root.filePath(QStringLiteral("user-config"));
   QVERIFY(QDir().mkpath(appDir));
-  QVERIFY(QDir().mkpath(cwd));
   QVERIFY(makeReadOnly(appDir));
-  QVERIFY(makeReadOnly(cwd));
 
-  const QString resolved = AppPaths::resolveDataDirectory(QString(), appDir, cwd, userDir);
+  const QString resolved = AppPaths::resolveDataDirectory(QString(), appDir, userDir);
   QVERIFY(makeWritable(appDir));
-  QVERIFY(makeWritable(cwd));
   QCOMPARE(resolved, QDir::cleanPath(userDir));
 }
 
@@ -205,7 +203,7 @@ void TestAppPaths::dataDirectoryIgnoresDirectoryNamedLikeConfig() {
   QVERIFY(QFileInfo(dir.filePath(QStringLiteral("ffchan_config.yaml"))).isDir());
 }
 
-void TestAppPaths::readOnlyConfigDirFallsBackToWritableCandidate() {
+void TestAppPaths::readOnlyConfigDirFallsBackToUserDir() {
 #if defined(Q_OS_UNIX)
   if (::geteuid() == 0)
     QSKIP("permission checks are bypassed for root");
@@ -213,18 +211,16 @@ void TestAppPaths::readOnlyConfigDirFallsBackToWritableCandidate() {
   QTemporaryDir root;
   QVERIFY(root.isValid());
   const QString appDir = root.filePath(QStringLiteral("app"));
-  const QString cwd = root.filePath(QStringLiteral("cwd"));
+  const QString userDir = root.filePath(QStringLiteral("user"));
   QVERIFY(QDir().mkpath(appDir));
-  QVERIFY(QDir().mkpath(cwd));
   QVERIFY(writeFile(QDir(appDir).filePath(QStringLiteral("ffchan_config.yaml")), "language: en\n"));
   QVERIFY(makeReadOnly(appDir));
 
-  const QString resolved =
-      AppPaths::resolveDataDirectory(QString(), appDir, cwd, root.filePath(QStringLiteral("user")));
+  const QString resolved = AppPaths::resolveDataDirectory(QString(), appDir, userDir);
   QVERIFY(makeWritable(appDir));
   // The config directory is read-only, so saving there can never work: pick the
-  // next writable candidate instead of silently failing on every write.
-  QCOMPARE(resolved, QDir::cleanPath(cwd));
+  // user config directory instead of silently failing on every write.
+  QCOMPARE(resolved, QDir::cleanPath(userDir));
 }
 
 void TestAppPaths::dataDirectoryHonoursEnvOverride() {
@@ -253,6 +249,86 @@ void TestAppPaths::dataDirectoryNormalizesRelativeEnvOverride() {
   QVERIFY(QFileInfo(dataDir).isDir());
 
   QVERIFY(QDir::setCurrent(previousCwd));
+}
+
+void TestAppPaths::cleanupLegacyArtifactsBacksUpOldBackends() {
+  // Redirect QStandardPaths (~/.config -> ~/.qttest/config) so the purge never
+  // touches the developer's real FFChan directory.
+  QStandardPaths::setTestModeEnabled(true);
+  const QString configRoot = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+  const QString legacyDir = QDir(configRoot).filePath(QStringLiteral("FFChan"));
+  QVERIFY(!configRoot.isEmpty());
+  QVERIFY(QDir().mkpath(legacyDir));
+
+  const QString conf = QDir(legacyDir).filePath(QStringLiteral("FFChan.conf"));
+  const QString ini = QDir(legacyDir).filePath(QStringLiteral("FFChan.ini"));
+  QVERIFY(writeFile(conf, "[General]\nffmpeg-path=/usr/bin/ffmpeg\nlanguage=zh_CN\n"));
+  QVERIFY(writeFile(ini, "[General]\nlanguage=zh_CN\n"));
+
+  AppPaths::cleanupLegacyArtifacts();
+
+  QVERIFY2(!QFileInfo::exists(conf), "legacy FFChan.conf was not removed");
+  QVERIFY2(!QFileInfo::exists(ini), "legacy FFChan.ini was not removed");
+  const QStringList backups =
+      QDir(legacyDir).entryList({QStringLiteral("FFChan.conf.legacy-*.bak"), QStringLiteral("FFChan.ini.legacy-*.bak")},
+                                QDir::Files);
+  QCOMPARE(backups.size(), 2);
+
+  QDir(legacyDir).removeRecursively();
+  QStandardPaths::setTestModeEnabled(false);
+}
+
+void TestAppPaths::appImageDirectoryReadsEnv() {
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString image = dir.filePath(QStringLiteral("FFChan.AppImage"));
+  QVERIFY(writeFile(image));
+
+  qputenv("APPIMAGE", image.toLocal8Bit());
+  QCOMPARE(AppPaths::appImageDirectory(), QDir::cleanPath(dir.path()));
+
+  qunsetenv("APPIMAGE");
+  QVERIFY(AppPaths::appImageDirectory().isEmpty());
+}
+
+void TestAppPaths::instanceLockPathLivesOutsideDataDirectory() {
+  QTemporaryDir data;
+  QVERIFY(data.isValid());
+  qputenv("FFCHAN_CONFIG_DIR", data.path().toLocal8Bit());
+  AppPaths::resetForTests();
+  const QString dataDir = AppPaths::dataDirectory();
+
+  const QString lockPath = AppPaths::instanceLockPath();
+  QVERIFY2(QDir::isAbsolutePath(lockPath), qPrintable(lockPath));
+  QVERIFY2(lockPath.endsWith(QStringLiteral(".lock")), qPrintable(lockPath));
+  // Never the portable data directory: an AppImage mount is read-only and a
+  // portable install must not collect lock files next to its config.
+  QVERIFY2(!lockPath.startsWith(dataDir + QLatin1Char('/')), qPrintable(lockPath));
+
+  // Fixed per-user runtime directory under the system temp root.
+  QString tempBase = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+  if (tempBase.isEmpty())
+    tempBase = QDir::tempPath();
+  tempBase = QDir::cleanPath(tempBase);
+  QVERIFY2(lockPath.startsWith(tempBase + QLatin1Char('/')), qPrintable(lockPath));
+#if defined(Q_OS_UNIX)
+  // /tmp is shared between accounts, so the lock must sit in our own subdir.
+  const QString perUser = tempBase + QStringLiteral("/ffchan-%1").arg(static_cast<qulonglong>(::getuid()));
+  QCOMPARE(QFileInfo(lockPath).absolutePath(), perUser);
+#endif
+
+  // The file name still encodes the data directory: separate portable copies
+  // (different FFCHAN_CONFIG_DIR) never fight over one lock.
+  const QString expectedName = QStringLiteral("ffchan_instance_%1.lock").arg(static_cast<qulonglong>(qHash(dataDir)));
+  QCOMPARE(QFileInfo(lockPath).fileName(), expectedName);
+
+  // The directory is real and the lock is genuinely exclusive.
+  QLockFile first(lockPath);
+  QVERIFY2(first.tryLock(100), "the fixed instance lock path cannot be locked");
+  QLockFile second(lockPath);
+  QVERIFY2(!second.tryLock(100), "a second instance could take the same lock");
+  first.unlock();
+  QVERIFY(QFileInfo(lockPath).absoluteDir().exists());
 }
 
 void TestAppPaths::ffmpegScan_isStrictAndDeduplicated() {
@@ -299,19 +375,6 @@ void TestAppPaths::ffmpegScan_isStrictAndDeduplicated() {
   }
   // Bundled-first ordering: with no bundled copy, PATH candidates come first.
   QCOMPARE(QFileInfo(found.first()).canonicalFilePath(), QFileInfo(exe).canonicalFilePath());
-}
-
-void TestAppPaths::appImageDirectoryReadsEnv() {
-  QTemporaryDir dir;
-  QVERIFY(dir.isValid());
-  const QString image = dir.filePath(QStringLiteral("FFChan.AppImage"));
-  QVERIFY(writeFile(image));
-
-  qputenv("APPIMAGE", image.toLocal8Bit());
-  QCOMPARE(AppPaths::appImageDirectory(), QDir::cleanPath(dir.path()));
-
-  qunsetenv("APPIMAGE");
-  QVERIFY(AppPaths::appImageDirectory().isEmpty());
 }
 
 QTEST_MAIN(TestAppPaths)

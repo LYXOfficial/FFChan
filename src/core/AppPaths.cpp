@@ -3,13 +3,19 @@
 #include "app/Settings.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSettings>
 #include <QStandardPaths>
 
 #include <utility>
+
+#if defined(Q_OS_UNIX)
+#include <unistd.h>
+#endif
 
 namespace FFChan {
 namespace AppPaths {
@@ -29,6 +35,30 @@ bool isWritableDir(const QString &dir) {
     return false;
   const QFileInfo info(dir);
   return info.exists() && info.isDir() && info.isWritable();
+}
+
+// Fixed per-user directory that holds the single-instance lock. Never the
+// portable data directory: an AppImage mount is read-only and a portable install
+// must not collect lock files next to its config. On Unix the system temp dir is
+// shared between accounts, so the lock goes into a per-uid subdirectory that
+// another user cannot pre-create; on Windows %TEMP% is already per-user.
+QString instanceLockDirectory() {
+  QString base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+  if (base.isEmpty())
+    base = QDir::tempPath();
+  if (base.isEmpty())
+    return dataDirectory();
+
+#if defined(Q_OS_UNIX)
+  QString dir = QDir(base).filePath(QStringLiteral("ffchan-%1").arg(static_cast<qulonglong>(::getuid())));
+#else
+  QString dir = QDir(base).filePath(QStringLiteral("FFChan"));
+#endif
+  if (QDir().mkpath(dir) && isWritableDir(dir))
+    return dir;
+  // Temp is unusable (locked down / no space): stay functional even if that
+  // means falling back to the portable directory.
+  return dataDirectory();
 }
 
 // Only a real file counts: a *directory* named ffchan_config.yaml must not
@@ -72,6 +102,20 @@ void migrateOne(const QString &dir, const char *legacyName, const char *newName,
   qWarning() << "AppPaths: failed to migrate legacy file" << legacy;
 }
 
+// Only touch a file we can recognize as a former FFChan QSettings backend:
+// an empty file, or an INI whose [General] section carries one of the keys the
+// pre-YAML store always wrote. Never delete an unrelated "FFChan.ini".
+bool looksLikeLegacySettings(const QString &path) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly))
+    return false;
+  const QByteArray head = file.read(4096);
+  if (head.trimmed().isEmpty())
+    return true;
+  return head.contains("[General]") &&
+         (head.contains("ffmpeg-path") || head.contains("language") || head.contains("theme/color"));
+}
+
 QString firstWritableCandidate(const QStringList &candidates) {
   for (const QString &dir : candidates) {
     if (isWritableDir(dir))
@@ -92,10 +136,9 @@ QString appImageDirectory() {
   return info.absolutePath();
 }
 
-QString resolveDataDirectory(const QString &appImageDir, const QString &appDir, const QString &cwd,
-                             const QString &userConfigDir) {
+QString resolveDataDirectory(const QString &appImageDir, const QString &appDir, const QString &userConfigDir) {
   QStringList candidates;
-  for (const QString &raw : {appImageDir, appDir, cwd}) {
+  for (const QString &raw : {appImageDir, appDir}) {
     if (raw.isEmpty())
       continue;
     const QString clean = QDir::cleanPath(raw);
@@ -146,7 +189,7 @@ QString dataDirectory() {
     }
     s_dataDir = std::move(clean);
   } else {
-    s_dataDir = resolveDataDirectory(appImageDirectory(), QCoreApplication::applicationDirPath(), QDir::currentPath(),
+    s_dataDir = resolveDataDirectory(appImageDirectory(), QCoreApplication::applicationDirPath(),
                                      QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation));
   }
 
@@ -176,6 +219,65 @@ QString dataDirectory() {
 QString configFilePath() { return QDir(dataDirectory()).filePath(QLatin1String(kConfigName)); }
 
 QString historyFilePath() { return QDir(dataDirectory()).filePath(QLatin1String(kHistoryName)); }
+
+QString instanceLockPath() {
+  const QString dataDir = dataDirectory();
+  const QString name = QStringLiteral("ffchan_instance_%1.lock").arg(static_cast<qulonglong>(qHash(dataDir)));
+  return QDir(instanceLockDirectory()).filePath(name);
+}
+
+void cleanupLegacyArtifacts() {
+  // Pre-YAML builds stored settings through QSettings, which wrote outside the
+  // portable data directory:
+  //   Linux:   ~/.config/FFChan/FFChan.conf (NativeFormat) and FFChan.ini
+  //   Windows: %APPDATA%\FFChan\FFChan.ini and HKCU\Software\FFChan
+  // Back the files up and remove them so only ffchan_config.yaml remains.
+  const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+
+  QStringList legacyDirs;
+#ifdef Q_OS_WIN
+  const QString appData = qEnvironmentVariable("APPDATA");
+  if (!appData.isEmpty())
+    legacyDirs << QDir(appData).filePath(QStringLiteral("FFChan"));
+#else
+  const QString genericConfig = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+  if (!genericConfig.isEmpty())
+    legacyDirs << QDir(genericConfig).filePath(QStringLiteral("FFChan"));
+#endif
+  legacyDirs.removeDuplicates();
+
+  for (const QString &dir : legacyDirs) {
+    for (const char *name : {"FFChan.conf", "FFChan.ini"}) {
+      const QString path = QDir(dir).filePath(QLatin1String(name));
+      const QFileInfo info(path);
+      if (!info.exists() || !info.isFile())
+        continue;
+      if (!looksLikeLegacySettings(path)) {
+        qWarning() << "AppPaths: leaving unrecognized legacy settings file" << path;
+        continue;
+      }
+      const QString backup = path + QStringLiteral(".legacy-") + stamp + QStringLiteral(".bak");
+      if (QFile::rename(path, backup))
+        qInfo() << "AppPaths: removed legacy settings" << path << "->" << backup;
+      else
+        qWarning() << "AppPaths: could not back up legacy settings" << path;
+    }
+  }
+
+#ifdef Q_OS_WIN
+  QSettings registry(QStringLiteral("HKEY_CURRENT_USER\\Software\\FFChan"), QSettings::NativeFormat);
+  if (!registry.allKeys().isEmpty() || !registry.childGroups().isEmpty()) {
+    qInfo() << "AppPaths: removing legacy FFChan registry key";
+    const QStringList groups = registry.childGroups();
+    for (const QString &group : groups)
+      registry.remove(group);
+    const QStringList keys = registry.allKeys();
+    for (const QString &key : keys)
+      registry.remove(key);
+    registry.sync();
+  }
+#endif
+}
 
 void resetForTests() {
   s_dataDir.clear();

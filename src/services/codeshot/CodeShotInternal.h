@@ -170,6 +170,9 @@ struct ParsedOptions {
   // the line-number gutter does not jump between pages.
   double forcedContentWidth = 0.0;
   int forcedLineNumberCount = 0;
+  // Pagination: first source line (0-based) of the page being rendered, so page 2
+  // continues numbering instead of restarting at 1. Never parsed from QML.
+  int lineNumberOffset = 0;
   bool lineNumbers = true;
   bool highlight = true;
   // Pagination: "off" | "height" | "lines".
@@ -308,6 +311,7 @@ void mergeLibraryTokens(const QString &languageId, PreparedText &prepared);
 
 // CodeFonts.cpp ------------------------------------------------------------
 QString pickDefaultFontFamily();
+QStringList recommendedFonts(const QString &category);
 QFont makeFont(const ParsedOptions &options);
 QString pickFallbackFontFamily(const QString &primaryFamily, const QString &sampleText = QString());
 FontSet makeFontSet(const ParsedOptions &options, const QString &sampleText = QString());

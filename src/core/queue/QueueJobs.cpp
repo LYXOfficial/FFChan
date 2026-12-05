@@ -160,7 +160,7 @@ void TaskQueueManager::startProcess(Job *job, QueueTask &task) {
   }
 
   // Use the immutable ffmpeg path snapshot taken on the UI thread at enqueue
-  // time; workers must not read the global settings/QSettings store.
+  // time; workers must not read the global in-memory settings store.
   QString bin = task.ffmpegBin;
   if (bin.isEmpty())
     bin = m_ffmpeg ? m_ffmpeg->ffmpegPath() : QStringLiteral("ffmpeg");
@@ -212,8 +212,23 @@ void TaskQueueManager::finishJob(Job *job, bool ok, const QString &message, bool
       // the real reason (never truncated here).
       if (task.category != QStringLiteral("media") && !task.log.isEmpty()) {
         const QString tail = lastLogLines(task.log, 3);
-        if (!tail.isEmpty() && !reason.contains(tail.left(40)))
-          reason += QLatin1Char('\n') + tail;
+        // R6-06: service messages and log lines often carry a "[Native]"/"[Pandoc]" tag,
+        // so a raw prefix test never matched and the same sentence was appended twice.
+        // Compare tag-stripped, whitespace-collapsed text line by line instead.
+        auto normalized = [](QString text) {
+          static const QRegularExpression tag(QStringLiteral(R"(^\s*\[[^\]]{1,32}\]\s*)"));
+          text.remove(tag);
+          return text.simplified();
+        };
+        const QString normalizedReason = normalized(reason);
+        QStringList missing;
+        for (const QString &line : tail.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+          const QString key = normalized(line);
+          if (!key.isEmpty() && !normalizedReason.contains(key))
+            missing << line.trimmed();
+        }
+        if (!missing.isEmpty())
+          reason += QLatin1Char('\n') + missing.join(QLatin1Char('\n'));
       }
       task.message = std::move(reason);
       cleanupRunArtifacts(task);

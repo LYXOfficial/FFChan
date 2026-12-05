@@ -498,6 +498,10 @@ QVariantList FFmpegService::planSubtitleTracks(const QVariantMap &opts, const QS
   return plan;
 }
 
+QString FFmpegService::defaultSubtitleFontForLanguage(const QString &language) const {
+  return ffmpeg::defaultSubtitleFontForLanguage(language);
+}
+
 QVariantMap FFmpegService::resolveSubtitlePlan(const QVariantMap &opts) const {
   QString container = opts.value(QStringLiteral("container")).toString().trimmed().toLower();
   if (container.isEmpty())

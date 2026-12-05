@@ -36,7 +36,7 @@ public:
   Q_INVOKABLE QVariantMap inspectEnvironment(const QString &currentFFmpegPath = QString()) const;
 
   // --- Portable-binary sources & winget track ------------------------------
-  //  Source ids: "github" (BtbN official), "ghproxy" (gh-proxy.com mirror),
+  //  Source ids: "github" (BtbN official), "ghproxy" (gh-proxy.org mirror),
   //  "ghfast" (ghfast.top mirror), "gyan" (www.gyan.dev, Windows x64 only),
   //  "winget" (Windows package-manager track).  "system" is the distro
   //  package-manager track (Linux startPackageInstall).
@@ -49,7 +49,7 @@ public:
   // --- Pure helpers (unit-tested on any host, no process or OS call) --------
   //  * binaryArchPart(): BtbN archive architecture token for a CPU arch string.
   //  * binaryDownloadUrl(): full BtbN "latest" asset URL (Linux tar.xz or
-  //    Windows zip), optionally behind the gh-proxy.com mirror prefix.
+  //    Windows zip), optionally behind the gh-proxy.org mirror prefix.
   //  * binaryDownloadUrlForSource(): same for a source id, including the
   //    gyan.dev x64 URL and the gyan->github fallback for arm64/other OSes.
   //  * binarySourceIds()/sourceAvailable()/sourceTrack(): source catalogue.

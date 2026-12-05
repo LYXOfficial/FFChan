@@ -24,7 +24,8 @@ QString normalizedSourceId(const QString &source) {
   QString id = source.trimmed().toLower();
   if (id.isEmpty() || id == QLatin1String("official") || id == QLatin1String("btbn"))
     return QStringLiteral("github");
-  if (id == QLatin1String("gh-proxy") || id == QLatin1String("ghproxy.com"))
+  if (id == QLatin1String("gh-proxy") || id == QLatin1String("ghproxy.com") || id == QLatin1String("gh-proxy.com") ||
+      id == QLatin1String("gh-proxy.org") || id == QLatin1String("ghproxy.net"))
     return QStringLiteral("ghproxy");
   if (id == QLatin1String("gh-fast") || id == QLatin1String("ghfast.top"))
     return QStringLiteral("ghfast");
@@ -40,20 +41,20 @@ namespace {
 // Jellyfin publishes portable FFmpeg builds (static for Windows, portable
 // tarballs for Linux) and LZU mirrors them inside China. Layout:
 // jellyfin/ffmpeg/<os>/8.x/<version>/<arch>/...
-QString jellyfinPortableUrl(const QString &cpuArch, bool windows) {
+QString jellyfinPortableRelativePath(const QString &cpuArch, bool windows) {
   const QString version = QStringLiteral("8.1.3-2");
   const bool arm64 = LinuxFFmpegSetup::binaryArchPart(cpuArch, windows).endsWith(QStringLiteral("arm64"));
   if (windows) {
     const QString archDir = arm64 ? QStringLiteral("winarm64") : QStringLiteral("win64");
-    return QStringLiteral("https://mirror.lzu.edu.cn/jellyfin/ffmpeg/windows/8.x/%1/%2/"
-                          "jellyfin-ffmpeg_%1_portable_%2-clang-gpl.zip")
-        .arg(version, archDir);
+    return QStringLiteral("windows/8.x/%1/%2/jellyfin-ffmpeg_%1_portable_%2-clang-gpl.zip").arg(version, archDir);
   }
   const QString archDir = arm64 ? QStringLiteral("arm64") : QStringLiteral("amd64");
   const QString fileArch = arm64 ? QStringLiteral("linuxarm64") : QStringLiteral("linux64");
-  return QStringLiteral("https://mirror.lzu.edu.cn/jellyfin/ffmpeg/linux/8.x/%1/%2/"
-                        "jellyfin-ffmpeg_%1_portable_%3-gpl.tar.xz")
-      .arg(version, archDir, fileArch);
+  return QStringLiteral("linux/8.x/%1/%2/jellyfin-ffmpeg_%1_portable_%3-gpl.tar.xz").arg(version, archDir, fileArch);
+}
+
+QString jellyfinPortableUrl(const QString &cpuArch, bool windows) {
+  return QStringLiteral("https://mirror.lzu.edu.cn/jellyfin/ffmpeg/") + jellyfinPortableRelativePath(cpuArch, windows);
 }
 
 QString btbNOriginUrl(const QString &cpuArch, bool windows) {
@@ -64,6 +65,41 @@ QString btbNOriginUrl(const QString &cpuArch, bool windows) {
 }
 
 } // namespace
+
+namespace setupdetail {
+
+QStringList binaryDownloadFallbackUrls(const QString &source, const QString &cpuArch, bool windows) {
+  const QString id = normalizedSourceId(source);
+  if (id == QLatin1String("jellyfin")) {
+    const QString rel = jellyfinPortableRelativePath(cpuArch, windows);
+    return {
+        QStringLiteral("https://mirror.lzu.edu.cn/jellyfin/ffmpeg/") + rel,
+        QStringLiteral("https://repo.jellyfin.org/files/ffmpeg/") + rel,
+    };
+  }
+  if (id == QLatin1String("ghproxy")) {
+    const QString origin = btbNOriginUrl(cpuArch, windows);
+    return {
+        QStringLiteral("https://gh-proxy.org/") + origin,
+        QStringLiteral("https://ghfast.top/") + origin,
+        QStringLiteral("https://ghproxy.net/") + origin,
+        QStringLiteral("https://githubproxy.cc/") + origin,
+        QStringLiteral("https://gh-proxy.com/") + origin,
+    };
+  }
+  if (id == QLatin1String("ghfast")) {
+    const QString origin = btbNOriginUrl(cpuArch, windows);
+    return {
+        QStringLiteral("https://ghfast.top/") + origin,
+        QStringLiteral("https://gh-proxy.org/") + origin,
+        QStringLiteral("https://ghproxy.net/") + origin,
+        QStringLiteral("https://githubproxy.cc/") + origin,
+    };
+  }
+  return {LinuxFFmpegSetup::binaryDownloadUrlForSource(id, cpuArch, windows)};
+}
+
+} // namespace setupdetail
 
 // ---------------------------------------------------------------------------
 // Pure helpers (testable on any host; no process or OS side effects)
@@ -96,7 +132,7 @@ QString LinuxFFmpegSetup::binaryDownloadUrlForSource(const QString &source, cons
   }
   QString origin = btbNOriginUrl(cpuArch, windows);
   if (id == QLatin1String("ghproxy"))
-    return QStringLiteral("https://gh-proxy.com/") + origin;
+    return QStringLiteral("https://gh-proxy.org/") + origin;
   if (id == QLatin1String("ghfast"))
     return QStringLiteral("https://ghfast.top/") + origin;
   return origin;

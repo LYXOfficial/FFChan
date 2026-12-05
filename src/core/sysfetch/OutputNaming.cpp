@@ -6,7 +6,6 @@
 #include <QGuiApplication>
 #include <QMutex>
 #include <QPalette>
-#include <QSettings>
 #include <QProcessEnvironment>
 #include <QProcess>
 #include <QFileInfo>

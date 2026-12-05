@@ -1,0 +1,358 @@
+#include "app/AppShell.h"
+
+#include "app/Settings.h"
+#include "app/SettingsBridge.h"
+#include "app/WindowShadow.h"
+#include "core/ShellIntegration.h"
+#include "core/TaskQueueManager.h"
+#include "core/Translator.h"
+#include "core/shell/ShellCli.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QCoreApplication>
+#include <QCursor>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QMenu>
+#include <QMetaObject>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QSignalBlocker>
+#include <QSystemTrayIcon>
+
+namespace FFChan {
+
+namespace {
+
+void writeShellBool(SettingsBridge *settings, const QString &key, bool value) {
+  if (settings)
+    settings->set(key, value ? QStringLiteral("true") : QStringLiteral("false"));
+  else
+    setSetting(key, value);
+}
+
+} // namespace
+
+AppShell::AppShell(Translator *translator, QObject *parent)
+    : QObject(parent), m_translator(translator), m_shell(new ShellIntegration(translator, this)),
+      m_shadowController(new WindowShadowController(this)) {
+  if (qGuiApp)
+    m_wayland = QGuiApplication::platformName().contains(QLatin1String("wayland"), Qt::CaseInsensitive);
+#ifdef FFCHAN_HAVE_LAYERSHELLQT
+  m_layerShellActive = m_wayland;
+#endif
+  m_kdeSession = !qEnvironmentVariableIsEmpty("KDE_FULL_SESSION") ||
+                 qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("KDE"), Qt::CaseInsensitive);
+}
+
+AppShell::~AppShell() { delete m_trayMenu; }
+
+void AppShell::setStartupRequest(const QStringList &paths, const QString &action, bool hidden) {
+  m_pendingFiles = ShellCli::expandRequestPaths(paths);
+  m_pendingAction = action;
+  // Files on the command line always mean "show me the window"; a hidden start
+  // is only for plain launches (autostart, "start minimized" setting).
+  m_hiddenStart = (hidden || getSettingBool(QStringLiteral("tray/start-minimized"), false)) && m_pendingFiles.isEmpty();
+}
+
+void AppShell::start(QQmlApplicationEngine &engine, SettingsBridge *settings, TaskQueueManager *taskQueue) {
+  m_engine = &engine;
+  m_settings = settings;
+  m_taskQueue = taskQueue;
+  m_trayAvailable = QSystemTrayIcon::isSystemTrayAvailable();
+
+  qApp->installEventFilter(this);
+  if (qGuiApp) {
+    connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow *focusWin) {
+      if (!m_widget || !m_widget->isVisible() || !focusWin || focusWin == m_widget)
+        return;
+      if (focusWin->transientParent() == m_widget)
+        return;
+      QMetaObject::invokeMethod(m_widget, "collapseIfUnpinned", Qt::DirectConnection);
+    });
+  }
+  if (m_settings) {
+    connect(m_settings, &SettingsBridge::settingChanged, this, &AppShell::applySetting);
+  }
+  if (m_translator) {
+    connect(m_translator, &Translator::localeChanged, this, [this]() {
+      rebuildTrayMenu();
+      m_shell->syncWithSettings(); // refresh the localized Explorer labels
+    });
+  }
+
+  reloadSettings();
+  m_shell->syncWithSettings();
+  if (m_hiddenStart && m_mainWindow && trayUsable())
+    m_mainWindow->hide();
+}
+
+void AppShell::reloadSettings() {
+  m_trayEnabled = getSettingBool(QStringLiteral("tray/enabled"), true);
+  m_closeToTray = getSettingBool(QStringLiteral("tray/close-to-tray"), false);
+  m_closePrompted = getSettingBool(QStringLiteral("tray/close-prompted"), false);
+  m_startMinimized = getSettingBool(QStringLiteral("tray/start-minimized"), false);
+  m_widgetEnabled = getSettingBool(QStringLiteral("widget/enabled"), false);
+  updateTray();
+  updateWidget();
+  emit stateChanged();
+}
+
+void AppShell::applySetting(const QString &key) {
+  if (key == QLatin1String("tray/enabled") || key == QLatin1String("tray/close-to-tray") ||
+      key == QLatin1String("tray/close-prompted") || key == QLatin1String("tray/start-minimized") ||
+      key == QLatin1String("widget/enabled")) {
+    reloadSettings();
+  }
+}
+
+bool AppShell::closeToTray() const { return m_closeToTray && trayUsable(); }
+
+QString AppShell::translate(const char *key, const char *fallback) const {
+  const QString name = QString::fromLatin1(key);
+  if (!m_translator)
+    return QString::fromLatin1(fallback);
+  const QString text = m_translator->tr(name);
+  return text == name ? QString::fromLatin1(fallback) : text;
+}
+
+void AppShell::syncQuitOnLastWindowClosed() {
+  if (!qGuiApp)
+    return;
+  // Keep the app alive while resident in the tray so opening and closing the
+  // custom tray context menu never terminates a hidden instance.
+  QGuiApplication::setQuitOnLastWindowClosed(!(trayUsable() && m_mainWindow && !m_quitting));
+}
+
+void AppShell::updateTray() {
+  const bool want = trayUsable() && !m_quitting;
+  if (want && !m_tray) {
+    m_tray = new QSystemTrayIcon(QIcon(QStringLiteral(":/icon.png")), this);
+#ifndef Q_OS_WIN
+    m_trayMenu = new QMenu();
+    m_tray->setContextMenu(m_trayMenu);
+#endif
+    connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+      if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+        showMainWindow();
+#ifdef Q_OS_WIN
+      } else if (reason == QSystemTrayIcon::Context) {
+        showTrayContextMenu(QCursor::pos());
+#endif
+      }
+    });
+    rebuildTrayMenu();
+  }
+  if (m_tray)
+    m_tray->setVisible(want);
+  syncQuitOnLastWindowClosed();
+}
+
+void AppShell::rebuildTrayMenu() {
+  if (m_tray)
+    m_tray->setToolTip(translate("tray.tooltip", "FFChan"));
+  if (!m_trayMenu)
+    return;
+  m_trayMenu->clear(); // deletes the previous actions, including m_widgetAction
+  QAction *show = m_trayMenu->addAction(translate("tray.show", "Show FFChan"));
+  connect(show, &QAction::triggered, this, &AppShell::showMainWindow);
+
+  m_widgetAction = m_trayMenu->addAction(translate("tray.widget", "Floating drop widget"));
+  m_widgetAction->setCheckable(true);
+  m_widgetAction->setChecked(m_widgetEnabled);
+  connect(m_widgetAction, &QAction::toggled, this, &AppShell::setWidgetEnabled);
+
+  m_trayMenu->addSeparator();
+  QAction *settingsAction = m_trayMenu->addAction(translate("tray.settings", "Settings"));
+  connect(settingsAction, &QAction::triggered, this, &AppShell::openSettings);
+
+  QAction *quitAction = m_trayMenu->addAction(translate("tray.quit", "Quit FFChan"));
+  connect(quitAction, &QAction::triggered, this, &AppShell::quit);
+}
+
+void AppShell::setWidgetEnabled(bool enabled) {
+  if (m_widgetEnabled != enabled) {
+    m_widgetEnabled = enabled;
+    setSetting(QStringLiteral("widget/enabled"), enabled);
+  }
+  if (m_widgetAction && m_widgetAction->isChecked() != enabled) {
+    const QSignalBlocker blocker(m_widgetAction);
+    m_widgetAction->setChecked(enabled);
+  }
+  updateWidget();
+  emit stateChanged();
+}
+
+void AppShell::updateWindowShadow(QObject *window, int radius, int innerMargin, bool enabled) {
+  if (!m_shadowController)
+    return;
+  m_shadowController->update(qobject_cast<QWindow *>(window), radius, innerMargin, enabled);
+}
+
+void AppShell::attachMainWindow(QObject *window) {
+  auto *quickWindow = qobject_cast<QQuickWindow *>(window);
+  if (!quickWindow)
+    return;
+  m_mainWindow = quickWindow;
+  syncQuitOnLastWindowClosed();
+  if (m_hiddenStart && trayUsable() && !m_quitting)
+    quickWindow->hide();
+  if (m_widget && m_widgetEnabled && !m_quitting)
+    m_widget->raise(); // stays above the freshly mapped main window
+  flushPending();
+}
+
+void AppShell::showMainWindow() {
+  QQuickWindow *window = m_mainWindow;
+  if (!window && m_engine) {
+    // First-run wizard: the main window does not exist yet, so raise the wizard.
+    for (QObject *root : m_engine->rootObjects()) {
+      if (auto *candidate = qobject_cast<QQuickWindow *>(root)) {
+        window = candidate;
+        break;
+      }
+    }
+  }
+  if (!window)
+    return;
+  if (window->visibility() == QWindow::Minimized)
+    window->showNormal();
+  if (!window->isVisible())
+    window->show();
+  window->raise();
+  window->requestActivate();
+  if (m_widget && m_widgetEnabled && !m_quitting && window == m_mainWindow)
+    m_widget->raise(); // the widget must never end up under the window it summons
+}
+
+void AppShell::openSettings() {
+  showMainWindow();
+  if (!m_mainWindow)
+    return;
+  QMetaObject::invokeMethod(m_mainWindow, "selectTab", Qt::QueuedConnection, Q_ARG(QVariant, QVariant(5)));
+}
+
+void AppShell::openFiles(const QStringList &paths, const QString &action) {
+  const QStringList expanded = ShellCli::expandRequestPaths(paths);
+  if (expanded.isEmpty())
+    return;
+  recordRecentFiles(expanded);
+  if (!m_mainWindow) {
+    // Wizard still open: hand the files over once the main window appears.
+    m_pendingFiles = expanded;
+    m_pendingAction = action;
+    return;
+  }
+  routeToMainWindow(expanded, action);
+}
+
+void AppShell::recordRecentFiles(const QStringList &paths) {
+  constexpr int kMaxRecent = 5;
+  QVariantList next;
+  QStringList seen;
+  for (const QString &raw : paths) {
+    const QString cleaned = raw.trimmed();
+    if (cleaned.isEmpty() || seen.contains(cleaned))
+      continue;
+    seen.append(cleaned);
+    QVariantMap entry;
+    entry.insert(QStringLiteral("path"), cleaned);
+    entry.insert(QStringLiteral("name"), QFileInfo(cleaned).fileName());
+    next.append(entry);
+    if (next.size() >= kMaxRecent)
+      break;
+  }
+  for (const QVariant &item : m_recentFiles) {
+    if (next.size() >= kMaxRecent)
+      break;
+    const QVariantMap map = item.toMap();
+    const QString path = map.value(QStringLiteral("path")).toString();
+    if (path.isEmpty() || seen.contains(path))
+      continue;
+    seen.append(path);
+    next.append(map);
+  }
+  if (next == m_recentFiles)
+    return;
+  m_recentFiles = std::move(next);
+  emit recentFilesChanged();
+}
+
+void AppShell::flushPending() {
+  if (!m_mainWindow || m_pendingFiles.isEmpty())
+    return;
+  const QStringList files = m_pendingFiles;
+  const QString action = m_pendingAction;
+  m_pendingFiles.clear();
+  m_pendingAction.clear();
+  routeToMainWindow(files, action);
+}
+
+void AppShell::routeToMainWindow(const QStringList &paths, const QString &action) {
+  if (!m_mainWindow || paths.isEmpty())
+    return;
+  showMainWindow();
+  // Queued: the window may still be inside Component.onCompleted.
+  QMetaObject::invokeMethod(m_mainWindow, "openExternalFiles", Qt::QueuedConnection,
+                            Q_ARG(QVariant, QVariant::fromValue(paths)), Q_ARG(QVariant, action));
+}
+
+void AppShell::confirmCloseToTray(bool remember) {
+  writeShellBool(m_settings, QStringLiteral("tray/close-prompted"), true);
+  if (remember)
+    writeShellBool(m_settings, QStringLiteral("tray/close-to-tray"), true);
+  if (!m_settings)
+    reloadSettings();
+  if (m_mainWindow && trayUsable())
+    m_mainWindow->hide();
+}
+
+void AppShell::confirmCloseQuit() {
+  writeShellBool(m_settings, QStringLiteral("tray/close-prompted"), true);
+  writeShellBool(m_settings, QStringLiteral("tray/close-to-tray"), false);
+  if (!m_settings)
+    reloadSettings();
+  quit();
+}
+
+void AppShell::quit() {
+  if (m_quitting)
+    return;
+  m_quitting = true;
+  if (m_trayMenuWin)
+    m_trayMenuWin->setVisible(false);
+  if (m_widget)
+    m_widget->setVisible(false);
+  if (m_tray)
+    m_tray->setVisible(false);
+  QCoreApplication::quit();
+}
+
+bool AppShell::hasActiveTasks() const { return m_taskQueue && m_taskQueue->activeCount() > 0; }
+
+bool AppShell::eventFilter(QObject *watched, QEvent *event) {
+  if (event->type() == QEvent::Close && watched == m_mainWindow && !m_quitting) {
+    if (m_closePrompted) {
+      if (closeToTray()) {
+        // Residency: closing the window only hides it, queued tasks keep running.
+        static_cast<QCloseEvent *>(event)->ignore();
+        m_mainWindow->hide();
+        return true;
+      }
+      if (!hasActiveTasks()) {
+        // User opted out of minimize-to-tray and no tasks are running: exit cleanly.
+        quit();
+        return false;
+      }
+    }
+    static_cast<QCloseEvent *>(event)->ignore();
+    QMetaObject::invokeMethod(m_mainWindow, "requestCloseConfirmation", Qt::QueuedConnection);
+    return true;
+  }
+  return QObject::eventFilter(watched, event);
+}
+
+} // namespace FFChan

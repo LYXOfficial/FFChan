@@ -27,11 +27,16 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Compute release version
+        id: version
+        run: echo "version=$(bash tools/version.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Compare HEAD with the last release
         id: check
@@ -76,9 +81,8 @@ jobs:
           fi
 
   # Release gate: the nightly may build and upload artifacts on its own, but a
-  # formal release is only published when the same quality checks as
-  # .github/workflows/ci.yml (full ctest suite + lint) pass for this commit.
-  # Keep this job in sync with ci.yml's `test-linux` job.
+  # formal release is only published when this job (full ctest suite + lint)
+  # passes for the commit. Push CI stays build-only (see TEST_METHODOLOGY.md §0).
   quality:
     name: CI quality gate (tests + lint)
     needs: check-changes
@@ -198,11 +202,9 @@ jobs:
           arch: ${{ matrix.msvc_arch }}
 
       - name: Configure CMake (MinSizeRel)
+        shell: pwsh
         run: |
-          $stamp = git show -s --format=%cd --date=format:%y.%m.%d HEAD
-          $day = git show -s --format=%cd --date=format:%Y-%m-%d HEAD
-          $n = git rev-list --count --since="$day 00:00:00" --until="$day 23:59:59" HEAD
-          $version = "v$stamp.$n"
+          $version = "${{ needs.check-changes.outputs.version }}"
           Write-Host "Build version: $version"
           cmake -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=MinSizeRel `
@@ -243,7 +245,9 @@ jobs:
             -Binary build/src/FFChan.exe `
             -DistDir "dist/${{ matrix.dist_dir }}" `
             -FfmpegDir "$env:RUNNER_TEMP/ffmpeg-bundle" `
-            -ArchiveBase "${{ matrix.artifact }}"
+            -ArchiveBase "${{ matrix.artifact }}" `
+            -Version "${{ needs.check-changes.outputs.version }}" `
+            -Installer
 
       - name: Upload Windows nightly artifacts
         uses: actions/upload-artifact@v4
@@ -252,6 +256,7 @@ jobs:
           path: |
             ${{ matrix.artifact }}.zip
             ${{ matrix.artifact }}_with_ffmpeg.zip
+            FFChan-*-windows-${{ matrix.label }}-setup.exe
           retention-days: 14
 
   build-linux:
@@ -300,7 +305,7 @@ jobs:
 
       - name: Configure CMake (MinSizeRel)
         run: |
-          VERSION="$(bash tools/version.sh)"
+          VERSION="${{ needs.check-changes.outputs.version }}"
           echo "Build version: $VERSION"
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=MinSizeRel \
@@ -325,7 +330,7 @@ jobs:
 
       - name: Build AppImage (Qt runtime + FFmpeg)
         run: |
-          VERSION="$(bash tools/version.sh)"
+          VERSION="${{ needs.check-changes.outputs.version }}"
           bash packaging/linux/build-appimage.sh \
             --binary build/src/FFChan \
             --version "$VERSION" \
@@ -348,12 +353,24 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Reuses the deb/rpm/pacman matrix from packages.yml. Runs only after the
+  # quality gate (same checks as ci.yml), so packages are built from a commit
+  # that would be allowed to publish, and publish-nightly waits for them.
+  build-packages:
+    name: Linux distribution packages (deb / rpm / pacman)
+    needs: [check-changes, quality]
+    if: needs.check-changes.outputs.should_build == 'true'
+    uses: ./.github/workflows/packages.yml
+    with:
+      version: ${{ needs.check-changes.outputs.version }}
+    secrets: inherit
+
   publish-nightly:
     name: Publish Rolling Nightly Release
-    needs: [check-changes, quality, build-windows, build-linux]
+    needs: [check-changes, quality, build-windows, build-linux, build-packages]
     # Publishing is gated on the quality job: a failing test/lint run still lets
     # the build matrix upload its artifacts, but no tag/release is created.
-    if: always() && needs.check-changes.outputs.should_build == 'true' && needs.quality.result == 'success' && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
+    if: always() && needs.check-changes.outputs.should_build == 'true' && needs.quality.result == 'success' && needs.build-packages.result == 'success' && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -365,7 +382,7 @@ jobs:
         id: meta
         run: |
           set -euo pipefail
-          version="$(bash tools/version.sh)"
+          version="${{ needs.check-changes.outputs.version }}"
           sha="$(git rev-parse HEAD)"
           short="$(git rev-parse --short=8 HEAD)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -418,6 +435,15 @@ jobs:
           done
           ls -lh artifacts
 
+      - name: Generate and sign release checksums
+        env:
+          FFCHAN_GPG_PRIVATE_KEY: ${{ secrets.FFCHAN_GPG_PRIVATE_KEY }}
+          FFCHAN_GPG_PASSPHRASE: ${{ secrets.FFCHAN_GPG_PASSPHRASE }}
+          FFCHAN_GPG_KEY_ID: ${{ vars.FFCHAN_GPG_KEY_ID }}
+        run: |
+          bash packaging/linux/sign-artifacts.sh --checksums artifacts
+          cat artifacts/SHA256SUMS.txt
+
       - name: Generate release notes
         run: |
           set -euo pipefail
@@ -442,10 +468,19 @@ jobs:
               printf '**Windows 推荐下载：** `FFChan-%s-windows-x64_with_ffmpeg.zip`（或 arm64 版本）。\n' "$version"
               printf '不带 `_with_ffmpeg` 的 Windows ZIP 未内置 FFmpeg；请将 FFmpeg 放入 PATH，或放在 FFChan 同级的 `ffmpeg/` 目录。\n\n'
             fi
+            if compgen -G "artifacts/*windows-x64-setup.exe" > /dev/null; then
+              printf '**Windows 安装程序（推荐）：** `FFChan-%s-windows-x64-setup.exe`（内置 FFmpeg，安装时可取消勾选）。\n\n' "$version"
+            fi
+            if compgen -G "artifacts/*windows-arm64-setup.exe" > /dev/null; then
+              printf 'Windows on ARM 安装器：`FFChan-%s-windows-arm64-setup.exe`。\n\n' "$version"
+            fi
             if compgen -G "artifacts/*.AppImage" > /dev/null; then
               printf '**Linux：** 使用 `.AppImage`（自带 Qt 运行时与 FFmpeg，配置文件保存在文件同目录，便携）；`.tar.gz` 是依赖系统 Qt/FFmpeg 的精简版。\n\n'
             elif compgen -G "artifacts/*linux*.tar.gz" > /dev/null; then
               printf '**Linux：** 本次未生成 `.AppImage`；`.tar.gz` 是依赖系统 Qt/FFmpeg 的精简版。\n\n'
+            fi
+            if compgen -G "artifacts/*.deb" > /dev/null; then
+              printf '**Linux 安装包：** `.deb`（Debian 13 / Ubuntu 25.04+）、`.rpm`（Fedora）、`.pkg.tar.zst`（Arch）；均为原生包，依赖发行版 Qt 6 与 FFmpeg，校验值见 `SHA256SUMS.txt`（GPG 签名 `SHA256SUMS.txt.asc`）。\n\n'
             fi
 
             printf '## English\n\n'
@@ -454,10 +489,19 @@ jobs:
               printf '**Recommended Windows download:** `FFChan-%s-windows-x64_with_ffmpeg.zip` (or the arm64 equivalent).\n' "$version"
               printf 'The Windows ZIP without `_with_ffmpeg` does not bundle FFmpeg; install FFmpeg in PATH or place it under `ffmpeg/` next to FFChan.\n\n'
             fi
+            if compgen -G "artifacts/*windows-x64-setup.exe" > /dev/null; then
+              printf '**Windows installer (recommended):** `FFChan-%s-windows-x64-setup.exe` (FFmpeg is bundled and can be deselected during setup).\n\n' "$version"
+            fi
+            if compgen -G "artifacts/*windows-arm64-setup.exe" > /dev/null; then
+              printf 'Windows on ARM installer: `FFChan-%s-windows-arm64-setup.exe`.\n\n' "$version"
+            fi
             if compgen -G "artifacts/*.AppImage" > /dev/null; then
               printf '**Linux:** use the `.AppImage` (complete Qt runtime + FFmpeg, portable config next to the file); the `.tar.gz` is a minimal build that relies on system Qt/FFmpeg.\n\n'
             elif compgen -G "artifacts/*linux*.tar.gz" > /dev/null; then
               printf '**Linux:** no `.AppImage` was produced in this run; the `.tar.gz` is a minimal build that relies on system Qt/FFmpeg.\n\n'
+            fi
+            if compgen -G "artifacts/*.deb" > /dev/null; then
+              printf '**Linux packages:** `.deb` (Debian 13 / Ubuntu 25.04+), `.rpm` (Fedora) and `.pkg.tar.zst` (Arch) are native packages that rely on the distribution Qt 6 and FFmpeg; checksums are in `SHA256SUMS.txt` (GPG-signed as `SHA256SUMS.txt.asc`).\n\n'
             fi
 
             printf -- '---\n\n'

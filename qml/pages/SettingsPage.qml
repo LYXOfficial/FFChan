@@ -5,7 +5,7 @@ import "../components/HwAccelLabels.js" as HwAccelLabels
 import "../components"
 import "settings"
 
-ScrollView {
+AppScrollView {
     id: settingsPage
     contentWidth: availableWidth
     clip: true
@@ -88,24 +88,6 @@ ScrollView {
         }
     }
 
-    LinuxFFmpegWizardDialog {
-        id: linuxFFmpegWizard
-        onApplied: (newPath) => {
-            settingsPage.scannedPaths = sysfetch.getFFmpegPath()
-            if (newPath && newPath.length > 0) {
-                ffmpegCard.pathField.text = newPath
-                settingsPage.currentFFmpegPath = newPath
-                settingsPage.ffmpegValid = sysfetch.verifyFFmpeg(newPath)
-            }
-            hwCard.vaapiDeviceField.text = settings.get("ffmpeg/vaapi-device", "/dev/dri/renderD128")
-            const saved = settings.get("ffmpeg/hwaccel", "auto")
-            const modes = hwCard.hwBox.model || []
-            for (let i = 0; i < modes.length; i++) {
-                if (modes[i].id === saved) { hwCard.hwBox.currentIndex = i; break }
-            }
-        }
-    }
-
     FFmpegDownloadDialog {
         id: ffmpegDownloadDialog
         onInstalled: (path) => {
@@ -120,7 +102,7 @@ ScrollView {
     ColumnLayout {
         width: Math.min(parent.width - 56, 680)
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 20
+        spacing: 0
 
         Item { Layout.preferredHeight: 6 }
 
@@ -131,58 +113,73 @@ ScrollView {
             font.weight: Font.Bold
         }
 
-        // Appearance Section
-        SettingsAppearanceCard {
+        Label {
             Layout.fillWidth: true
-            accentColors: settingsPage.accentColors
-            colorPicker: themeColorPicker
+            Layout.topMargin: 4
+            text: (i18n.locale, i18n.tr("settings.subtitle"))
+            color: theme.mutedTextColor
+            font.pixelSize: 11
+            elide: Text.ElideRight
         }
 
-        // Transparency Checkerboard Colours Card
-        SettingsCheckerCard {
-            Layout.fillWidth: true
-            picker: checkerColorPicker
-            onResetRequested: settingsPage.resetCheckerColors()
+        Item { Layout.preferredHeight: 26 }
+
+        SettingsSection {
+            title: (i18n.locale, i18n.tr("settings.section.appearance"))
+
+            SettingsAppearanceCard {
+                accentColors: settingsPage.accentColors
+                colorPicker: themeColorPicker
+            }
+
+            SettingsCheckerCard {
+                picker: checkerColorPicker
+                onResetRequested: settingsPage.resetCheckerColors()
+            }
         }
 
-        // FFmpeg Engine Card
-        SettingsFfmpegCard {
-            id: ffmpegCard
-            Layout.fillWidth: true
-            page: settingsPage
-            ffmpegWizard: linuxFFmpegWizard
-            downloadDialog: ffmpegDownloadDialog
+        SettingsSection {
+            Layout.topMargin: 28
+            title: (i18n.locale, i18n.tr("settings.section.engines"))
+
+            SettingsFfmpegCard {
+                id: ffmpegCard
+                page: settingsPage
+                downloadDialog: ffmpegDownloadDialog
+            }
+
+            SettingsDocEngineCard {
+                onInstallRequested: docEngineWizard.openWizard()
+            }
+
+            SettingsHwAccelCard {
+                id: hwCard
+                hwAccelOptions: settingsPage.hwAccelOptions
+            }
         }
 
-        // Document Conversion Engines Card (placed directly below FFmpeg)
-        SettingsDocEngineCard {
-            Layout.fillWidth: true
-            onInstallRequested: docEngineWizard.openWizard()
+        SettingsSection {
+            Layout.topMargin: 28
+            title: (i18n.locale, i18n.tr("settings.section.tasks"))
+
+            SettingsBehaviorCards {}
+
+            SettingsNamingCards {}
         }
 
-        // Hardware Acceleration Card (Only shows APIs & encoders actually verified on this GPU!)
-        SettingsHwAccelCard {
-            id: hwCard
-            Layout.fillWidth: true
-            hwAccelOptions: settingsPage.hwAccelOptions
+        SettingsSection {
+            Layout.topMargin: 28
+            title: (i18n.locale, i18n.tr("settings.section.system"))
+
+            SettingsResidentCards {}
         }
 
-        // Task history, dropped-file behaviour, queue concurrency
-        SettingsBehaviorCards {
-            Layout.fillWidth: true
-        }
-
-        // Output naming rules (single file + multi-page / sequence numbering)
-        SettingsNamingCards {
-            Layout.fillWidth: true
-        }
+        Item { Layout.preferredHeight: 26 }
 
         // Compact About Strip
-        SettingsAboutCard {
-            Layout.fillWidth: true
-        }
+        SettingsAboutCard {}
 
-        Item { Layout.preferredHeight: 16 }
+        Item { Layout.preferredHeight: 8 }
     }
 
     DocEngineWizardDialog {

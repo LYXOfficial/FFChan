@@ -260,6 +260,7 @@ def lint_i18n(_args) -> SectionResult:
         "language.": ["en", "zh_CN"],
         "status.": ["queued", "running", "paused", "completed", "failed", "cancelled"],
         "wizard.theme.mode.": ["auto", "light", "dark"],
+        "settings.shellBackend.": ["kde", "gnome", "nemo", "thunar", "caja"],
     }
     unresolved: set[str] = set()
     for key in list(used):
