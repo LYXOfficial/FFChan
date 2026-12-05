@@ -71,6 +71,16 @@
     <file alias="qml/components/DropToast.qml">../qml/components/DropToast.qml</file>
     <file alias="qml/components/DropHintOverlay.qml">../qml/components/DropHintOverlay.qml</file>
     <file alias="qml/components/queue/QueueTaskRow.qml">../qml/components/queue/QueueTaskRow.qml</file>
+    <file alias="qml/wizard/WizardStepDocs.qml">../qml/wizard/WizardStepDocs.qml</file>
+    <file alias="qml/wizard/WizardStepFfmpeg.qml">../qml/wizard/WizardStepFfmpeg.qml</file>
+    <file alias="qml/wizard/WizardStepHw.qml">../qml/wizard/WizardStepHw.qml</file>
+    <file alias="qml/wizard/WizardStepIndicator.qml">../qml/wizard/WizardStepIndicator.qml</file>
+    <file alias="qml/wizard/WizardStepReady.qml">../qml/wizard/WizardStepReady.qml</file>
+    <file alias="qml/wizard/WizardStepTheme.qml">../qml/wizard/WizardStepTheme.qml</file>
+    <file alias="qml/wizard/WizardStepWelcome.qml">../qml/wizard/WizardStepWelcome.qml</file>
+    <file alias="qml/components/linuxffmpeg/LinuxFfmpegStepEnv.qml">../qml/components/linuxffmpeg/LinuxFfmpegStepEnv.qml</file>
+    <file alias="qml/components/linuxffmpeg/LinuxFfmpegStepHw.qml">../qml/components/linuxffmpeg/LinuxFfmpegStepHw.qml</file>
+    <file alias="qml/components/linuxffmpeg/LinuxFfmpegStepInstall.qml">../qml/components/linuxffmpeg/LinuxFfmpegStepInstall.qml</file>
     <file alias="qml/pages/documents/DocBinaryCard.qml">../qml/pages/documents/DocBinaryCard.qml</file>
     <file alias="qml/pages/documents/DocEmptyState.qml">../qml/pages/documents/DocEmptyState.qml</file>
     <file alias="qml/pages/documents/DocExportFooter.qml">../qml/pages/documents/DocExportFooter.qml</file>

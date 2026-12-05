@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "components/HwAccelLabels.js" as HwAccelLabels
 import "components"
+import "wizard"
 
 ApplicationWindow {
     id: wizardWindow
@@ -165,78 +165,9 @@ ApplicationWindow {
 
         // Compact segmented step indicator: numbered circles + progress line,
         // completed steps become check marks. Current step label stays visible.
-        ColumnLayout {
+        WizardStepIndicator {
             Layout.fillWidth: true
-            spacing: 5
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 0
-
-                Repeater {
-                    model: wizardWindow.stepCount
-                    delegate: RowLayout {
-                        Layout.fillWidth: index < wizardWindow.lastStep
-                        spacing: 0
-
-                        Rectangle {
-                            implicitWidth: 22
-                            implicitHeight: 22
-                            radius: 11
-                            color: index < wizardWindow.step
-                                   ? theme.color
-                                   : index === wizardWindow.step ? theme.accentSoftColor : theme.subtleColor
-                            border.width: 1
-                            border.color: index <= wizardWindow.step ? theme.accentTextColor : theme.borderColor
-
-                            Label {
-                                anchors.centerIn: parent
-                                visible: index >= wizardWindow.step
-                                text: String(index + 1)
-                                color: index === wizardWindow.step ? theme.accentTextColor : theme.mutedTextColor
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
-                            }
-                            FaIcon {
-                                anchors.centerIn: parent
-                                visible: index < wizardWindow.step
-                                name: "check"
-                                size: 10
-                                color: theme.onAccentColor
-                            }
-                        }
-
-                        Rectangle {
-                            visible: index < wizardWindow.lastStep
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 3
-                            Layout.rightMargin: 3
-                            implicitHeight: 2
-                            radius: 1
-                            color: index < wizardWindow.step ? theme.color : theme.borderColor
-                            Behavior on color { ColorAnimation { duration: 160 } }
-                        }
-                    }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Label {
-                    Layout.fillWidth: true
-                    text: wizardWindow.stepTitle(wizardWindow.step)
-                    color: theme.textColor
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-                Label {
-                    text: (wizardWindow.step + 1) + " / " + wizardWindow.stepCount
-                    color: theme.mutedTextColor
-                    font.pixelSize: 11
-                }
-            }
+            page: wizardWindow
         }
 
         // Main Step Content Card
@@ -247,426 +178,47 @@ ApplicationWindow {
             contentSpacing: 14
 
             // STEP 0: Welcome & Language
-            ColumnLayout {
+            WizardStepWelcome {
                 visible: wizardWindow.step === 0
                 Layout.fillWidth: true; Layout.fillHeight: true
-                spacing: 14
-
-                Label { text: (i18n.locale, i18n.tr("wizard.welcome")); color: theme.textColor; font.pixelSize: 18; font.weight: Font.Bold }
-                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: (i18n.locale, i18n.tr("wizard.intro")); color: theme.mutedTextColor; font.pixelSize: 13 }
-
-                Item { Layout.preferredHeight: 6 }
-
-                Label { text: (i18n.locale, i18n.tr("wizard.language")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                AppComboBox {
-                    Layout.fillWidth: true
-                    model: {
-                        let arr = []
-                        for (let i = 0; i < i18n.availableLocales.length; i++) {
-                            const loc = i18n.availableLocales[i]
-                            arr.push((i18n.locale, i18n.tr("language." + loc)) + " · " + loc)
-                        }
-                        return arr
-                    }
-                    currentIndex: Math.max(0, i18n.availableLocales.indexOf(i18n.locale))
-                    onActivated: (idx) => settings.set("language", i18n.availableLocales[idx])
-                }
-
-                Item { Layout.fillHeight: true }
+                page: wizardWindow
             }
 
             // STEP 1: Theme
-            ColumnLayout {
+            WizardStepTheme {
                 visible: wizardWindow.step === 1
                 Layout.fillWidth: true; Layout.fillHeight: true
-                spacing: 14
-
-                Label { text: (i18n.locale, i18n.tr("wizard.theme")); color: theme.textColor; font.pixelSize: 18; font.weight: Font.Bold }
-
-                Label { text: (i18n.locale, i18n.tr("wizard.theme.mode")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 10
-                    Repeater {
-                        model: [
-                            { id: "auto", icon: "adjust" },
-                            { id: "light", icon: "sun" },
-                            { id: "dark", icon: "moon" }
-                        ]
-                        delegate: Rectangle {
-                            id: modeTile
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 60
-                            radius: 12
-                            readonly property bool selected: theme.mode === modelData.id
-                            color: selected ? theme.accentSoftColor : tileHover.hovered ? theme.surfaceHoverColor : theme.subtleColor
-                            border.width: selected ? 2 : 1
-                            border.color: selected ? theme.accentTextColor : theme.borderColor
-                            HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: settings.set("theme/mode", modelData.id) }
-                            ColumnLayout {
-                                anchors.centerIn: parent; spacing: 6
-                                FaIcon { Layout.alignment: Qt.AlignHCenter; name: modelData.icon; size: 16; color: modeTile.selected ? theme.accentTextColor : theme.mutedTextColor }
-                                Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.theme.mode." + modelData.id)); color: modeTile.selected ? theme.textColor : theme.mutedTextColor; font.pixelSize: 12 }
-                            }
-                        }
-                    }
-                }
-
-                Label { text: (i18n.locale, i18n.tr("wizard.theme.color")); color: theme.mutedTextColor; font.pixelSize: 12 }
-                Flow {
-                    Layout.fillWidth: true; spacing: 8
-                    Repeater {
-                        model: {
-                            const sys = sysfetch.getSystemThemeColor().toString().toLowerCase()
-                            return [sys].concat(wizardWindow.accentColors.filter(c => c !== sys))
-                        }
-                        delegate: Rectangle {
-                            readonly property bool selected: theme.color.toString().toLowerCase() === modelData
-                            width: 28; height: 28; radius: 14
-                            color: modelData
-                            border.width: selected ? 2 : 1
-                            border.color: selected ? theme.textColor : theme.borderColor
-                            FaIcon { visible: parent.selected; anchors.centerIn: parent; name: "check"; size: 11; color: theme.onAccentColor }
-                            FaIcon { visible: index === 0 && !parent.selected; anchors.centerIn: parent; name: "desktop"; size: 11; color: theme.onAccentColor }
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: settings.set("theme/color", modelData)
-                            }
-                        }
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
+                page: wizardWindow
             }
 
             // STEP 2: Clear FFmpeg Configuration & Auto-Scan
-            ColumnLayout {
+            WizardStepFfmpeg {
                 visible: wizardWindow.step === 2
                 Layout.fillWidth: true; Layout.fillHeight: true
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label { text: (i18n.locale, i18n.tr("wizard.ffmpegPath")); color: theme.textColor; font.pixelSize: 16; font.weight: Font.Bold }
-                    Item { Layout.fillWidth: true }
-                    Label {
-                        text: wizardWindow.ffmpegOk ? (i18n.locale, i18n.tr("home.ffmpegReady")) : (i18n.locale, i18n.tr("wizard.ffmpegPath.invalidFFmpeg"))
-                        color: wizardWindow.ffmpegOk ? "#2EB872" : "#E54D42"
-                        font.pixelSize: 12; font.weight: Font.DemiBold
-                    }
-                }
-
-                Label {
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: (i18n.locale, i18n.tr("wizard.ffmpegExplain"))
-                    color: theme.mutedTextColor; font.pixelSize: 12
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 8
-                    AppTextField {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 120
-                        text: wizardWindow.selectedFFmpeg
-                        placeholderText: Qt.platform.os === "windows" ? "C:/ffmpeg/bin/ffmpeg.exe" : "/usr/bin/ffmpeg"
-                        onTextEdited: { wizardWindow.selectedFFmpeg = text; wizardWindow.verifyCurrent() }
-                    }
-                    PillButton {
-                        iconName: "folder-open"
-                        text: (i18n.locale, i18n.tr("common.browse"))
-                        onClicked: {
-                            const p = sysfetch.openFile(Qt.platform.os === "windows" ? "ffmpeg.exe (ffmpeg.exe);;All (*)" : "ffmpeg*", (i18n.locale, i18n.tr("wizard.ffmpegPath.browse")))
-                            if (p && p.length > 0) { wizardWindow.selectedFFmpeg = p; wizardWindow.verifyCurrent() }
-                        }
-                    }
-                }
-
-                // Auto-scanned candidates: one eliding row per valid binary so a
-                // long Windows path can never widen the wizard past the window.
-                ColumnLayout {
-                    visible: wizardWindow.scannedPaths.length > 0
-                    Layout.fillWidth: true; spacing: 5
-                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("wizard.ffmpegPath.hint")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                    ColumnLayout {
-                        Layout.fillWidth: true; spacing: 4
-                        Repeater {
-                            model: wizardWindow.scannedPaths
-                            delegate: Rectangle {
-                                id: candidateRow
-                                required property string modelData
-                                readonly property bool isSelected: wizardWindow.selectedFFmpeg === modelData
-                                Layout.fillWidth: true
-                                implicitHeight: 32
-                                radius: 8
-                                color: isSelected ? theme.accentSoftColor
-                                                  : candidateHover.hovered ? theme.surfaceHoverColor : theme.subtleColor
-                                border.width: 1
-                                border.color: isSelected ? theme.accentTextColor : theme.borderColor
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 10
-                                    anchors.rightMargin: 10
-                                    spacing: 6
-                                    FaIcon {
-                                        visible: candidateRow.isSelected
-                                        name: "check"
-                                        size: 10
-                                        color: theme.accentTextColor
-                                    }
-                                    Label {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        text: candidateRow.modelData
-                                        color: candidateRow.isSelected ? theme.accentTextColor : theme.textColor
-                                        font.pixelSize: 11
-                                        elide: Text.ElideMiddle
-                                    }
-                                }
-
-                                HoverHandler { id: candidateHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        wizardWindow.selectedFFmpeg = modelData
-                                        wizardWindow.verifyCurrent()
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Compact install-source selector. The dialog itself carries the
-                // full dual-track list (package manager vs binary download).
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    visible: wizardWindow.isWindows || linuxFFmpegSetup.supported
-
-                    Label {
-                        text: (i18n.locale, i18n.tr("ffmpegSource.label"))
-                        color: theme.mutedTextColor
-                        font.pixelSize: 11
-                    }
-
-                    AppComboBox {
-                        id: wizardSourceBox
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 120
-                        model: ffmpegDownloadDialog.platformSources
-                        textRole: "label"
-                        currentIndex: {
-                            const sources = ffmpegDownloadDialog.platformSources
-                            const chosen = ffmpegDownloadDialog.sourceId
-                            for (let i = 0; i < sources.length; i++) {
-                                if (sources[i].id === chosen) return i
-                            }
-                            for (let i = 0; i < sources.length; i++) {
-                                if (sources[i].id === "github") return i
-                            }
-                            return 0
-                        }
-                        onActivated: (idx) => {
-                            if (idx >= 0 && idx < model.length) {
-                                ffmpegDownloadDialog.sourceId = model[idx].id
-                            }
-                        }
-                    }
-
-                    PillButton {
-                        iconName: "download"
-                        text: (i18n.locale, i18n.tr("ffmpegDownload.openButton"))
-                        verticalPadding: 5
-                        horizontalPadding: 11
-                        onClicked: ffmpegDownloadDialog.openDialog(ffmpegDownloadDialog.sourceId)
-                    }
-                }
-
-                // Helpful OS install tip when not found
-                Rectangle {
-                    visible: !wizardWindow.ffmpegOk
-                    Layout.fillWidth: true
-                    implicitHeight: tipLbl.implicitHeight + 16
-                    radius: 10
-                    color: theme.subtleColor
-                    Label {
-                        id: tipLbl
-                        anchors.fill: parent; anchors.margins: 8
-                        wrapMode: Text.WordWrap
-                        color: theme.mutedTextColor; font.pixelSize: 11
-                        text: Qt.platform.os === "windows"
-                              ? (i18n.locale, i18n.tr("wizard.ffmpegPath.winHint"))
-                              : (i18n.locale, i18n.tr("wizard.ffmpegPath.linuxHint"))
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
+                page: wizardWindow
+                downloadDialog: ffmpegDownloadDialog
             }
 
             // STEP 3: Document conversion engines (optional, separate from FFmpeg)
-            ColumnLayout {
+            WizardStepDocs {
                 visible: wizardWindow.step === 3
                 Layout.fillWidth: true; Layout.fillHeight: true
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label { text: (i18n.locale, i18n.tr("docs.engines")); color: theme.textColor; font.pixelSize: 16; font.weight: Font.Bold }
-                    Item { Layout.fillWidth: true }
-                    RowLayout {
-                        spacing: 8
-                        Label {
-                            text: (docService.hasLibreOffice ? "● LibreOffice" : "○ LibreOffice")
-                            color: docService.hasLibreOffice ? "#2EB872" : theme.mutedTextColor
-                            font.pixelSize: 11
-                        }
-                        Label {
-                            text: (docService.hasPandoc ? "● Pandoc" : "○ Pandoc")
-                            color: docService.hasPandoc ? "#2EB872" : theme.mutedTextColor
-                            font.pixelSize: 11
-                        }
-                        PillButton {
-                            iconName: "sync-alt"
-                            text: (i18n.locale, i18n.tr("docs.wizardRescan"))
-                            verticalPadding: 3
-                            horizontalPadding: 8
-                            onClicked: docService.detectEngines()
-                        }
-                    }
-                }
-
-                Label {
-                    Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    text: (i18n.locale, i18n.tr("wizard.docEnginesIntro"))
-                    color: theme.mutedTextColor; font.pixelSize: 12
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: wizDocStepRow.implicitHeight + 18
-                    radius: 10
-                    color: theme.subtleColor
-                    border.width: 1
-                    border.color: theme.borderColor
-
-                    ColumnLayout {
-                        id: wizDocStepRow
-                        anchors.left: parent.left; anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.leftMargin: 12; anchors.rightMargin: 12
-                        spacing: 6
-                        Label { text: (i18n.locale, i18n.tr("docs.engines")); color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
-                        Label {
-                            Layout.fillWidth: true; wrapMode: Text.WordWrap
-                            text: (i18n.locale, i18n.tr("wizard.docEnginesHint"))
-                            color: theme.mutedTextColor; font.pixelSize: 11
-                        }
-                        PillButton {
-                            iconName: "magic"
-                            text: (i18n.locale, i18n.tr("docs.installEngines"))
-                            verticalPadding: 4; horizontalPadding: 10
-                            onClicked: wizardDocDialog.openWizard()
-                        }
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
+                page: wizardWindow
+                docDialog: wizardDocDialog
             }
 
             // STEP 4: Hardware acceleration
-            ColumnLayout {
+            WizardStepHw {
                 visible: wizardWindow.step === 4
                 Layout.fillWidth: true; Layout.fillHeight: true
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label { text: (i18n.locale, i18n.tr("settings.hwAccelTitle")); color: theme.textColor; font.pixelSize: 16; font.weight: Font.Bold }
-                    Label {
-                        visible: ffmpeg.gpuVendors.length > 0
-                        text: "· " + ffmpeg.gpuVendors.join(" / ")
-                        color: theme.accentTextColor; font.pixelSize: 12; font.weight: Font.Medium
-                    }
-                    Item { Layout.fillWidth: true }
-                    Label {
-                        text: ffmpeg.hwEncoders.length > 0
-                              ? ((i18n.locale, i18n.tr("settings.hwDetected")) + ": " + ffmpeg.hwEncoders.length)
-                              : (i18n.locale, i18n.tr("settings.hwNone"))
-                        color: ffmpeg.hwEncoders.length > 0 ? "#2EB872" : theme.mutedTextColor
-                        font.pixelSize: 12
-                    }
-                }
-
-                Flow {
-                    Layout.fillWidth: true; spacing: 6
-                    visible: ffmpeg.hwEncoders.length > 0
-                    Repeater {
-                        model: ffmpeg.hwEncoders
-                        delegate: Rectangle {
-                            height: 24; width: hwLbl.implicitWidth + 16; radius: 12
-                            color: theme.accentSoftColor
-                            border.width: 1; border.color: theme.accentBorderColor
-                            Label { id: hwLbl; anchors.centerIn: parent; text: modelData; color: theme.accentTextColor; font.pixelSize: 11; font.weight: Font.Medium }
-                        }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 12
-                    visible: ffmpeg.hwEncoders.length > 0
-                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.hwApiSelect")); color: theme.textColor; font.pixelSize: 13 }
-                    AppComboBox {
-                        Layout.preferredWidth: 260
-                        model: {
-                            void i18n.locale
-                            const modes = ffmpeg.hwAccelModes()
-                            for (let i = 0; i < modes.length; i++) {
-                                const key = HwAccelLabels.key(modes[i].id)
-                                if (key.length > 0)
-                                    modes[i].label = i18n.tr(key)
-                            }
-                            return modes
-                        }
-                        textRole: "label"
-                        Component.onCompleted: {
-                            const saved = settings.get("ffmpeg/hwaccel", "auto")
-                            for (let i = 0; i < model.length; i++) {
-                                if (model[i].id === saved) { currentIndex = i; break }
-                            }
-                        }
-                        onActivated: (idx) => settings.set("ffmpeg/hwaccel", model[idx].id)
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 12
-                    visible: Qt.platform.os === "linux"
-                    Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.vaapiDevice")); color: theme.textColor; font.pixelSize: 13 }
-                    AppTextField {
-                        Layout.preferredWidth: 260
-                        text: settings.get("ffmpeg/vaapi-device", "/dev/dri/renderD128")
-                        onEditingFinished: {
-                            settings.set("ffmpeg/vaapi-device", text)
-                            ffmpeg.refreshVersion()
-                        }
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
+                page: wizardWindow
             }
 
             // STEP 5: Ready to Launch
-            ColumnLayout {
+            WizardStepReady {
                 visible: wizardWindow.step === 5
                 Layout.fillWidth: true; Layout.fillHeight: true
                 Layout.preferredWidth: parent.width
-                spacing: 12
-
-                Item { Layout.fillHeight: true }
-                FaIcon { Layout.alignment: Qt.AlignHCenter; name: "check-circle"; size: 42; color: "#2EB872" }
-                Label { Layout.alignment: Qt.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.finish")); color: theme.textColor; font.pixelSize: 20; font.weight: Font.Bold }
-                Label { Layout.alignment: Qt.AlignHCenter; horizontalAlignment: Text.AlignHCenter; text: (i18n.locale, i18n.tr("wizard.finish.hint")); color: theme.mutedTextColor; font.pixelSize: 13 }
-                Item { Layout.fillHeight: true }
             }
         }
 
