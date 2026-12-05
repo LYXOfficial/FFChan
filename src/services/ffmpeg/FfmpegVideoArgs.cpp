@@ -316,9 +316,14 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
           const QString subtitleFile =
               embedded ? inputPath : ctx.stageBurnSubtitle(track.value(QStringLiteral("path")).toString());
           const int streamIndex = embedded ? track.value(QStringLiteral("streamIndex")).toInt() : -1;
-          const QString forceStyle = subtitleForceStyle(
-              track.value(QStringLiteral("style")).toMap(), track.value(QStringLiteral("language")).toString(),
-              i == 0 ? 24 : primaryFontSize, i > 0, primaryFontSize, primaryMarginV);
+          // DEC-04: when the user follows the source style, pass no force_style at
+          // all so libass keeps the ASS/SSA file's fonts and styling.
+          const bool followSource = track.value(QStringLiteral("followSourceStyle")).toBool();
+          const QString forceStyle =
+              followSource ? QString()
+                           : subtitleForceStyle(track.value(QStringLiteral("style")).toMap(),
+                                                track.value(QStringLiteral("language")).toString(),
+                                                i == 0 ? 24 : primaryFontSize, i > 0, primaryFontSize, primaryMarginV);
           vfilters.insert(insertAt++, subtitleBurnFilter(subtitleFile, streamIndex, forceStyle));
         }
         if (startTime > 0.001) {

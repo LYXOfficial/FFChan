@@ -25,7 +25,28 @@ void appendMuxArguments(QStringList &args, const TranscodeContext &ctx, QString 
 
   // Subtitle stream codec/metadata (soft subtitles only; burn-in is a filter).
   if (softSub) {
-    args << QStringLiteral("-c:s") << softSubtitleCodecFor(container);
+    QString softCodec = softSubtitleCodecFor(container);
+    // DEC-04: Matroska carries ASS/SSA natively; stream-copying preserves the
+    // file's own fonts and styling instead of flattening everything to SRT.
+    const bool mkvLike = (container == "mkv" || container == "mka" || container == "nut");
+    if (mkvLike && !softTracks.isEmpty()) {
+      bool allAss = true;
+      for (const QVariant &entry : softTracks) {
+        const QVariantMap track = entry.toMap();
+        if (track.value(QStringLiteral("source")).toString() != QStringLiteral("external")) {
+          allAss = false;
+          break;
+        }
+        const QString suffix = QFileInfo(track.value(QStringLiteral("path")).toString()).suffix().toLower();
+        if (suffix != QStringLiteral("ass") && suffix != QStringLiteral("ssa")) {
+          allAss = false;
+          break;
+        }
+      }
+      if (allAss)
+        softCodec = QStringLiteral("copy");
+    }
+    args << QStringLiteral("-c:s") << softCodec;
     for (int i = 0; i < softTracks.size(); ++i) {
       const QVariantMap track = softTracks.at(i).toMap();
       const QString spec = QStringLiteral("s:s:%1").arg(i);

@@ -18,6 +18,7 @@ Rectangle {
     required property bool forced
     required property string mode
     required property string styleJson
+    required property bool followSourceStyle
     objectName: "subtitleTrackRow"
     Layout.fillWidth: true
     implicitHeight: trackColumn.implicitHeight + 16
@@ -35,6 +36,10 @@ Rectangle {
     readonly property var languageOptions: page.subtitleLanguageOptions(language)
     readonly property var trackStyle: page.parseSubtitleStyleJson(styleJson)
     readonly property bool burnTrack: mode === "burnMain" || mode === "burnSub"
+    readonly property bool assSource: {
+        const p = String(path || "").toLowerCase()
+        return source === "external" && (p.endsWith(".ass") || p.endsWith(".ssa"))
+    }
 
     Timer {
         id: styleScrollTimer
@@ -225,6 +230,8 @@ Rectangle {
         trackLanguage: trackCard.language
         expanded: trackCard.styleExpanded
         burnTrack: trackCard.burnTrack
+        assSource: trackCard.assSource
+        followSourceStyle: trackCard.followSourceStyle
     }
     }
 }

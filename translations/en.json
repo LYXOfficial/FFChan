@@ -828,6 +828,7 @@
   "convert.help.fps": "Frames per second. Keep the original unless the target needs a fixed rate.",
   "convert.subtitleStylePreview": "Preview subtitle",
   "convert.subtitleStyleHint": "Changes apply to the burn-in preview and to the exported video immediately.",
+  "convert.subtitleFollowSource": "Follow source style",
   "common.close": "Close",
   "uncommon.containerMismatch": "This codec is seldom paired with the current container. It works, but some players and editing tools may not recognise the combination.",
   "pictures.stripMetadata": "Strip metadata",

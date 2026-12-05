@@ -257,9 +257,13 @@ function addSubtitleTrack(page, track) {
             const resolvedLang = isEmbedded
                                  ? resolveSubtitleLanguage("", src.language)
                                  : resolveSubtitleLanguage(trackPath, src.language)
+            const lowerTrackPath = trackPath.toLowerCase()
+            const assSource = !isEmbedded &&
+                              (lowerTrackPath.endsWith(".ass") || lowerTrackPath.endsWith(".ssa"))
             const entry = {
                 source: isEmbedded ? "embedded" : "external",
                 path: trackPath,
+                followSourceStyle: assSource ? src.followSourceStyle !== false : false,
                 streamIndex: Number(src.streamIndex === undefined || src.streamIndex === null ? -1 : src.streamIndex),
                 language: resolvedLang,
                 title: String(src.title || ""),
@@ -418,6 +422,17 @@ function setSubtitleTrackMode(page, index, mode) {
     }
 }
 
+function setSubtitleTrackFollowSourceStyle(page, index, value) {
+    with (page) {
+            if (index < 0 || index >= subtitleTrackModel.count)
+                return
+            subtitleTrackModel.setProperty(index, "followSourceStyle", value === true)
+            subtitleRevision++
+            markParamsDirty()
+
+    }
+}
+
 function setSubtitleTrackStyle(page, index, key, value) {
     with (page) {
             if (index < 0 || index >= subtitleTrackModel.count)
@@ -559,6 +574,7 @@ function subtitleTracksPayload(page, externalOnly) {
                     default: track.isDefault === true,
                     forced: track.forced === true,
                     mode: effective,
+                    followSourceStyle: track.followSourceStyle === true,
                     style: parseSubtitleStyleJson(track.styleJson)
                 })
             }

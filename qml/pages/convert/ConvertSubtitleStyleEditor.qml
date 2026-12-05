@@ -14,22 +14,54 @@ Rectangle {
     property string trackLanguage: ""
     required property bool expanded
     required property bool burnTrack
+    required property bool assSource
+    required property bool followSourceStyle
     Layout.fillWidth: true
     visible: expanded &&
              page.subtitlePanelMode === 2 &&
              burnTrack
-    implicitHeight: visible ? styleEditorCol.implicitHeight + 14 : 0
+    implicitHeight: visible ? (styleEditorCol.implicitHeight + 14 + (followRow.visible ? 30 : 0)) : 0
     radius: 8
     color: theme.surfaceColor
     border.width: 1
     border.color: theme.borderColor
 
+    // DEC-04: ASS/SSA tracks can keep their own styling; while following it the
+    // custom style controls below are disabled instead of silently ignored.
+    RowLayout {
+        id: followRow
+        visible: styleEditorBox.assSource
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: 7
+        anchors.rightMargin: 7
+        anchors.topMargin: 7
+        height: visible ? 24 : 0
+        spacing: 6
+        Label {
+            Layout.fillWidth: true
+            text: (i18n.locale, i18n.tr("convert.subtitleFollowSource"))
+            color: theme.mutedTextColor
+            font.pixelSize: 11
+        }
+        AppSwitch {
+            checked: styleEditorBox.followSourceStyle
+            onToggled: page.setSubtitleTrackFollowSourceStyle(trackIndex, checked)
+        }
+    }
+
     ColumnLayout {
         id: styleEditorCol
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: 7
+        anchors.top: followRow.visible ? followRow.bottom : parent.top
+        anchors.leftMargin: 7
+        anchors.rightMargin: 7
+        anchors.bottomMargin: 7
+        anchors.topMargin: followRow.visible ? 2 : 7
+        enabled: !styleEditorBox.followSourceStyle
+        opacity: styleEditorBox.followSourceStyle ? 0.55 : 1.0
         spacing: 5
 
         ColumnLayout {

@@ -828,6 +828,7 @@
   "convert.help.fps": "每秒帧数。除非目标要求固定帧率，否则保持原帧率即可。",
   "convert.subtitleStylePreview": "预览字幕",
   "convert.subtitleStyleHint": "修改会立即应用到烧录预览和导出的视频。",
+  "convert.subtitleFollowSource": "跟随原样式",
   "common.close": "关闭",
   "uncommon.containerMismatch": "该编码通常不搭配当前容器使用：能正常编码，但部分播放器或剪辑工具可能不识别这种组合。",
   "pictures.stripMetadata": "清除元数据",
