@@ -309,8 +309,8 @@ void mergeLibraryTokens(const QString &languageId, PreparedText &prepared);
 // CodeFonts.cpp ------------------------------------------------------------
 QString pickDefaultFontFamily();
 QFont makeFont(const ParsedOptions &options);
-QString pickFallbackFontFamily(const QString &primaryFamily);
-FontSet makeFontSet(const ParsedOptions &options);
+QString pickFallbackFontFamily(const QString &primaryFamily, const QString &sampleText = QString());
+FontSet makeFontSet(const ParsedOptions &options, const QString &sampleText = QString());
 bool textNeedsFallback(const FontSet &fonts, const QString &text);
 double advanceText(const FontSet &fonts, const QString &text);
 void drawTextRuns(QPainter &painter, const FontSet &fonts, const QPointF &baseline, const QString &text);

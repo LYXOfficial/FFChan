@@ -78,18 +78,19 @@ QStringList CodeShotService::fontFamilies() const {
 
 QString CodeShotService::defaultFontFamily() const { return pickDefaultFontFamily(); }
 
-QString CodeShotService::fallbackFontFor(const QString &fontFamily) const {
+QString CodeShotService::fallbackFontFor(const QString &fontFamily, const QString &sampleText) const {
   const QString family = fontFamily.trimmed().isEmpty() ? pickDefaultFontFamily() : fontFamily.trimmed();
-  return pickFallbackFontFamily(family);
+  return pickFallbackFontFamily(family, sampleText);
 }
 
-QString CodeShotService::resolvedFallbackFont(const QString &fontFamily, const QString &setting) const {
+QString CodeShotService::resolvedFallbackFont(const QString &fontFamily, const QString &setting,
+                                              const QString &sampleText) const {
   QString mode = setting.trimmed();
   if (mode == QLatin1String("none"))
     return QString();
   if (!mode.isEmpty())
     return mode;
-  return fallbackFontFor(fontFamily);
+  return fallbackFontFor(fontFamily, sampleText);
 }
 
 void CodeShotService::updatePreview(const QVariantMap &options) {

@@ -185,7 +185,7 @@ LayoutRows layoutRows(const PreparedText &prepared, const ParsedOptions &options
 
 NaturalLayout computeNaturalLayout(const ParsedOptions &options, const PreparedText &prepared) {
   NaturalLayout layout;
-  layout.fonts = makeFontSet(options);
+  layout.fonts = makeFontSet(options, prepared.lines.join(QLatin1Char('\n')));
   const QFontMetricsF &metrics = layout.fonts.primaryMetrics;
   layout.padding = options.padding;
   layout.spaceWidth = qMax(1.0, advanceText(layout.fonts, QStringLiteral(" ")));

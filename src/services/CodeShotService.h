@@ -58,10 +58,11 @@ public:
   // CJK-capable family used for glyphs the selected code font lacks (Chinese
   // comments, Japanese strings, ...). Empty when the system has no usable
   // fallback or the selected family already covers CJK.
-  Q_INVOKABLE QString fallbackFontFor(const QString &fontFamily) const;
+  Q_INVOKABLE QString fallbackFontFor(const QString &fontFamily, const QString &sampleText = QString()) const;
   // Resolves the user's fallback setting: "" = auto (system CJK font),
   // "none" = disabled, anything else = that explicit family.
-  Q_INVOKABLE QString resolvedFallbackFont(const QString &fontFamily, const QString &setting) const;
+  Q_INVOKABLE QString resolvedFallbackFont(const QString &fontFamily, const QString &setting,
+                                           const QString &sampleText = QString()) const;
 
   // Live editor highlighting. Returns rich text (one <span> per token), or an
   // empty string when the document is too large for the inline overlay.

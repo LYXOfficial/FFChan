@@ -1,6 +1,7 @@
 #include "services/codeshot/CodeShotInternal.h"
 
 #include <QFontDatabase>
+#include <QSet>
 #include <QPainter>
 
 namespace FFChan {
@@ -48,23 +49,55 @@ namespace {
 // Monospace CJK fonts come first so Latin code keeps its column alignment when the
 // whole line is Chinese; proportional system fonts are only a last resort.
 const QStringList &fallbackFontCandidates() {
+  // Ordered by "good default for a Simplified-Chinese desktop, then Japanese and
+  // Korean systems". The picker only accepts a family when it actually covers
+  // the text being rendered (see below), so a Korean-only or Adobe-* font can no
+  // longer win just because it was first in QFontDatabase order.
   static const QStringList candidates = {
+      // Cross-platform / macOS fonts
+      QStringLiteral("PingFang SC"),
+      QStringLiteral("Hiragino Sans GB"),
+      // Windows Simplified-Chinese UI fonts
+      QStringLiteral("Microsoft YaHei UI"),
+      QStringLiteral("Microsoft YaHei"),
+      QStringLiteral("微软雅黑"),
+      QStringLiteral("DengXian"),
+      QStringLiteral("等线"),
+      QStringLiteral("SimHei"),
+      QStringLiteral("黑体"),
+      QStringLiteral("SimSun"),
+      QStringLiteral("NSimSun"),
+      QStringLiteral("宋体"),
+      // Bundled-style pan-CJK fonts (Dev/CI machines)
       QStringLiteral("Sarasa Mono SC"),
       QStringLiteral("Sarasa Mono HC"),
+      QStringLiteral("Sarasa Term SC"),
+      QStringLiteral("Sarasa Fixed SC"),
       QStringLiteral("Noto Sans Mono CJK SC"),
       QStringLiteral("Noto Sans Mono CJK TC"),
       QStringLiteral("Source Han Mono SC"),
-      QStringLiteral("Microsoft YaHei Mono"),
-      QStringLiteral("Microsoft YaHei UI"),
-      QStringLiteral("Microsoft YaHei"),
-      QStringLiteral("PingFang SC"),
-      QStringLiteral("Hiragino Sans GB"),
+      QStringLiteral("Source Han Mono"),
       QStringLiteral("Noto Sans CJK SC"),
+      QStringLiteral("Noto Sans CJK TC"),
       QStringLiteral("Source Han Sans SC"),
+      QStringLiteral("Source Han Sans"),
+      QStringLiteral("Microsoft YaHei Mono"),
+      // Linux fallbacks
       QStringLiteral("WenQuanYi Micro Hei"),
       QStringLiteral("WenQuanYi Zen Hei"),
-      QStringLiteral("SimSun"),
-      QStringLiteral("NSimSun"),
+      QStringLiteral("Droid Sans Fallback"),
+      // Japanese systems
+      QStringLiteral("Yu Gothic UI"),
+      QStringLiteral("Yu Gothic"),
+      QStringLiteral("Meiryo"),
+      QStringLiteral("MS Gothic"),
+      QStringLiteral("Hiragino Kaku Gothic ProN"),
+      // Korean systems
+      QStringLiteral("Malgun Gothic"),
+      QStringLiteral("Apple SD Gothic Neo"),
+      QStringLiteral("NanumGothic"),
+      QStringLiteral("Gulim"),
+      // Last resort that still has partial coverage on minimal installs
       QStringLiteral("DejaVu Sans"),
   };
   return candidates;
@@ -87,22 +120,87 @@ bool FontSet::usesFallback(uint ucs4) const {
          rawFontSupports(*fallbackRaw, ucs4);
 }
 
-// Picks a CJK-capable family different from the primary code font. Returns an empty
-// string when the system has no usable fallback (or the primary already covers CJK).
-QString pickFallbackFontFamily(const QString &primaryFamily) {
-  const QStringList families = QFontDatabase::families();
-  auto supportsCjk = [](const QString &family) {
-    const QRawFont raw = QRawFont::fromFont(QFont(family));
-    // U+4E2D (中) + U+3042 (あ) + U+AC00 (가): Chinese, Japanese and Korean coverage.
-    return rawFontSupports(raw, 0x4E2D) && rawFontSupports(raw, 0x3042) && rawFontSupports(raw, 0xAC00);
-  };
+namespace {
 
-  if (!primaryFamily.isEmpty() && supportsCjk(primaryFamily))
+// Characters that must render for the fallback to be useful. "中/简/们" are
+// Simplified-Chinese-only shapes a Korean Hanja font does not carry, "あ" covers
+// Japanese kana and the pair keeps a Latin-only font from ever being chosen.
+QSet<uint> defaultProbeCodePoints() {
+  return QSet<uint>{0x4E2D, 0x7B80, 0x4EEC, 0x3042};
+}
+
+// Distinct non-Latin code points of the text actually being rendered (bounded so
+// a huge paste does not turn font selection into O(n) work per family).
+QSet<uint> sampleCodePoints(const QString &text) {
+  QSet<uint> points;
+  constexpr int kMaxPoints = 512;
+  for (int i = 0; i < text.size() && points.size() < kMaxPoints;) {
+    const uint first = text.at(i).unicode();
+    uint ucs4 = first;
+    int length = 1;
+    if (QChar::isHighSurrogate(first) && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
+      ucs4 = QChar::surrogateToUcs4(text.at(i), text.at(i + 1));
+      length = 2;
+    }
+    // Latin/symbols are usually covered by the primary font; only CJK-ish and
+    // pictographic code points decide the fallback.
+    if (ucs4 >= 0x2E80)
+      points.insert(ucs4);
+    i += length;
+  }
+  return points;
+}
+
+int coveredCount(const QRawFont &raw, const QSet<uint> &points) {
+  if (!raw.isValid())
+    return 0;
+  int covered = 0;
+  for (uint ucs4 : points) {
+    if (raw.supportsCharacter(ucs4))
+      ++covered;
+  }
+  return covered;
+}
+
+} // namespace
+
+// Picks a CJK-capable family different from the primary code font. The text
+// being rendered is taken into account: with Simplified Chinese content a
+// Chinese font wins over a Korean-only font, and a Korean/Japanese document
+// selects the matching system font. Without sample text (used by the QML label
+// that shows the resolved auto font) a Simplified-Chinese probe is used.
+// Returns an empty string when no installed font improves on the primary one.
+QString pickFallbackFontFamily(const QString &primaryFamily, const QString &sampleText) {
+  QSet<uint> required = sampleCodePoints(sampleText);
+  if (required.isEmpty())
+    required = defaultProbeCodePoints();
+  if (required.isEmpty())
     return QString();
 
+  const QStringList families = QFontDatabase::families();
+  const QRawFont primaryRaw = QRawFont::fromFont(QFont(primaryFamily));
+  if (!primaryFamily.isEmpty() && coveredCount(primaryRaw, required) == required.size())
+    return QString();
+
+  const int needed = required.size();
+  QRawFont bestRaw;
+  QString bestFamily;
+  int bestCoverage = 0;
+
+  // Preferred list first: the first family covering every required character is
+  // the answer. Otherwise remember the one with the best (partial) coverage.
   for (const QString &candidate : fallbackFontCandidates()) {
     const QString family = findFamily(families, candidate);
-    if (!family.isEmpty() && family.compare(primaryFamily, Qt::CaseInsensitive) != 0 && supportsCjk(family))
+    if (family.isEmpty() || family.compare(primaryFamily, Qt::CaseInsensitive) == 0)
+      continue;
+    const QRawFont raw = QRawFont::fromFont(QFont(family));
+    const int covered = coveredCount(raw, required);
+    if (covered > bestCoverage) {
+      bestCoverage = covered;
+      bestFamily = family;
+      bestRaw = raw;
+    }
+    if (covered == needed)
       return family;
   }
 
@@ -113,13 +211,24 @@ QString pickFallbackFontFamily(const QString &primaryFamily) {
     const QString &family = families.at(i);
     if (family.compare(primaryFamily, Qt::CaseInsensitive) == 0)
       continue;
-    if (supportsCjk(family))
+    const QRawFont raw = QRawFont::fromFont(QFont(family));
+    const int covered = coveredCount(raw, required);
+    if (covered > bestCoverage) {
+      bestCoverage = covered;
+      bestFamily = family;
+      bestRaw = raw;
+    }
+    if (covered == needed)
       return family;
   }
-  return QString();
+
+  // Partial coverage is still better than no fallback at all (mixed scripts can
+  // legitimately have no single font covering everything); Qt keeps merging the
+  // remaining glyphs from the system at paint time.
+  return bestCoverage > 0 ? bestFamily : QString();
 }
 
-FontSet makeFontSet(const ParsedOptions &options) {
+FontSet makeFontSet(const ParsedOptions &options, const QString &sampleText) {
   FontSet set;
   set.primary = makeFont(options);
   const bool fallbackDisabled = options.fallbackFontFamily == QLatin1String("none");
@@ -137,7 +246,7 @@ FontSet makeFontSet(const ParsedOptions &options) {
   } else if (!options.fallbackFontFamily.isEmpty()) {
     fallbackFamily = options.fallbackFontFamily;
   } else {
-    fallbackFamily = pickFallbackFontFamily(set.primary.family());
+    fallbackFamily = pickFallbackFontFamily(set.primary.family(), sampleText);
   }
   if (!fallbackFamily.isEmpty()) {
     set.fallback = set.primary;

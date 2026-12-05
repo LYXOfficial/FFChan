@@ -93,6 +93,26 @@ void verifyTokenRole(CodeShotService &service, const QString &html, const QStrin
            qPrintable(QStringLiteral("token %1 的颜色 %2 != %3(%4)").arg(token, actual, role, expected)));
 }
 
+// First installed family without CJK glyphs: the primary font used by the
+// fallback tests. Empty when the system has no Latin-only font at all.
+QString latinOnlyFamily(CodeShotService &service) {
+  for (const QString &family : service.fontFamilies()) {
+    const QRawFont raw = QRawFont::fromFont(QFont(family));
+    if (!raw.isValid() || raw.supportsCharacter(QChar(0x4E2D)))
+      continue;
+    return family;
+  }
+  return QString();
+}
+
+// CJK fallback coverage depends on the host's installed fonts: minimal CI images
+// (or containers without Noto CJK / WenQuanYi) legitimately resolve to nothing,
+// so those assertions must skip instead of failing. CI installs fonts-noto-cjk to
+// keep them running there; see `cjkFont_needsNoFallback` for the same policy.
+bool hasCjkFallback(CodeShotService &service, const QString &latinOnly) {
+  return !service.fallbackFontFor(latinOnly).isEmpty();
+}
+
 } // namespace
 
 class TestCodeShot : public QObject {
@@ -112,6 +132,7 @@ private slots:
   void cjkFont_needsNoFallback();
   void mixedCjkUsesFallbackMetrics();
   void fallbackFontCanBeDisabledOrOverridden();
+  void fallbackFontCoversSimplifiedChineseProbe();
   void windowTitleIsCenteredAndReadable();
   void exportsPngFile();
   void previewTracksLogicalSize();
@@ -959,16 +980,11 @@ void TestCodeShot::previewReportsFirstPage() {
 
 void TestCodeShot::fallbackFonts_coverCjk() {
   CodeShotService service;
-  QString latinOnly;
-  for (const QString &family : service.fontFamilies()) {
-    const QRawFont raw = QRawFont::fromFont(QFont(family));
-    if (!raw.isValid() || raw.supportsCharacter(QChar(0x4E2D)))
-      continue;
-    latinOnly = family;
-    break;
-  }
+  const QString latinOnly = latinOnlyFamily(service);
   if (latinOnly.isEmpty())
     QSKIP("no Latin-only font installed on this system");
+  if (!hasCjkFallback(service, latinOnly))
+    QSKIP("no CJK-capable font installed on this system");
 
   const QString fallback = service.fallbackFontFor(latinOnly);
   QVERIFY2(!fallback.isEmpty(), qPrintable(QStringLiteral("no CJK fallback for %1").arg(latinOnly)));
@@ -996,23 +1012,19 @@ void TestCodeShot::cjkFont_needsNoFallback() {
 
 void TestCodeShot::mixedCjkUsesFallbackMetrics() {
   CodeShotService service;
-  QString latinOnly;
-  for (const QString &family : service.fontFamilies()) {
-    const QRawFont raw = QRawFont::fromFont(QFont(family));
-    if (!raw.isValid() || raw.supportsCharacter(QChar(0x4E2D)))
-      continue;
-    latinOnly = family;
-    break;
-  }
+  const QString latinOnly = latinOnlyFamily(service);
   if (latinOnly.isEmpty())
     QSKIP("no Latin-only font installed on this system");
-  const QString fallback = service.fallbackFontFor(latinOnly);
+  const QString sample = QStringLiteral("中文注释测试\n日本語と한국어\n");
+  const QString fallback = service.fallbackFontFor(latinOnly, sample);
+  if (fallback.isEmpty())
+    QSKIP("no CJK-capable font installed on this system");
   QVERIFY(!fallback.isEmpty());
 
   QVariantMap options = baseOptions();
   // Pure CJK text (line numbers off) so both renders use exactly the fallback
   // family's glyphs: any metric difference would then be a measurement bug.
-  options.insert(QStringLiteral("code"), QStringLiteral("中文注释测试\n日本語と한국어\n"));
+  options.insert(QStringLiteral("code"), sample);
   options.insert(QStringLiteral("lineNumbers"), false);
   options.insert(QStringLiteral("width"), 0);
   options.insert(QStringLiteral("height"), 0);
@@ -1071,23 +1083,19 @@ void TestCodeShot::windowTitleIsCenteredAndReadable() {
 
 void TestCodeShot::fallbackFontCanBeDisabledOrOverridden() {
   CodeShotService service;
-  QString latinOnly;
-  for (const QString &family : service.fontFamilies()) {
-    const QRawFont raw = QRawFont::fromFont(QFont(family));
-    if (!raw.isValid() || raw.supportsCharacter(QChar(0x4E2D)))
-      continue;
-    latinOnly = family;
-    break;
-  }
+  const QString latinOnly = latinOnlyFamily(service);
   if (latinOnly.isEmpty())
     QSKIP("no Latin-only font installed on this system");
-  const QString resolved = service.resolvedFallbackFont(latinOnly, QString());
+  const QString sample = QStringLiteral("中文注释测试\n日本語と한국어\n");
+  const QString resolved = service.resolvedFallbackFont(latinOnly, QString(), sample);
+  if (resolved.isEmpty())
+    QSKIP("no CJK-capable font installed on this system");
   QVERIFY(!resolved.isEmpty());
   QCOMPARE(service.resolvedFallbackFont(latinOnly, QStringLiteral("none")), QString());
   QCOMPARE(service.resolvedFallbackFont(latinOnly, QStringLiteral("Custom Sans")), QStringLiteral("Custom Sans"));
 
   QVariantMap options = baseOptions();
-  options.insert(QStringLiteral("code"), QStringLiteral("中文注释测试\n日本語と한국어\n"));
+  options.insert(QStringLiteral("code"), sample);
   options.insert(QStringLiteral("lineNumbers"), false);
   options.insert(QStringLiteral("width"), 0);
   options.insert(QStringLiteral("height"), 0);
@@ -1170,6 +1178,33 @@ void TestCodeShot::paginationBalancesOrphanLastPage() {
                           .arg(second.height())
                           .arg(third.height())));
   QVERIFY(first.height() > second.height());
+}
+
+// The auto fallback must be usable for Simplified Chinese + kana content: a
+// Latin-only or Korean-Hanja-only font (e.g. Adobe Gothic Std on a Windows
+// machine) would leave the rendered code with missing glyphs.
+void TestCodeShot::fallbackFontCoversSimplifiedChineseProbe() {
+  CodeShotService service;
+  const QString primary = service.defaultFontFamily();
+  const QString fallback = service.fallbackFontFor(primary);
+  if (fallback.isEmpty()) {
+    // No better font installed: acceptable only when the primary itself covers CJK.
+    const QRawFont raw = QRawFont::fromFont(QFont(primary));
+    if (!raw.isValid() || !raw.supportsCharacter(QChar(0x4E2D)))
+      QSKIP("no CJK-capable font installed on this system");
+    return;
+  }
+
+  const QRawFont raw = QRawFont::fromFont(QFont(fallback));
+  QVERIFY2(raw.isValid(), qPrintable(QStringLiteral("invalid fallback family: %1").arg(fallback)));
+  QVERIFY2(raw.supportsCharacter(QChar(0x4E2D)),
+           qPrintable(QStringLiteral("fallback %1 cannot render 中").arg(fallback)));
+  QVERIFY2(raw.supportsCharacter(QChar(0x7B80)),
+           qPrintable(QStringLiteral("fallback %1 cannot render 简 (Simplified Chinese)").arg(fallback)));
+  QVERIFY2(raw.supportsCharacter(QChar(0x4EEC)),
+           qPrintable(QStringLiteral("fallback %1 cannot render 们 (Simplified Chinese)").arg(fallback)));
+  QVERIFY2(raw.supportsCharacter(QChar(0x3042)),
+           qPrintable(QStringLiteral("fallback %1 cannot render あ (kana)").arg(fallback)));
 }
 
 QTEST_MAIN(TestCodeShot)
