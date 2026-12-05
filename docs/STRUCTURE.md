@@ -10,7 +10,7 @@ FFChan/
 ├── CMakeLists.txt                # 根 CMake（C++23、Qt6、ZLIB / yaml-cpp / QtAwesome；Qt6::Test 可选）
 ├── CMakePresets.json             # Windows 预设：windows-msvc / mingw / clang-mingw / clang-cl
 ├── Makefile / Makefile.win       # GNU Make 封装（JOBS=4）/ Windows MSVC NMake 封装
-├── BUILDING.md / BUILDING.en.md  # Linux / Windows（x64 & ARM64）构建指南（中 / 英）
+├── BUILDING.md                  # Linux / Windows（x64 & ARM64）构建指南
 ├── README.md / README.en.md      # 项目说明（中 / 英）· MANUAL.md 使用手册 · CODECS.md 格式说明 · AGENTS.md 本文件
 ├── docs/
 │   ├── CONFIG.md                 # 配置键段、便携目录解析、损坏备份与旧格式清理（配置权威说明）

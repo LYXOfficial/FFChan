@@ -1,7 +1,5 @@
 # 构建指南
 
-中文 | [English](./BUILDING.en.md)
-
 本文档说明如何在 Linux（x64 / ARM64）和 Windows（x64 / ARM64）上从源码构建 FFChan。
 
 ---
