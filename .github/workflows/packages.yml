@@ -59,14 +59,14 @@ permissions:
 jobs:
   package:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     concurrency:
-      # One slot per distribution. A group shared by the whole matrix makes each
-      # queued leg a "higher priority waiting request" that cancels the running
-      # one: two of the three packages built only to be thrown away and never
-      # shipped. Keep the per-format slot so duplicate runs still cancel.
-      group: packages-${{ github.ref }}-${{ matrix.format }}
+      # One slot per distribution *and* architecture. A group shared by the
+      # matrix makes each queued leg cancel the running one; keeping format and
+      # arch distinct lets every package build once, while duplicate runs of the
+      # same package still cancel.
+      group: packages-${{ github.ref }}-${{ matrix.format }}-${{ matrix.arch }}
       cancel-in-progress: true
     defaults:
       run:
@@ -78,8 +78,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: deb · Debian 13
+          - name: deb · Debian 13 (x64)
             format: deb
+            arch: x64
+            runner: ubuntu-24.04
             artifact: ffchan-deb
             image: debian:trixie
             # git/ca-certificates are needed before actions/checkout.
@@ -93,8 +95,27 @@ jobs:
                 build-essential cmake ninja-build pkg-config curl \
                 zlib1g-dev qt6-base-dev qt6-declarative-dev \
                 qt6-multimedia-dev qt6-shadertools-dev qt6-pdf-dev gnupg
-          - name: rpm · Fedora
+          - name: deb · Debian 13 (arm64)
+            format: deb
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            artifact: ffchan-deb-arm64
+            image: debian:trixie
+            # git/ca-certificates are needed before actions/checkout.
+            bootstrap: |
+              apt-get update -o Acquire::Retries=3 \
+                -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+              timeout 600 apt-get install -y --no-install-recommends git ca-certificates
+            deps: |
+              timeout 900 env DEBIAN_FRONTEND=noninteractive \
+                apt-get install -y --no-install-recommends \
+                build-essential cmake ninja-build pkg-config curl \
+                zlib1g-dev qt6-base-dev qt6-declarative-dev \
+                qt6-multimedia-dev qt6-shadertools-dev qt6-pdf-dev gnupg
+          - name: rpm · Fedora (x64)
             format: rpm
+            arch: x64
+            runner: ubuntu-24.04
             artifact: ffchan-rpm
             image: fedora:latest
             bootstrap: |
@@ -105,8 +126,24 @@ jobs:
                 qt6-qtbase-devel qt6-qtdeclarative-devel \
                 qt6-qtmultimedia-devel qt6-qtshadertools qt6-qtshadertools-devel qt6-qtpdf-devel \
                 gnupg2 rpm-sign
-          - name: pacman · Arch Linux
+          - name: rpm · Fedora (arm64)
+            format: rpm
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            artifact: ffchan-rpm-arm64
+            image: fedora:latest
+            bootstrap: |
+              timeout 600 dnf -y --setopt=retries=3 install git ca-certificates
+            deps: |
+              timeout 900 dnf -y --setopt=retries=3 install \
+                gcc-c++ cmake ninja-build curl zlib-devel \
+                qt6-qtbase-devel qt6-qtdeclarative-devel \
+                qt6-qtmultimedia-devel qt6-qtshadertools qt6-qtshadertools-devel qt6-qtpdf-devel \
+                gnupg2 rpm-sign
+          - name: pacman · Arch Linux (x64)
             format: archlinux
+            arch: x64
+            runner: ubuntu-24.04
             artifact: ffchan-pacman
             image: archlinux:latest
             bootstrap: |

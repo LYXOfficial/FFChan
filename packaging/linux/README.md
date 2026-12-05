@@ -70,11 +70,11 @@ sudo pacman -U ./ffchan-*.pkg.tar.zst   # Arch
 `.github/workflows/packages.yml`：
 
 - 在修改 `packaging/**`、`CMakeLists.txt`、`src/CMakeLists.txt` 等文件的 PR 上运行，也可手动 `workflow_dispatch`，推送 `v*` tag 时运行。
-- 三个任务各在对应发行版容器里构建，然后**用生成的包真实安装**并离屏启动 FFChan 做冒烟测试：解析 `ldd`、检查桌面文件、等待进程存活到超时，并扫描缺失 QML 模块 / `QQmlApplicationEngine` 失败等日志。依赖名写错会在这里失败。
+- deb / rpm 各有 x86_64 与 arm64 两个任务（arm64 用 `ubuntu-24.04-arm` runner + 同一发行版镜像），pacman 目前只有 x86_64。每个任务都在对应发行版容器里构建，然后**用生成的包真实安装**并离屏启动 FFChan 做冒烟测试：解析 `ldd`、检查桌面文件、等待进程存活到超时，并扫描缺失 QML 模块 / `QQmlApplicationEngine` 失败等日志。依赖名写错会在这里失败。
 - 构建时显式关闭可选的 KF6WindowSystem / LayerShellQt 集成，避免把构建机上的额外库带进包（否则包会少声明运行期依赖）。
 - 构建后会调用 `packaging/linux/sign-artifacts.sh` 签名（配置了密钥时），见下节。
 - **nightly 集成**：`nightly.yml` 的 `build-packages` job 在 **quality 质检门通过后**调用本工作流（`uses: ./.github/workflows/packages.yml`，传入同一个 `version`）；`publish-nightly` 依赖它，包与签名随 nightly release 一起发布，打包失败则不发版。
-- 推送 `v*` tag 时，三个包会附加到该 tag 的 Release。手动运行本工作流并在 `release_tag` 填已存在的 release tag 也能补包（版本号留空时自动沿用 tag）；不填 `release_tag` 则只产出 Actions artifact。
+- 推送 `v*` tag 时，构建出的包会附加到该 tag 的 Release。手动运行本工作流并在 `release_tag` 填已存在的 release tag 也能补包（版本号留空时自动沿用 tag）；不填 `release_tag` 则只产出 Actions artifact。
 
 ## GPG 签名
 
@@ -119,6 +119,7 @@ gpg --verify ffchan-*.pkg.tar.zst.sig ffchan-*.pkg.tar.zst
 
 ## 已知限制
 
+- pacman 包目前只构建 x86_64：Arch Linux ARM 是另一套发行版生态，官方容器与仓库不通用。
 - 每个包只在构建它的发行版当前版本上验证（见「为什么 Debian 12 / Ubuntu 24.04 装不了」）。
 - 签名是可选的：未配置 `FFCHAN_GPG_PRIVATE_KEY` 时产物不签名，且 Debian 单包签名不等于 apt 仓库信任。
 - Fedora 的 `ffmpeg-free` 编码器比 RPM Fusion 的 `ffmpeg` 少；需要完整编码器时用户自行安装 RPM Fusion 的 `ffmpeg`。
