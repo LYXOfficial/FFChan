@@ -80,6 +80,18 @@ set(FFCHAN_CORE_SOURCES
   services/FFmpegService.h
   services/ImageService.cpp
   services/ImageService.h
+  services/image/ImageAdjustments.cpp
+  services/image/ImageDecode.cpp
+  services/image/ImageExport.cpp
+  services/image/ImageExportPlan.cpp
+  services/image/ImageIco.cpp
+  services/image/ImageInternal.cpp
+  services/image/ImageInternal.h
+  services/image/ImageMatting.cpp
+  services/image/ImageMattingBrush.cpp
+  services/image/ImagePipeline.cpp
+  services/image/ImageResize.cpp
+  services/image/ImageTransform.cpp
   services/LinuxFFmpegSetup.cpp
   services/LinuxFFmpegSetup.h
 )
