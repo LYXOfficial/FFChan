@@ -6,5 +6,4 @@
 #     // lint:allow-long-file: <reason>
 #
 # Limits: .cpp/.cc/.cxx/.h/.hpp <= 600 lines, .qml <= 400 lines.
-src/services/LinuxFFmpegSetup.cpp
 qml/pages/ConvertPage.qml

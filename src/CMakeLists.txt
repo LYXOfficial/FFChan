@@ -105,6 +105,14 @@ set(FFCHAN_CORE_SOURCES
   services/image/ImageTransform.cpp
   services/LinuxFFmpegSetup.cpp
   services/LinuxFFmpegSetup.h
+  services/linuxsetup/SetupDetect.cpp
+  services/linuxsetup/SetupDistro.cpp
+  services/linuxsetup/SetupDownloadLinux.cpp
+  services/linuxsetup/SetupDownloadWindows.cpp
+  services/linuxsetup/SetupInstall.cpp
+  services/linuxsetup/SetupInternal.h
+  services/linuxsetup/SetupSources.cpp
+  services/linuxsetup/SetupWinget.cpp
 )
 
 # Vendored, MIT-licensed ZIP implementation (miniz 3.0.2, third_party/miniz).
