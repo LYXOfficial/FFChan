@@ -1001,5 +1001,17 @@
   "settings.shellStatusAbsent": "Not detected",
   "settings.shellRestartHintLinux": "Restart the file manager (or log out and back in) if the menu does not show up immediately",
   "settings.shellWritten": "Written: %1",
-  "settings.shellLinuxHint": "GNOME lists the entry under Scripts; the menu label follows the UI language"
+  "settings.shellLinuxHint": "GNOME lists the entry under Scripts; the menu label follows the UI language",
+  "confirm.dropReplaceTitle": "Replace and clear parameters?",
+  "confirm.dropReplaceBody": "The crop, filter and audio adjustments tuned for the current file will be cleared.",
+  "confirm.dropReplaceAction": "Replace and clear",
+  "confirm.dropReplaceImageTitle": "Replace the current image?",
+  "confirm.dropReplaceImageBody": "Crop, cutout and export settings for the current image will be reset.",
+  "confirm.dropReplaceImageAction": "Replace and reset",
+  "confirm.dropReplaceDocumentTitle": "Replace the current document?",
+  "confirm.dropReplaceDocumentBody": "The current conversion target and preview will be replaced.",
+  "confirm.dropReplaceDocumentAction": "Replace",
+  "confirm.dropReplaceCodeTitle": "Replace the current code?",
+  "confirm.dropReplaceCodeBody": "The editor content will be replaced; screenshot style and canvas settings are kept.",
+  "confirm.dropReplaceCodeAction": "Replace"
 }

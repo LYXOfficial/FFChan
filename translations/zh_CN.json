@@ -1001,5 +1001,17 @@
   "settings.shellStatusAbsent": "未检测到",
   "settings.shellRestartHintLinux": "菜单未立即出现时，请重启文件管理器（或注销后重新登录）",
   "settings.shellWritten": "已写入：%1",
-  "settings.shellLinuxHint": "GNOME 显示在「脚本」子菜单中；菜单名称跟随界面语言"
+  "settings.shellLinuxHint": "GNOME 显示在「脚本」子菜单中；菜单名称跟随界面语言",
+  "confirm.dropReplaceTitle": "替换并清空参数？",
+  "confirm.dropReplaceBody": "当前文件已调好的裁剪、滤镜与混音参数将被清空。",
+  "confirm.dropReplaceAction": "替换并清空",
+  "confirm.dropReplaceImageTitle": "替换当前图片？",
+  "confirm.dropReplaceImageBody": "当前图片的裁剪、抠图与导出参数将被重置。",
+  "confirm.dropReplaceImageAction": "替换并重置",
+  "confirm.dropReplaceDocumentTitle": "替换当前文档？",
+  "confirm.dropReplaceDocumentBody": "当前文档的转换目标与预览将被替换。",
+  "confirm.dropReplaceDocumentAction": "替换",
+  "confirm.dropReplaceCodeTitle": "替换当前代码？",
+  "confirm.dropReplaceCodeBody": "编辑器中的代码将被替换，截图样式与画布设置会保留。",
+  "confirm.dropReplaceCodeAction": "替换"
 }
