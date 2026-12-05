@@ -69,23 +69,6 @@ SettingsCard {
     }
 
     SettingsRow {
-        visible: ffmpeg.bundledFfmpegAvailable
-        title: (i18n.locale, i18n.tr("settings.useBundledFfmpeg"))
-        description: ffmpeg.bundledFfmpegPath
-
-        AppSwitch {
-            checked: settings.get("ffmpeg/use-bundled", "true") !== "false"
-            onToggled: {
-                settings.set("ffmpeg/use-bundled", checked ? "true" : "false")
-                ffmpeg.refreshVersion()
-                card.page.currentFFmpegPath = ffmpeg.ffmpegPath()
-                card.page.ffmpegValid = sysfetch.verifyFFmpeg(card.page.currentFFmpegPath)
-                ffmpegField.text = card.page.currentFFmpegPath
-            }
-        }
-    }
-
-    SettingsRow {
         visible: Qt.platform.os === "windows"
         title: (i18n.locale, i18n.tr("ffmpegSource.label"))
         controlWidth: 220

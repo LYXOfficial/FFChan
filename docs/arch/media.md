@@ -14,7 +14,7 @@
 ## FFmpeg 路径解析（内置优先）
 
 - 查找顺序：`<app-dir>/ffmpeg/`（或 `<app-dir>` / `bin/`）的内置 `ffmpeg(.exe)` → 设置里的 `ffmpeg-path` → 系统 `PATH`。
-- 默认 `ffmpeg/use-bundled=true`；设置页可关闭“优先使用内置 FFmpeg”。手动选择路径会自动关闭该开关。
+- 解析顺序：**用户显式选择的二进制**（`ffmpeg/user-choice=true`，设置页选路径/安装器写入）→ **随包内置的 FFmpeg**（存在即用）→ 自动探测/旧配置 → PATH。设置页不再有“优先使用内置”开关：选择路径本身就是覆盖。
 - Windows nightly 会打包固定版本的 BtbN FFmpeg n8.1.3 GPL shared（`ffmpeg/` 子目录，含 DLL 与许可证）；见 `packaging/FFMPEG_BUNDLE.md`。
 - 内置 FFmpeg 是独立进程，不链接进 MIT 的 FFChan；分发时须遵守 GPL 并提供对应源码。
 
@@ -39,5 +39,6 @@
 ## 硬件加速
 
 - 硬件加速 API 仅在**设置页**（`SettingsPage.qml`）选择，转码页（`ConvertPage.qml`）只保留单一开关并展示实际解析到的硬编器名称。
-- 原生识别本机显卡厂商（Linux 读取 `/sys/class/drm/card*/device/vendor`，Windows 调用 DXGI `CreateDXGIFactory1` 并过滤软件渲染器，macOS 识别 Apple），并对候选硬编器做真实空编码探测（AMF/QSV/NVENC 传 `-pix_fmt nv12`，VA-API 传 `-vaapi_device` + `format=nv12,hwupload`）。不要在纯 AMD 机器上暴露 NVIDIA CUDA / NVENC。
+- 原生识别本机显卡厂商（Linux 读取 `/sys/class/drm/card*/device/vendor`，Windows 调用 DXGI `CreateDXGIFactory1` 并过滤软件渲染器，macOS 识别 Apple），并对候选硬编器做真实空编码探测（AMF/QSV/NVENC 传 `-pix_fmt nv12`，VA-API 传 `-vaapi_device` + `format=nv12,hwupload`）。不要在纯 AMD 机器上暴露 NVIDIA CUDA / NVENC。**厂商识别为空（unknownGpu，例如 Optimus / 私有驱动下 `/sys/class/drm` 为空）时仍要探测三家的候选**，否则能用的 NVENC/QSV/AMF 会被静默漏掉——最终以真实探测结果为准。
+- 设置页同时列出 `ffmpeg.hwDecoders`（`-decoders` 里带 `_cuvid/_qsv/_vaapi/_d3d11va/_dxva2/_videotoolbox/_vulkan/_v4l2m2m/_mediacodec` 后缀的**已编译**硬件解码器，不做逐编解码器实测）和 `ffmpeg.hwUnverifiedEncoders`（已编译但空编码探测失败的候选，灰显并解释原因），避免“为什么没显示”这类疑问。
 - Windows AMF 注意：`av1_amf` 使用 `-rc qvbr -qvbr_quality_level <crf>`，而 `h264_amf` / `hevc_amf` 使用 `-rc cqp -qp_i <crf> -qp_p <crf>`。

@@ -4,7 +4,17 @@ import QtQuick.Layouts
 import "../../components"
 
 ColumnLayout {
+    id: cardRoot
     property var page: null
+
+    // One place applies a DPI value: the export value and the field text must
+    // never disagree, and the preset pills below highlight from page.renderDpi
+    // only — so a custom value deselects them immediately.
+    function applyDpi(v) {
+        const clamped = Math.max(36, Math.min(1200, v))
+        page.renderDpi = clamped
+        dpiField.text = String(clamped)
+    }
 
     // Export presets used only by this card (moved out of the page shell).
     readonly property var dpiPresets: [100, 150, 200, 300, 450, 600]
@@ -140,14 +150,25 @@ ColumnLayout {
             }
             Item { Layout.fillWidth: true }
             AppTextField {
+                id: dpiField
                 Layout.preferredWidth: 74
                 text: String(page.renderDpi)
                 horizontalAlignment: Text.AlignHCenter
-                validator: IntValidator { bottom: 72; top: 1200 }
+                // 36–1200: low DPIs are legitimate (small files); the presets
+                // above 100 are the common cases.
+                validator: IntValidator { bottom: 36; top: 1200 }
+                // Commit while typing so the old preset stops being highlighted
+                // as soon as a custom value is typed, not only on Enter/blur.
+                onTextChanged: {
+                    if (!activeFocus) return
+                    const v = parseInt(text)
+                    if (!isNaN(v) && v >= 36 && v <= 1200)
+                        page.renderDpi = v
+                }
                 onEditingFinished: {
                     const v = parseInt(text)
-                    if (!isNaN(v)) page.renderDpi = Math.max(72, Math.min(1200, v))
-                    else text = String(page.renderDpi)
+                    if (isNaN(v)) text = String(page.renderDpi)
+                    else cardRoot.applyDpi(v)
                 }
             }
             Label {
@@ -166,7 +187,7 @@ ColumnLayout {
                     active: page.renderDpi === modelData
                     horizontalPadding: 9
                     verticalPadding: 4
-                    onClicked: page.renderDpi = modelData
+                    onClicked: cardRoot.applyDpi(modelData)
                 }
             }
         }

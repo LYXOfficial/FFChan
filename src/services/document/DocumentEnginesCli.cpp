@@ -106,6 +106,34 @@ void DocumentService::killEngineTree(QProcess &proc) const {
     proc.kill();
 }
 
+int DocumentService::engineTimeoutMs(const QString &inPath, int minimumMs) const {
+  // Ordinary documents keep the historical 60 s budget. Parsing cost scales with
+  // the *body* (a 26 MB .docx can carry a 304 MB document.xml and needs many
+  // minutes), while media only adds I/O: a 100 MB PPTX that is all pictures
+  // should not get a “huge” budget. So: +2 s per MiB of body above 32 MiB, plus
+  // a gentle +0.5 s per MiB of non-body (media) above 64 MiB, capped at 10 min.
+  // Legacy .doc/.ppt/.xls have no readable body, so the file size is the body.
+  // A user-set fixed timeout (设置 → 文档引擎 → 转换超时) wins over the scaling.
+  const int overrideSec = m_conversionTimeoutSec.load();
+  if (overrideSec > 0)
+    return overrideSec * 1000;
+  constexpr qint64 kBodyBase = 32LL * 1024 * 1024;
+  constexpr qint64 kMediaBase = 64LL * 1024 * 1024;
+  constexpr int kBaseMs = 60000;
+  constexpr int kMaxMs = 600000;
+  const QFileInfo fi(inPath);
+  const qint64 fileBytes = fi.isFile() ? fi.size() : 0;
+  const qint64 body = documentBodyBytes(inPath);
+  const qint64 parseBytes = body > 0 ? body : fileBytes;
+  const qint64 mediaBytes = body > 0 ? qMax<qint64>(0, fileBytes - body) : 0;
+  qint64 extraMs = 0;
+  if (parseBytes > kBodyBase)
+    extraMs += ((parseBytes - kBodyBase) / (1024 * 1024)) * 2000;
+  if (mediaBytes > kMediaBase)
+    extraMs += ((mediaBytes - kMediaBase) / (1024 * 1024)) * 500;
+  return qMax(kBaseMs + static_cast<int>(qMin<qint64>(extraMs, kMaxMs - kBaseMs)), minimumMs);
+}
+
 bool DocumentService::waitForProcessCancellable(QProcess &proc, int timeoutMs) const {
   // P2-6: poll in short slices so shutdown or a queue cancel can abort a hung
   // external converter instead of blocking for the whole engine timeout.
@@ -165,13 +193,13 @@ bool DocumentService::tryPandocConvert(const QString &inPath, const QString &out
     errorOut = localizeText(QStringLiteral("无法启动 Pandoc（%1）: %2")).arg(pandoc, proc.errorString());
     return false;
   }
-  const int pandocTimeoutMs = QFileInfo(inPath).size() >= kLargeInputBytes ? 180000 : 60000;
+  const int pandocTimeoutMs = engineTimeoutMs(inPath);
   if (!waitForProcessCancellable(proc, pandocTimeoutMs)) {
     // A hung Pandoc used to block the caller for 30 s and leave the child running
     // (docs review DOCE3-09/R3-P1-08).
     killEngineTree(proc);
     proc.waitForFinished(2000);
-    errorOut = localizeText(QStringLiteral("Pandoc 转换超时（60 秒），已终止进程"));
+    errorOut = localizeText(QStringLiteral("Pandoc 转换超时（%1 秒），已终止进程")).arg(pandocTimeoutMs / 1000);
     return false;
   }
   const QString stderrText = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardError()));
@@ -228,15 +256,13 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
     errorOut = localizeText(QStringLiteral("无法启动 LibreOffice（%1）: %2")).arg(lo, proc.errorString());
     return false;
   }
-  // A 26 MB deck legitimately needs minutes; killing it at 60 s only makes the
-  // fallback chain grind through the same file with a worse engine.
-  const int loTimeoutMs = QFileInfo(inPath).size() >= kLargeInputBytes ? 180000 : 60000;
+  const int loTimeoutMs = engineTimeoutMs(inPath);
   if (!waitForProcessCancellable(proc, loTimeoutMs)) {
     // Never leave an orphan soffice.bin behind: a timed-out conversion used to return while the
     // process kept running for hours (docs review R3-P1-05).
     killEngineTree(proc);
     proc.waitForFinished(2000);
-    errorOut = localizeText(QStringLiteral("LibreOffice 转换超时（60 秒），已终止进程"));
+    errorOut = localizeText(QStringLiteral("LibreOffice 转换超时（%1 秒），已终止进程")).arg(loTimeoutMs / 1000);
     return false;
   }
   const QString stderrText = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardError()));
@@ -388,9 +414,8 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
     return false;
   }
   // PDF Reflow, long Word documents and large inputs legitimately need more than
-  // one minute: keep the generic Office budget at 60 s, give those 3 minutes.
-  const bool comLarge = QFileInfo(inPath).size() >= kLargeInputBytes;
-  const int comTimeoutMs = (inExt == QLatin1String("pdf") || comLarge) ? 180000 : 60000;
+  // one minute: 3 minutes for PDF import, otherwise the size-scaled budget.
+  const int comTimeoutMs = engineTimeoutMs(inPath, inExt == QLatin1String("pdf") ? 180000 : 0);
   if (!waitForProcessCancellable(proc, comTimeoutMs)) {
     killEngineTree(proc);
     proc.waitForFinished(2000);

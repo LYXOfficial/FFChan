@@ -24,8 +24,8 @@ namespace FFChan {
  *
  * Business-level resource budgets stay here, because archive libraries cannot know how much the
  * *application* is willing to allocate for untrusted input:
- *  - per-entry uncompressed <= 64 MiB
- *  - whole archive uncompressed <= 256 MiB
+ *  - per-entry uncompressed <= 128 MiB
+ *  - whole archive uncompressed <= 512 MiB
  *  - entry count <= 10000
  *  - deflate compression ratio <= 1000:1 (+ small headroom)
  *  - on-disk archive <= 1 GiB
@@ -40,8 +40,8 @@ public:
   // Hard budgets. Kept public so tests and callers can reason about the limits.
   static constexpr int kMaxEntryCount = 10000;
   static constexpr qint64 kMaxArchiveBytes = 1024LL * 1024 * 1024;     // 1 GiB on-disk zip
-  static constexpr qint64 kMaxEntryUncompressed = 64LL * 1024 * 1024;  // 64 MiB per entry
-  static constexpr qint64 kMaxTotalUncompressed = 256LL * 1024 * 1024; // 256 MiB per archive
+  static constexpr qint64 kMaxEntryUncompressed = 128LL * 1024 * 1024; // 128 MiB per entry
+  static constexpr qint64 kMaxTotalUncompressed = 512LL * 1024 * 1024; // 512 MiB per archive
   static constexpr qint64 kMaxCompressionRatio = 1000;                 // 1000:1 ceiling
   static constexpr qint64 kCompressionRatioHeadroom = 64 * 1024;       // small-file slack
 
@@ -123,6 +123,40 @@ public:
     }
 
     return !outEntries.isEmpty();
+  }
+
+  // Central-directory listing only: entry name -> uncompressed size, with no
+  // extraction and no read budgets. Callers use it to *decide* how expensive a
+  // conversion is before paying for it (a 26 MB .docx can carry a 290 MB
+  // word/document.xml).
+  static bool listEntrySizes(const QString &zipPath, QMap<QString, qint64> &outSizes) {
+    outSizes.clear();
+    QFile f(zipPath);
+    if (!f.open(QIODevice::ReadOnly))
+      return false;
+    if (f.size() < 22 || f.size() > kMaxArchiveBytes)
+      return false;
+    const QByteArray raw = f.readAll();
+
+    mz_zip_archive zip;
+    std::memset(&zip, 0, sizeof(zip));
+    if (!mz_zip_reader_init_mem(&zip, raw.constData(), static_cast<size_t>(raw.size()), 0))
+      return false;
+    struct ReaderGuard {
+      mz_zip_archive *archive;
+      ~ReaderGuard() { mz_zip_end(archive); }
+    } guard{&zip};
+
+    const mz_uint fileCount = mz_zip_reader_get_num_files(&zip);
+    for (mz_uint i = 0; i < fileCount; ++i) {
+      mz_zip_archive_file_stat stat;
+      if (!mz_zip_reader_file_stat(&zip, i, &stat))
+        return false;
+      if (stat.m_is_directory)
+        continue;
+      outSizes.insert(QString::fromUtf8(stat.m_filename), static_cast<qint64>(stat.m_uncomp_size));
+    }
+    return true;
   }
 
   static bool writeAllEntries(const QString &zipPath, const QMap<QString, QByteArray> &entries) {

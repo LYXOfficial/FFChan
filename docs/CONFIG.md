@@ -13,7 +13,8 @@ FFChan 的配置只有一个可编辑的持久化真源：`ffchan_config.yaml`�
 - 可手动编辑，但请**在 FFChan 退出后**修改：程序每次改设置都会用 `QSaveFile` 原子重写整个文件，运行中手改可能被覆盖。
 - 只读写已知键。未知键不会报错，但会在下一次保存时被丢弃。新增设置项需要同时在加载与保存两处登记（`SettingsYaml.cpp`）。
 - 顶层 `app: FFChan` 是 FFChan 的归属标记，用于识别旧版 `config.yaml`，不要删除。
-- 常见键段：`theme`（`color` / `mode`）、`language`、`ffmpeg-path`、`ffmpeg`（`hwaccel` / `vaapi-device` / `use-bundled`）、`history.enabled`、`queue.concurrency`、`output.*`、`doc.*`、`tray.*`、`widget.*`、`shell.context-menu`、`checker.*`、`overwrite.warn`、`open.*`、`font.*`。
+- 常见键段：`theme`（`color` / `mode`）、`language`、`ffmpeg-path`、`ffmpeg`（`hwaccel` / `vaapi-device` / `user-choice`）、`history.enabled`、`queue.concurrency`、`output.*`、`doc.*`、`tray.*`、`widget.*`、`shell.context-menu`、`checker.*`、`overwrite.warn`、`open.*`、`font.*`。
+- `doc` 段：`engine-priority`（`auto` / `office` / `linux-wps` / `wine-office` / `libreoffice` / `pandoc` / `native`）、`conversion-timeout`（0 = 自动按文件大小缩放，其它值为每次引擎尝试的固定超时秒数，范围 0–3600，设置页以 30 秒为步进）、各引擎手动路径（`libreoffice-path` / `pandoc-path` / `wine-prefix` / `wine-bin` / `linux-wps-path`）。
 - 文件损坏（YAML 解析失败或根不是映射）时，启动会把原文件改名为 `ffchan_config.yaml.bad-<yyyyMMdd-HHmmss>` 并重建一份默认配置，不会让程序带着半截配置运行。
 - 删除该文件等价于恢复默认设置：下一次启动会重新进入首次启动向导。
 

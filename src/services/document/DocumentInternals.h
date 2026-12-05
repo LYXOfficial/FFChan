@@ -26,7 +26,10 @@ namespace FFChan {
 namespace document {
 
 // Input/export budgets shared by the native backends.
-constexpr qint64 kMaxTextInputBytes = 64LL * 1024 * 1024;
+// Raised from 64 MiB to 128 MiB: the native readers extract the whole main part
+// (word/document.xml, content.xml) before parsing it. The zip "total
+// uncompressed" budget below still bounds the worst case.
+constexpr qint64 kMaxTextInputBytes = 128LL * 1024 * 1024;
 constexpr qint64 kMaxXlsxCollectedRows = 200000;
 constexpr int kMaxXlsxColumns = 16384;           // XFD is the last usable xlsx column
 constexpr qint64 kMaxXlsxDeclaredRows = 1048576; // xlsx row limit
@@ -53,6 +56,10 @@ QString rowsToMarkdownTable(const QList<QStringList> &rows);
 QJsonValue yamlToJson(const YAML::Node &node);
 YAML::Node jsonToYaml(const QJsonValue &val);
 QString mimeForImagePath(const QString &path);
+// Uncompressed size of the parts that dominate a conversion (Word body and
+// notes, PPT slides, Excel worksheets, ODF content.xml). Read from the zip
+// directory only, so it is cheap even for a huge archive; 0 for non-zip input.
+qint64 documentBodyBytes(const QString &filePath);
 bool isWordOoxml(const QString &ext);
 bool isPptOoxml(const QString &ext);
 bool isExcelOoxml(const QString &ext);

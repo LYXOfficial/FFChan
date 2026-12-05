@@ -15,6 +15,23 @@ Menu {
     // Read-only viewers (task logs, install logs) only get copy / select-all.
     readonly property bool canEdit: editor !== null && !editor.readOnly
 
+    // Selection snapshot taken by TextContextMenuArea before the popup steals
+    // the focus; copied/cut text still works when the control dropped it.
+    property int savedSelectionStart: -1
+    property int savedSelectionEnd: -1
+    readonly property bool hasSelection: menu.editor !== null
+                                              && (menu.editor.selectedText.length > 0
+                                                  || menu.savedSelectionEnd > menu.savedSelectionStart)
+
+    function restoreSelection() {
+        if (!menu.editor || menu.savedSelectionEnd <= menu.savedSelectionStart)
+            return
+        if (menu.editor.selectedText.length === 0)
+            menu.editor.select(menu.savedSelectionStart, menu.savedSelectionEnd)
+    }
+
+    onOpened: restoreSelection()
+
     width: 208
     padding: 6
     popupType: Popup.Item
@@ -116,14 +133,20 @@ Menu {
         iconName: "cut"
         text: (i18n.locale, i18n.tr("contextMenu.cut"))
         visible: menu.canEdit
-        enabled: menu.canEdit && menu.editor.selectedText.length > 0
-        onTriggered: menu.editor.cut()
+        enabled: menu.canEdit && menu.hasSelection
+        onTriggered: {
+            menu.restoreSelection()
+            menu.editor.cut()
+        }
     }
     Entry {
         iconName: "copy"
         text: (i18n.locale, i18n.tr("contextMenu.copy"))
-        enabled: menu.editor !== null && menu.editor.selectedText.length > 0
-        onTriggered: menu.editor.copy()
+        enabled: menu.hasSelection
+        onTriggered: {
+            menu.restoreSelection()
+            menu.editor.copy()
+        }
     }
     Entry {
         iconName: "paste"
@@ -136,8 +159,11 @@ Menu {
         iconName: "trash"
         text: (i18n.locale, i18n.tr("contextMenu.delete"))
         visible: menu.canEdit
-        enabled: menu.canEdit && menu.editor.selectedText.length > 0
-        onTriggered: menu.editor.remove(menu.editor.selectionStart, menu.editor.selectionEnd)
+        enabled: menu.canEdit && menu.hasSelection
+        onTriggered: {
+            menu.restoreSelection()
+            menu.editor.remove(menu.editor.selectionStart, menu.editor.selectionEnd)
+        }
     }
 
     Separator { visible: menu.canEdit }

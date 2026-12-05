@@ -187,6 +187,7 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
   bool hasWineWord = false;
   bool hasWineExcel = false;
   bool hasWinePpt = false;
+  bool wineComOk = false;
   QString linuxWpsPath;
   QString linuxWpsPython;
   bool hasLinuxWpsPyRpc = false;
@@ -229,14 +230,36 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
       }
     }
 
-    auto inspectWinePrefix = [](const QString &prefixDir, QString &outName, bool &outWord, bool &outExcel,
-                                bool &outPpt) -> bool {
+    // A ProgID key with no CLSID value (a broken Office repair / partial uninstall
+    // leaves exactly that) makes VBScript CreateObject return 424. "The key
+    // exists" is therefore not enough to call Wine Office usable.
+    auto progIdRegistered = [](const QByteArray &regLower, const char *progId) -> bool {
+      const QByteArray id(progId);
+      for (const QByteArray &head :
+           {QByteArray("[software\\\\classes\\\\") + id + QByteArray("\\\\clsid]"),
+            QByteArray("[software\\\\classes\\\\wow6432node\\\\") + id + QByteArray("\\\\clsid]")}) {
+        const int idx = regLower.indexOf(head);
+        if (idx < 0)
+          continue;
+        int end = regLower.indexOf("\n[", idx + head.size());
+        if (end < 0)
+          end = regLower.size();
+        if (regLower.mid(idx, end - idx).contains("@=\""))
+          return true;
+      }
+      return false;
+    };
+
+    auto inspectWinePrefix = [&](const QString &prefixDir, QString &outName, bool &outWord, bool &outExcel,
+                                 bool &outPpt, bool &outComOk) -> bool {
       const QDir pd(prefixDir);
       if (!pd.exists() || !pd.exists(QStringLiteral("drive_c")))
         return false;
 
       bool msW = false, msE = false, msP = false;
       bool wpsW = false, wpsE = false, wpsP = false;
+      bool okMsW = false, okMsE = false, okMsP = false;
+      bool okWpsW = false, okWpsE = false, okWpsP = false;
 
       // Fast check via system.reg + user.reg COM ProgIDs (covers 64-bit, Wow6432Node, and HKCU WPS)
       const QStringList regFiles = {
@@ -260,6 +283,12 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
           wpsE = true;
         if (regLower.contains("kwpp.application"))
           wpsP = true;
+        okMsW = okMsW || progIdRegistered(regLower, "word.application");
+        okMsE = okMsE || progIdRegistered(regLower, "excel.application");
+        okMsP = okMsP || progIdRegistered(regLower, "powerpoint.application");
+        okWpsW = okWpsW || progIdRegistered(regLower, "kwps.application");
+        okWpsE = okWpsE || progIdRegistered(regLower, "ket.application");
+        okWpsP = okWpsP || progIdRegistered(regLower, "kwpp.application");
       }
 
       // Fallback executable check in common Program Files & AppData folders
@@ -312,9 +341,12 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
         }
       }
 
-      outWord = msW || wpsW;
-      outExcel = msE || wpsE;
-      outPpt = msP || wpsP;
+      // Only a registered CLSID is usable; install hints above still let the UI
+      // show "installed but not registered" instead of pretending nothing is there.
+      outWord = okMsW || okWpsW;
+      outExcel = okMsE || okWpsE;
+      outPpt = okMsP || okWpsP;
+      outComOk = outWord || outExcel || outPpt;
       if (msW || msE || msP) {
         outName = QStringLiteral("Wine Microsoft Office");
         return true;
@@ -329,13 +361,14 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
     if (heavyProbe) { // reading system.reg/user.reg is expensive; defer it (D18)
       for (const QString &pref : candidatePrefixes) {
         QString name;
-        bool w = false, e = false, p = false;
-        if (inspectWinePrefix(pref, name, w, e, p)) {
+        bool w = false, e = false, p = false, comOk = false;
+        if (inspectWinePrefix(pref, name, w, e, p, comOk)) {
           winePrefix = pref;
           wineOfficeName = std::move(name);
           hasWineWord = w;
           hasWineExcel = e;
           hasWinePpt = p;
+          wineComOk = comOk;
           break;
         }
       }
@@ -399,12 +432,12 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
   bool changed = false;
   {
     QMutexLocker locker(&m_engineMutex);
-    changed =
-        (lo != m_libreOfficePath || pd != m_pandocPath || ppm != m_pdftoppmPath || officeName != m_officeComName ||
-         hasWord != m_hasWordCom || hasExcel != m_hasExcelCom || hasPpt != m_hasPptCom || wineBin != m_wineBin ||
-         winePrefix != m_winePrefix || wineOfficeName != m_wineOfficeName || hasWineWord != m_hasWineWord ||
-         hasWineExcel != m_hasWineExcel || hasWinePpt != m_hasWinePpt || linuxWpsPath != m_linuxWpsPath ||
-         linuxWpsPython != m_linuxWpsPython || hasLinuxWpsPyRpc != m_hasLinuxWpsPyRpc);
+    changed = (lo != m_libreOfficePath || pd != m_pandocPath || ppm != m_pdftoppmPath ||
+               officeName != m_officeComName || hasWord != m_hasWordCom || hasExcel != m_hasExcelCom ||
+               hasPpt != m_hasPptCom || wineBin != m_wineBin || winePrefix != m_winePrefix ||
+               wineOfficeName != m_wineOfficeName || hasWineWord != m_hasWineWord || hasWineExcel != m_hasWineExcel ||
+               hasWinePpt != m_hasWinePpt || wineComOk != m_wineOfficeComOk || linuxWpsPath != m_linuxWpsPath ||
+               linuxWpsPython != m_linuxWpsPython || hasLinuxWpsPyRpc != m_hasLinuxWpsPyRpc);
     if (changed) {
       m_libreOfficePath = std::move(lo);
       m_pandocPath = std::move(pd);
@@ -416,6 +449,7 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
       m_wineBin = std::move(wineBin);
       m_winePrefix = std::move(winePrefix);
       m_wineOfficeName = std::move(wineOfficeName);
+      m_wineOfficeComOk = wineComOk;
       m_hasWineWord = hasWineWord;
       m_hasWineExcel = hasWineExcel;
       m_hasWinePpt = hasWinePpt;

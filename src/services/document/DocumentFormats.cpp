@@ -58,6 +58,46 @@ bool isSpreadsheetExt(const QString &ext) {
   return isExcelOoxml(ext) || ext == QLatin1String("xls") || ext == QLatin1String("xlsb") ||
          ext == QLatin1String("xlt") || isOdfExcel(ext) || ext == QLatin1String("et") || ext == QLatin1String("ett");
 }
+qint64 documentBodyBytes(const QString &filePath) {
+  const QString ext = QFileInfo(filePath).suffix().toLower();
+  const bool word = isWordOoxml(ext);
+  const bool ppt = isPptOoxml(ext);
+  const bool excel = isExcelOoxml(ext);
+  const bool odf = isOdfWord(ext) || isOdfPpt(ext) || isOdfExcel(ext);
+  if (!word && !ppt && !excel && !odf)
+    return 0;
+  QFileInfo fi(filePath);
+  if (fi.size() > 128LL * 1024 * 1024) {
+    // Too big to list cheaply: assume a body several times the archive size.
+    return fi.size() * 4;
+  }
+  QMap<QString, qint64> sizes;
+  if (!ZipMini::listEntrySizes(filePath, sizes))
+    return 0;
+  qint64 total = 0;
+  for (auto it = sizes.cbegin(); it != sizes.cend(); ++it) {
+    const QString &name = it.key();
+    if (word) {
+      if (name == QLatin1String("word/document.xml") || name.startsWith(QLatin1String("word/header")) ||
+          name.startsWith(QLatin1String("word/footer")) || name.startsWith(QLatin1String("word/footnotes")) ||
+          name.startsWith(QLatin1String("word/endnotes"))) {
+        total += it.value();
+      }
+    } else if (ppt) {
+      if (name.startsWith(QLatin1String("ppt/slides/slide")) ||
+          name.startsWith(QLatin1String("ppt/notesSlides/notesSlide"))) {
+        total += it.value();
+      }
+    } else if (excel) {
+      if (name.startsWith(QLatin1String("xl/worksheets/sheet")))
+        total += it.value();
+    } else if (name == QLatin1String("content.xml")) {
+      total += it.value();
+    }
+  }
+  return total;
+}
+
 bool isWordOoxml(const QString &ext) { return ext == "docx" || ext == "docm" || ext == "dotx" || ext == "dotm"; }
 
 bool isPptOoxml(const QString &ext) {

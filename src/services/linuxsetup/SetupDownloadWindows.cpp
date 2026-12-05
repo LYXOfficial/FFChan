@@ -260,7 +260,7 @@ bool LinuxFFmpegSetup::startWindowsBinaryInstallFrom(const QString &source) {
               // Not the portable app-dir folder: point the app at this copy and
               // stop preferring a bundled ffmpeg that is not there.
               setSetting(QStringLiteral("ffmpeg-path"), ffmpegExe);
-              setSetting(QStringLiteral("ffmpeg/use-bundled"), QStringLiteral("false"));
+              setSetting(QStringLiteral("ffmpeg/user-choice"), QStringLiteral("true"));
             }
             setInstallStatus(QStringLiteral("success"));
             emit installFinished(true, QStringLiteral("便携 FFmpeg 解压安装完成"));

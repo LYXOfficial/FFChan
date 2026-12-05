@@ -60,7 +60,15 @@ RowLayout {
     property int targetIndex: 0
     property bool showAllFormats: false
 
-    readonly property var primaryFormatSet: ["pdf", "docx", "pptx", "xlsx", "md", "html", "txt", "png", "jpg", "webp"]
+    // WPS private formats are only worth surfacing when an engine can actually
+    // read/write them (Linux WPS / Wine WPS / WPS COM); otherwise they stay in
+    // the collapsed “more formats” group.
+    readonly property var primaryFormatSet: {
+        let set = ["pdf", "docx", "pptx", "xlsx", "md", "html", "txt", "png", "jpg", "webp"]
+        if (docService.hasWpsEngine)
+            set = set.concat(["wps", "wpt", "et", "ett", "dps", "dpt"])
+        return set
+    }
     readonly property var formatPartitions: {
         let primary = []
         let extra = []

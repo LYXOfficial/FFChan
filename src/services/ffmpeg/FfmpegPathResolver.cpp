@@ -89,20 +89,23 @@ QString FFmpegService::validatedConfiguredFfmpeg() const {
 }
 
 QString FFmpegService::ffmpegPath() const {
-  // 1) Prefer the FFmpeg shipped with the app unless the user explicitly
-  //    disabled it (ffmpeg/use-bundled=false) or wants a custom path.
-  if (getSetting(QStringLiteral("ffmpeg/use-bundled"), QStringLiteral("true")) != QStringLiteral("false")) {
-    QString bundled = bundledFfmpegPath();
-    if (!bundled.isEmpty())
-      return bundled;
+  // 1) An explicit user choice wins: picking a binary in the settings page (or
+  //    installing one) is the single override for the bundled build — there is
+  //    no separate "prefer bundled" switch anymore. A stale choice falls back
+  //    instead of turning every probe and encode into a failure.
+  if (getSetting(QStringLiteral("ffmpeg/user-choice"), QStringLiteral("false")) == QStringLiteral("true")) {
+    const QString configured = validatedConfiguredFfmpeg();
+    if (!configured.isEmpty())
+      return configured;
   }
-  // 2) User-configured path, but only when it is actually a runnable FFmpeg;
-  //    a stale/deleted/permission-denied setting must fall back instead of
-  //    turning every probe and encode into a failure.
-  QString configured = validatedConfiguredFfmpeg();
+  // 2) The FFmpeg shipped with the app, when present.
+  const QString bundled = bundledFfmpegPath();
+  if (!bundled.isEmpty())
+    return bundled;
+  // 3) Auto-detected / legacy configured path, then PATH.
+  const QString configured = validatedConfiguredFfmpeg();
   if (!configured.isEmpty())
     return configured;
-  // 3) System PATH.
   const QString found = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
   return found.isEmpty() ? QStringLiteral("ffmpeg") : found;
 }

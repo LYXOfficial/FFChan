@@ -243,8 +243,8 @@ bool SettingsManager::loadYaml(const QString &path, SettingsStore &store) {
     if (ff["vaapi-device"]) {
       store.setValue("ffmpeg/vaapi-device", sanitizedYamlScalar(ff["vaapi-device"]));
     }
-    if (ff["use-bundled"]) {
-      writeBoolSetting(store, "ffmpeg/use-bundled", sanitizedYamlScalar(ff["use-bundled"]), true);
+    if (ff["user-choice"]) {
+      writeBoolSetting(store, "ffmpeg/user-choice", sanitizedYamlScalar(ff["user-choice"]), false);
     }
   }
   const YAML::Node outNode = config["output"];
@@ -277,7 +277,8 @@ bool SettingsManager::loadYaml(const QString &path, SettingsStore &store) {
     if (docNode["engine-priority"]) {
       store.setValue("doc/engine-priority", sanitizedYamlScalar(docNode["engine-priority"]));
     }
-    for (const char *key : {"libreoffice-path", "pandoc-path", "wine-prefix", "wine-bin", "linux-wps-path"}) {
+    for (const char *key :
+         {"libreoffice-path", "pandoc-path", "wine-prefix", "wine-bin", "linux-wps-path", "conversion-timeout"}) {
       if (docNode[key]) {
         store.setValue(QStringLiteral("doc/") + QLatin1String(key), sanitizedYamlScalar(docNode[key]));
       }
@@ -381,8 +382,8 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
     out << YAML::Key << "hwaccel" << YAML::Value << store.value("ffmpeg/hwaccel", "none").toString().toStdString();
     out << YAML::Key << "vaapi-device" << YAML::Value
         << store.value("ffmpeg/vaapi-device", "/dev/dri/renderD128").toString().toStdString();
-    out << YAML::Key << "use-bundled" << YAML::Value
-        << store.value("ffmpeg/use-bundled", "true").toString().toStdString();
+    out << YAML::Key << "user-choice" << YAML::Value
+        << store.value("ffmpeg/user-choice", "false").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "output";
@@ -423,6 +424,10 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
     }
     if (store.contains("doc/linux-wps-path")) {
       out << YAML::Key << "linux-wps-path" << YAML::Value << store.value("doc/linux-wps-path").toString().toStdString();
+    }
+    if (store.contains("doc/conversion-timeout")) {
+      out << YAML::Key << "conversion-timeout" << YAML::Value
+          << store.value("doc/conversion-timeout").toString().toStdString();
     }
     out << YAML::EndMap;
 

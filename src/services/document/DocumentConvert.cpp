@@ -441,6 +441,11 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
          isOdfPpt(inExt) || inExt == QLatin1String("pdf"));
     const bool preferNativeFirst =
         (spreadsheetInput && plainDataTarget) || officeTextTarget || outExt == QLatin1String("txt");
+    // The full engine chain always runs, even for huge bodies: which engine can
+    // actually lay out a pathological document is not predictable (WPS may win
+    // where LibreOffice crawls), and the per-engine timeouts are already scaled
+    // by size, so silently dropping engines only removes chances. The native
+    // reader still fails fast with the accurate "content too large" message.
     if (runAllOffice())
       return res;
     if (runPandoc(false))

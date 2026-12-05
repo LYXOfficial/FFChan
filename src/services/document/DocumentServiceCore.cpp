@@ -62,6 +62,7 @@ DocumentService::DocumentService(QObject *parent) : QObject(parent) {
   const QString savedPrio = getSetting("doc/engine-priority");
   if (!savedPrio.isEmpty())
     m_enginePriority = savedPrio;
+  m_conversionTimeoutSec.store(qBound(0, getSetting("doc/conversion-timeout").toInt(), 3600));
   // Session-scoped preview scratch dir: every PDF preview page bitmap and cached office PDF is
   // released when the service goes away (docs review D14).
   m_previewTempDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/ffchan_docprev_XXXXXX"));
@@ -84,6 +85,15 @@ void DocumentService::setEnginePriority(const QString &priority) {
   setSetting("doc/engine-priority", m_enginePriority);
   emit enginePriorityChanged();
 }
+void DocumentService::setConversionTimeoutSec(int seconds) {
+  const int clamped = qBound(0, seconds, 3600);
+  if (clamped == m_conversionTimeoutSec.load())
+    return;
+  m_conversionTimeoutSec.store(clamped);
+  setSetting("doc/conversion-timeout", QString::number(clamped));
+  emit conversionTimeoutChanged();
+}
+
 void DocumentService::setManualEnginePath(const QString &engineId, const QString &path) {
   const QString trimmed = path.trimmed();
   if (engineId == QLatin1String("libreoffice")) {
@@ -138,10 +148,26 @@ bool DocumentService::hasPdfRender() const {
 }
 
 bool DocumentService::isLargeInput(const QString &filePath) const {
-  if (filePath.isEmpty())
-    return false;
   const QFileInfo fi(filePath);
-  return fi.isFile() && fi.size() >= kLargeInputBytes;
+  if (filePath.isEmpty() || !fi.isFile())
+    return false;
+  // Zip-based formats: only the parsed body costs time; a 100 MB PPTX that is
+  // all pictures/video converts quickly and must not be flagged. Legacy
+  // .doc/.ppt/.xls have no readable body size, so fall back to the file size.
+  const qint64 body = documentBodyBytes(filePath);
+  if (body > 0)
+    return body >= kLargeBodyBytes;
+  return fi.size() >= kLegacyLargeInputBytes;
+}
+
+bool DocumentService::isPreviewTooLarge(const QString &filePath) const {
+  const QFileInfo fi(filePath);
+  if (filePath.isEmpty() || !fi.isFile())
+    return false;
+  const qint64 body = documentBodyBytes(filePath);
+  if (body > 0)
+    return body >= kPreviewSkipBytes;
+  return fi.size() >= kLegacyLargeInputBytes;
 }
 void DocumentService::detectEngines() { detectEnginesInternal(true); }
 QString DocumentService::pandocPathSnapshot() const {

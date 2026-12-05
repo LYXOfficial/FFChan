@@ -36,6 +36,50 @@ SettingsCard {
         }
     }
 
+    SettingsStack {
+        visible: ffmpeg.hwDecoders.length > 0
+        title: (i18n.locale, i18n.tr("settings.hwDecodersTitle"))
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Repeater {
+                model: ffmpeg.hwDecoders
+                delegate: SettingsChip {
+                    text: modelData
+                    tone: "accent"
+                }
+            }
+        }
+    }
+
+    SettingsStack {
+        visible: ffmpeg.hwUnverifiedEncoders.length > 0
+        title: (i18n.locale, i18n.tr("settings.hwUnverifiedTitle"))
+
+        Label {
+            Layout.fillWidth: true
+            text: (i18n.locale, i18n.tr("settings.help.hwUnverified"))
+            color: theme.mutedTextColor
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Repeater {
+                model: ffmpeg.hwUnverifiedEncoders
+                delegate: SettingsChip {
+                    text: modelData
+                    tone: "muted"
+                }
+            }
+        }
+    }
+
     SettingsRow {
         visible: ffmpeg.hwEncoders.length > 0
         title: (i18n.locale, i18n.tr("settings.hwApiSelect"))

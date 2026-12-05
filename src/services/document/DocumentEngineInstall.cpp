@@ -108,6 +108,15 @@ QVariantMap DocumentService::inspectInstallOptions() const {
   info[QStringLiteral("wpsWinWebsite")] = QStringLiteral("https://www.wps.cn/");
   info[QStringLiteral("msOfficeWebsite")] = QStringLiteral("https://www.microsoft.com/microsoft-365");
   info[QStringLiteral("arch")] = archLabel;
+  // PDF page rendering: Qt PDF is linked in for official builds, so pdftoppm
+  // (poppler) is only needed by builds without it (e.g. the Arch package).
+#ifdef FFCHAN_HAS_QT_PDF
+  info[QStringLiteral("hasQtPdf")] = true;
+#else
+  info[QStringLiteral("hasQtPdf")] = false;
+#endif
+  info[QStringLiteral("hasPdftoppm")] = !m_pdftoppmPath.isEmpty();
+  info[QStringLiteral("pdftoppmWebsite")] = QStringLiteral("https://poppler.freedesktop.org/");
   info[QStringLiteral("portableDir")] = AppPaths::dataDirectory();
   info[QStringLiteral("libreOfficePath")] = m_libreOfficePath;
   info[QStringLiteral("pandocPath")] = m_pandocPath;
@@ -131,7 +140,9 @@ QVariantMap DocumentService::inspectInstallOptions() const {
   QString pmName;
   QString loCmd;
   QString pdCmd;
+  QString popplerCmd;
   bool canAutoInstall = false;
+  bool canInstallPoppler = false;
 
 #if defined(Q_OS_WIN)
   if (!QStandardPaths::findExecutable(QStringLiteral("winget")).isEmpty()) {
@@ -146,22 +157,30 @@ QVariantMap DocumentService::inspectInstallOptions() const {
     pmName = QStringLiteral("pacman");
     loCmd = QStringLiteral("sudo pacman -S --needed --noconfirm libreoffice-fresh");
     pdCmd = QStringLiteral("sudo pacman -S --needed --noconfirm pandoc");
+    popplerCmd = QStringLiteral("sudo pacman -S --needed --noconfirm poppler");
     canAutoInstall = hasPkexec;
+    canInstallPoppler = hasPkexec;
   } else if (!QStandardPaths::findExecutable(QStringLiteral("apt-get")).isEmpty()) {
     pmName = QStringLiteral("apt");
     loCmd = QStringLiteral("sudo apt-get update && sudo apt-get install -y libreoffice");
     pdCmd = QStringLiteral("sudo apt-get update && sudo apt-get install -y pandoc");
+    popplerCmd = QStringLiteral("sudo apt-get update && sudo apt-get install -y poppler-utils");
     canAutoInstall = hasPkexec;
+    canInstallPoppler = hasPkexec;
   } else if (!QStandardPaths::findExecutable(QStringLiteral("dnf")).isEmpty()) {
     pmName = QStringLiteral("dnf");
     loCmd = QStringLiteral("sudo dnf install -y libreoffice");
     pdCmd = QStringLiteral("sudo dnf install -y pandoc");
+    popplerCmd = QStringLiteral("sudo dnf install -y poppler-utils");
     canAutoInstall = hasPkexec;
+    canInstallPoppler = hasPkexec;
   } else if (!QStandardPaths::findExecutable(QStringLiteral("zypper")).isEmpty()) {
     pmName = QStringLiteral("zypper");
     loCmd = QStringLiteral("sudo zypper --non-interactive install libreoffice");
     pdCmd = QStringLiteral("sudo zypper --non-interactive install pandoc");
+    popplerCmd = QStringLiteral("sudo zypper --non-interactive install poppler-tools");
     canAutoInstall = hasPkexec;
+    canInstallPoppler = hasPkexec;
   } else if (!QStandardPaths::findExecutable(QStringLiteral("flatpak")).isEmpty()) {
     pmName = QStringLiteral("flatpak");
     loCmd = QStringLiteral("flatpak install -y flathub org.libreoffice.LibreOffice");
@@ -174,6 +193,8 @@ QVariantMap DocumentService::inspectInstallOptions() const {
   info[QStringLiteral("libreOfficeCmd")] = loCmd;
   info[QStringLiteral("pandocCmd")] = pdCmd;
   info[QStringLiteral("canAutoInstall")] = canAutoInstall;
+  info[QStringLiteral("pdftoppmCmd")] = popplerCmd;
+  info[QStringLiteral("canInstallPdftoppm")] = canInstallPoppler;
   return info;
 }
 void DocumentService::installEngine(const QString &engineId, bool useChinaMirror) {
@@ -184,7 +205,8 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
   const bool isLo = (engineId == QLatin1String("libreoffice"));
   const bool isPd = (engineId == QLatin1String("pandoc"));
   const bool isPyWpsRpc = (engineId == QLatin1String("pywpsrpc"));
-  if (!isLo && !isPd && !isPyWpsRpc)
+  const bool isPoppler = (engineId == QLatin1String("pdftoppm"));
+  if (!isLo && !isPd && !isPyWpsRpc && !isPoppler)
     return;
 
   QString program;
@@ -268,20 +290,25 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
   } else if (pm == QLatin1String("pacman")) {
     program = QStringLiteral("pkexec");
     args << QStringLiteral("pacman") << QStringLiteral("-S") << QStringLiteral("--needed")
-         << QStringLiteral("--noconfirm") << (isLo ? QStringLiteral("libreoffice-fresh") : QStringLiteral("pandoc"));
+         << QStringLiteral("--noconfirm")
+         << (isPoppler ? QStringLiteral("poppler")
+                       : (isLo ? QStringLiteral("libreoffice-fresh") : QStringLiteral("pandoc")));
   } else if (pm == QLatin1String("apt")) {
     program = QStringLiteral("pkexec");
-    args << QStringLiteral("sh") << QStringLiteral("-c")
-         << (isLo ? QStringLiteral("apt-get update && apt-get install -y libreoffice")
-                  : QStringLiteral("apt-get update && apt-get install -y pandoc"));
+    const QString aptPkg = isPoppler ? QStringLiteral("apt-get update && apt-get install -y poppler-utils")
+                                     : (isLo ? QStringLiteral("apt-get update && apt-get install -y libreoffice")
+                                             : QStringLiteral("apt-get update && apt-get install -y pandoc"));
+    args << QStringLiteral("sh") << QStringLiteral("-c") << aptPkg;
   } else if (pm == QLatin1String("dnf")) {
     program = QStringLiteral("pkexec");
     args << QStringLiteral("dnf") << QStringLiteral("install") << QStringLiteral("-y")
-         << (isLo ? QStringLiteral("libreoffice") : QStringLiteral("pandoc"));
+         << (isPoppler ? QStringLiteral("poppler-utils")
+                       : (isLo ? QStringLiteral("libreoffice") : QStringLiteral("pandoc")));
   } else if (pm == QLatin1String("zypper")) {
     program = QStringLiteral("pkexec");
     args << QStringLiteral("zypper") << QStringLiteral("--non-interactive") << QStringLiteral("install")
-         << (isLo ? QStringLiteral("libreoffice") : QStringLiteral("pandoc"));
+         << (isPoppler ? QStringLiteral("poppler-tools")
+                       : (isLo ? QStringLiteral("libreoffice") : QStringLiteral("pandoc")));
   } else if (pm == QLatin1String("flatpak") && isLo) {
     program = QStringLiteral("flatpak");
     args << QStringLiteral("install") << QStringLiteral("-y") << QStringLiteral("flathub")

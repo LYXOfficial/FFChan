@@ -64,7 +64,8 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
     // Whole-file text handling is bounded: a 2 GB .txt/.csv must not try to become several
     // UTF-16 copies in memory (docs review D15).
     if (f.size() > kMaxTextInputBytes) {
-      errorOut = localizeText(QStringLiteral("源文件过大（上限 64 MB），请拆分后再转换"));
+      errorOut = localizeText(QStringLiteral("源文件过大（上限 %1 MB），请拆分后再转换"))
+                     .arg(kMaxTextInputBytes / (1024 * 1024));
       return false;
     }
     text = QString::fromUtf8(f.readAll());
@@ -85,6 +86,20 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
     }
     return true;
   };
+
+  // A zip-based document whose main part exceeds the native reader budget cannot
+  // be parsed here at all (ZipMini fails closed). Say why instead of the generic
+  // "corrupt or encrypted" text: the file is fine, just far bigger than the
+  // built-in readers accept (a 26 MB .docx can carry a 290 MB document.xml).
+  const qint64 bodyBytes = documentBodyBytes(inPath);
+  if (bodyBytes > kMaxTextInputBytes) {
+    errorOut =
+        localizeText(
+            QStringLiteral("文档内容过大（解压后约 %1 MB，内置解析上限 %2 MB），请使用 LibreOffice 或 Office/WPS 引擎"))
+            .arg(bodyBytes / (1024 * 1024))
+            .arg(kMaxTextInputBytes / (1024 * 1024));
+    return false;
+  }
 
   if (inExt == "csv" || inExt == "tsv") {
     if (outExt == "csv" || outExt == "tsv" || outExt == "json" || outExt == "yaml" || outExt == "md" ||
@@ -374,9 +389,67 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
     return false;
   }
 
+  // Legacy spreadsheets (.xls/.xlt/.et/.ett, binary OLE + BIFF): the Word-style
+  // OLE extractor below would dump the property-set/stylesheet streams as
+  // garbled text (UTF-16 read as bytes). There is no native BIFF reader, so go
+  // through CSV first (xls2csv, else LibreOffice) and re-enter the CSV pipeline:
+  // .xls -> .csv -> txt/csv/tsv/md/html/pdf/... instead of a garbage .txt.
+  if (inExt == "xls" || inExt == "xlt" || inExt == "et" || inExt == "ett" || inExt == "xlsb") {
+    QTemporaryFile tmpCsv(QDir::tempPath() + QStringLiteral("/ffchan_xls_XXXXXX.csv"));
+    if (!tmpCsv.open()) {
+      errorOut = localizeText(QStringLiteral("无法创建 .xls 转换的临时 CSV 文件"));
+      return false;
+    }
+    const QString csvPath = tmpCsv.fileName();
+    tmpCsv.close();
+    struct CsvGuard {
+      QString path;
+      ~CsvGuard() { QFile::remove(path); }
+    } guard{csvPath};
+
+    bool ok = false;
+    QString csvErr;
+    const QString xls2csv = QStandardPaths::findExecutable(QStringLiteral("xls2csv"));
+    if (!xls2csv.isEmpty()) {
+      QProcess p;
+      p.start(xls2csv, QStringList() << QStringLiteral("-d") << QStringLiteral("utf-8") << inPath);
+      if (p.waitForFinished(30000) && p.exitCode() == 0) {
+        const QByteArray out = p.readAllStandardOutput();
+        if (!out.trimmed().isEmpty()) {
+          QFile f(csvPath);
+          if (f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(out) == out.size()) {
+            f.close();
+            ok = true;
+          }
+        }
+      }
+      if (!ok)
+        csvErr = localizeText(QStringLiteral("xls2csv 未能解析该表格"));
+    }
+    if (!ok && hasLibreOffice()) {
+      QString loErr;
+      if (tryLibreOfficeConvert(inPath, inExt, csvPath, QStringLiteral("csv"), loErr) &&
+          QFileInfo(csvPath).size() > 0) {
+        ok = true;
+      } else if (!loErr.isEmpty()) {
+        csvErr = loErr;
+      }
+    }
+    if (!ok) {
+      errorOut = csvErr.isEmpty()
+                     ? localizeText(QStringLiteral(
+                           "转换 .xls 需要 xls2csv（catdoc）或 LibreOffice；也可先用 WPS/Excel 另存为 .xlsx 再转换"))
+                     : csvErr;
+      return false;
+    }
+    if (tryNativeConvert(csvPath, QStringLiteral("csv"), outPath, outExt, errorOut))
+      return true;
+    return false;
+  }
+
   // Native pure-C++ OOXML (.docx/.docm/.dotx/.pptx/.pptm/.ppsx/.potx), ODF (.odt/.odp), EPUB & Legacy 97-2003 fallback
   if (isWordOoxml(inExt) || isPptOoxml(inExt) || inExt == "odt" || inExt == "odp" || inExt == "epub" ||
-      isLegacyOffice(inExt)) {
+      (isLegacyOffice(inExt) && !isSpreadsheetExt(inExt))) {
     QString html, plain;
     bool extracted = false;
     if (isWordOoxml(inExt))

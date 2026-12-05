@@ -37,17 +37,14 @@ ScrollView {
 
     Component.onCompleted: {
         scannedPaths = sysfetch.getFFmpegPath()
-        // Reflect the effective path (bundled copy wins by default) instead of
-        // showing a stale system path that is not actually used.
-        if (ffmpeg.bundledFfmpegAvailable &&
-            settings.get("ffmpeg/use-bundled", "true") !== "false") {
+        // Always show the binary that will actually be used: bundled copy by
+        // default, an explicit user pick otherwise.
+        if (settings.get("ffmpeg/user-choice", "false") !== "true" && ffmpeg.bundledFfmpegAvailable) {
             currentFFmpegPath = ffmpeg.ffmpegPath()
             ffmpegValid = sysfetch.verifyFFmpeg(currentFFmpegPath)
         }
     }
 
-    // Manual path selection disables the bundled preference (unless the user
-    // explicitly re-enables it), otherwise the bundled copy would silently win.
     function resetCheckerColors() {
         settings.checkerLightBase = "#FFFFFF"
         settings.checkerLightAlt = "#E8ECF4"
@@ -60,10 +57,10 @@ ScrollView {
         currentFFmpegPath = path
         ffmpegValid = sysfetch.verifyFFmpeg(path)
         if (ffmpegValid) {
+            // Picking a binary here is the single override for the bundled
+            // build: no separate "prefer bundled" switch exists anymore.
             settings.set("ffmpeg-path", path)
-            if (path !== ffmpeg.bundledFfmpegPath) {
-                settings.set("ffmpeg/use-bundled", "false")
-            }
+            settings.set("ffmpeg/user-choice", "true")
             ffmpeg.refreshVersion()
         }
     }

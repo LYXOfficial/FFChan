@@ -273,7 +273,7 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
             themeManager.setColor(QColor(value.toString()));
           } else if (key == "theme/mode") {
             themeManager.setMode(value.toString());
-          } else if (key == "ffmpeg-path" || key == "ffmpeg/use-bundled") {
+          } else if (key == "ffmpeg-path" || key == "ffmpeg/user-choice") {
             ffmpegService.refreshVersion();
             ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
           } else if (key == "ffmpeg/hwaccel") {

@@ -24,16 +24,27 @@ class DocumentService : public QObject {
   Q_PROPERTY(bool hasOfficeCom READ hasOfficeCom NOTIFY enginesChanged)
   Q_PROPERTY(QString officeComName READ officeComName NOTIFY enginesChanged)
   Q_PROPERTY(bool hasWineOffice READ hasWineOffice NOTIFY enginesChanged)
+  // Installed inside a Wine prefix vs. actually automatable: a broken Office
+  // repair leaves the ProgID keys but drops their CLSID, which yields a silent
+  // CreateObject 424 for every conversion.
+  Q_PROPERTY(bool wineOfficeInstalled READ wineOfficeInstalled NOTIFY enginesChanged)
+  Q_PROPERTY(bool wineOfficeComRegistered READ wineOfficeComRegistered NOTIFY enginesChanged)
   Q_PROPERTY(QString wineOfficeName READ wineOfficeName NOTIFY enginesChanged)
   Q_PROPERTY(QString winePrefix READ winePrefix NOTIFY enginesChanged)
   Q_PROPERTY(bool hasLinuxWps READ hasLinuxWps NOTIFY enginesChanged)
   Q_PROPERTY(bool hasLinuxWpsBinary READ hasLinuxWpsBinary NOTIFY enginesChanged)
   Q_PROPERTY(QString linuxWpsPath READ linuxWpsPath NOTIFY enginesChanged)
   Q_PROPERTY(bool hasAnyOfficeEngine READ hasAnyOfficeEngine NOTIFY enginesChanged)
+  // True when some engine can read/write the WPS private formats (.wps/.wpt,
+  // .et/.ett, .dps/.dpt): Linux WPS, a registered Wine WPS, or a WPS COM entry.
+  Q_PROPERTY(bool hasWpsEngine READ hasWpsEngine NOTIFY enginesChanged)
   Q_PROPERTY(bool previewLoading READ previewLoading NOTIFY previewLoadingChanged)
   Q_PROPERTY(bool installing READ installing NOTIFY installingChanged)
   Q_PROPERTY(QString installLog READ installLog NOTIFY installLogChanged)
   Q_PROPERTY(QString enginePriority READ enginePriority WRITE setEnginePriority NOTIFY enginePriorityChanged)
+  // 0 = auto (size-scaled); otherwise a fixed per-engine timeout in seconds.
+  Q_PROPERTY(
+      int conversionTimeoutSec READ conversionTimeoutSec WRITE setConversionTimeoutSec NOTIFY conversionTimeoutChanged)
 
 public:
   explicit DocumentService(QObject *parent = nullptr);
@@ -64,9 +75,17 @@ public:
     QMutexLocker locker(&m_engineMutex);
     return m_officeComName;
   }
-  bool hasWineOffice() const {
+  bool wineOfficeInstalled() const {
     QMutexLocker locker(&m_engineMutex);
     return !m_wineOfficeName.isEmpty() && !m_wineBin.isEmpty() && !m_winePrefix.isEmpty();
+  }
+  bool wineOfficeComRegistered() const {
+    QMutexLocker locker(&m_engineMutex);
+    return m_wineOfficeComOk;
+  }
+  bool hasWineOffice() const {
+    QMutexLocker locker(&m_engineMutex);
+    return !m_wineOfficeName.isEmpty() && !m_wineBin.isEmpty() && !m_winePrefix.isEmpty() && m_wineOfficeComOk;
   }
   QString wineOfficeName() const {
     QMutexLocker locker(&m_engineMutex);
@@ -89,6 +108,13 @@ public:
     return m_linuxWpsPath;
   }
   bool hasAnyOfficeEngine() const { return hasLibreOffice() || hasOfficeCom() || hasWineOffice() || hasLinuxWps(); }
+  bool hasWpsEngine() const {
+    QMutexLocker locker(&m_engineMutex);
+    const bool linuxWps = !m_linuxWpsPath.isEmpty() && m_hasLinuxWpsPyRpc;
+    const bool wineWps = m_wineOfficeComOk && m_wineOfficeName.contains(QStringLiteral("WPS"), Qt::CaseInsensitive);
+    const bool comWps = m_officeComName.contains(QStringLiteral("WPS"), Qt::CaseInsensitive);
+    return linuxWps || wineWps || comWps;
+  }
   bool previewLoading() const { return m_previewLoading; }
   bool installing() const { return m_installProc != nullptr; }
   QString installLog() const {
@@ -100,6 +126,8 @@ public:
     return m_enginePriority;
   }
   void setEnginePriority(const QString &priority);
+  int conversionTimeoutSec() const { return m_conversionTimeoutSec.load(); }
+  void setConversionTimeoutSec(int seconds);
 
   Q_INVOKABLE void detectEngines();
   Q_INVOKABLE void setManualEnginePath(const QString &engineId, const QString &path);
@@ -115,11 +143,19 @@ public:
   Q_INVOKABLE QStringList compatibleTargets(const QString &inputPathOrExt) const;
   Q_INVOKABLE QString missingEngineFor(const QString &inputPathOrExt, const QString &targetExt) const;
   Q_INVOKABLE bool isImageTarget(const QString &targetExt) const;
-  // Office / PDF round-trip inputs at or above this size are the ones that can
-  // take minutes: the UI skips their high-fidelity preview on the first pass
-  // and warns that conversion may be slow.
-  static constexpr qint64 kLargeInputBytes = 16LL * 1024 * 1024;
+  // "This may take a while" hint. Keyed on the *parsed* content, not the
+  // archive: media entries (images/video) and WPS bloat never make a conversion
+  // slow, only the slide/paragraph XML does. A 100 MB PPTX that is all pictures
+  // must not be treated as huge.
+  static constexpr qint64 kLargeBodyBytes = 16LL * 1024 * 1024; // zip formats: body
+  // Legacy .doc/.ppt/.xls keep text and media in one OLE blob we cannot split
+  // cheaply, and a 100 MB legacy PPT of pictures converts fast, so they only
+  // count as large at an absurd size.
+  static constexpr qint64 kLegacyLargeInputBytes = 128LL * 1024 * 1024;
   Q_INVOKABLE bool isLargeInput(const QString &filePath) const;
+  // Only clearly huge bodies default to skipping the engine -> PDF preview.
+  static constexpr qint64 kPreviewSkipBytes = 64LL * 1024 * 1024;
+  Q_INVOKABLE bool isPreviewTooLarge(const QString &filePath) const;
   Q_INVOKABLE QString readTextPreview(const QString &filePath, int maxChars = 6000) const;
   Q_INVOKABLE QVariantMap previewDocument(const QString &filePath, int pageIndex = 0, int maxChars = 16000) const;
   // |force| skips the large-input guard: the user explicitly asked for the
@@ -141,6 +177,7 @@ public:
 signals:
   void enginesChanged();
   void enginePriorityChanged();
+  void conversionTimeoutChanged();
   void previewLoadingChanged();
   void richPreviewReady(const QString &filePath, const QVariantMap &preview);
   // The Office → PDF round trip was skipped because the input is large; QML
@@ -159,6 +196,10 @@ private:
   // Polls in 100 ms slices and kills the child when the app is shutting down or
   // the current conversion was cancelled; false means "did not finish".
   bool waitForProcessCancellable(QProcess &proc, int timeoutMs) const;
+  // Flat 60 s for ordinary documents, scaled with the real content size (a
+  // 26 MB .docx can carry a 290 MB word/document.xml) so a legitimate
+  // conversion is not cancelled mid-flight and cascaded into a slower engine.
+  int engineTimeoutMs(const QString &inPath, int minimumMs = 0) const;
   // A timed-out / cancelled engine child must take its whole tree with it:
   // LibreOffice's oosplash forks soffice.bin and the WPS automation server is
   // double-forked, so a plain QProcess::kill() leaves a 100 %-CPU orphan behind
@@ -193,6 +234,7 @@ private:
   QString m_wineBin;
   QString m_winePrefix;
   QString m_wineOfficeName;
+  bool m_wineOfficeComOk = false;
   bool m_hasWineWord = false;
   bool m_hasWineExcel = false;
   bool m_hasWinePpt = false;
@@ -202,6 +244,7 @@ private:
   bool m_previewLoading = false;
   std::atomic<bool> m_shuttingDown{false};
   std::atomic_bool m_abortConversion{false};
+  std::atomic<int> m_conversionTimeoutSec{0}; // 0 = size-scaled auto
   // Unique per app run and stamped on every engine child's environment; written
   // once in the constructor, read by killEngineTree() from worker threads.
   QString m_engineToken;

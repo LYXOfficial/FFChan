@@ -39,7 +39,7 @@ constexpr BoolSettingDefault kBoolSettings[]{
     {"overwrite/warn", false},
     {"open/clear-params", true},
     {"open/confirm-clear", true},
-    {"ffmpeg/use-bundled", true},
+    {"ffmpeg/user-choice", false},
     // Background residency: tray icon on by default, everything that keeps the
     // process alive after the window closes is opt-in.
     {"tray/enabled", true},
@@ -194,7 +194,6 @@ void initializeSettings(const QString &configPath) {
     g_settings->setValue("ffmpeg-path", found.isEmpty() ? QString() : found.first());
   }
   g_settings->setValue("language", QStringLiteral("zh_CN"));
-  g_settings->setValue("ffmpeg/use-bundled", "true");
 
   SettingsManager mgr;
   bool loaded = false;

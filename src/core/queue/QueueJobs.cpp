@@ -100,17 +100,20 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
       const bool ok = res.value(QStringLiteral("ok"), false).toBool();
       const QString msg = res.value(QStringLiteral("message")).toString();
       const QString log = res.value(QStringLiteral("log")).toString();
+      const QString engine = res.value(QStringLiteral("engine")).toString();
       QMetaObject::invokeMethod(
           this,
-          [this, taskId, ok, msg, log]() {
+          [this, taskId, ok, msg, log, engine]() {
             // The run is over (finished or aborted): do not let a stale cancel
             // abort the next conversion.
             if (m_doc)
               m_doc->resetConversionAbort();
-            if (!log.isEmpty()) {
-              const int idx = findTaskIndex(taskId);
-              if (idx >= 0)
+            const int idx = findTaskIndex(taskId);
+            if (idx >= 0) {
+              if (!log.isEmpty())
                 m_tasks[idx].log = log;
+              if (ok)
+                m_tasks[idx].engine = engine;
             }
             if (Job *j = jobFor(taskId))
               finishJob(j, ok, msg);

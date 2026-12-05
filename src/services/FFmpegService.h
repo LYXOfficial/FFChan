@@ -25,6 +25,10 @@ class FFmpegService : public QObject {
   Q_PROPERTY(QString ffmpegVersion READ ffmpegVersion NOTIFY ffmpegVersionChanged)
   Q_PROPERTY(QStringList gpuVendors READ gpuVendors NOTIFY hwEncodersChanged)
   Q_PROPERTY(QStringList hwEncoders READ hwEncoders NOTIFY hwEncodersChanged)
+  // Hardware decoders FFmpeg was built with (h264_cuvid, hevc_qsv, vp9_vaapi,
+  // ...), and hardware encoders that exist but failed the real encode probe.
+  Q_PROPERTY(QStringList hwDecoders READ hwDecoders NOTIFY hwEncodersChanged)
+  Q_PROPERTY(QStringList hwUnverifiedEncoders READ hwUnverifiedEncoders NOTIFY hwEncodersChanged)
   Q_PROPERTY(bool hwAccelAvailable READ hwAccelAvailable NOTIFY hwEncodersChanged)
   Q_PROPERTY(bool previewBusy READ previewBusy NOTIFY previewBusyChanged)
   Q_PROPERTY(bool liveMixActive READ liveMixActive NOTIFY liveMixActiveChanged)
@@ -46,6 +50,8 @@ public:
   QString ffmpegVersion() const { return m_ffmpegVersion; }
   QStringList gpuVendors() const { return m_gpuVendors; }
   QStringList hwEncoders() const { return m_hwEncoders; }
+  QStringList hwDecoders() const { return m_hwDecoders; }
+  QStringList hwUnverifiedEncoders() const { return m_hwUnverifiedEncoders; }
   bool hwAccelAvailable() const { return !m_hwEncoders.isEmpty() || !m_availableHwApis.isEmpty(); }
   bool previewBusy() const { return m_previewBusy; }
   bool liveMixActive() const;
@@ -59,7 +65,8 @@ public:
   QString logs() const { return m_logs; }
 
   // Bundled FFmpeg shipped next to the executable (e.g. <app>/ffmpeg/ffmpeg.exe).
-  // When present and ffmpeg/use-bundled is not "false", it wins over PATH/system.
+  // When present it wins over PATH/system unless the user explicitly picked
+  // another binary (ffmpeg/user-choice).
   bool bundledFfmpegAvailable() const { return !bundledFfmpegPath().isEmpty(); }
   QString bundledFfmpegPath() const;
   Q_INVOKABLE QString ffmpegPath() const;
@@ -219,6 +226,27 @@ private:
   QStringList m_gpuVendors;
   QStringList m_availableHwApis;
   QStringList m_hwEncoders;
+  QStringList m_hwDecoders;
+  QStringList m_hwUnverifiedEncoders;
+  // Cached probe results per binary identity (path|size|mtime). Switching
+  // between two FFmpeg builds used to re-run the whole hardware probe (a dozen
+  // subprocesses) on the GUI thread every time, which made the settings page
+  // feel frozen.
+  struct CapabilitySnapshot {
+    QString version;
+    QStringList gpuVendors;
+    QStringList availableHwApis;
+    QStringList hwEncoders;
+    QStringList hwDecoders;
+    QStringList hwUnverifiedEncoders;
+    QSet<QString> availableEncoders;
+    bool apvInputAvailable = false;
+    bool apvOutputAvailable = false;
+    bool subtitlesFilterAvailable = false;
+  };
+  QHash<QString, CapabilitySnapshot> m_capabilitySnapshots;
+  static QString capabilityKey(const QString &path);
+  void applyCapabilitySnapshot(const CapabilitySnapshot &snapshot);
   QSet<QString> m_availableEncoders;
   bool m_apvInputAvailable = false;
   bool m_apvOutputAvailable = false;

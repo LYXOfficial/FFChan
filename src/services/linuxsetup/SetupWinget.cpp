@@ -278,7 +278,7 @@ bool LinuxFFmpegSetup::startWingetInstallForPackage(const QString &packageId, bo
               // Built-in/bundled lookup must not shadow the package-manager
               // copy: persist the resolved binary and stop preferring app-dir.
               setSetting(QStringLiteral("ffmpeg-path"), ffmpegExe);
-              setSetting(QStringLiteral("ffmpeg/use-bundled"), QStringLiteral("false"));
+              setSetting(QStringLiteral("ffmpeg/user-choice"), QStringLiteral("true"));
             }
             setInstallStatus(QStringLiteral("success"));
             emit installFinished(true, QStringLiteral("winget FFmpeg 安装完成"));

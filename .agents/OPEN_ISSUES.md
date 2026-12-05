@@ -1,7 +1,7 @@
 # FFChan 未决问题台账（OPEN_ISSUES）
 
 > **定位**：FFChan 唯一「活状态」台账。旧报告与截图已删除（git 历史可查），不要再新建轮次报告。
-> **最后核对**：2026-12-05 22:00（Asia/Shanghai），HEAD `d231075` + 未提交工作树。
+> **最后核对**：2026-12-06 00:20（Asia/Shanghai），HEAD `da2c21f` + 未提交工作树。
 > **核对方式**：对当前工作树 `grep` + 手动验证 + 决策记录；Windows / 真机项只做代码核对，**不能算已验证**。
 > **台账是备忘，不是债务**：不追求清零。
 
@@ -27,7 +27,7 @@
 
 **按决定不修**：M-13（FFmpeg 探测同步；实测无感，不再投入线程改造）。
 
-**§2 仅剩**：P2-6（转换任务取消需令牌链）。M-13 按决定不修；P2-10 与 M-11 已修。
+**§2 仅剩**：P2-6 只剩「服务内部同步解析段不可中断」（引擎子进程现在会被整棵树杀掉）。M-13 按决定不修；P2-10 与 M-11 已修。
 
 ---
 
@@ -49,7 +49,7 @@
 
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
-| P2-6 | 队列/服务内部长等待不可中断 | P2 | 未修（部分：预览/析构的引擎等待已可取消，转换任务本身仍需令牌链） | `archive/round4/FIX_ROUND4.md` §2.3（L124）、§4 第 4 条；`REGRESSION_ROUND6.md` §5.1（L321） | `src/core/TaskQueueManager.cpp:80`（`waitForDone(2000)` 循环）；`document/DocumentServiceCore.cpp:104`（`waitForDone(120000)`） | 软取消后同步服务内部无法中断。 |
+| P2-6 | 队列/服务内部长等待不可中断 | P2 | 未修（仅剩服务内部同步解析段；引擎子进程已可整树杀掉） | `archive/round4/FIX_ROUND4.md` §2.3（L124）、§4 第 4 条；`REGRESSION_ROUND6.md` §5.1（L321） | `src/services/document/DocumentEnginesCli.cpp`（`waitForProcessCancellable` / `killEngineTree`） | 取消会 `requestConversionAbort()` 并杀引擎子进程树，worker ~100 ms 返回；纯 CPU 的原生解析段仍无法中断。 |
 
 ## 3. 待用户拍板 / 权衡
 
@@ -72,7 +72,7 @@
 
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
-| REAL-01 | KDE Wayland 悬浮控件置顶 / 去任务栏（KWin 脚本）、展开与移动 | P1（按需求重要性） | 未验证（仅真实桌面） | `HANDOFF_RESIDENT_TRAY.md` §5（L76-77、L81）、§3 第 4 步（L58-62） | `src/app/AppShell.cpp`、`qml/components/FloatingDropWidget.qml` | Qt 6.12 Wayland 无 layer-shell / keep-above / skip-taskbar，只能靠 KWin 脚本；非 KDE 合成器无等价手段。 |
+| REAL-01 | KDE Wayland 悬浮控件置顶 / 去任务栏（KWin 脚本）、展开与移动 | P1（按需求重要性） | 未验证（仅真实桌面） | `HANDOFF_RESIDENT_TRAY.md` §5（L76-77、L81）、§3 第 4 步（L58-62） | `src/app/AppShell.cpp`、`qml/components/FloatingDropWidget.qml` | Qt 6.12 Wayland 无 layer-shell / keep-above / skip-taskbar，只能靠 KWin 脚本；非 KDE 合成器无等价手段。2026-12-05 深夜重写拖拽/展开/收起的两阶段几何与阴影（见 `docs/arch/shell.md`），待用户在真实桌面复测拖拽、松手、收起动画。 |
 | REAL-02 | 拖文件到悬浮控件（XDND / Wayland DnD） | P2 | 未验证（仅真实桌面） | `HANDOFF_RESIDENT_TRAY.md` §5（L78） | `FloatingDropWidget.qml` DropArea → `appShell.openFiles()` | 下游路由由 GUI 测试覆盖，控件入口未实测。 |
 | REAL-03 | 真实桌面系统托盘 | P2 | 未验证（仅真实桌面） | `HANDOFF_RESIDENT_TRAY.md` §5（L79） | `src/app/AppShell` 托盘 / DBus StatusNotifier | Xvfb 无托盘宿主；关闭到托盘、`--tray` 隐藏启动只在 Xvfb 验证。 |
 | REAL-04 | 真实 GPU 预览/着色器/HDR/10-bit、真实声卡混音；M-pause 黑屏复测 | P2 | 未验证（仅真实硬件） | `REGRESSION_ROUND6.md` §7 第 6 条、§3.2 M-pause（L138） | `qml/pages/convert/ConvertVideoStage.qml`、`ConvertPlayback.qml`；`AudioPreviewEngine`；`shaders/video_fx.frag` | llvmpipe/null sink 下无法判断；M-pause 疑环境，需原生 GPU 复测。 |
@@ -137,6 +137,10 @@
 | HANDOFF-01 | 常驻/托盘改动已提交并跑构建+冒烟；lint/全量测试按新流程不强制 | 2026-12-05 |
 | FIX4-07 | 全仓库 clang-format → 50 文件纯格式提交 `5334d21`，并加 `.git-blame-ignore-revs` | 2026-12-05 |
 | M-13 | FFmpeg 探测在 GUI 线程同步执行 → 按用户决定不修（实测 0.13–0.28 s 无可感知卡顿） | 2026-12-05 |
+| DOC-BIG-01 | 超大正文文档全引擎失败：26 MB docx 的 `document.xml` 解压后 304 MB，LibreOffice 要分钟级，60 s 超时被掐断，原生解析 >64 MiB 预算后报「文件可能损坏/加密」 | `documentBodyBytes()`（只读 zip 目录）+ `engineTimeoutMs()`（正文 ≤32 MiB 60 s，之后 2 s/MiB，媒体另加 0.5 s/MiB，上限 10 min）；引擎链不精简；原生解析改报「内容过大」 | 2026-12-05 工作树 |
+| DOC-BIG-02 | 引擎超时/取消只 kill 直接子进程 → `oosplash` fork 的 `soffice.bin`、WPS 自动化服务器变成 100 % CPU 孤儿，越积越多拖死整机 | `FFCHAN_ENGINE_TOKEN` 环境戳 + `killEngineTree()`（`/proc/*/environ` 扫杀，Windows `taskkill /T`）；取消即时生效 | 2026-12-05 工作树 |
+| QUEUE-90 | 文档任务取消后队列徽标仍停在取消前的百分比 | `running()/runningCount()/currentProgress()/runningStats()` 跳过 `cancelRequested` 任务；占位进度改 90 % 上限（10 s 常数，89.5 % 吸附） | 2026-12-05 工作树 |
+| R7-SCROLL-01 | 纯文本预览滚轮定位错乱：自定义 `WheelHandler` 每格 `flick(0, ±1200)` 约跳 13 行，回顶后再往下滚「蹦到下面一点」 | 删除 `DocTextPreview` 的 `WheelHandler`，ListView 改 `interactive: true` 走原生滚轮（每格约 3 行；文本拖选不受影响） | 2026-12-06 工作树 |
 | P2-10 | 文档预览改为预览池异步解析 + `textPreviewReady` 回调，GUI 线程不再同步解析 | 2026-12-05 |
 | M-11 | 拖放 URL 批量在 C++ 转换（单条坏 URL 不再中断整批）；混合类型给 toast；`.md/.txt` 默认进文档页 | 2026-12-05 |
 | WIN-09 | `tests/win` 未接入 CTest → 按设计保持独立宿主（MinGW + Wine） | 设计如此（AGENTS §3） |

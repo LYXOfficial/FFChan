@@ -118,10 +118,14 @@ Rectangle {
                                                       : (Math.round(liveProg * 100) + "%")
                     readonly property string liveStats: task.status === "running" ? rowStats : ""
                     readonly property string liveEta: task.status === "running" ? rowEta : ""
+                    // Which engine actually produced the output (documents only).
+                    readonly property string engineHint: task.status === "completed" && task.engine
+                                                         ? task.engine : ""
                     text: (i18n.locale, i18n.tr("status." + task.status))
                           + ((task.status === "running" || task.status === "paused") ? (" · " + progStr) : "")
                           + (liveEta.length > 0 ? (" · " + (i18n.locale, i18n.tr("queue.eta")) + " " + liveEta) : "")
                           + (liveStats.length > 0 ? (" · " + liveStats) : "")
+                          + (engineHint.length > 0 ? (" · " + engineHint) : "")
                     color: task.status === "completed" ? "#2EB872"
                            : task.status === "failed" ? "#E54D42"
                            : (task.status === "paused" || task.status === "conflict") ? "#E59400"
@@ -345,7 +349,9 @@ Rectangle {
                 Timer {
                     interval: 250
                     repeat: true
-                    running: page.opened && logExpanded
+                    // Freeze the live tail while the context menu is open: a text
+                    // refresh would wipe the selection the user is about to copy.
+                    running: page.opened && logExpanded && !logMenu.visible
                     onTriggered: logArea.logText = taskQueue.taskLogTail(taskId, 8192)
                 }
             }

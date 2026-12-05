@@ -56,6 +56,7 @@ void TaskQueueManager::rerunTask(int id) {
   t.ffmpegBin = m_ffmpeg ? m_ffmpeg->ffmpegPath() : QStringLiteral("ffmpeg");
   t.progress = 0.0;
   t.log.clear();
+  t.engine.clear();
   resetOutputState(t);
   if (hasFileConflict(t)) {
     t.status = QStringLiteral("conflict");
@@ -87,6 +88,7 @@ QVariantList TaskQueueManager::tasks() const {
     m["status"] = t.status;
     m["progress"] = t.progress;
     m["message"] = t.message;
+    m["engine"] = t.engine;
     // Deliberately no "log": taskLog()/taskLogTail() provide it on demand so a
     // tasksChanged() tick never copies every task's log buffer into QML.
     m["createdAt"] = t.createdAt;

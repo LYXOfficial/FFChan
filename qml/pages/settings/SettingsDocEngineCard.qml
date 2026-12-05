@@ -43,6 +43,7 @@ SettingsCard {
 
     SettingsStack {
         title: (i18n.locale, i18n.tr("settings.engineStatus"))
+        helpText: (i18n.locale, i18n.tr("settings.help.engineStatus"))
 
         Flow {
             Layout.fillWidth: true
@@ -52,20 +53,36 @@ SettingsCard {
                 text: (i18n.locale, i18n.tr("docs.engineBuiltin"))
                 tone: "ok"
             }
+            // Always visible (grey when inactive) so nobody has to open the
+            // wizard to learn that an engine is missing or half-broken.
             SettingsChip {
-                visible: docService.hasOfficeCom
-                text: docService.officeComName
-                tone: "ok"
+                visible: Qt.platform.os === "windows"
+                text: docService.hasOfficeCom
+                      ? docService.officeComName
+                      : (i18n.locale, i18n.tr("docs.engineOfficeCom")) + " · "
+                        + (i18n.locale, i18n.tr("docs.engineNotInstalled"))
+                tone: docService.hasOfficeCom ? "ok" : "muted"
             }
             SettingsChip {
-                visible: docService.hasWineOffice
-                text: docService.wineOfficeName
-                tone: "ok"
-            }
-            SettingsChip {
-                visible: docService.hasLinuxWps || docService.hasLinuxWpsBinary
-                text: docService.hasLinuxWps ? "Linux WPS" : "Linux WPS (pywpsrpc)"
+                visible: Qt.platform.os !== "windows"
+                text: docService.hasLinuxWps
+                      ? "Linux WPS"
+                      : (docService.hasLinuxWpsBinary
+                         ? "Linux WPS · " + (i18n.locale, i18n.tr("docs.engineNoPyWpsRpc"))
+                         : (i18n.locale, i18n.tr("docs.engineLinuxWps")) + " · "
+                           + (i18n.locale, i18n.tr("docs.engineNotInstalled")))
                 tone: docService.hasLinuxWps ? "ok" : "muted"
+            }
+            SettingsChip {
+                visible: Qt.platform.os !== "windows"
+                text: docService.wineOfficeInstalled
+                      ? (docService.wineOfficeName
+                         + (docService.wineOfficeComRegistered
+                            ? ""
+                            : " · " + (i18n.locale, i18n.tr("docs.engineNotRegistered"))))
+                      : (i18n.locale, i18n.tr("docs.engineWineOffice")) + " · "
+                        + (i18n.locale, i18n.tr("docs.engineNotInstalled"))
+                tone: (docService.wineOfficeInstalled && docService.wineOfficeComRegistered) ? "ok" : "muted"
             }
             SettingsChip {
                 text: (i18n.locale, i18n.tr("docs.enginePdfRender"))
@@ -104,6 +121,24 @@ SettingsCard {
                 if (idx >= 0 && idx < card.priorityOptions.length)
                     docService.enginePriority = card.priorityOptions[idx].id
             }
+        }
+    }
+
+    SettingsRow {
+        title: (i18n.locale, i18n.tr("docs.conversionTimeout"))
+        helpText: (i18n.locale, i18n.tr("settings.help.conversionTimeout"))
+        controlWidth: 220
+
+        AppSpinBox {
+            Layout.fillWidth: true
+            // 0 = auto (size-scaled), 30 s per click; the centre is typeable.
+            from: 0
+            to: 3600
+            stepSize: 30
+            suffix: value === 0 ? (i18n.locale, i18n.tr("docs.timeoutAuto"))
+                                 : (i18n.locale, i18n.tr("docs.timeoutSeconds"))
+            value: docService.conversionTimeoutSec
+            onValueModified: (v) => docService.conversionTimeoutSec = v
         }
     }
 }

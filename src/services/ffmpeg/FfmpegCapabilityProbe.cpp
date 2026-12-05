@@ -17,12 +17,53 @@
 
 namespace FFChan {
 
+QString FFmpegService::capabilityKey(const QString &path) {
+  const QFileInfo fi(path);
+  return path + QLatin1Char('|') + QString::number(fi.size()) + QLatin1Char('|') +
+         QString::number(fi.lastModified().toMSecsSinceEpoch());
+}
+
+void FFmpegService::applyCapabilitySnapshot(const CapabilitySnapshot &snapshot) {
+  bool hwChanged = false;
+  auto assign = [&hwChanged](QStringList &dst, const QStringList &src) {
+    if (dst != src) {
+      dst = src;
+      hwChanged = true;
+    }
+  };
+  assign(m_gpuVendors, snapshot.gpuVendors);
+  assign(m_availableHwApis, snapshot.availableHwApis);
+  assign(m_hwEncoders, snapshot.hwEncoders);
+  assign(m_hwDecoders, snapshot.hwDecoders);
+  assign(m_hwUnverifiedEncoders, snapshot.hwUnverifiedEncoders);
+  if (m_availableEncoders != snapshot.availableEncoders) {
+    m_availableEncoders = snapshot.availableEncoders;
+    hwChanged = true;
+  }
+  if (m_apvInputAvailable != snapshot.apvInputAvailable || m_apvOutputAvailable != snapshot.apvOutputAvailable ||
+      m_subtitlesFilterAvailable != snapshot.subtitlesFilterAvailable) {
+    m_apvInputAvailable = snapshot.apvInputAvailable;
+    m_apvOutputAvailable = snapshot.apvOutputAvailable;
+    m_subtitlesFilterAvailable = snapshot.subtitlesFilterAvailable;
+    hwChanged = true;
+  }
+  if (m_ffmpegVersion != snapshot.version) {
+    m_ffmpegVersion = snapshot.version;
+    emit ffmpegVersionChanged();
+  }
+  if (hwChanged)
+    emit hwEncodersChanged();
+}
+
 void FFmpegService::clearCapabilityCache() {
   const bool changed = !m_availableEncoders.isEmpty() || !m_hwEncoders.isEmpty() || !m_availableHwApis.isEmpty() ||
-                       m_apvInputAvailable || m_apvOutputAvailable || m_subtitlesFilterAvailable;
+                       !m_hwDecoders.isEmpty() || !m_hwUnverifiedEncoders.isEmpty() || m_apvInputAvailable ||
+                       m_apvOutputAvailable || m_subtitlesFilterAvailable;
   m_availableEncoders.clear();
   m_hwEncoders.clear();
   m_availableHwApis.clear();
+  m_hwDecoders.clear();
+  m_hwUnverifiedEncoders.clear();
   m_apvInputAvailable = false;
   m_apvOutputAvailable = false;
   m_subtitlesFilterAvailable = false;
@@ -31,8 +72,18 @@ void FFmpegService::clearCapabilityCache() {
 }
 
 void FFmpegService::refreshVersion() {
+  // Same binary as a previous probe: restore the cached capabilities instead of
+  // spawning the whole probe again (the settings page re-runs this on every
+  // path change, and the probe takes seconds).
+  const QString probePath = ffmpegPath();
+  const QString probeKey = capabilityKey(probePath);
+  if (const auto it = m_capabilitySnapshots.constFind(probeKey); it != m_capabilitySnapshots.constEnd()) {
+    applyCapabilitySnapshot(*it);
+    return;
+  }
+
   QProcess proc;
-  proc.start(ffmpegPath(), QStringList() << QStringLiteral("-version"));
+  proc.start(probePath, QStringList() << QStringLiteral("-version"));
   if (!proc.waitForFinished(1500) || proc.exitCode() != 0) {
     // A failed `-version` means every cached capability belongs to the old
     // binary (or to a build that no longer exists): never keep advertising
@@ -42,6 +93,7 @@ void FFmpegService::refreshVersion() {
       emit ffmpegVersionChanged();
     }
     clearCapabilityCache();
+    m_capabilitySnapshots.remove(probeKey);
     return;
   }
 
@@ -173,14 +225,17 @@ void FFmpegService::refreshVersion() {
     candidates << QStringLiteral("h264_vaapi") << QStringLiteral("hevc_vaapi") << QStringLiteral("av1_vaapi")
                << QStringLiteral("vp9_vaapi");
   }
-  if (hasAmd && hwaccelsOut.contains(QStringLiteral("amf"))) {
+  // `unknownGpu` must still probe these: /sys/class/drm is empty on some
+  // Optimus / proprietary-driver setups, and the 2.5 s encode below is what
+  // decides anyway — hiding them made working NVENC/QSV/AMF missing from the UI.
+  if ((hasAmd || unknownGpu) && hwaccelsOut.contains(QStringLiteral("amf"))) {
     candidates << QStringLiteral("h264_amf") << QStringLiteral("hevc_amf") << QStringLiteral("av1_amf");
   }
-  if (hasNvidia && hwaccelsOut.contains(QStringLiteral("cuda"))) {
+  if ((hasNvidia || unknownGpu) && hwaccelsOut.contains(QStringLiteral("cuda"))) {
     apis << QStringLiteral("cuda");
     candidates << QStringLiteral("h264_nvenc") << QStringLiteral("hevc_nvenc") << QStringLiteral("av1_nvenc");
   }
-  if (hasIntel && hwaccelsOut.contains(QStringLiteral("qsv"))) {
+  if ((hasIntel || unknownGpu) && hwaccelsOut.contains(QStringLiteral("qsv"))) {
     apis << QStringLiteral("qsv");
     candidates << QStringLiteral("h264_qsv") << QStringLiteral("hevc_qsv") << QStringLiteral("av1_qsv")
                << QStringLiteral("vp9_qsv");
@@ -295,8 +350,61 @@ void FFmpegService::refreshVersion() {
     }
   }
 
+  // Compiled hardware decoders: no per-codec probe (that would need a real
+  // stream per codec); the UI only claims they exist, the playback API picker
+  // stays the single source of truth for "hardware decode is active".
+  QString decodersOut;
+  {
+    QProcess decProc;
+    decProc.start(ffmpegPath(), QStringList() << QStringLiteral("-hide_banner") << QStringLiteral("-decoders"));
+    if (decProc.waitForFinished(1500) && decProc.exitCode() == 0) {
+      decodersOut = QString::fromUtf8(decProc.readAllStandardOutput());
+    }
+  }
+  QStringList hwDecoders;
+  static const QStringList hwSuffixes = {
+      QStringLiteral("_cuvid"),   QStringLiteral("_qsv"),     QStringLiteral("_vaapi"),
+      QStringLiteral("_d3d11va"), QStringLiteral("_dxva2"),   QStringLiteral("_videotoolbox"),
+      QStringLiteral("_vulkan"),  QStringLiteral("_v4l2m2m"), QStringLiteral("_mediacodec")};
+  for (const QString &line : decodersOut.split(QLatin1Char('\n'))) {
+    const QStringList parts = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (parts.size() < 2)
+      continue;
+    const QString &name = parts.at(1);
+    for (const QString &suf : hwSuffixes) {
+      if (name.endsWith(suf)) {
+        hwDecoders << name;
+        break;
+      }
+    }
+  }
+  hwDecoders.removeDuplicates();
+
+  // Encoders FFmpeg was built with but the real encode probe rejected: show them
+  // muted so a missing entry is explained instead of silently absent.
+  QStringList unverified;
+  for (const QString &enc : candidates) {
+    if (!detected.contains(enc) && encodersOut.contains(QStringLiteral(" ") + enc + QStringLiteral(" ")))
+      unverified << enc;
+  }
+  unverified.removeDuplicates();
+
   m_availableHwApis = apis;
   m_hwEncoders = detected;
+  m_hwDecoders = hwDecoders;
+  m_hwUnverifiedEncoders = unverified;
+  CapabilitySnapshot snapshot;
+  snapshot.version = m_ffmpegVersion;
+  snapshot.gpuVendors = m_gpuVendors;
+  snapshot.availableHwApis = m_availableHwApis;
+  snapshot.hwEncoders = m_hwEncoders;
+  snapshot.hwDecoders = m_hwDecoders;
+  snapshot.hwUnverifiedEncoders = m_hwUnverifiedEncoders;
+  snapshot.availableEncoders = m_availableEncoders;
+  snapshot.apvInputAvailable = m_apvInputAvailable;
+  snapshot.apvOutputAvailable = m_apvOutputAvailable;
+  snapshot.subtitlesFilterAvailable = m_subtitlesFilterAvailable;
+  m_capabilitySnapshots.insert(probeKey, snapshot);
   emit hwEncodersChanged();
 }
 

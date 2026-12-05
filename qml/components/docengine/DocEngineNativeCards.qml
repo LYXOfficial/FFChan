@@ -325,4 +325,89 @@ ColumnLayout {
             }
         }
     }
+
+    // PDF page renderer (poppler / pdftoppm). Official packages link Qt PDF, so
+    // this is only actionable in builds without it (e.g. the Arch package).
+    Card {
+        visible: String(page.envInfo.platform || "") === "linux" || page.envInfo.hasQtPdf !== true
+        Layout.fillWidth: true
+        subtle: true
+        contentPadding: 14
+        contentSpacing: 9
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Label {
+                text: (i18n.locale, i18n.tr("docs.wizardPdfRenderTitle"))
+                color: theme.textColor
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+            }
+            Rectangle {
+                radius: 6
+                color: page.envInfo.hasQtPdf
+                       ? Qt.rgba(0.18, 0.72, 0.45, 0.16)
+                       : (docService.hasPdfRender ? theme.accentSoftColor : theme.surfaceColor)
+                implicitWidth: pdfStat.implicitWidth + 10
+                implicitHeight: 20
+                Label {
+                    id: pdfStat
+                    anchors.centerIn: parent
+                    text: page.envInfo.hasQtPdf
+                          ? (i18n.locale, i18n.tr("docs.wizardPdfBuiltin"))
+                          : (docService.hasPdfRender
+                             ? (i18n.locale, i18n.tr("docs.wizardInstalled"))
+                             : (i18n.locale, i18n.tr("docs.wizardNotInstalled")))
+                    color: page.envInfo.hasQtPdf
+                           ? "#2EB872"
+                           : (docService.hasPdfRender ? theme.accentTextColor : theme.mutedTextColor)
+                    font.pixelSize: 11
+                }
+            }
+            Item { Layout.fillWidth: true }
+        }
+
+        Label {
+            Layout.fillWidth: true
+            text: page.envInfo.hasQtPdf
+                  ? (i18n.locale, i18n.tr("docs.wizardPdfBuiltinDesc"))
+                  : (i18n.locale, i18n.tr("docs.wizardPdfNeedDesc"))
+            color: theme.mutedTextColor
+            font.pixelSize: 12
+            wrapMode: Text.Wrap
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 8
+            PillButton {
+                visible: page.envInfo.hasQtPdf !== true && page.envInfo.canInstallPdftoppm === true
+                primary: !docService.hasPdfRender
+                enabled: !docService.installing
+                iconName: "download"
+                text: docService.installing
+                      ? (i18n.locale, i18n.tr("docs.wizardInstalling"))
+                      : (i18n.locale, i18n.tr("docs.wizardInstallPoppler"))
+                verticalPadding: 5; horizontalPadding: 11
+                onClicked: docService.installEngine("pdftoppm")
+            }
+            PillButton {
+                visible: page.envInfo.hasQtPdf !== true && String(page.envInfo.pdftoppmCmd || "").length > 0
+                iconName: "copy"
+                text: page.copiedTag === "poppler"
+                      ? (i18n.locale, i18n.tr("docs.wizardCopied"))
+                      : (i18n.locale, i18n.tr("docs.wizardCopyCmd"))
+                verticalPadding: 5; horizontalPadding: 10
+                onClicked: page.copyCmd("poppler", String(page.envInfo.pdftoppmCmd || ""))
+            }
+            PillButton {
+                visible: page.envInfo.hasQtPdf !== true
+                iconName: "external-link-alt"
+                text: (i18n.locale, i18n.tr("docs.wizardWebsite"))
+                verticalPadding: 5; horizontalPadding: 10
+                onClicked: docService.openUrl(String(page.envInfo.pdftoppmWebsite || ""))
+            }
+        }
+    }
 }

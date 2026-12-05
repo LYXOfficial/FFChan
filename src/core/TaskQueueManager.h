@@ -34,6 +34,9 @@ struct QueueTask {
   double progress = 0.0;
   double durationSec = 0.0;
   QString message;
+  // Engine that produced the output (documents: LibreOffice / WPS / Native / ...);
+  // shown on the finished row so the user can tell what actually converted it.
+  QString engine;
   QString log;
   QString createdAt;
 
