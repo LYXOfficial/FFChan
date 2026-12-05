@@ -23,7 +23,9 @@
 | R6-09 | 按决定不修（wontfix） | 用户判断越界边带足够显眼，不处理 |
 | R6-20 | 按决定保持 Qt 字体合并 | 不引入强制 `NoFontMerging` |
 
-**已拍板待实现**：`R6-DEC-04`（保留 ASS/SSA 样式 + 烧录跟随原样式 + 「跟随原样式」时禁用自定义样式编辑）——按 C 类拆 M0/M1，见 §2。
+**第二批关闭（2026-12-05）**：D9、R6-DEC-04、R6-10、M-27a、M-27b、R6-13、R6-15、R6-23、M-9、DOC-02、HANDOFF-01（详见 §6）。
+
+**仍留 §2 的只有需要单独线程里程碑的 3 项**（M-13 / P2-6 / P2-10）、存疑的 M-11 与 formatting 任务 FIX4-07。
 
 ---
 
@@ -45,21 +47,10 @@
 
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
-| D9 | PDF→图片仍整册位图驻留内存，未逐页流式落盘 | P1（原评） | 未修（部分） | `archive/round4/FIX_ROUND4.md` §2.1 D9、§4 第 4 条；`REGRESSION_ROUND6.md` §5.1（L320）；`archive/round3/review/docs.md` D9 | `src/services/document/DocumentPdf.cpp` PDF→image 路径 | Round-4 已加渲染前像素预算与 100 MP 硬上限；`QList<QImage> pages` 仍把整册留在内存。R6 复核「未变」。 |
-| R6-DEC-04 | [功能] MKV 软字幕保留 ASS/SSA 样式；烧录跟随原样式；勾选「跟随原样式」时禁用自定义样式编辑 | P2 | 待实现（已拍板） | 2026-12-05 用户决策；`REGRESSION_ROUND6.md` §6 第 4 条；`archive/round5/FEATURES_ROUND5.md` §7 | `src/services/ffmpeg/FfmpegSubtitles.cpp`、`FfmpegSubtitleStyle.cpp`、`qml/pages/convert/ConvertSubtitleStyleEditor.qml` | 拆 M0 探测 mkvmerge/libass → M1 软字幕保留样式 → M2 烧录沿用源样式 → M3「跟随原样式」开关与样式编辑禁用态。 |
-| R6-10（IMG-Q3） | 大裁剪框 + cropAngle 15°/45° 时旋转框角柄越出预览画布，无法拖角缩放 | P2（存疑） | 未修 | `REGRESSION_ROUND6.md` §4 P3 表（L292，条目行标 **P2**）；`r6-findings/img.md` §6 IMG-Q3 | `qml/pages/pictures/PicturesCropOverlay.qml` | 四角仅 2 个可见且被边缘裁切。需先真复现再决定。 |
-| M-27a | 模糊预览与导出强度严重不一致 | P2 | 未修 | `REGRESSION_ROUND6.md` §3.2（L144）、§5.1（L319）；`r6-findings/media.md` 一 | `qml/pages/convert/ConvertVideoStage.qml` + `shaders/video_fx.frag:63-95` vs `src/services/ffmpeg/FfmpegFilters.cpp`（`gblur=sigma`） | 同半径 11：预览 checker 区 Laplacian 方差 79.4、导出 3.2（约 25× 更糊）；着色器仍是 13-tap 高斯近似。 |
 | M-13 | `probeMedia/refreshVersion` 仍在 GUI 线程同步执行 | P2 | 未修 | `archive/round4/FIX_ROUND4.md` §2.2（L93）、§4 第 2 条（L197）；`REGRESSION_ROUND6.md` §5.1（L318） | `src/app/Loader.cpp:186`/`:226` → `FFmpegService::refreshVersion()` | 56 MB 1080p30s 实测 0.13/0.28/0.18 s 无可感知卡顿；冷启动/慢 PATH 仍有风险，需异步 API + QML loading 态。 |
 | P2-6 | 队列/服务内部长等待不可中断 | P2 | 未修（部分） | `archive/round4/FIX_ROUND4.md` §2.3（L124）、§4 第 4 条；`REGRESSION_ROUND6.md` §5.1（L321） | `src/core/TaskQueueManager.cpp:80`（`waitForDone(2000)` 循环）；`document/DocumentServiceCore.cpp:104`（`waitForDone(120000)`） | 软取消后同步服务内部无法中断。 |
 | P2-10 | `previewDocument()` 仍在 GUI 线程同步调用 | P2 | 未修（部分） | `archive/round4/FIX_ROUND4.md` §2.4（L152）、§4 第 5 条；`REGRESSION_ROUND6.md` §5.1（L323） | `qml/pages/documents/DocPreviewApi.js:104` | 已有 90 ms 防抖 + loading + 解析缓存；注释仍写「still synchronous」。 |
-| HANDOFF-01 | [工程] 常驻/托盘/悬浮控件改动未跑 lint / 全量 ctest | P3 | 已提交（`d231075`） | HANDOFF（已删除） | `src/app/AppShell.*`、`src/core/ShellIntegration.*`、`src/core/shell/*`、`src/shell/*`、`qml/components/Floating*` | 构建 + 冒烟已过；按新流程不再强制 lint / 全量 ctest。 |
-| R6-13 | 英文提示被中间省略切词（`by the···in encoder`） | P3 | 未修 | `REGRESSION_ROUND6.md` §4（L296）；提交 `054c4fc` | `qml/pages/pictures/PicturesExportFooter.qml:80`（`ElideMiddle`） | `ElideMiddle` 未改，静止观感仍切词；hover 已有 `HelpToolTip`。 |
-| R6-15 | 960×620 图片页底部元数据栏溢出：文件名消失、Replace 被裁 | P3 | 未修 | `REGRESSION_ROUND6.md` §4（L298）；提交 `054c4fc` | `qml/pages/pictures/PicturesMetadataBar.qml` | 标签截断时可 hover 看全文；窄窗布局本身仍溢出。 |
-| R6-23（IMG-Q4） | 覆盖警告默认开启，同路径重复导出积压冲突任务 | P3 | 未修 | `REGRESSION_ROUND6.md` §4（L293）；`r6-findings/img.md` IMG-Q4 | `qml/pages/SettingsPage.qml:831`；`src/core/TaskQueueManager.cpp:428-438` | 默认仍是 `overwrite/warn=true`；连续导出每次手选「替换」。注：`img.md` O-2「开关不生效」为误报（嵌套键）。 |
-| M-27b | 方框/均值模糊预览映射同一着色器分支，导出却区分 boxblur/avgblur | P3 | 未修 | `REGRESSION_ROUND6.md` §3.2（L145）；`r6-findings/media.md` 一 | `ConvertVideoStage.qml`；`shaders/video_fx.frag:68-83`；`FfmpegFilters.cpp` | 着色器 `mode >= 0.5` 仍是同一 9-tap 分支，两张预览逐像素相同；导出分别走 boxblur/avgblur。 |
-| M-9 | 960×620 顶栏「队列」按钮盖住「更换」，「清除」被裁 | P3 | 存疑（重构后未复测） | `REGRESSION_ROUND6.md` §3.2（L149）；`r6-findings/media.md` 一 | `qml/pages/convert/ConvertModeBar.qml` | R6 在 `30bd329` 复现；重构后顶栏已拆组件，需 960×620 截图复测。 |
 | M-11 | 多文件 XDND 偶发整批丢失或只进 1 个 | P3 | 存疑（待复测） | `REGRESSION_ROUND6.md` §3.2（L151）；`r6-findings/media.md` 一 | `qml/MainWindow.qml:244` 调 `sysfetch.urlToLocalPath(drop.urls[i])` | 已加空过滤；单文件 100% 成功，多文件疑注入器问题，非确证产品缺陷。 |
-| DOC-02 | [工具] `glyph_only.ofd` 素材不是真纯字形包 | P3 | 未修（工具） | `REGRESSION_ROUND6.md` §4 注（L307）；`r6-findings/doc.md` DOC-02 | `.agents/r6-tools/make_assets.py:331-336` | `TextCode` 写成 `&#x45;`（合法 'E'），产品判据正确；应改素材生成器。 |
 | FIX4-07 | [工程] clang-format 未做全仓库格式化 | P3 | 未修（任务） | `archive/round4/FIX_ROUND4.md` §4 第 7 条（L201） | `.clang-format` | 会产生数千行噪音 diff，建议单独 formatting-only 提交。 |
 
 ## 3. 待用户拍板 / 权衡
@@ -134,6 +125,17 @@
 | HANDOFF-02 | `AGENTS.md` 缺常驻/托盘/悬浮控件/右键菜单章节 → 已补整节并改写单实例 | Round-6（未提交） |
 | R6-06 | OFD 错误重复显示 → 日志尾部按「去标签 + 空白归一」逐行判重 | 2026-12-05 工作树 |
 | M-7 | FLV 拖字幕只给通用提示 → 容器不支持软字幕时给专项提示 | 2026-12-05 工作树 |
+| D9 | PDF→图片改为逐页渲染→写盘→释放；仅拼图路径整册驻留 | 2026-12-05 |
+| R6-DEC-04 | ASS/SSA 保留样式：MKV 软字幕 `-c:s copy`；烧录「跟随原样式」时不下发 force_style，编辑器禁用 | 2026-12-05 |
+| R6-10 | 裁剪角柄移到画布坐标系并夹紧边界，大角度也能抓 | 2026-12-05 |
+| M-27a | 预览模糊改 5×5 高斯（σ=radius），贴近 `gblur=sigma` | 2026-12-05 |
+| M-27b | 预览区分 box / avg 模糊分支 | 2026-12-05 |
+| R6-13 | 命令提示中间省略切词 → 右省略 | 2026-12-05 |
+| R6-15 | 窄窗元数据栏：隐藏信息块、按钮改图标态、文件名保最小宽 | 2026-12-05 |
+| R6-23 | 覆盖确认默认关闭（新装），设置里可再开 | 2026-12-05 |
+| M-9 | 窄窗顶栏：隐藏标题、动作按钮改图标态 | 2026-12-05 |
+| DOC-02 | 素材生成器已随 `.agents/r6-tools` 删除，条目作废 | 2026-12-05 |
+| HANDOFF-01 | 常驻/托盘改动已提交并跑构建+冒烟；lint/全量测试按新流程不强制 | 2026-12-05 |
 | WIN-09 | `tests/win` 未接入 CTest → 按设计保持独立宿主（MinGW + Wine） | 设计如此（AGENTS §3） |
 | D1 / R3-P0-01 | ZipMini 解压越界 → 换 vendored miniz + 预算 | Round-4 |
 | Round-3 P0/P1（21 条） | 文档/编解码/队列 P0-P1 全部修复并验证 | Round-4（`archive/round4/FIX_ROUND4.md` §3） |
