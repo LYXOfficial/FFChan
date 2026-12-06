@@ -21,6 +21,7 @@ class SettingsBridge; // global namespace, see app/SettingsBridge.h
 namespace FFChan {
 
 class TaskQueueManager;
+class TaskbarProgress;
 class Translator;
 class WindowShadowController;
 
@@ -137,6 +138,8 @@ private:
   void applyWidgetWindowRules();
   void flushPending();
   void routeToMainWindow(const QStringList &paths, const QString &action);
+  // Mirror the queue's live progress onto the taskbar button (best effort).
+  void updateTaskbarProgress();
   bool trayUsable() const { return m_trayAvailable && m_trayEnabled; }
   bool hasActiveTasks() const;
   QString translate(const char *key, const char *fallback) const;
@@ -147,6 +150,7 @@ private:
   QQmlApplicationEngine *m_engine = nullptr;
   ShellIntegration *m_shell = nullptr;
   WindowShadowController *m_shadowController = nullptr;
+  TaskbarProgress *m_taskbar = nullptr;
   QPointer<QQuickWindow> m_mainWindow;
   QPointer<QQuickWindow> m_widget;
   QPointer<QQuickWindow> m_dragGhost;

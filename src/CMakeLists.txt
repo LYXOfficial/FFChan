@@ -13,6 +13,8 @@ set(FFCHAN_CORE_SOURCES
   app/settings/SettingsYaml.cpp
   app/SettingsBridge.cpp
   app/SettingsBridge.h
+  app/TaskbarProgress.cpp
+  app/TaskbarProgress.h
   app/WindowShadow.cpp
   app/WindowShadow.h
   core/AppPaths.cpp
@@ -253,7 +255,14 @@ elseif(TARGET yaml-cpp)
 endif()
 
 if(WIN32)
-  target_link_libraries(ffchan_core PUBLIC dxgi)
+  # ole32/uuid: ITaskbarList3 (taskbar progress) COM class and GUIDs.
+  target_link_libraries(ffchan_core PUBLIC dxgi ole32 uuid)
+endif()
+
+if(TARGET Qt6::DBus)
+  # Linux taskbar progress: com.canonical.Unity.LauncherEntry on the session bus.
+  target_link_libraries(ffchan_core PUBLIC Qt6::DBus)
+  target_compile_definitions(ffchan_core PUBLIC FFCHAN_HAVE_DBUS=1)
 endif()
 
 if(TARGET KF6::WindowSystem)

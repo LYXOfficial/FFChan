@@ -82,6 +82,7 @@ overrides:
       - libqt6quickcontrols2-6
       - libqt6quicktemplates2-6
       - libqt6multimedia6
+      - libqt6dbus6
       - libqt6pdf6
       - qml6-module-qtquick
       - qml6-module-qtquick-controls

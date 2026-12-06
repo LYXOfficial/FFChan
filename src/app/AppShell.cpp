@@ -2,6 +2,7 @@
 
 #include "app/Settings.h"
 #include "app/SettingsBridge.h"
+#include "app/TaskbarProgress.h"
 #include "app/WindowShadow.h"
 #include "core/ShellIntegration.h"
 #include "core/TaskQueueManager.h"
@@ -38,7 +39,7 @@ void writeShellBool(SettingsBridge *settings, const QString &key, bool value) {
 
 AppShell::AppShell(Translator *translator, QObject *parent)
     : QObject(parent), m_translator(translator), m_shell(new ShellIntegration(translator, this)),
-      m_shadowController(new WindowShadowController(this)) {
+      m_shadowController(new WindowShadowController(this)), m_taskbar(new TaskbarProgress(this)) {
   if (qGuiApp)
     m_wayland = QGuiApplication::platformName().contains(QLatin1String("wayland"), Qt::CaseInsensitive);
 #ifdef FFCHAN_HAVE_LAYERSHELLQT
@@ -78,6 +79,11 @@ void AppShell::start(QQmlApplicationEngine &engine, SettingsBridge *settings, Ta
   }
   if (m_settings) {
     connect(m_settings, &SettingsBridge::settingChanged, this, &AppShell::applySetting);
+  }
+  if (m_taskQueue) {
+    // Progress ticks are lightweight (no tasksChanged()), so mirror both.
+    connect(m_taskQueue, &TaskQueueManager::runningProgressChanged, this, &AppShell::updateTaskbarProgress);
+    connect(m_taskQueue, &TaskQueueManager::tasksChanged, this, &AppShell::updateTaskbarProgress);
   }
   if (m_translator) {
     connect(m_translator, &Translator::localeChanged, this, [this]() {
@@ -199,6 +205,9 @@ void AppShell::attachMainWindow(QObject *window) {
   if (!quickWindow)
     return;
   m_mainWindow = quickWindow;
+  if (m_taskbar)
+    m_taskbar->setWindow(quickWindow);
+  updateTaskbarProgress();
   syncQuitOnLastWindowClosed();
   if (m_hiddenStart && trayUsable() && !m_quitting)
     quickWindow->hide();
@@ -335,6 +344,16 @@ void AppShell::quit() {
 }
 
 bool AppShell::hasActiveTasks() const { return m_taskQueue && m_taskQueue->activeCount() > 0; }
+
+void AppShell::updateTaskbarProgress() {
+  if (!m_taskbar)
+    return;
+  if (!m_taskQueue || !m_taskQueue->running()) {
+    m_taskbar->clear();
+    return;
+  }
+  m_taskbar->update(m_taskQueue->currentProgress(), m_taskQueue->paused());
+}
 
 bool AppShell::eventFilter(QObject *watched, QEvent *event) {
   if (event->type() == QEvent::Close && watched == m_mainWindow && !m_quitting) {

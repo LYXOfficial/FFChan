@@ -55,6 +55,8 @@ find_package(Qt6 COMPONENTS Test QUIET)
 if(UNIX AND NOT APPLE)
   find_package(KF6WindowSystem QUIET)
   find_package(LayerShellQt QUIET)
+  # Optional: Linux taskbar progress uses the Unity LauncherEntry D-Bus API.
+  find_package(Qt6 COMPONENTS DBus QUIET)
 endif()
 
 find_program(FFMPEG_EXECUTABLE NAMES ffmpeg)

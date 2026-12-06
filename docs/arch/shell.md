@@ -25,6 +25,7 @@
 | 你要找的 | 去哪里 |
 |---|---|
 | 托盘、关闭到托盘、最近文件、请求路由 | `src/app/AppShell.cpp` |
+| 任务栏进度（Windows / KDE / Unity） | `src/app/TaskbarProgress.{h,cpp}` |
 | 悬浮控件窗口、LayerShell 几何、KWin 规则 | `src/app/AppShellWidget.cpp`（窗口/规则）、`src/app/AppShellLayerWidget.cpp`（LayerShell 拖拽与跨屏几何） |
 | 命令行解析、目录展开 | `src/core/shell/ShellCli.cpp` |
 | Windows 注册表（经典动词 / Win11 / 自启） | `src/core/shell/ShellRegistry.cpp` |
@@ -125,6 +126,15 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 - 图标从 qrc `:/icon.png` 写到 `~/.local/share/icons/hicolor/256x256/apps/ffchan.png`（写不进时退回 `video-x-generic`）。
 - Exec / 命令里的路径用单引号引用（KShell / `g_shell_parse_argv` / `/bin/sh` 都认），字段里的字面 `%` 写成 `%%`。
 
+### 3.10 任务栏进度
+
+- `TaskbarProgress` 把队列的实时进度镜像到主窗口的任务栏按钮；`AppShell` 在 `runningProgressChanged` / `tasksChanged` 时刷新，窗口在 `attachMainWindow()` 里绑定，窗口销毁或切换时自动清掉旧按钮的进度。
+- 进度取主任务（`runningProgress`），与右上角队列按钮显示的百分比一致；没有运行中的任务时清除。
+- **Windows**：`ITaskbarList3`（`CoCreateInstance(CLSID_TaskbarList)`）→ `SetProgressState` / `SetProgressValue`；暂停时用 `TBPF_PAUSED`（黄色），否则 `TBPF_NORMAL`，结束 `TBPF_NOPROGRESS`。COM 对象懒创建、失败只记一次不再重试；析构时清进度并 `CoUninitialize()`。链接 `ole32` / `uuid`。
+- **Linux**：只有 KDE Plasma 与 Unity 的任务栏实现了 Ubuntu Launcher API（Chromium 的下载进度用的也是它）。检测 `XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP` / `DESKTOP_SESSION` 含 `kde` / `plasma` / `unity`，且会话总线可用时，向 `com.canonical.Unity.LauncherEntry.Update` 发 `application://<desktop-file-id>.desktop` + `{progress, progress-visible}`；其余桌面保持静默。
+- 纯装饰、尽力而为：原生接口缺失时静默降级，绝不影响任务执行；D-Bus 不可用时不发消息。
+- 打包：Linux 链接 `Qt6::DBus`，deb 依赖 `libqt6dbus6`，AppImage 由 linuxdeploy 自动收集 `libQt6DBus`。
+
 ## 4. 硬性规则（违反会坏）
 
 - **关闭到托盘必须在 `QCloseEvent` 里 `ignore()` + `hide()`**：先 hide 再 quit 会跳过托盘状态，任务也可能被一起结束。
@@ -154,3 +164,4 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 - Windows 真机确认经典菜单与 Win11 新菜单；没有自动化用例，也不要用 Wine 代替。
 - 悬浮控件：KDE Wayland 下拖拽、展开、收起各一次，重点看左上角闪烁、松手后尺寸、阴影是否铺满屏。
 - 常驻：关窗应隐藏到托盘且任务继续；无托盘环境应给出可理解的提示；开机自启开关重启后仍生效。
+- 任务栏进度：Windows 真机确认运行时按钮显示进度、暂停变黄、结束后消失；KDE Plasma / Unity 确认图标下进度跟随，GNOME 等桌面确认没有额外 D-Bus 流量。
