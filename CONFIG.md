@@ -130,7 +130,7 @@ Get-ChildItem "$env:APPDATA\FFChan\*.legacy-*.bak"
 
 ### 旧 Windows 注册表
 
-`HKCU\Software\FFChan` 下的子组与键会在启动时逐项删除并 `sync()`，**不会**自动导出备份。正常情况下不需要恢复：YAML 才是唯一真源，旧注册表值只是镜像。如需保留，请在旧版本上先执行：
+`HKCU\Software\FFChan` 下的旧设置子组与键会在启动时逐项删除并 `sync()`（保留系统集成用的 `Shell`、`Capabilities` 与安装器语言记忆 `Installer`），**不会**自动导出备份。正常情况下不需要恢复：YAML 才是唯一真源，旧注册表值只是镜像。如需保留，请在旧版本上先执行：
 
 ```powershell
 reg export HKCU\Software\FFChan ffchan-registry.bak

@@ -20,13 +20,14 @@ enum class Backend {
   Kde,    // Dolphin / Konqueror service menu (Plasma 5.85+ and Plasma 6)
   Gnome,  // GNOME Files (Nautilus) scripts
   Nemo,   // Cinnamon Nemo actions
-  Thunar, // Xfce Thunar custom actions
-  Caja,   // MATE Caja scripts
+  Thunar,  // Xfce Thunar custom actions
+  Caja,    // MATE Caja scripts
+  Pcmanfm, // PCManFM / PCManFM-Qt DES-EMA action (highly experimental, untested)
 };
 
 struct BackendInfo {
   Backend backend = Backend::Kde;
-  QString key; // stable id for QML: "kde", "gnome", "nemo", "thunar", "caja"
+  QString key; // stable id for QML: "kde", "gnome", "nemo", "thunar", "caja", "pcmanfm"
   bool detected = false;
   bool installed = false;
 };
@@ -65,6 +66,7 @@ void removeIcon();
 QString kdeServiceMenuContent(const QString &exePath, const ShellMenuLabels &labels, const QString &icon);
 QString nemoActionContent(const QString &exePath, const ShellMenuLabels &labels, const QString &icon);
 QString thunarActionBlock(const QString &exePath, const ShellMenuLabels &labels, const QString &icon);
+QString pcmanfmActionContent(const QString &exePath, const ShellMenuLabels &labels, const QString &icon);
 QString scriptContent(const QString &exePath);
 // File name of the generated Nautilus/Caja script (the localized "open" label).
 QString scriptFileName(const ShellMenuLabels &labels);

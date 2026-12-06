@@ -33,6 +33,8 @@ set(FFCHAN_CORE_SOURCES
   core/shell/OpenWithRegistry.h
   core/shell/ShellRegistry.cpp
   core/shell/ShellRegistry.h
+  core/shell/Win11ShellPackage.cpp
+  core/shell/Win11ShellPackage.h
   core/Sysfetch.cpp
   core/Sysfetch.h
   core/sysfetch/FFmpegDiscovery.cpp

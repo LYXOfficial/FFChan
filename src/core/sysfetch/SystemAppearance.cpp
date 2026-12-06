@@ -156,7 +156,10 @@ QColor Sysfetch::getSystemThemeColor() const {
   if (QGuiApplication::instance())
     return QGuiApplication::palette().color(QPalette::Highlight);
 #else
-  // Linux and others: kdeglobals AccentColor (Plasma) -> platform accent -> Selection color -> palette
+  // Linux and others: Plasma reads kdeglobals first; non-KDE desktops skip
+  // stale kdeglobals files so GNOME / GTK accent colors win cleanly.
+  const bool kdeSession = !qEnvironmentVariableIsEmpty("KDE_FULL_SESSION") ||
+                          qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("KDE"), Qt::CaseInsensitive);
   const auto readKde = [](const QString &key) -> QColor {
     const QString kde = QStandardPaths::locate(QStandardPaths::GenericConfigLocation, "kdeglobals");
     if (kde.isEmpty())
@@ -167,7 +170,7 @@ QColor Sysfetch::getSystemThemeColor() const {
       return QColor();
     return QColor(rgb[0].trimmed().toInt(), rgb[1].trimmed().toInt(), rgb[2].trimmed().toInt());
   };
-  {
+  if (kdeSession) {
     const QColor c = readKde(QStringLiteral("AccentColor"));
     if (c.isValid())
       return c;
@@ -185,6 +188,11 @@ QColor Sysfetch::getSystemThemeColor() const {
   {
     const QColor c = gtkDefinedColor({QStringLiteral("accent_bg_color"), QStringLiteral("accent_color"),
                                       QStringLiteral("theme_selected_bg_color"), QStringLiteral("selected_bg_color")});
+    if (c.isValid())
+      return c;
+  }
+  if (!kdeSession) {
+    const QColor c = readKde(QStringLiteral("AccentColor"));
     if (c.isValid())
       return c;
   }

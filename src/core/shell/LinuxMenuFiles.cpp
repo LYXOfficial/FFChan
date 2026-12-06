@@ -30,6 +30,8 @@ QString nemoActionPath() { return filePath(nemoActionsDirectory(), QStringLitera
 
 QString thunarActionsPath() { return filePath(configHome(), QStringLiteral("Thunar/uca.xml")); }
 
+QString pcmanfmActionPath() { return filePath(dataHome(), QStringLiteral("file-manager/actions/ffchan-open.desktop")); }
+
 QString scriptsRoot(Backend backend) {
   return backend == Backend::Caja ? filePath(configHome(), QStringLiteral("caja/scripts"))
                                   : filePath(dataHome(), QStringLiteral("nautilus/scripts"));
@@ -175,6 +177,13 @@ QString stripThunarActions(const QString &xml) {
   return out;
 }
 
+QString normalizeThunarXml(const QString &xml) {
+  QString out = xml;
+  out.replace(QLatin1String("<actions/>"), QLatin1String("<actions>\n</actions>"));
+  out.replace(QLatin1String("<actions />"), QLatin1String("<actions>\n</actions>"));
+  return out;
+}
+
 bool validThunarDocument(const QString &xml) {
   if (!xml.contains(QLatin1String("<actions")) || !xml.contains(QLatin1String("</actions>")))
     return false;
@@ -187,7 +196,7 @@ QString freshThunarDocument() {
 
 QString mergedThunarDocument(const QString &existing, const ShellMenuLabels &labels, const QString &exePath,
                              const QString &icon) {
-  QString xml = existing.isEmpty() ? freshThunarDocument() : existing;
+  QString xml = existing.trimmed().isEmpty() ? freshThunarDocument() : normalizeThunarXml(existing);
   xml = stripThunarActions(xml);
   const int close = xml.lastIndexOf(QLatin1String("</actions>"));
   if (close < 0)
@@ -207,7 +216,7 @@ bool installThunar(const QString &exePath, const ShellMenuLabels &labels, const 
     setError(error, thunarActionsPath() + QStringLiteral(": cannot read"));
     return false;
   }
-  if (!existing.isEmpty() && !validThunarDocument(existing)) {
+  if (!existing.trimmed().isEmpty() && !validThunarDocument(normalizeThunarXml(existing))) {
     setError(error, thunarActionsPath() + QStringLiteral(": unexpected custom-action file"));
     return false;
   }
@@ -295,6 +304,19 @@ bool scriptsInstalled(Backend backend, const QString &exePath, const ShellMenuLa
   return (QFileInfo(path).permissions() & QFileDevice::ExeOwner) != 0;
 }
 
+// --- PCManFM / PCManFM-Qt (DES-EMA, highly experimental / untested) --------
+
+bool installPcmanfm(const QString &exePath, const ShellMenuLabels &labels, const QString &icon, QString *error) {
+  return writeTextFile(pcmanfmActionPath(), pcmanfmActionContent(exePath, labels, icon), false, error);
+}
+
+bool removePcmanfm(QString *error) { return removeFile(pcmanfmActionPath(), error); }
+
+bool pcmanfmInstalled(const QString &exePath, const ShellMenuLabels &labels, const QString &icon) {
+  QString contents;
+  return readTextFile(pcmanfmActionPath(), &contents) && contents == pcmanfmActionContent(exePath, labels, icon);
+}
+
 } // namespace
 
 bool install(Backend backend, const QString &exePath, const ShellMenuLabels &labels, const QString &icon,
@@ -310,6 +332,8 @@ bool install(Backend backend, const QString &exePath, const ShellMenuLabels &lab
     return installThunar(exePath, labels, icon, error);
   case Backend::Caja:
     return installScripts(Backend::Caja, exePath, labels, error);
+  case Backend::Pcmanfm:
+    return installPcmanfm(exePath, labels, icon, error);
   }
   return false;
 }
@@ -326,6 +350,8 @@ bool remove(Backend backend, QString *error) {
     return removeThunar(error);
   case Backend::Caja:
     return removeScripts(Backend::Caja, error);
+  case Backend::Pcmanfm:
+    return removePcmanfm(error);
   }
   return false;
 }
@@ -342,6 +368,8 @@ bool installed(Backend backend, const QString &exePath, const ShellMenuLabels &l
     return thunarInstalled(exePath, labels, icon);
   case Backend::Caja:
     return scriptsInstalled(Backend::Caja, exePath, labels);
+  case Backend::Pcmanfm:
+    return pcmanfmInstalled(exePath, labels, icon);
   }
   return false;
 }

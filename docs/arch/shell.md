@@ -11,7 +11,7 @@
 
 - 上游：托盘菜单、悬浮控件、Explorer / 文件管理器右键菜单、`--action` 命令行、第二实例投递。
 - 下游：`AppShell::openFiles(paths, action)` → 主窗口 `openExternalFiles()` → 对应页面。
-- 平台：Windows 走 HKCU 注册表 + `FFChanShell.dll`；Linux 走用户级原生菜单文件（KDE / GNOME / Nemo / Thunar / Caja）。
+- 平台：Windows 走 HKCU 注册表 + `FFChanShell.dll`；Linux 走用户级原生菜单文件（KDE / GNOME / Nemo / Thunar / Caja / PCManFM·PCManFM-Qt）。
 
 最小数据流：
 
@@ -28,7 +28,7 @@
 | 任务栏进度（Windows / KDE / Unity） | `src/app/TaskbarProgress.{h,cpp}` |
 | 悬浮控件窗口、LayerShell 几何、KWin 规则 | `src/app/AppShellWidget.cpp`（窗口/规则）、`src/app/AppShellLayerWidget.cpp`（LayerShell 拖拽与跨屏几何） |
 | 命令行解析、目录展开 | `src/core/shell/ShellCli.cpp` |
-| Windows 注册表（经典动词 / Win11 / 自启） | `src/core/shell/ShellRegistry.cpp` |
+| Windows 注册表（经典动词 / Win11 / 自启） | `src/core/shell/ShellRegistry.cpp`、`Win11ShellPackage.cpp` |
 | 系统「打开方式」与桌面快捷方式 | `src/core/shell/OpenWithRegistry.{h,cpp}`、`packaging/ffchan.desktop` |
 | Linux 菜单后端与文件写入 | `src/core/shell/LinuxContextMenu.cpp`、`LinuxMenuFiles.cpp` |
 | 开关、重写、图标、AppImage 路径 | `src/core/ShellIntegration.cpp` |
@@ -52,7 +52,7 @@
 ### 3.3 悬浮控件
 
 - `FloatingDropWidget.qml`：78 px 窗口（50 px 圆形 orb + 两侧各 14 px 阴影留白）→ 点击展开 `FloatingWidgetPanel.qml`，右键 `FloatingWidgetMenu.qml`，拖放虚线框 `DashedFrame.qml`。
-- 窗口标题固定 `FFChanWidget`；非 LayerShell 时用 `Qt.Tool | FramelessWindowHint | WindowStaysOnTopHint | WindowDoesNotAcceptFocus`，LayerShell 时只保留 `FramelessWindowHint`，摆放完全交给合成器。
+- 窗口标题固定 `FFChanWidget`；非 LayerShell 时用 `Qt.Tool | FramelessWindowHint | WindowStaysOnTopHint | WindowDoesNotAcceptFocus`，LayerShell 时只保留 `FramelessWindowHint`，摆放完全交给合成器。GNOME / Cinnamon / Budgie / Weston 等不支持 `zwlr_layer_shell_v1` 的 Wayland 桌面即使编译了 `LayerShellQt`，`m_layerShellActive` 也会保持 `false` 退回常规窗口模式，避免卡死在 LayerShell 配置状态机里；非 KDE 桌面或未启用 `KWindowShadow` 时通过 `compositorShadowSupported` 自动退回 QML `MultiEffect` 阴影。
 
 ### 3.4 LayerShell 几何纪律（KDE Wayland 拖拽 / 展开 / 收起）
 
@@ -91,8 +91,8 @@
 - 经典动词的命令里 `%1` / `%V` **必须自带引号**（`"exe" "%1"`）：Explorer 原样替换占位符、不会补引号，漏了引号时带空格的路径会被拆成多个参数。
 - 注册表里的可执行路径**必须是原生反斜杠**：`ShellIntegration::executablePath()` 来自 `QCoreApplication::applicationFilePath()`，是 `D:/Program Files/FFChan/FFChan.exe` 这种正斜杠形式；Explorer 通过 shell 执行动词、不会像命令行那样把 `/` 当分隔符转换，结果是右键任何文件/文件夹都弹「Windows 无法访问指定设备、路径或文件」，而在 PowerShell 里手敲同一条命令却正常。所以 `ShellRegistry::nativeExePath()` 是唯一出口，经典动词、`Icon` 与 `Run` 自启值都过它；`contextMenuRegisteredFor()` 也用它比对，旧的正斜杠条目会被 `syncWithSettings()` 判为过期并自动重写。
 - Win11 新菜单（compact menu）**只有带包标识的应用能进**：`packaging/windows/package.ps1` 用 `AppxManifest.xml.in` + `makeappx` + 自签证书打出 `FFChanShell.msix` 与 `FFChanShell.cer`，通过 `desktop4:FileExplorerContextMenus` + `<com:SurrogateServer>` 指向同目录的 `FFChanShell.dll`。
-- `FFChanShell.dll`（`src/CMakeLists.txt` 的 `ffchan_shell` MODULE 目标，`-fno-exceptions -fno-rtti`，实现 `IExplorerCommand` + `IObjectWithSite`）：以 COM surrogate 进程外加载；右键文件夹空白处（`Directory\Background`）时若 Win11 传入空 `IShellItemArray`，通过 `IObjectWithSite` → `IServiceProvider` → `IShellBrowser` → `IFolderView::GetFolder` 获取当前目录路径。
-- 注册与状态检测：`registerContextMenu()` 调 PowerShell `Add-AppxPackage -Path <msix> -ExternalLocation <dir>`，便携版若遇证书未信任则仅在用户主动触发（`allowElevation=true`）时通过 UAC `certutil -addstore -f TrustedPeople` 导入一次证书；安装版在 `installer.nsi` 安装阶段已完成证书导入。`win11MenuRegisteredFor()` 通过 `kernel32!FindPackagesByPackageFamily` 实时探测 `FFChan.Shell_dbs0z9zcc9sga`，不在启动时起子进程。
+- `FFChanShell.dll`（`src/CMakeLists.txt` 的 `ffchan_shell` MODULE 目标，`-fno-exceptions -fno-rtti`，实现 `IExplorerCommand` + `IObjectWithSite`）：以 COM surrogate 进程外加载；右键文件夹空白处（`Directory\Background`）时若 Win11 传入空 `IShellItemArray`，通过 `IObjectWithSite` → `IServiceProvider` → `IShellBrowser` → `IFolderView::GetFolder` 获取当前目录路径。拉起 `FFChan.exe` 时通过 `CreateProcessW` + `PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY`（`BREAKAWAY_ENABLE_PROCESS_TREE | BREAKAWAY_OVERRIDE`）脱离 Sparse 包身份，避免继承包身份导致任务栏图标空白以及 `%LOCALAPPDATA%` 虚拟化后与未打包主实例脱节（多开托盘/悬浮控件）；第二实例转发前在 Windows 调用 `AllowSetForegroundWindow(ASFW_ANY)`，`AppShell::showMainWindow()` 通过 `ShowWindow` + `SetForegroundWindow`（被拦截时以 `HWND_TOPMOST`/`HWND_NOTOPMOST` + `SWP_NOACTIVATE` 置顶回落）确保已有窗口在无参重复启动弹窗或带文件激活时都能正确还原并浮到前景，且 `SingleInstanceDialog` 保持置顶不被反遮挡。
+- 注册与状态检测：设置页点击开关时在后台线程执行 `Add-AppxPackage` / `Remove-AppxPackage`（不阻塞 UI），并把实际执行的 PowerShell / `certutil` 命令与回显展示在向导同款终端框里；便携版遇证书未信任且用户触发（`allowElevation=true`）时才弹 UAC `certutil -addstore -f TrustedPeople`。`win11MenuRegisteredFor()` 通过 `kernel32!FindPackagesByPackageFamily` 实时探测 `FFChan.Shell_dbs0z9zcc9sga`，不在启动时起子进程。
 - 语言切换只更新 `HKCU\Software\FFChan\Shell`（`open`）与经典动词，不需要重新部署 `.msix`。
 - 开机自启写 `HKCU\…\Run`。
 - `FFChanShell.dll` / `FFChanShell.msix` 缺失时只影响 Win11 新菜单，经典菜单与其余功能不受影响。
@@ -111,17 +111,19 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
   - KF5 5.85+ / KF6 都读这里，不要再写 `kservices5/ServiceMenus`。
 - **GNOME**：`~/.local/share/nautilus/scripts/<本地化菜单名>` 一个可执行脚本；GNOME Files 显示在「Scripts」子菜单里，原生脚本无法进入顶层，也不在文件夹背景菜单出现。
   - 脚本不能直接信任 argv：Nautilus/Caja 以「当前视图目录」为工作目录，argv 可能是相对路径；第二个 FFChan 实例转发后会在自己的 cwd 解析错。
-  - 所以脚本优先从 `NAUTILUS_SCRIPT_SELECTED_FILE_PATHS` / `CAJA_SCRIPT_SELECTED_FILE_PATHS`（换行分隔、绝对路径）重建参数。
+  - 所以脚本优先从 `NAUTILUS_SCRIPT_SELECTED_FILE_PATHS` / `CAJA_SCRIPT_SELECTED_FILE_PATHS`（换行分隔、绝对路径）重建参数；文件夹背景无选区时再回退到 `NAUTILUS_SCRIPT_CURRENT_URI` / `CAJA_SCRIPT_CURRENT_URI`。
 - **Cinnamon**：`~/.local/share/nemo/actions/ffchan-open.nemo_action` 单条 action，`Name` 就是本地化的「用 FFChan 打开」。
   - `Extensions=any;` 必须单独成项；`%F` 靠 `Quote=double` 逐个加引号。
 - **Xfce**：`~/.config/Thunar/uca.xml` 单条 `<unique-id>ffchan-open</unique-id>`（**无** `<submenu>`），按 unique-id 前缀增删，用户自己的动作原样保留。
+  - 空文件或自闭合 `<actions/>` 会先规范化再合并，不会误判为异常配置。
   - **修改后必须重启 Thunar**（`thunar -q` 再打开）。
   - 用户在 Thunar 里编辑自定义动作会用内存态覆盖整个文件，FFChan 下次启动时由 `syncWithSettings()` 补回。
   - Thunar 会自己转义 `%F`，命令里不能再加引号。
 - **MATE**：`~/.config/caja/scripts/<本地化菜单名>`（注意是 `XDG_CONFIG_HOME`，不是 `data`），选区与文件夹背景菜单都会出现。
+- **LXDE / LXQt（PCManFM / PCManFM-Qt，高度实验性 · 未测试）**：`~/.local/share/file-manager/actions/ffchan-open.desktop`（DES-EMA 规范，`Type=Action` + `[X-Action-Profile profile-zero]` + `MimeTypes=all/all;all/allfiles;inode/directory;` + `SelectionCount=>0`）。该后端按 DES-EMA 规范编写，**高度实验性且尚未在真实 LXDE / LXQt 环境实测**。
 - 旧版本留下的多动作布局（Nemo `ffchan-*.nemo_action`、脚本 `FFChan/` 子目录、Thunar 多个 `ffchan-*` 动作）在重新启用时会被清掉，不会和新菜单并存。
 - 未检测到任何已知文件管理器时写入全部后端。
-  - 检测依据：`XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP` / `DESKTOP_SESSION`，加上可执行文件（`dolphin` / `plasmashell`、`nautilus`、`nemo`、`thunar`、`caja`）。
+  - 检测依据：`XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP` / `DESKTOP_SESSION`，加上可执行文件（`dolphin` / `plasmashell`、`nautilus`、`nemo`、`thunar`、`caja`、`pcmanfm-qt` / `pcmanfm`）。
 
 ### 3.9 安装版、便携版与 AppImage
 
@@ -165,7 +167,7 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 ## 6. 验证
 
 - 构建：`cmake --build build -j4`；冒烟（隔离环境）：`tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan; echo "EXIT=$?"`，期望 `EXIT=124`。
-- Linux 在目标桌面手工确认菜单、打开方式与桌面图标：目前仅 **KDE + Dolphin** 已实机验证；GNOME（Nautilus）、Nemo、Thunar、Caja 等非 KDE + Dolphin 环境均尚未实测。
+- Linux 在目标桌面手工确认菜单、打开方式与桌面图标：目前仅 **KDE + Dolphin** 已实机验证；GNOME（Nautilus）、Nemo、Thunar、Caja 以及高度实验性的 PCManFM / PCManFM-Qt 等非 KDE + Dolphin 环境均尚未实测。
 - Windows 真机确认经典菜单与 Win11 新菜单；没有自动化用例，也不要用 Wine 代替。
 - 悬浮控件：KDE Wayland 下拖拽、展开、收起各一次，重点看左上角闪烁、松手后尺寸、阴影是否铺满屏。
 - 常驻：关窗应隐藏到托盘且任务继续；无托盘环境应给出可理解的提示；开机自启开关重启后仍生效。

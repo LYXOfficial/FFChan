@@ -18,11 +18,14 @@ class ShellIntegration : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool contextMenuSupported READ contextMenuSupported CONSTANT)
   Q_PROPERTY(bool contextMenuRegistered READ contextMenuRegistered NOTIFY stateChanged)
+  Q_PROPERTY(bool contextMenuBusy READ contextMenuBusy NOTIFY stateChanged)
   Q_PROPERTY(QString contextMenuError READ contextMenuError NOTIFY stateChanged)
   Q_PROPERTY(bool contextMenuWin11Supported READ contextMenuWin11Supported CONSTANT)
   Q_PROPERTY(bool contextMenuWin11Available READ contextMenuWin11Available CONSTANT)
   Q_PROPERTY(bool contextMenuWin11Registered READ contextMenuWin11Registered NOTIFY stateChanged)
   Q_PROPERTY(QString contextMenuWin11Error READ contextMenuWin11Error NOTIFY stateChanged)
+  Q_PROPERTY(QString win11Command READ win11Command NOTIFY stateChanged)
+  Q_PROPERTY(QString win11Log READ win11Log NOTIFY stateChanged)
   // Linux: one row per supported file manager ({key, detected, installed}).
   Q_PROPERTY(QVariantList contextMenuBackends READ contextMenuBackends NOTIFY stateChanged)
   Q_PROPERTY(bool openWithSupported READ openWithSupported CONSTANT)
@@ -41,12 +44,15 @@ public:
 
   bool contextMenuSupported() const;
   bool contextMenuRegistered() const;
+  bool contextMenuBusy() const { return m_contextMenuBusy; }
   QString contextMenuError() const { return m_contextMenuError; }
   // Windows 11 menu: Windows 11+ host / sparse package files present / registered.
   bool contextMenuWin11Supported() const;
   bool contextMenuWin11Available() const;
   bool contextMenuWin11Registered() const;
   QString contextMenuWin11Error() const { return m_win11Error; }
+  QString win11Command() const;
+  QString win11Log() const { return m_win11Log; }
   QVariantList contextMenuBackends() const;
   bool openWithSupported() const;
   bool openWithSystemProvided() const;
@@ -83,8 +89,10 @@ private:
   QString label(const char *key, const char *fallback) const;
 
   Translator *m_translator = nullptr;
+  bool m_contextMenuBusy = false;
   QString m_contextMenuError;
   QString m_win11Error;
+  QString m_win11Log;
   QString m_openWithError;
   QString m_desktopShortcutError;
   QString m_autostartError;

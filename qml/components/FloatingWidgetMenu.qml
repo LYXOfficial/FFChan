@@ -9,20 +9,21 @@ Menu {
 
     required property var ownerWindow
     readonly property bool windowsHost: Qt.platform.os === "windows"
+    readonly property bool useQmlShadow: windowsHost || !appShell.compositorShadowSupported
 
-    width: windowsHost ? 210 : 190
-    padding: windowsHost ? 16 : 6
+    width: useQmlShadow ? 210 : 190
+    padding: useQmlShadow ? 16 : 6
     popupType: Popup.Window
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     onOpened: {
         widgetMenu.currentIndex = -1
-        if (!windowsHost && menuBg.Window.window && menuBg.Window.window !== ownerWindow)
+        if (!useQmlShadow && menuBg.Window.window && menuBg.Window.window !== ownerWindow)
             appShell.updateWindowShadow(menuBg.Window.window, 12, 0, true)
     }
     onClosed: {
         widgetMenu.currentIndex = -1
-        if (!windowsHost && menuBg.Window.window && menuBg.Window.window !== ownerWindow)
+        if (!useQmlShadow && menuBg.Window.window && menuBg.Window.window !== ownerWindow)
             appShell.updateWindowShadow(menuBg.Window.window, 12, 0, false)
     }
 
@@ -37,14 +38,14 @@ Menu {
         Rectangle {
             id: menuBg
             anchors.fill: parent
-            anchors.margins: widgetMenu.windowsHost ? 10 : 0
+            anchors.margins: widgetMenu.useQmlShadow ? 10 : 0
             radius: 12
             color: theme.surfaceColor
             border.width: 1
             border.color: theme.borderColor
         }
         MultiEffect {
-            visible: widgetMenu.windowsHost
+            visible: widgetMenu.useQmlShadow
             source: menuBg
             anchors.fill: menuBg
             shadowEnabled: true

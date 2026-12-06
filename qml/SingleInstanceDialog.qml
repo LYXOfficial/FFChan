@@ -12,7 +12,7 @@ ApplicationWindow {
     maximumWidth: 390
     minimumHeight: 164
     maximumHeight: 164
-    flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint
+    flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowStaysOnTopHint
     title: (i18n.locale, i18n.tr("app.alreadyRunningTitle"))
     color: theme.surfaceColor
 

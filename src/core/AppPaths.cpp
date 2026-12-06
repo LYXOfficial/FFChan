@@ -266,13 +266,22 @@ void cleanupLegacyArtifacts() {
 
 #ifdef Q_OS_WIN
   QSettings registry(QStringLiteral("HKEY_CURRENT_USER\\Software\\FFChan"), QSettings::NativeFormat);
-  if (!registry.allKeys().isEmpty() || !registry.childGroups().isEmpty()) {
+  QStringList legacyGroups;
+  for (const QString &group : registry.childGroups()) {
+    // Shell, Capabilities and Installer under HKCU\Software\FFChan belong to
+    // active Explorer integration and NSIS installer metadata, not old
+    // QSettings persistence.
+    if (group != QLatin1String("Shell") && group != QLatin1String("Capabilities") &&
+        group != QLatin1String("Installer")) {
+      legacyGroups << group;
+    }
+  }
+  const QStringList legacyKeys = registry.childKeys();
+  if (!legacyKeys.isEmpty() || !legacyGroups.isEmpty()) {
     qInfo() << "AppPaths: removing legacy FFChan registry key";
-    const QStringList groups = registry.childGroups();
-    for (const QString &group : groups)
+    for (const QString &group : legacyGroups)
       registry.remove(group);
-    const QStringList keys = registry.allKeys();
-    for (const QString &key : keys)
+    for (const QString &key : legacyKeys)
       registry.remove(key);
     registry.sync();
   }

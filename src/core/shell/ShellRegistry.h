@@ -26,6 +26,7 @@ struct ContextMenuResult {
   bool win11 = false;   // Windows 11 sparse package registered
   QString error;        // why the classic registration failed
   QString win11Error;   // why the Windows 11 sparse package could not be registered
+  QString win11Log;     // executed PowerShell / certutil commands and output
 };
 
 bool contextMenuSupported();
@@ -36,13 +37,15 @@ bool contextMenuSupported();
 // trust FFChanShell.cer in LocalMachine\TrustedPeople if not already trusted.
 ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLabels &labels,
                                       bool allowElevation = true);
-bool unregisterContextMenu(QString *error);
+bool unregisterContextMenu(QString *error, QString *win11Log = nullptr);
 // True when the classic file verb exists and points at |exePath|.
 bool contextMenuRegisteredFor(const QString &exePath);
 // Windows 11 menu: OS is Windows 11+ / handler DLL + MSIX exist / registered for |exePath|.
 bool win11MenuSupported();
 bool win11MenuAvailable(const QString &exePath);
 bool win11MenuRegisteredFor(const QString &exePath);
+QString win11CommandFor(const QString &exePath, bool registerAction);
+bool ensureWin11Title(const QString &label, QString *error = nullptr);
 
 bool autostartSupported();
 // The command this platform registers for |exePath| (always starts hidden).

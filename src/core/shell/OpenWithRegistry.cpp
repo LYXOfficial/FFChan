@@ -223,6 +223,17 @@ void refreshDesktopDatabase(const QString &applicationsDir) {
   proc.waitForFinished(3000);
 }
 
+// GNOME (Desktop Icons NG / Nautilus) and MATE Caja require metadata::trusted
+// on desktop .desktop files in addition to +x before launching or accepting drops.
+void markDesktopFileTrusted(const QString &desktopFilePath) {
+  const QString gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
+  if (gio.isEmpty() || desktopFilePath.isEmpty())
+    return;
+  QProcess proc;
+  proc.start(gio, {QStringLiteral("set"), desktopFilePath, QStringLiteral("metadata::trusted"), QStringLiteral("true")});
+  proc.waitForFinished(2000);
+}
+
 #endif
 
 } // namespace
@@ -474,7 +485,10 @@ bool createDesktopShortcut(const QString &exePath, QString *error) {
 #elif defined(Q_OS_LINUX)
   QString iconError;
   LinuxContextMenu::ensureIcon(&iconError);
-  return writeDesktopFile(path, desktopEntryContent(exePath, LinuxContextMenu::menuIcon()), true, error);
+  if (!writeDesktopFile(path, desktopEntryContent(exePath, LinuxContextMenu::menuIcon()), true, error))
+    return false;
+  markDesktopFileTrusted(path);
+  return true;
 #else
   setError(error, QStringLiteral("unsupported platform"));
   return false;

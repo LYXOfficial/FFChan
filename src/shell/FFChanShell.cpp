@@ -218,6 +218,84 @@ bool appendFolderFromSite(IUnknown *site, wchar_t *arguments, size_t cch) {
   return ok;
 }
 
+bool launchWithDesktopBreakaway(const wchar_t *exe, wchar_t *cmdLine, DWORD policy) {
+  using InitAttrListFn = BOOL(WINAPI *)(void *, DWORD, DWORD, PSIZE_T);
+  using UpdateAttrFn = BOOL(WINAPI *)(void *, DWORD, DWORD_PTR, PVOID, SIZE_T, PVOID, PSIZE_T);
+  using DeleteAttrListFn = void(WINAPI *)(void *);
+
+  const HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
+  if (kernel32 == nullptr)
+    return false;
+  const auto initAttr = reinterpret_cast<InitAttrListFn>(
+      reinterpret_cast<void *>(GetProcAddress(kernel32, "InitializeProcThreadAttributeList")));
+  const auto updateAttr = reinterpret_cast<UpdateAttrFn>(
+      reinterpret_cast<void *>(GetProcAddress(kernel32, "UpdateProcThreadAttribute")));
+  const auto deleteAttr = reinterpret_cast<DeleteAttrListFn>(
+      reinterpret_cast<void *>(GetProcAddress(kernel32, "DeleteProcThreadAttributeList")));
+  if (initAttr == nullptr || updateAttr == nullptr || deleteAttr == nullptr)
+    return false;
+
+  SIZE_T listSize = 0;
+  initAttr(nullptr, 1, 0, &listSize);
+  if (listSize == 0)
+    return false;
+  void *attrList = HeapAlloc(GetProcessHeap(), 0, listSize);
+  if (attrList == nullptr)
+    return false;
+
+  bool launched = false;
+  if (initAttr(attrList, 1, 0, &listSize)) {
+    constexpr DWORD_PTR kProcThreadAttrDesktopAppPolicy = 0x00020012;
+    constexpr DWORD kExtendedStartupInfoPresent = 0x00080000;
+    struct StartupInfoExLocal {
+      STARTUPINFOW startupInfo;
+      void *attributeList;
+    };
+    if (updateAttr(attrList, 0, kProcThreadAttrDesktopAppPolicy, &policy, sizeof(policy), nullptr, nullptr)) {
+      StartupInfoExLocal si{};
+      si.startupInfo.cb = sizeof(si);
+      si.startupInfo.dwFlags = STARTF_USESHOWWINDOW;
+      si.startupInfo.wShowWindow = SW_SHOWNORMAL;
+      si.attributeList = attrList;
+      PROCESS_INFORMATION pi{};
+      if (CreateProcessW(exe, cmdLine, nullptr, nullptr, FALSE, kExtendedStartupInfoPresent, nullptr, nullptr,
+                         &si.startupInfo, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        launched = true;
+      }
+    }
+    deleteAttr(attrList);
+  }
+  HeapFree(GetProcessHeap(), 0, attrList);
+  return launched;
+}
+
+// FFChanShell.dll runs inside a packaged COM surrogate (FFChan.Shell). Spawning
+// FFChan.exe normally would let it inherit the sparse package identity — which
+// hides its Win32 taskbar icon (blank square) and virtualizes %LOCALAPPDATA%
+// away from an already-running unpackaged FFChan instance. Break away so
+// FFChan.exe always starts as a normal unpackaged Win32 process.
+bool launchUnpackaged(const wchar_t *exe, const wchar_t *arguments) {
+  constexpr size_t kCmdCch = kMaxPath + kMaxArguments + 4;
+  auto *cmdLine = static_cast<wchar_t *>(HeapAlloc(GetProcessHeap(), 0, kCmdCch * sizeof(wchar_t)));
+  bool launched = false;
+  if (cmdLine != nullptr) {
+    cmdLine[0] = L'\0';
+    if (appendArgument(cmdLine, kCmdCch, exe) &&
+        (arguments[0] == L'\0' || (appendString(cmdLine, kCmdCch, L" ") && appendString(cmdLine, kCmdCch, arguments)))) {
+      // PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_ENABLE_PROCESS_TREE (0x01) |
+      // PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_OVERRIDE (0x04)
+      launched = launchWithDesktopBreakaway(exe, cmdLine, 0x05) || launchWithDesktopBreakaway(exe, cmdLine, 0x01);
+    }
+    HeapFree(GetProcessHeap(), 0, cmdLine);
+  }
+  if (launched)
+    return true;
+  const HINSTANCE fallback = ShellExecuteW(nullptr, L"open", exe, arguments, nullptr, SW_SHOWNORMAL);
+  return reinterpret_cast<INT_PTR>(fallback) > 32;
+}
+
 // ---------------------------------------------------------------------------
 // COM objects
 // ---------------------------------------------------------------------------
@@ -366,8 +444,7 @@ HRESULT STDMETHODCALLTYPE ExplorerCommand::Invoke(IShellItemArray *psiItemArray,
   wchar_t exe[kMaxPath];
   if (!exePath(exe, kMaxPath) || GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES)
     return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-  const HINSTANCE launched = ShellExecuteW(nullptr, L"open", exe, arguments, nullptr, SW_SHOWNORMAL);
-  return reinterpret_cast<INT_PTR>(launched) > 32 ? S_OK : E_FAIL;
+  return launchUnpackaged(exe, arguments) ? S_OK : E_FAIL;
 }
 
 HRESULT STDMETHODCALLTYPE ExplorerCommand::GetFlags(EXPCMDFLAGS *pFlags) {

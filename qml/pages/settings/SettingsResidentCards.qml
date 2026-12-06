@@ -112,6 +112,14 @@ ColumnLayout {
 
         readonly property bool windowsHost: Qt.platform.os === "windows"
         readonly property bool linuxHost: Qt.platform.os === "linux"
+        property bool win11Copied: false
+
+        Timer {
+            id: win11CopyTimer
+            interval: 1500
+            repeat: false
+            onTriggered: shellCard.win11Copied = false
+        }
 
         title: (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellTitle" : "settings.shellTitleLinux"))
         description: root.shell.contextMenuSupported
@@ -125,47 +133,11 @@ ColumnLayout {
                                                : "settings.shellEnableDescLinux"))
 
             AppSwitch {
-                enabled: root.shell.contextMenuSupported
+                enabled: root.shell.contextMenuSupported && !root.shell.contextMenuBusy
                 checked: root.shell.contextMenuRegistered
                 onClicked: {
                     root.shell.setContextMenuEnabled(checked)
                     checked = Qt.binding(function() { return root.shell.contextMenuRegistered })
-                }
-            }
-        }
-
-        SettingsRow {
-            visible: root.shell.openWithSupported
-            title: (i18n.locale, i18n.tr("settings.openWithTitle"))
-            description: root.shell.openWithError.length > 0
-                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.openWithError)
-                         : (root.shell.openWithSystemProvided
-                            ? (i18n.locale, i18n.tr("settings.openWithSystemDesc"))
-                            : (i18n.locale, i18n.tr("settings.openWithDesc")))
-
-            AppSwitch {
-                enabled: root.shell.openWithSupported && !root.shell.openWithSystemProvided
-                checked: root.shell.openWithRegistered
-                onClicked: {
-                    root.shell.setOpenWithEnabled(checked)
-                    checked = Qt.binding(function() { return root.shell.openWithRegistered })
-                }
-            }
-        }
-
-        SettingsRow {
-            visible: root.shell.desktopShortcutSupported
-            title: (i18n.locale, i18n.tr("settings.desktopShortcutTitle"))
-            description: root.shell.desktopShortcutError.length > 0
-                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.desktopShortcutError)
-                         : (i18n.locale, i18n.tr("settings.desktopShortcutDesc"))
-
-            AppSwitch {
-                enabled: root.shell.desktopShortcutSupported
-                checked: root.shell.desktopShortcutExists
-                onClicked: {
-                    root.shell.setDesktopShortcutEnabled(checked)
-                    checked = Qt.binding(function() { return root.shell.desktopShortcutExists })
                 }
             }
         }
@@ -240,6 +212,94 @@ ColumnLayout {
             }
         }
 
+        // Windows 11 sparse-package PowerShell command & execution log (same
+        // terminal styling as the FFmpeg / document setup wizards).
+        SettingsStack {
+            visible: shellCard.windowsHost && root.shell.contextMenuSupported
+                     && root.shell.contextMenuWin11Supported
+                     && (root.shell.win11Command.length > 0 || root.shell.win11Log.length > 0)
+            title: (i18n.locale, i18n.tr("settings.shellWin11CliTitle"))
+
+            Rectangle {
+                visible: root.shell.win11Command.length > 0
+                Layout.fillWidth: true
+                implicitHeight: win11CmdLabel.implicitHeight + 14
+                radius: 8
+                color: theme.canvasColor
+                border.width: 1
+                border.color: theme.borderColor
+
+                Label {
+                    id: win11CmdLabel
+                    anchors.fill: parent
+                    anchors.margins: 7
+                    text: root.shell.win11Command
+                    color: theme.textColor
+                    font.family: "monospace"
+                    font.pixelSize: 11
+                    wrapMode: Text.WrapAnywhere
+                }
+            }
+
+            RowLayout {
+                visible: root.shell.win11Command.length > 0
+                Layout.fillWidth: true
+                spacing: 8
+
+                PillButton {
+                    iconName: shellCard.win11Copied ? "check" : "copy"
+                    text: shellCard.win11Copied
+                          ? (i18n.locale, i18n.tr("common.copied"))
+                          : (i18n.locale, i18n.tr("common.copyCommand"))
+                    verticalPadding: 4
+                    horizontalPadding: 10
+                    onClicked: {
+                        sysfetch.copyToClipboard(root.shell.win11Command)
+                        shellCard.win11Copied = true
+                        win11CopyTimer.restart()
+                    }
+                }
+                Item { Layout.fillWidth: true }
+            }
+
+            Rectangle {
+                visible: root.shell.win11Log.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: 96
+                radius: 8
+                color: theme.canvasColor
+                border.width: 1
+                border.color: theme.borderColor
+
+                ScrollView {
+                    anchors.fill: parent
+                    anchors.margins: 6
+                    clip: true
+
+                    TextArea {
+                        id: win11LogArea
+                        readOnly: true
+                        text: root.shell.win11Log
+                        color: theme.mutedTextColor
+                        font.family: "monospace"
+                        font.pixelSize: 11
+                        wrapMode: TextEdit.WrapAnywhere
+                        background: null
+                        padding: 2
+
+                        TextContextMenuArea {
+                            editor: win11LogArea
+                            contextMenu: win11LogMenu
+                        }
+                        AppContextMenu {
+                            id: win11LogMenu
+                            editor: win11LogArea
+                        }
+                    }
+                }
+            }
+        }
+
         SettingsStack {
             visible: root.shell.contextMenuRegistered || root.shell.contextMenuWin11Registered
             title: (i18n.locale, i18n.tr("settings.shellMenuState"))
@@ -261,6 +321,42 @@ ColumnLayout {
                       .replace("%1", root.shell.executablePath)
                 color: theme.mutedTextColor
                 font.pixelSize: 11
+            }
+        }
+
+        SettingsRow {
+            visible: root.shell.openWithSupported
+            title: (i18n.locale, i18n.tr("settings.openWithTitle"))
+            description: root.shell.openWithError.length > 0
+                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.openWithError)
+                         : (root.shell.openWithSystemProvided
+                            ? (i18n.locale, i18n.tr("settings.openWithSystemDesc"))
+                            : (i18n.locale, i18n.tr("settings.openWithDesc")))
+
+            AppSwitch {
+                enabled: root.shell.openWithSupported && !root.shell.openWithSystemProvided
+                checked: root.shell.openWithRegistered
+                onClicked: {
+                    root.shell.setOpenWithEnabled(checked)
+                    checked = Qt.binding(function() { return root.shell.openWithRegistered })
+                }
+            }
+        }
+
+        SettingsRow {
+            visible: root.shell.desktopShortcutSupported
+            title: (i18n.locale, i18n.tr("settings.desktopShortcutTitle"))
+            description: root.shell.desktopShortcutError.length > 0
+                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.desktopShortcutError)
+                         : (i18n.locale, i18n.tr("settings.desktopShortcutDesc"))
+
+            AppSwitch {
+                enabled: root.shell.desktopShortcutSupported
+                checked: root.shell.desktopShortcutExists
+                onClicked: {
+                    root.shell.setDesktopShortcutEnabled(checked)
+                    checked = Qt.binding(function() { return root.shell.desktopShortcutExists })
+                }
             }
         }
     }

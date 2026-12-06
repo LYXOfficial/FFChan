@@ -18,9 +18,10 @@ Window {
     id: widget
 
     readonly property bool windowsHost: Qt.platform.os === "windows"
+    readonly property bool useQmlPanelShadow: windowsHost || !appShell.compositorShadowSupported
     // 14 matches the padding the QML orb shadow needs inside the surface.
     readonly property int orbMargin: 14
-    readonly property int panelPad: windowsHost ? 14 : 0
+    readonly property int panelPad: useQmlPanelShadow ? 14 : 0
     readonly property int orbSize: 50 + orbMargin * 2
     readonly property int panelWidth: 320
     readonly property int dragThreshold: 6
@@ -171,7 +172,7 @@ Window {
     // sized for what the surface is right now. During the drag surface it can't
     // be used at all (it would cover the screen), and the orb paints its own.
     function syncLinuxShadow() {
-        if (widget.windowsHost)
+        if (widget.useQmlPanelShadow)
             return
         // Only the panel card uses the compositor shadow, and only when the
         // surface is really panel sized and no resize/drag transition is active.
@@ -662,7 +663,7 @@ Window {
             }
 
             MultiEffect {
-                visible: widget.windowsHost
+                visible: widget.useQmlPanelShadow
                 source: panel
                 anchors.fill: panel
                 shadowEnabled: true

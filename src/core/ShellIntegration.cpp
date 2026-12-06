@@ -7,6 +7,9 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QMetaObject>
+#include <QPointer>
+#include <QThread>
 #include <QVariantMap>
 
 namespace FFChan {
@@ -48,6 +51,12 @@ bool ShellIntegration::contextMenuWin11Available() const { return ShellRegistry:
 
 bool ShellIntegration::contextMenuWin11Registered() const {
   return ShellRegistry::win11MenuRegisteredFor(executablePath());
+}
+
+QString ShellIntegration::win11Command() const {
+  if (!contextMenuWin11Supported() || !contextMenuWin11Available())
+    return QString();
+  return ShellRegistry::win11CommandFor(executablePath(), !contextMenuWin11Registered());
 }
 
 QVariantList ShellIntegration::contextMenuBackends() const {
@@ -108,29 +117,76 @@ ShellMenuLabels ShellIntegration::labels() const {
 }
 
 bool ShellIntegration::setContextMenuEnabled(bool enabled) {
+#ifdef Q_OS_LINUX
   m_contextMenuError.clear();
   m_win11Error.clear();
-  bool ok = false;
-#ifdef Q_OS_LINUX
-  if (enabled)
-    ok = LinuxContextMenu::install(executablePath(), labels(), &m_contextMenuError);
-  else
-    ok = LinuxContextMenu::uninstall(&m_contextMenuError);
-#else
-  if (enabled) {
-    const ShellRegistry::ContextMenuResult result = ShellRegistry::registerContextMenu(executablePath(), labels());
-    ok = result.classic;
-    m_contextMenuError = result.error;
-    m_win11Error = result.win11Error;
-  } else {
-    ok = ShellRegistry::unregisterContextMenu(&m_contextMenuError);
-  }
-#endif
+  m_win11Log.clear();
+  const bool ok = enabled ? LinuxContextMenu::install(executablePath(), labels(), &m_contextMenuError)
+                          : LinuxContextMenu::uninstall(&m_contextMenuError);
   // Persist what is really registered, so a failed attempt never leaves the
   // setting claiming an integration that does not exist.
   setSetting(QLatin1String(kContextMenuSetting), contextMenuRegistered());
   emit stateChanged();
   return ok;
+#else
+  if (m_contextMenuBusy)
+    return false;
+  const QString exe = executablePath();
+  const ShellMenuLabels menuLabels = labels();
+  m_contextMenuBusy = true;
+  m_contextMenuError.clear();
+  m_win11Error.clear();
+  if (contextMenuWin11Supported() && contextMenuWin11Available())
+    m_win11Log = QStringLiteral("$ ") + ShellRegistry::win11CommandFor(exe, enabled) + QStringLiteral("\n...");
+  else
+    m_win11Log.clear();
+  emit stateChanged();
+
+  QPointer<ShellIntegration> self(this);
+  QThread *worker = QThread::create([self, enabled, exe, menuLabels]() {
+    if (enabled) {
+      const ShellRegistry::ContextMenuResult result = ShellRegistry::registerContextMenu(exe, menuLabels);
+      if (!self)
+        return;
+      QMetaObject::invokeMethod(
+          self,
+          [self, result]() {
+            if (!self)
+              return;
+            self->m_contextMenuBusy = false;
+            self->m_contextMenuError = result.error;
+            self->m_win11Error = result.win11Error;
+            if (!result.win11Log.isEmpty())
+              self->m_win11Log = result.win11Log;
+            setSetting(QLatin1String(kContextMenuSetting), self->contextMenuRegistered());
+            emit self->stateChanged();
+          },
+          Qt::QueuedConnection);
+    } else {
+      QString err;
+      QString log;
+      ShellRegistry::unregisterContextMenu(&err, &log);
+      if (!self)
+        return;
+      QMetaObject::invokeMethod(
+          self,
+          [self, err, log]() {
+            if (!self)
+              return;
+            self->m_contextMenuBusy = false;
+            self->m_contextMenuError = err;
+            if (!log.isEmpty())
+              self->m_win11Log = log;
+            setSetting(QLatin1String(kContextMenuSetting), self->contextMenuRegistered());
+            emit self->stateChanged();
+          },
+          Qt::QueuedConnection);
+    }
+  });
+  connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+  worker->start();
+  return true;
+#endif
 }
 
 bool ShellIntegration::setOpenWithEnabled(bool enabled) {
@@ -194,6 +250,12 @@ void ShellIntegration::syncWithSettings() {
           ShellRegistry::registerContextMenu(exe, labels(), /*allowElevation=*/false);
       m_contextMenuError = result.error;
       m_win11Error = result.win11Error;
+      if (!result.win11Log.isEmpty())
+        m_win11Log = result.win11Log;
+    } else if (ShellRegistry::win11MenuRegisteredFor(exe)) {
+      // Keep the localized Win11 label synced on language switches without
+      // redeploying the sparse package.
+      ShellRegistry::ensureWin11Title(labels().open);
     }
   }
 #endif

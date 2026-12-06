@@ -28,6 +28,10 @@
 #include <QTimer>
 #include <QUrl>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 #include <memory>
 
 namespace FFChan {
@@ -190,6 +194,11 @@ void applyTheme(ThemeManager &themeManager, Sysfetch &sysfetch) {
 bool requestRunningInstance(const ShellCli::Request &request) {
   if (!singleInstanceEnabled())
     return false;
+#ifdef Q_OS_WIN
+  // Let the already-running instance raise its window above Explorer when
+  // activated from a context menu or shortcut launch that exits immediately.
+  AllowSetForegroundWindow(ASFW_ANY);
+#endif
   QLocalSocket socket;
   socket.connectToServer(instanceServerName());
   if (!socket.waitForConnected(500))

@@ -42,6 +42,7 @@ class AppShell : public QObject {
   // "stay above / no taskbar entry" rules are applied through KWin (or LayerShellQt).
   Q_PROPERTY(bool waylandSession READ waylandSession CONSTANT)
   Q_PROPERTY(bool layerShellActive READ layerShellActive CONSTANT)
+  Q_PROPERTY(bool compositorShadowSupported READ compositorShadowSupported CONSTANT)
   Q_PROPERTY(bool layerSwitchingScreen READ layerSwitchingScreen NOTIFY layerSwitchingScreenChanged)
   Q_PROPERTY(int screenCount READ screenCount NOTIFY screensChanged)
   Q_PROPERTY(int layerX READ layerX NOTIFY layerGeometryChanged)
@@ -67,6 +68,7 @@ public:
   bool widgetEnabled() const { return m_widgetEnabled; }
   bool waylandSession() const { return m_wayland; }
   bool layerShellActive() const { return m_layerShellActive; }
+  bool compositorShadowSupported() const;
   bool layerSwitchingScreen() const { return m_layerSwitchingScreen; }
   int screenCount() const;
   int layerX() const { return m_layerX; }

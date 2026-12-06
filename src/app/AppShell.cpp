@@ -24,6 +24,10 @@
 #include <QSignalBlocker>
 #include <QSystemTrayIcon>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 namespace FFChan {
 
 namespace {
@@ -35,6 +39,24 @@ void writeShellBool(SettingsBridge *settings, const QString &key, bool value) {
     setSetting(key, value);
 }
 
+#ifdef FFCHAN_HAVE_LAYERSHELLQT
+bool desktopLacksLayerShell(bool kdeSession) {
+  if (kdeSession || qEnvironmentVariableIsSet("SWAYSOCK") ||
+      qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE")) {
+    return false;
+  }
+  const QString desktops = (qEnvironmentVariable("XDG_CURRENT_DESKTOP") + QLatin1Char(';') +
+                            qEnvironmentVariable("XDG_SESSION_DESKTOP") + QLatin1Char(';') +
+                            qEnvironmentVariable("DESKTOP_SESSION"))
+                               .toUpper();
+  for (const char *name : {"GNOME", "UBUNTU", "UNITY", "BUDGIE", "PANTHEON", "CINNAMON", "WESTON"}) {
+    if (desktops.contains(QLatin1String(name)))
+      return true;
+  }
+  return false;
+}
+#endif
+
 } // namespace
 
 AppShell::AppShell(Translator *translator, QObject *parent)
@@ -42,11 +64,11 @@ AppShell::AppShell(Translator *translator, QObject *parent)
       m_shadowController(new WindowShadowController(this)), m_taskbar(new TaskbarProgress(this)) {
   if (qGuiApp)
     m_wayland = QGuiApplication::platformName().contains(QLatin1String("wayland"), Qt::CaseInsensitive);
-#ifdef FFCHAN_HAVE_LAYERSHELLQT
-  m_layerShellActive = m_wayland;
-#endif
   m_kdeSession = !qEnvironmentVariableIsEmpty("KDE_FULL_SESSION") ||
                  qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("KDE"), Qt::CaseInsensitive);
+#ifdef FFCHAN_HAVE_LAYERSHELLQT
+  m_layerShellActive = m_wayland && !desktopLacksLayerShell(m_kdeSession);
+#endif
 }
 
 AppShell::~AppShell() { delete m_trayMenu; }
@@ -194,8 +216,16 @@ void AppShell::setWidgetEnabled(bool enabled) {
   emit stateChanged();
 }
 
+bool AppShell::compositorShadowSupported() const {
+#ifdef FFCHAN_HAVE_KWINDOWSHADOW
+  return m_kdeSession;
+#else
+  return false;
+#endif
+}
+
 void AppShell::updateWindowShadow(QObject *window, int radius, int innerMargin, bool enabled) {
-  if (!m_shadowController)
+  if (!m_shadowController || !compositorShadowSupported())
     return;
   m_shadowController->update(qobject_cast<QWindow *>(window), radius, innerMargin, enabled);
 }
@@ -235,6 +265,21 @@ void AppShell::showMainWindow() {
     window->show();
   window->raise();
   window->requestActivate();
+#ifdef Q_OS_WIN
+  if (const HWND hwnd = reinterpret_cast<HWND>(window->winId())) {
+    if (IsIconic(hwnd))
+      ShowWindow(hwnd, SW_RESTORE);
+    else if (!IsWindowVisible(hwnd))
+      ShowWindow(hwnd, SW_SHOW);
+    if (!SetForegroundWindow(hwnd)) {
+      // Windows blocks SetForegroundWindow when another process (e.g. Explorer
+      // or SingleInstanceDialog) owns foreground; briefly toggle TOPMOST with
+      // SWP_NOACTIVATE so the restored window surfaces cleanly.
+      SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+  }
+#endif
   if (m_widget && m_widgetEnabled && !m_quitting && window == m_mainWindow)
     m_widget->raise(); // the widget must never end up under the window it summons
 }
