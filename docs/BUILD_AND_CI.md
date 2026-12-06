@@ -20,6 +20,22 @@ tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan; echo "EXIT
 - **并发上限 4**：构建、ctest、lint 不同时跑；不要用 `-j$(nproc)` 或裸 `--parallel`。
 - 日常交付只需要「构建 + 冒烟」。全量测试和 lint 是夜间批 / 发版门禁，不是每次改动的步骤。
 
+### 编译缓存（ccache）
+
+CMake 默认启用 `FFCHAN_ENABLE_CCACHE`：使用 Ninja / Makefiles 和 GCC / Clang（含 AppleClang、Windows MinGW）时，若 `PATH` 中存在 `ccache`，自动作为 C / C++ compiler launcher；未安装则正常编译。配置发生在创建目标之前，应用、测试与源码构建的依赖共用此设置。MSVC / clang-cl 不自动启用，避免调试信息配置不兼容。
+
+```bash
+# 已有构建目录重新配置即可启用，保留原构建类型等缓存参数
+cmake -S . -B build
+cmake --build build -j4
+ccache --show-stats
+
+# 关闭项目自动配置的 ccache（不清空已有缓存）
+cmake -S . -B build -DFFCHAN_ENABLE_CCACHE=OFF
+```
+
+显式指定的 `CMAKE_C_COMPILER_LAUNCHER` / `CMAKE_CXX_COMPILER_LAUNCHER`（包括空值，或由环境变量初始化的值）优先，不会被覆盖；关闭开关也不会移除这些显式 launcher。自动配置不写入 CMake cache，关闭后重新生成即可恢复直接编译。缓存目录和容量遵循 ccache 自身配置及 `CCACHE_DIR` 等环境变量，项目不修改全局设置；首次编译填充缓存，后续相同编译命令才可能命中。ccache 不缓存链接或 QML 工具步骤。
+
 ## 2. 测试体系
 
 本仓库刻意保持精简：**当前只有 5 个纯逻辑单测**。
@@ -115,6 +131,7 @@ make lint-report   # 只报告，不因已知基线问题失败
 | `FFCHAN_STRICT_WARNINGS` | 把编译告警当错误（lint / CI 用） |
 | `FFCHAN_BUNDLE_YAMLCPP` | 默认 `ON`：`FetchContent` 静态构建 yaml-cpp；`OFF` 改用系统包 |
 | `FFCHAN_ENABLE_LTO` | 发布构建的 LTO（MinSizeRel 默认开，debug / 测试关） |
+| `FFCHAN_ENABLE_CCACHE` | 默认 `ON`：自动检测 ccache，适用范围与覆盖规则见上文「编译缓存」 |
 
 - 应用拆成 `ffchan_core` 静态库 + `FFChan` 可执行文件，测试链接同一份代码。
 - Windows 预设见 `CMakePresets.json`：`windows-msvc` / `windows-mingw` / `windows-clang-mingw` / `windows-clang-cl`，`QT_DIR` 指向对应 Qt kit。

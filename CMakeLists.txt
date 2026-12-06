@@ -43,6 +43,25 @@ set(CMAKE_AUTOUIC ON)
 option(FFCHAN_ENABLE_LTO "Enable Link-Time Optimization (IPO/LTO) in Release/MinSizeRel builds" ON)
 option(FFCHAN_BUILD_TESTS "Build the FFChan unit / integration test suite" OFF)
 option(FFCHAN_STRICT_WARNINGS "Compile with -Wall -Wextra -Wpedantic (GCC/Clang)" OFF)
+option(FFCHAN_ENABLE_CCACHE "Use ccache for GCC/Clang builds when available" ON)
+
+# Launcher properties must be initialized before creating any targets, including
+# FetchContent dependencies. Keep explicit launchers (even empty ones) intact.
+# MSVC/clang-cl debug information needs a separate cache-compatible setup.
+if(FFCHAN_ENABLE_CCACHE AND CMAKE_GENERATOR MATCHES "Ninja|Makefiles" AND NOT FFCHAN_MSVC_LIKE)
+  find_program(FFCHAN_CCACHE_EXECUTABLE NAMES ccache)
+  if(FFCHAN_CCACHE_EXECUTABLE)
+    foreach(lang IN ITEMS C CXX)
+      if(CMAKE_${lang}_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$"
+          AND NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
+        set(CMAKE_${lang}_COMPILER_LAUNCHER "${FFCHAN_CCACHE_EXECUTABLE}")
+        message(STATUS "ccache enabled for ${lang}: ${FFCHAN_CCACHE_EXECUTABLE}")
+      endif()
+    endforeach()
+  else()
+    message(STATUS "ccache not found; building without compiler cache")
+  endif()
+endif()
 
 if(NOT CMAKE_EXPORT_COMPILE_COMMANDS)
   set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Export compile_commands.json for clang-tidy" FORCE)
