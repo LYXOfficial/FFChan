@@ -22,6 +22,7 @@
     <file alias="qml/components/FaIcon.qml">../qml/components/FaIcon.qml</file>
     <file alias="qml/components/FFmpegDownloadDialog.qml">../qml/components/FFmpegDownloadDialog.qml</file>
     <file alias="qml/components/FloatingDropWidget.qml">../qml/components/FloatingDropWidget.qml</file>
+    <file alias="qml/components/FloatingDragGhost.qml">../qml/components/FloatingDragGhost.qml</file>
     <file alias="qml/components/DashedFrame.qml">../qml/components/DashedFrame.qml</file>
     <file alias="qml/components/FloatingWidgetMenu.qml">../qml/components/FloatingWidgetMenu.qml</file>
     <file alias="qml/components/FloatingWidgetOrb.qml">../qml/components/FloatingWidgetOrb.qml</file>

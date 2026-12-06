@@ -14,6 +14,7 @@ class QAction;
 class QMenu;
 class QQmlApplicationEngine;
 class QQuickWindow;
+class QScreen;
 class QSystemTrayIcon;
 class SettingsBridge; // global namespace, see app/SettingsBridge.h
 
@@ -40,6 +41,8 @@ class AppShell : public QObject {
   // "stay above / no taskbar entry" rules are applied through KWin (or LayerShellQt).
   Q_PROPERTY(bool waylandSession READ waylandSession CONSTANT)
   Q_PROPERTY(bool layerShellActive READ layerShellActive CONSTANT)
+  Q_PROPERTY(bool layerSwitchingScreen READ layerSwitchingScreen NOTIFY layerSwitchingScreenChanged)
+  Q_PROPERTY(int screenCount READ screenCount NOTIFY screensChanged)
   Q_PROPERTY(int layerX READ layerX NOTIFY layerGeometryChanged)
   Q_PROPERTY(int layerY READ layerY NOTIFY layerGeometryChanged)
   Q_PROPERTY(QVariantList recentFiles READ recentFiles NOTIFY recentFilesChanged)
@@ -63,6 +66,8 @@ public:
   bool widgetEnabled() const { return m_widgetEnabled; }
   bool waylandSession() const { return m_wayland; }
   bool layerShellActive() const { return m_layerShellActive; }
+  bool layerSwitchingScreen() const { return m_layerSwitchingScreen; }
+  int screenCount() const;
   int layerX() const { return m_layerX; }
   int layerY() const { return m_layerY; }
   QVariantList recentFiles() const { return m_recentFiles; }
@@ -76,6 +81,7 @@ public:
   Q_INVOKABLE void setWidgetEnabled(bool enabled);
   Q_INVOKABLE void saveWidgetPosition(int x, int y);
   Q_INVOKABLE QPoint cursorPos() const;
+  Q_INVOKABLE QPoint clampWidgetPos(int x, int y, int w, int h, bool dragging = false) const;
   Q_INVOKABLE QVariantMap widgetScreenBounds() const;
   // Layer-shell drag. The widget is moved through a temporary fullscreen drag
   // surface so drag coordinates are screen coordinates; the surface geometry is
@@ -84,10 +90,15 @@ public:
   // place, which is the corner flash / giant-shadow bug).
   Q_INVOKABLE void beginLayerDrag();
   Q_INVOKABLE void beginLayerExpand(int w, int h);
+  Q_INVOKABLE void beginLayerCollapse();
   Q_INVOKABLE void enterLayerDragSurface();
-  Q_INVOKABLE void endLayerDrag(int orbX, int orbY, bool expanded, int panelX, int panelY, int panelW, int panelH);
+  Q_INVOKABLE bool updateLayerDragPreview(int orbX, int orbY, bool expanded, int panelX, int panelY, int panelW,
+                                          int panelH, int pointerX, int pointerY);
+  Q_INVOKABLE bool endLayerDrag(int orbX, int orbY, bool expanded, int panelX, int panelY, int panelW, int panelH,
+                                int pointerX = 0, int pointerY = 0, bool allowScreenSwitch = false);
   Q_INVOKABLE void finishLayerDrag();
   Q_INVOKABLE void cancelLayerDrag();
+  Q_INVOKABLE void moveWidgetToNextScreen();
   Q_INVOKABLE void setLayerWidgetRect(int x, int y, int w, int h);
   Q_INVOKABLE void setLayerInteractive(bool interactive);
   Q_INVOKABLE void setWidgetInteractive(bool interactive);
@@ -101,6 +112,9 @@ signals:
   void stateChanged();
   void recentFilesChanged();
   void layerGeometryChanged();
+  void layerSwitchingScreenChanged();
+  void layerSurfaceRelocated(int surfaceX, int surfaceY, bool expanded, int panelX, int panelY);
+  void screensChanged();
 
 protected:
   bool eventFilter(QObject *watched, QEvent *event) override;
@@ -113,8 +127,12 @@ private:
   void syncQuitOnLastWindowClosed();
   void updateWidget();
   void ensureWidget();
+  void ensureDragGhost();
+  void hideDragGhost();
   void ensureTrayMenuWindow();
   void placeWidget();
+  bool relocateLayerWidgetToScreen(QScreen *target, int orbX, int orbY, bool expanded, int panelX, int panelY,
+                                   int panelW, int panelH);
   void scheduleWindowRules();
   void applyWidgetWindowRules();
   void flushPending();
@@ -131,6 +149,8 @@ private:
   WindowShadowController *m_shadowController = nullptr;
   QPointer<QQuickWindow> m_mainWindow;
   QPointer<QQuickWindow> m_widget;
+  QPointer<QQuickWindow> m_dragGhost;
+  QPointer<QScreen> m_dragGhostScreen;
   QPointer<QQuickWindow> m_trayMenuWin;
   QSystemTrayIcon *m_tray = nullptr;
   QMenu *m_trayMenu = nullptr;
@@ -147,6 +167,8 @@ private:
   int m_layerX = -1;
   int m_layerY = -1;
   bool m_layerDragging = false;
+  bool m_layerGrowInFlight = false;
+  bool m_layerSwitchingScreen = false;
   int m_layerDragWidth = 0;
   int m_layerDragHeight = 0;
   bool m_layerDropPending = false;

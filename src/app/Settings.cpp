@@ -108,6 +108,8 @@ void normalizeSettings(SettingsStore &settings) {
     const QString key = QString::fromLatin1(candidate);
     settings.setValue(key, normalizedWidgetPosition(settings.value(key, QStringLiteral("-1")).toString()));
   }
+  settings.setValue(QStringLiteral("widget/screen"),
+                    settings.value(QStringLiteral("widget/screen")).toString().trimmed());
 
   bool ok = false;
   int concurrency = settings.value(QStringLiteral("queue/concurrency")).toString().toInt(&ok);
@@ -161,7 +163,7 @@ void cleanupGlobalSettings() {
 QString normalizedWidgetPosition(const QString &raw) {
   bool ok = false;
   const int value = raw.toInt(&ok);
-  return QString::number(ok ? qBound(-1, value, kWidgetPositionMax) : -1);
+  return QString::number(ok ? qBound(-kWidgetPositionMax, value, kWidgetPositionMax) : -1);
 }
 
 void initializeSettings(const QString &configPath) {
@@ -261,6 +263,8 @@ void setSetting(const QString &key, const QVariant &value) {
     normalized = boolToString(parseBoolSetting(text, boolSettingDefault(key)));
   } else if (isWidgetPositionKey(key)) {
     normalized = normalizedWidgetPosition(text);
+  } else if (key == QLatin1String("widget/screen")) {
+    normalized = text.trimmed();
   } else if (key == QLatin1String("queue/concurrency")) {
     bool ok = false;
     int concurrency = text.toInt(&ok);

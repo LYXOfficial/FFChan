@@ -228,6 +228,9 @@ bool SettingsManager::loadYaml(const QString &path, SettingsStore &store) {
                        normalizedWidgetPosition(sanitizedYamlScalar(widget[axis])));
       }
     }
+    if (widget["screen"]) {
+      store.setValue(QStringLiteral("widget/screen"), sanitizedYamlScalar(widget["screen"]));
+    }
   }
   const YAML::Node shellNode = config["shell"];
   if (shellNode && shellNode.IsMap() && shellNode["context-menu"]) {
@@ -369,6 +372,9 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
     out << YAML::Key << "enabled" << YAML::Value << store.value("widget/enabled", "false").toString().toStdString();
     out << YAML::Key << "x" << YAML::Value << store.value("widget/x", "-1").toString().toStdString();
     out << YAML::Key << "y" << YAML::Value << store.value("widget/y", "-1").toString().toStdString();
+    const QString widgetScreen = store.value("widget/screen").toString().trimmed();
+    if (!widgetScreen.isEmpty())
+      out << YAML::Key << "screen" << YAML::Value << widgetScreen.toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "shell";

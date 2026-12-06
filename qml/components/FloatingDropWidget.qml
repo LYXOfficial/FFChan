@@ -60,6 +60,7 @@ Window {
     property bool expanded: false
     property bool panelShown: false
     property bool pendingExpand: false
+    property bool pendingCollapse: false
     property int pendingExpandW: 0
     property int pendingExpandH: 0
     property real panelProgress: 0.0
@@ -68,11 +69,19 @@ Window {
     property int anchorY: 0
     property bool pressed: false
     property bool moved: false
+    property bool panelDragPressed: false
+    property bool panelDragMoved: false
     property bool layerDragging: false
     property bool windowDragging: false
     property bool dragSurfaceArmed: false
     property bool dragSurfaceOn: false
     property bool dragShrinking: false
+    property bool dragOnOtherScreen: false
+    property bool dragOriginShiftPending: false
+    property int dragPreShiftX: 0
+    property int dragPreShiftY: 0
+    property int dragLastScreenX: 0
+    property int dragLastScreenY: 0
     property int dragGrowW: 0
     property int dragGrowH: 0
     property int dragShrinkW: 0
@@ -91,16 +100,31 @@ Window {
     property int dragOrbAbsY: 0
     property int dragPanelAbsX: 0
     property int dragPanelAbsY: 0
+    property int dragRawOrbX: 0
+    property int dragRawOrbY: 0
+    property int dragRawPanelX: 0
+    property int dragRawPanelY: 0
+    property int dragRawPointerX: 0
+    property int dragRawPointerY: 0
     property int surfaceX: 0
     property int surfaceY: 0
 
     onClosing: (close) => { close.accepted = false; appShell.setWidgetEnabled(false) }
     onVisibleChanged: {
+        if (appShell.layerSwitchingScreen)
+            return
         if (!visible) {
             endLayerDrag()
             layerDragging = false
             windowDragging = false
+            panelDragPressed = false
+            panelDragMoved = false
+            dragOnOtherScreen = false
+            dragOriginShiftPending = false
             pendingExpand = false
+            pendingCollapse = false
+            expandConfigureTimeout.stop()
+            collapseConfigureTimeout.stop()
             if (expanded || panelShown) {
                 expanded = false
                 panelShown = false
@@ -112,15 +136,18 @@ Window {
         }
         syncLinuxShadow()
     }
+    onExpandedChanged: syncLinuxShadow()
     onPanelShownChanged: syncLinuxShadow()
     onPanelProgressChanged: syncLinuxShadow()
     onWidthChanged: {
         checkPendingExpand()
+        checkPendingCollapse()
         checkLayerSurfaceSize()
         syncLinuxShadow()
     }
     onHeightChanged: {
         checkPendingExpand()
+        checkPendingCollapse()
         checkLayerSurfaceSize()
         if (!layerShell && panelShown && !windowDragging)
             clampIntoScreen()
@@ -147,10 +174,11 @@ Window {
         if (widget.windowsHost)
             return
         // Only the panel card uses the compositor shadow, and only when the
-        // surface is really panel sized and no drag surface is in the way.
+        // surface is really panel sized and no resize/drag transition is active.
         // The orb paints its own shadow in QML.
         const panelReady = !widget.visible ? false
-            : (!widget.dragSurfaceOn && !widget.dragSurfaceArmed && widget.panelSurface
+            : (!widget.dragSurfaceOn && !widget.dragSurfaceArmed && !widget.dragShrinking
+               && !widget.pendingExpand && !widget.pendingCollapse && widget.panelSurface
                && widget.expanded && widget.panelShown && widget.panelProgress >= 0.999)
         appShell.updateWindowShadow(widget, 16, 0, panelReady)
     }
@@ -163,6 +191,13 @@ Window {
     }
 
     Timer {
+        id: collapseConfigureTimeout
+        interval: 80
+        repeat: false
+        onTriggered: widget.finishPendingCollapse()
+    }
+
+    Timer {
         id: dragGrowTimer
         interval: 160
         repeat: false
@@ -171,7 +206,7 @@ Window {
 
     Timer {
         id: dragShrinkTimer
-        interval: 240
+        interval: 160
         repeat: false
         onTriggered: {
             if (widget.dragShrinking)
@@ -179,13 +214,20 @@ Window {
         }
     }
 
+    // Smoothstep S-curves for the orb <-> panel crossfade so collapsing starts
+    // and settles gently instead of jumping sharply on the first frames.
+    function smoothStep(t) {
+        const c = Math.max(0.0, Math.min(1.0, t))
+        return c * c * (3.0 - 2.0 * c)
+    }
+
     NumberAnimation {
         id: expandAnim
         target: widget
         property: "panelProgress"
         to: 1.0
-        duration: 170
-        easing.type: Easing.OutCubic
+        duration: 210
+        easing.type: Easing.OutQuint
     }
 
     NumberAnimation {
@@ -193,20 +235,14 @@ Window {
         target: widget
         property: "panelProgress"
         to: 0.0
-        duration: 140
-        easing.type: Easing.OutCubic
+        duration: 190
+        easing.type: Easing.InOutCubic
         onFinished: {
             if (widget.expanded || widget.panelProgress > 0.001)
                 return
-            // The panel content is already fully transparent, so the surface can
-            // be pinned to the orb rect and shrunk in one go: the orb lands on
-            // its anchor (item 0,0) while the buffer is still the panel size.
             widget.panelShown = false
             if (widget.layerShell) {
-                widget.surfaceX = Math.max(0, appShell.layerX)
-                widget.surfaceY = Math.max(0, appShell.layerY)
-                appShell.setLayerWidgetRect(widget.surfaceX, widget.surfaceY,
-                                            widget.orbSize, widget.orbSize)
+                widget.startLayerCollapse()
             } else if (!widget.wayland) {
                 widget.x = widget.orbX
                 widget.y = widget.orbY
@@ -224,9 +260,13 @@ Window {
     //    buffer.
     function beginLayerDragSurface() {
         const b = appShell.widgetScreenBounds()
+        collapseConfigureTimeout.stop()
+        widget.pendingCollapse = false
         widget.dragGrowW = Math.round(b.width)
         widget.dragGrowH = Math.round(b.height)
         widget.dragShrinking = false
+        widget.dragOnOtherScreen = false
+        widget.dragOriginShiftPending = false
         widget.dragSurfaceArmed = true
         // The panel keeps the compositor shadow while expanded; drop it before
         // the surface grows, otherwise it would be stretched fullscreen.
@@ -237,6 +277,12 @@ Window {
 
     function enterLayerDragSurface() {
         dragGrowTimer.stop()
+        // Record the pre-shift origin so any in-flight wl_pointer.motion emitted
+        // before the compositor commits set_margin(0, 0) can be mapped cleanly
+        // instead of teleporting the widget to (8, 8).
+        widget.dragPreShiftX = widget.surfaceX
+        widget.dragPreShiftY = widget.surfaceY
+        widget.dragOriginShiftPending = (widget.dragPreShiftX > 0 || widget.dragPreShiftY > 0)
         widget.dragSurfaceArmed = false
         widget.dragSurfaceOn = true
         widget.surfaceX = 0
@@ -245,15 +291,19 @@ Window {
         widget.syncLinuxShadow()
     }
 
-    function requestLayerDragEnd(orbAbsX, orbAbsY, expanded, panelX, panelY, panelW, panelH) {
+    function requestLayerDragEnd(orbAbsX, orbAbsY, expanded, panelX, panelY, panelW, panelH,
+                                 rawOrbX, rawOrbY, rawPanelX, rawPanelY, pointerX, pointerY) {
         dragGrowTimer.stop()
+        widget.dragOriginShiftPending = false
         widget.dragShrinking = true
         widget.dragShrinkW = expanded ? panelW : widget.orbSize
         widget.dragShrinkH = expanded ? panelH : widget.orbSize
         widget.panelPosX = expanded ? panelX : widget.panelPosX
         widget.panelPosY = expanded ? panelY : widget.panelPosY
         widget.syncLinuxShadow()
-        appShell.endLayerDrag(orbAbsX, orbAbsY, expanded, panelX, panelY, panelW, panelH)
+        if (appShell.endLayerDrag(rawOrbX, rawOrbY, expanded, rawPanelX, rawPanelY, panelW, panelH,
+                                  pointerX, pointerY, true))
+            return
         if (widget.width <= widget.dragShrinkW + 2 && widget.height <= widget.dragShrinkH + 2)
             widget.finishLayerDragSurface()
         else
@@ -267,6 +317,8 @@ Window {
         widget.dragSurfaceArmed = false
         widget.dragSurfaceOn = false
         widget.dragShrinking = false
+        widget.dragOnOtherScreen = false
+        widget.dragOriginShiftPending = false
         appShell.finishLayerDrag()
         widget.surfaceX = wasPanel ? widget.panelPosX : Math.max(0, appShell.layerX)
         widget.surfaceY = wasPanel ? widget.panelPosY : Math.max(0, appShell.layerY)
@@ -276,8 +328,11 @@ Window {
     function abortLayerDragSurface() {
         if (!widget.dragSurfaceArmed && !widget.dragSurfaceOn)
             return
+        const wasArmed = widget.dragSurfaceArmed
         dragGrowTimer.stop()
         widget.layerDragging = false
+        widget.dragOnOtherScreen = false
+        widget.dragOriginShiftPending = false
         widget.dragSurfaceArmed = false
         widget.dragShrinking = true
         widget.dragShrinkW = widget.panelShown ? widget.panelWidth + widget.panelPad * 2 : widget.orbSize
@@ -287,7 +342,7 @@ Window {
                               widget.panelPosX, widget.panelPosY,
                               widget.panelWidth + widget.panelPad * 2,
                               Math.round(panel.implicitHeight) + widget.panelPad * 2)
-        if (widget.width <= widget.dragShrinkW + 2 && widget.height <= widget.dragShrinkH + 2)
+        if (!wasArmed && widget.width <= widget.dragShrinkW + 2 && widget.height <= widget.dragShrinkH + 2)
             widget.finishLayerDragSurface()
         else
             dragShrinkTimer.restart()
@@ -303,6 +358,46 @@ Window {
         widget.dragSurfaceArmed = false
         widget.dragSurfaceOn = false
         widget.dragShrinking = false
+        widget.dragOnOtherScreen = false
+        widget.dragOriginShiftPending = false
+    }
+
+    function startLayerCollapse() {
+        if (!widget.layerShell)
+            return
+        // Shrink in place first, keeping surfaceX/surfaceY at the panel origin
+        // so the orb stays visually stationary until the orb-sized configure
+        // arrives; finishPendingCollapse() moves the margins onto the orb in
+        // the same commit as the small buffer.
+        widget.pendingCollapse = true
+        widget.syncLinuxShadow()
+        appShell.beginLayerCollapse()
+        if (widget.width <= widget.orbSize + 2 && widget.height <= widget.orbSize + 2)
+            widget.finishPendingCollapse()
+        else
+            collapseConfigureTimeout.restart()
+    }
+
+    function checkPendingCollapse() {
+        if (widget.pendingCollapse && widget.width <= widget.orbSize + 2 && widget.height <= widget.orbSize + 2)
+            finishPendingCollapse()
+    }
+
+    function finishPendingCollapse() {
+        if (!widget.pendingCollapse)
+            return
+        widget.pendingCollapse = false
+        collapseConfigureTimeout.stop()
+        if (widget.expanded || widget.panelShown || widget.layerDragging
+                || widget.dragSurfaceOn || widget.dragSurfaceArmed)
+            return
+        if (widget.layerShell) {
+            widget.surfaceX = Math.max(0, appShell.layerX)
+            widget.surfaceY = Math.max(0, appShell.layerY)
+            appShell.setLayerWidgetRect(widget.surfaceX, widget.surfaceY,
+                                        widget.orbSize, widget.orbSize)
+        }
+        widget.syncLinuxShadow()
     }
 
     function checkLayerSurfaceSize() {
@@ -345,7 +440,7 @@ Window {
                                         Math.round(panel.implicitHeight) + widget.panelPad * 2)
         }
         widget.panelShown = true
-        widget.sawActive = false
+        widget.sawActive = widget.active
         expandAnim.start()
         appShell.setLayerInteractive(true)
     }
@@ -355,6 +450,10 @@ Window {
             return
         if (value) {
             collapseAnim.stop()
+            collapseConfigureTimeout.stop()
+            widget.pendingCollapse = false
+            if (widget.dragShrinking)
+                widget.finishLayerDragSurface()
             const panelW = widget.panelWidth + widget.panelPad * 2
             const panelH = Math.round(panel.implicitHeight) + widget.panelPad * 2
             if (!widget.panelShown) {
@@ -374,30 +473,33 @@ Window {
                     // as the 60px buffer used to flash the orb in the corner.
                     appShell.updateWindowShadow(widget, 16, 0, false)
                     appShell.beginLayerExpand(panelW, panelH)
-                    appShell.setLayerInteractive(true)
-                    expandConfigureTimeout.restart()
+                    if (widget.width >= panelW - 2 && widget.height >= panelH - 2)
+                        finishPendingExpand()
+                    else
+                        expandConfigureTimeout.restart()
                     return
                 }
                 widget.orbX = widget.x
                 widget.orbY = widget.y
-                widget.panelShown = true
                 if (widget.wayland) {
                     widget.anchorX = 0
                     widget.anchorY = 0
                 } else {
                     const rect = Logic.computePanelRect(widget, appShell, widget.orbX, widget.orbY, panelW, panelH)
-                    widget.x = rect.x
-                    widget.y = rect.y
                     widget.anchorX = Math.max(0, Math.min(widget.orbX - rect.x, panelW - widget.orbSize))
                     widget.anchorY = Math.max(0, Math.min(widget.orbY - rect.y, panelH - widget.orbSize))
+                    widget.x = rect.x
+                    widget.y = rect.y
                 }
+                widget.panelShown = true
             }
             widget.expanded = true
-            widget.sawActive = false
+            widget.sawActive = widget.active
             expandAnim.start()
             if (!widget.wayland)
                 Qt.callLater(function() { if (widget.expanded) appShell.setWidgetInteractive(true) })
         } else {
+            const wasPendingExpand = widget.pendingExpand
             expandAnim.stop()
             expandConfigureTimeout.stop()
             widget.pendingExpand = false
@@ -407,22 +509,20 @@ Window {
                 appShell.setLayerInteractive(false)
             if (widget.panelShown)
                 collapseAnim.start()
+            else if (widget.layerShell && (wasPendingExpand
+                     || widget.width > widget.orbSize + 1 || widget.height > widget.orbSize + 1))
+                widget.startLayerCollapse()
             else if (!widget.wayland)
                 appShell.setWidgetInteractive(false)
         }
     }
 
-    function clampIntoScreen() {
-        if (widget.wayland || !widget.screen)
+    function clampIntoScreen(dragging) {
+        if (widget.wayland)
             return
-        const sx = widget.screen.virtualX !== undefined ? widget.screen.virtualX : 0
-        const sy = widget.screen.virtualY !== undefined ? widget.screen.virtualY : 0
-        const sw = widget.screen.desktopAvailableWidth > 0 ? widget.screen.desktopAvailableWidth : widget.screen.width
-        const sh = widget.screen.desktopAvailableHeight > 0 ? widget.screen.desktopAvailableHeight : widget.screen.height
-        if (!sw || !sh)
-            return
-        widget.x = Math.max(sx, Math.min(widget.x, sx + sw - widget.width))
-        widget.y = Math.max(sy, Math.min(widget.y, sy + sh - widget.height))
+        const p = appShell.clampWidgetPos(widget.x, widget.y, widget.width, widget.height, !!dragging)
+        widget.x = p.x
+        widget.y = p.y
     }
 
     function takeDrop(drop) {
@@ -442,10 +542,32 @@ Window {
         target: appShell
         function onLayerGeometryChanged() {
             if (!widget.layerShell || widget.layerDragging || widget.dragSurfaceOn
-                    || widget.dragSurfaceArmed || widget.panelShown)
+                    || widget.dragSurfaceArmed || widget.dragShrinking
+                    || widget.panelShown || widget.pendingExpand || widget.pendingCollapse)
                 return
             widget.surfaceX = Math.max(0, appShell.layerX)
             widget.surfaceY = Math.max(0, appShell.layerY)
+        }
+        function onLayerSurfaceRelocated(sx, sy, isExpanded, px, py) {
+            dragGrowTimer.stop()
+            dragShrinkTimer.stop()
+            expandConfigureTimeout.stop()
+            collapseConfigureTimeout.stop()
+            widget.layerDragging = false
+            widget.dragSurfaceArmed = false
+            widget.dragSurfaceOn = false
+            widget.dragShrinking = false
+            widget.dragOnOtherScreen = false
+            widget.dragOriginShiftPending = false
+            widget.pendingExpand = false
+            widget.pendingCollapse = false
+            if (isExpanded) {
+                widget.panelPosX = px
+                widget.panelPosY = py
+            }
+            widget.surfaceX = sx
+            widget.surfaceY = sy
+            widget.syncLinuxShadow()
         }
     }
 
@@ -463,9 +585,9 @@ Window {
                                  : (widget.panelShown ? widget.anchorY : 0)
             width: widget.orbSize
             height: widget.orbSize
-            visible: !widget.panelShown || widget.panelProgress < 0.45
-            opacity: Math.max(0.0, 1.0 - widget.panelProgress * 2.5)
-            scale: 1.0 - 0.12 * Math.min(1.0, widget.panelProgress * 2.2)
+            visible: !widget.panelShown || widget.panelProgress < 0.55
+            opacity: widget.dragOnOtherScreen ? 0.0 : widget.smoothStep((0.52 - widget.panelProgress) / 0.47)
+            scale: 0.84 + 0.16 * widget.smoothStep((0.55 - widget.panelProgress) / 0.55)
             orbMargin: widget.orbMargin
             windowsHost: widget.windowsHost
             dragActive: dropArea.containsDrag
@@ -486,8 +608,10 @@ Window {
                 if (widget.layerShell) {
                     widget.orbX = widget.dragOriginX
                     widget.orbY = widget.dragOriginY
-                    widget.surfaceX = widget.dragOriginX
-                    widget.surfaceY = widget.dragOriginY
+                    if (!widget.pendingCollapse) {
+                        widget.surfaceX = widget.dragOriginX
+                        widget.surfaceY = widget.dragOriginY
+                    }
                 }
             }
             onPointerMoved: (lx, ly) => {
@@ -500,16 +624,21 @@ Window {
                 widget.pressed = false
                 if (widget.layerDragging) {
                     widget.layerDragging = false
-                    if (widget.dragSurfaceOn)
-                        widget.requestLayerDragEnd(widget.dragOrbAbsX, widget.dragOrbAbsY, false, 0, 0, 0, 0)
-                    else
+                    if (widget.dragSurfaceOn) {
+                        widget.requestLayerDragEnd(widget.dragOrbAbsX, widget.dragOrbAbsY, false, 0, 0, 0, 0,
+                                                   widget.dragRawOrbX, widget.dragRawOrbY, 0, 0,
+                                                   widget.dragRawPointerX, widget.dragRawPointerY)
+                    } else {
                         widget.abortLayerDragSurface()
+                    }
                     return
                 }
                 widget.windowDragging = false
                 if (widget.moved) {
-                    if (!widget.wayland)
+                    if (!widget.wayland) {
+                        widget.clampIntoScreen(false)
                         appShell.saveWidgetPosition(widget.x, widget.y)
+                    }
                 } else if (allowExpand && button === Qt.LeftButton) {
                     widget.setExpanded(true)
                 }
@@ -523,13 +652,13 @@ Window {
             width: widget.panelWidth
             height: Math.round(panel.implicitHeight)
             visible: widget.panelShown
-            opacity: Math.min(1.0, widget.panelProgress * 1.35)
+            opacity: widget.dragOnOtherScreen ? 0.0 : widget.smoothStep((widget.panelProgress - 0.08) / 0.82)
 
             transform: Scale {
                 origin.x: widget.anchorX + widget.orbSize / 2 - widget.panelPad
                 origin.y: widget.anchorY + widget.orbSize / 2 - widget.panelPad
-                xScale: 0.25 + 0.75 * widget.panelProgress
-                yScale: 0.25 + 0.75 * widget.panelProgress
+                xScale: 0.18 + 0.82 * widget.panelProgress
+                yScale: 0.18 + 0.82 * widget.panelProgress
             }
 
             MultiEffect {
@@ -552,7 +681,9 @@ Window {
                 recentFiles: appShell.recentFiles
 
                 onImplicitHeightChanged: {
-                    if (widget.layerShell && widget.panelShown && !widget.layerDragging && !widget.pendingExpand) {
+                    if (widget.layerShell && widget.panelShown && !widget.layerDragging
+                            && !widget.dragSurfaceArmed && !widget.dragSurfaceOn && !widget.dragShrinking
+                            && !widget.pendingExpand && !widget.pendingCollapse) {
                         appShell.setLayerWidgetRect(widget.panelPosX, widget.panelPosY,
                             widget.panelWidth + widget.panelPad * 2, Math.round(panel.implicitHeight) + widget.panelPad * 2)
                     }

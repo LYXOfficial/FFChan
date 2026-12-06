@@ -28,6 +28,26 @@ function clampAbs(widget, shell, x, y, w, h) {
     }
 }
 
+function resolveLayerDragScreenPos(widget, localX, localY) {
+    var screenX = widget.surfaceOriginX + localX
+    var screenY = widget.surfaceOriginY + localY
+    if (widget.dragOriginShiftPending) {
+        var oldX = localX + widget.dragPreShiftX
+        var oldY = localY + widget.dragPreShiftY
+        var distNew = Math.abs(screenX - widget.dragLastScreenX) + Math.abs(screenY - widget.dragLastScreenY)
+        var distOld = Math.abs(oldX - widget.dragLastScreenX) + Math.abs(oldY - widget.dragLastScreenY)
+        if (distOld < distNew) {
+            screenX = oldX
+            screenY = oldY
+        } else {
+            widget.dragOriginShiftPending = false
+        }
+    }
+    widget.dragLastScreenX = screenX
+    widget.dragLastScreenY = screenY
+    return { x: screenX, y: screenY }
+}
+
 // Layer-shell drags run on a temporary fullscreen drag surface, so the pointer
 // coordinates reported by the QML items are screen coordinates minus
 // widget.surfaceOrigin (0,0 once the drag surface is up). Everything below is
@@ -48,6 +68,13 @@ function handleOrbMoved(widget, shell, localX, localY) {
         if (widget.layerShell) {
             widget.dragOrbAbsX = widget.dragOriginX
             widget.dragOrbAbsY = widget.dragOriginY
+            widget.dragRawOrbX = widget.dragOriginX
+            widget.dragRawOrbY = widget.dragOriginY
+            widget.dragRawPointerX = Math.round(widget.surfaceOriginX + localX)
+            widget.dragRawPointerY = Math.round(widget.surfaceOriginY + localY)
+            widget.dragLastScreenX = widget.surfaceOriginX + localX
+            widget.dragLastScreenY = widget.surfaceOriginY + localY
+            widget.dragOriginShiftPending = false
             widget.layerDragging = true
             widget.beginLayerDragSurface()
             return
@@ -57,28 +84,36 @@ function handleOrbMoved(widget, shell, localX, localY) {
     if (widget.layerShell) {
         if (!widget.layerDragging)
             return
+        var pos = resolveLayerDragScreenPos(widget, localX, localY)
+        widget.dragRawPointerX = Math.round(pos.x)
+        widget.dragRawPointerY = Math.round(pos.y)
+        widget.dragRawOrbX = Math.round(pos.x - widget.pressLocalX)
+        widget.dragRawOrbY = Math.round(pos.y - widget.pressLocalY)
         var abs = clampAbs(widget, shell,
-                           widget.surfaceOriginX + localX - widget.pressLocalX,
-                           widget.surfaceOriginY + localY - widget.pressLocalY,
+                           widget.dragRawOrbX,
+                           widget.dragRawOrbY,
                            widget.orbSize, widget.orbSize)
         widget.dragOrbAbsX = abs.x
         widget.dragOrbAbsY = abs.y
+        if (widget.dragSurfaceOn) {
+            widget.dragOnOtherScreen = shell.updateLayerDragPreview(
+                widget.dragRawOrbX, widget.dragRawOrbY, false, 0, 0, 0, 0,
+                widget.dragRawPointerX, widget.dragRawPointerY)
+        }
         return
     }
     var gp = shell.cursorPos()
     widget.x = widget.dragOriginX + (gp.x - widget.pressGlobalX)
     widget.y = widget.dragOriginY + (gp.y - widget.pressGlobalY)
-    widget.clampIntoScreen()
+    widget.clampIntoScreen(true)
 }
 
 function handlePanelDragStart(widget, shell, localX, localY) {
+    widget.panelDragPressed = true
+    widget.panelDragMoved = false
     if (widget.layerShell) {
         widget.pressLocalX = localX
         widget.pressLocalY = localY
-        widget.dragPanelAbsX = widget.panelPosX
-        widget.dragPanelAbsY = widget.panelPosY
-        widget.layerDragging = true
-        widget.beginLayerDragSurface()
     } else if (!widget.wayland) {
         var gp = shell.cursorPos()
         widget.pressGlobalX = gp.x
@@ -91,27 +126,67 @@ function handlePanelDragStart(widget, shell, localX, localY) {
 
 function handlePanelDragMove(widget, shell, panel, localX, localY) {
     if (widget.layerShell) {
+        if (!widget.panelDragPressed)
+            return
+        if (!widget.panelDragMoved) {
+            if (Math.abs(localX - widget.pressLocalX) + Math.abs(localY - widget.pressLocalY) < widget.dragThreshold)
+                return
+            widget.panelDragMoved = true
+            widget.dragPanelAbsX = widget.panelPosX
+            widget.dragPanelAbsY = widget.panelPosY
+            widget.dragRawPanelX = widget.panelPosX
+            widget.dragRawPanelY = widget.panelPosY
+            widget.dragOrbAbsX = widget.panelPosX + widget.anchorX
+            widget.dragOrbAbsY = widget.panelPosY + widget.anchorY
+            widget.dragRawOrbX = widget.dragOrbAbsX
+            widget.dragRawOrbY = widget.dragOrbAbsY
+            widget.dragRawPointerX = Math.round(widget.surfaceOriginX + localX)
+            widget.dragRawPointerY = Math.round(widget.surfaceOriginY + localY)
+            widget.dragLastScreenX = widget.surfaceOriginX + localX
+            widget.dragLastScreenY = widget.surfaceOriginY + localY
+            widget.dragOriginShiftPending = false
+            widget.layerDragging = true
+            widget.beginLayerDragSurface()
+            return
+        }
         if (!widget.layerDragging)
             return
         var pw = widget.panelWidth + widget.panelPad * 2
         var ph = Math.round(panel.implicitHeight) + widget.panelPad * 2
+        var pos = resolveLayerDragScreenPos(widget, localX, localY)
+        widget.dragRawPointerX = Math.round(pos.x)
+        widget.dragRawPointerY = Math.round(pos.y)
+        widget.dragRawPanelX = Math.round(pos.x - widget.pressLocalX)
+        widget.dragRawPanelY = Math.round(pos.y - widget.pressLocalY)
+        widget.dragRawOrbX = widget.dragRawPanelX + widget.anchorX
+        widget.dragRawOrbY = widget.dragRawPanelY + widget.anchorY
         var abs = clampAbs(widget, shell,
-                           widget.surfaceOriginX + localX - widget.pressLocalX,
-                           widget.surfaceOriginY + localY - widget.pressLocalY,
+                           widget.dragRawPanelX,
+                           widget.dragRawPanelY,
                            pw, ph)
         widget.dragPanelAbsX = abs.x
         widget.dragPanelAbsY = abs.y
+        widget.dragOrbAbsX = abs.x + widget.anchorX
+        widget.dragOrbAbsY = abs.y + widget.anchorY
+        if (widget.dragSurfaceOn) {
+            widget.dragOnOtherScreen = shell.updateLayerDragPreview(
+                widget.dragRawOrbX, widget.dragRawOrbY, true,
+                widget.dragRawPanelX, widget.dragRawPanelY, pw, ph,
+                widget.dragRawPointerX, widget.dragRawPointerY)
+        }
     } else if (widget.windowDragging) {
         var gp = shell.cursorPos()
         widget.x = widget.dragOriginX + (gp.x - widget.pressGlobalX)
         widget.y = widget.dragOriginY + (gp.y - widget.pressGlobalY)
-        widget.clampIntoScreen()
+        widget.clampIntoScreen(true)
         widget.orbX = widget.x + widget.anchorX
         widget.orbY = widget.y + widget.anchorY
     }
 }
 
 function handlePanelDragEnd(widget, shell, panel) {
+    widget.panelDragPressed = false
+    widget.panelDragMoved = false
     if (widget.layerShell) {
         if (!widget.layerDragging)
             return
@@ -122,13 +197,18 @@ function handlePanelDragEnd(widget, shell, panel) {
         widget.panelPosY = widget.dragPanelAbsY
         widget.orbX = widget.panelPosX + widget.anchorX
         widget.orbY = widget.panelPosY + widget.anchorY
-        if (widget.dragSurfaceOn)
+        if (widget.dragSurfaceOn) {
             widget.requestLayerDragEnd(widget.orbX, widget.orbY, true,
-                                       widget.panelPosX, widget.panelPosY, pw, ph)
-        else
+                                       widget.panelPosX, widget.panelPosY, pw, ph,
+                                       widget.dragRawOrbX, widget.dragRawOrbY,
+                                       widget.dragRawPanelX, widget.dragRawPanelY,
+                                       widget.dragRawPointerX, widget.dragRawPointerY)
+        } else {
             widget.abortLayerDragSurface()
+        }
     } else if (widget.windowDragging) {
         widget.windowDragging = false
+        widget.clampIntoScreen(false)
         widget.orbX = widget.x + widget.anchorX
         widget.orbY = widget.y + widget.anchorY
         shell.saveWidgetPosition(widget.orbX, widget.orbY)

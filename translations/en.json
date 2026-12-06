@@ -943,6 +943,7 @@
   "tray.tooltip": "FFChan · Media Workshop!",
   "widget.hint": "Drop files to process them, click to expand",
   "widget.menu.hide": "Hide floating widget",
+  "widget.menu.nextScreen": "Move to next screen",
   "shell.menu.open": "Open with FFChan",
   "settings.trayTitle": "Background & tray",
   "settings.trayIconTitle": "Show tray icon",

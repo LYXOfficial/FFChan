@@ -26,8 +26,9 @@ inline constexpr CheckerColorDefault kCheckerColorDefaults[]{
 };
 
 QString normalizedCheckerColor(const QString &raw, const char *fallback);
-// Floating-widget coordinates: clamped to [-1, 100000]; anything unparsable
-// becomes -1 ("not placed yet"). Shared by the store and the YAML loader.
+// Floating-widget coordinates: clamped to [-100000, 100000] so monitors placed
+// left of or above the primary display on Windows/X11 keep their negative
+// coordinates; anything unparsable becomes -1 ("not placed yet").
 QString normalizedWidgetPosition(const QString &raw);
 QString sanitizedYamlScalar(const YAML::Node &node);
 void writeBoolSetting(SettingsStore &settings, const QString &key, const QString &raw, bool defaultValue);

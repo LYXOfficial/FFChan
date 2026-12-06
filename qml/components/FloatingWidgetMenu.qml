@@ -60,8 +60,8 @@ Menu {
         id: entry
         implicitWidth: widgetMenu.availableWidth
         width: widgetMenu.availableWidth
-        implicitHeight: 34
-        height: 34
+        implicitHeight: visible ? 34 : 0
+        height: visible ? 34 : 0
         padding: 0
         leftPadding: 10
         rightPadding: 10
@@ -94,6 +94,11 @@ Menu {
     WidgetEntry {
         text: (i18n.locale, i18n.tr("tray.settings"))
         onTriggered: appShell.openSettings()
+    }
+    WidgetEntry {
+        visible: (!appShell.waylandSession || appShell.layerShellActive) && appShell.screenCount > 1
+        text: (i18n.locale, i18n.tr("widget.menu.nextScreen"))
+        onTriggered: appShell.moveWidgetToNextScreen()
     }
     MenuSeparator {
         contentItem: Rectangle { implicitHeight: 1; color: theme.borderColor }

@@ -31,7 +31,7 @@
 | Linux 菜单后端与文件写入 | `src/core/shell/LinuxContextMenu.cpp`、`LinuxMenuFiles.cpp` |
 | 开关、重写、图标、AppImage 路径 | `src/core/ShellIntegration.cpp` |
 | Win11 COM 处理器 DLL | `src/shell/FFChanShell.cpp`、`src/CMakeLists.txt` 的 `ffchan_shell` |
-| 悬浮控件 QML | `qml/components/FloatingDropWidget.qml`、`FloatingWidgetPanel.qml`、`FloatingWidgetMenu.qml`、`DashedFrame.qml` |
+| 悬浮控件 QML | `qml/components/FloatingDropWidget.qml`、`FloatingDragGhost.qml`、`FloatingWidgetPanel.qml`、`FloatingWidgetMenu.qml`、`DashedFrame.qml` |
 | 设置卡片 | `qml/pages/settings/SettingsResidentCards.qml` |
 
 ## 3. 关键设计
@@ -44,7 +44,7 @@
 
 ### 3.2 设置键与卡片
 
-- 键：`tray/{enabled,close-to-tray,close-prompted,start-minimized,autostart}`、`widget/{enabled,x,y}`、`shell/context-menu`。
+- 键：`tray/{enabled,close-to-tray,close-prompted,start-minimized,autostart}`、`widget/{enabled,x,y,screen}`、`shell/context-menu`。
 - 卡片在 `qml/pages/settings/SettingsResidentCards.qml`：Windows 显示经典 / Win11 两行，Linux 显示每个文件管理器的启用状态芯片。
 
 ### 3.3 悬浮控件
@@ -54,19 +54,22 @@
 
 ### 3.4 LayerShell 几何纪律（KDE Wayland 拖拽 / 展开 / 收起）
 
-- 窗口只能通过 `LayerShellQt::Window` 的 margins + desiredSize 摆放；合成器把「buffer 尺寸 + margins」当成一次提交。
+- **LayerShell `scope` 必须是 `"dock"`**：KWin 的 `LayerShellV1Window::scopeToType()` 会把未知 scope（例如自定义名字）回退成 `WindowType::Normal`，导致 KWin 的几何变换 / 窗口缩放 / 圆角等特效把悬浮控件当成普通应用窗口来动画化——松手时把 78 px 的球从整屏缩下来、收起时从面板尺寸缩下来。配合 `LayerOverlay` + `exclusiveZone(-1)` + 按需 `KeyboardInteractivity`，`"dock"` 既不会占工作区，又能跳过所有普通窗口 / 几何变化特效并保持置顶与展开时聚焦。
+- 窗口只能通过 `LayerShellQt::Window` 的 margins + desiredSize 摆放；合成器把「buffer 尺寸 + margins」当成一次提交（KWin 的 `LayerShellV1Window::moveResizeInternal()` 会在收到新 margins 时立刻同步移位，而尺寸则等到客户端 ack configure + 提交新 buffer）。
 - **绝不能在提交里同时换 margins 和旧尺寸的 buffer**，否则会看到：
   - 拖动开始时控件在屏幕左上角闪一下；
-  - 松手后先变成一整屏再缩小；
-  - 收起动画像做了两遍。
+  - 松手或收起时旧尺寸 buffer 先被移位或溢出屏幕边缘。
 - 拖动用临时的全屏 drag surface：
   1. `beginLayerDrag()` 原地放大 surface（margins 不动）；
-  2. configure 到了再 `enterLayerDragSurface()` 把 margins 置 0（此时局部坐标就是屏幕坐标，QML 里直接算绝对位置）；
-  3. 松手先 `endLayerDrag()` 原地缩回；
+  2. configure 到了再 `enterLayerDragSurface()` 把 margins 置 0（此时局部坐标就是屏幕坐标，QML 里直接算绝对位置，并用 `dragOriginShiftPending` 消化合成器切坐标前在途的旧坐标系 `wl_pointer.motion`）；
+  3. 松手先 `endLayerDrag()` 原地缩回（若放大 configure 仍在途，不提前结束）；
   4. configure 后再 `finishLayerDrag()` 把 margins 落到目标矩形。
-- 展开同理：`beginLayerExpand()` 原地放大 → `finishPendingExpand()` 再移到面板位置；收起时面板内容已经透明，直接把 surface 钉到 orb 位置再缩尺寸。
+- 展开与收起同理：展开走 `beginLayerExpand()` 原地放大 → `finishPendingExpand()` 再移到面板位置；收起等面板内容完全透明后走 `beginLayerCollapse()` 原地缩到 orb 尺寸 → `finishPendingCollapse()` 再把 margins 落到 orb 位置。
 - drag surface 期间不能用合成器阴影（会铺满整块屏）；orb 由 QML `MultiEffect` 自绘阴影，其余状态仍用 `KWindowShadow`。
 - 阴影尺寸必须跟 surface 实际尺寸一致：`panelSurface` 按真实宽高判断，而不是按 `panelShown`。
+- **多屏支持**：
+  - **Wayland LayerShell**：单个 `zwlr_layer_surface_v1` 绑定到单块 `wl_output`。启动时优先恢复 `widget/screen`，否则跟随主窗口屏幕或 `setWantsToBeOnActiveScreen(true)`（不依赖 Qt 默认首屏）。拖拽跨过屏幕边缘时，源屏 surface 继续持有 Wayland 隐式指针抓取，同时在目标屏实时显示可点击穿透的 `FloatingDragGhost.qml` 跟随光标；松手（或右键点「移至下一屏幕」）后通过 `destroy()` + 下一拍重新映射迁移到目标屏并保存 `widget/screen`。
+  - **Windows / X11**：虚拟桌面中位于主屏左侧或上方的副屏坐标为负数，因此恢复 `widget/x|y` 按键是否存在判断而非 `>= 0`；拖拽时通过 `AppShell::clampWidgetPos()` 仅夹紧外边界、放开相邻屏幕接缝，松手后落入所在屏的 `availableGeometry()`，右键菜单同样支持「移至下一屏幕」。
 - **Wayland 下客户端不能自己定位 / 置顶 / 去任务栏**：只有 KDE 会由 `AppShell` 把 KWin 规则脚本写到 `$TMPDIR/ffchan-kwin-window-rules.js` 并用 `qdbus` 注入（按窗口标题匹配）。
 - `widget/x|y` 在 Wayland 下不读不写，不要指望在 QML 里设 `x/y` 生效。
 
@@ -125,7 +128,8 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 ## 4. 硬性规则（违反会坏）
 
 - **关闭到托盘必须在 `QCloseEvent` 里 `ignore()` + `hide()`**：先 hide 再 quit 会跳过托盘状态，任务也可能被一起结束。
-- **LayerShell 不能在同一提交里换 margins + 旧尺寸 buffer**：这是左上角闪烁、一整屏再缩小、动画做两遍的根因。
+- **LayerShell `scope` 不要改回未知自定义名**：KWin 会回退为 `WindowType::Normal`，导致 KWin 几何 / 窗口特效对拖拽和收起时的 surface 缩放套动画。
+- **LayerShell 不能在同一提交里换 margins + 旧尺寸 buffer**：拖拽、展开、收起都必须先原地改尺寸，等 configure 到了再落 margins。
 - **drag surface 期间禁用合成器阴影**：合成器阴影按整块 surface 绘制，会铺满屏幕。
 - **`panelSurface` 按真实宽高判断**：用 `panelShown` 会在合成器往返期间误判，阴影尺寸跟着跳。
 - **Wayland 下不要在 QML 里设窗口 `x/y`**：客户端没有定位权；只有 KDE 的 KWin 规则能置顶 / 去任务栏。

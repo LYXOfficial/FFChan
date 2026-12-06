@@ -66,6 +66,8 @@ void AppShell::start(QQmlApplicationEngine &engine, SettingsBridge *settings, Ta
 
   qApp->installEventFilter(this);
   if (qGuiApp) {
+    connect(qGuiApp, &QGuiApplication::screenAdded, this, [this](QScreen *) { emit screensChanged(); });
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this](QScreen *) { emit screensChanged(); });
     connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow *focusWin) {
       if (!m_widget || !m_widget->isVisible() || !focusWin || focusWin == m_widget)
         return;
@@ -324,6 +326,7 @@ void AppShell::quit() {
   m_quitting = true;
   if (m_trayMenuWin)
     m_trayMenuWin->setVisible(false);
+  hideDragGhost();
   if (m_widget)
     m_widget->setVisible(false);
   if (m_tray)

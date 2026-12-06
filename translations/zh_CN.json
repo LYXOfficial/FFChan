@@ -943,6 +943,7 @@
   "tray.tooltip": "FFChan · 媒体小工坊！",
   "widget.hint": "拖入文件即可处理，点击展开",
   "widget.menu.hide": "隐藏悬浮控件",
+  "widget.menu.nextScreen": "移至下一屏幕",
   "shell.menu.open": "用 FFChan 打开",
   "settings.trayTitle": "后台与托盘",
   "settings.trayIconTitle": "显示托盘图标",
