@@ -49,6 +49,7 @@ constexpr BoolSettingDefault kBoolSettings[]{
     {"tray/autostart", false},
     {"widget/enabled", false},
     {"shell/context-menu", false},
+    {"shell/open-with", false},
 };
 
 // Floating-widget position: -1 means "not placed yet, use the default spot".

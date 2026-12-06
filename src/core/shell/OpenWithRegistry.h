@@ -1,0 +1,33 @@
+#pragma once
+
+#include <QString>
+
+namespace FFChan {
+namespace OpenWithRegistry {
+
+// Returns true on Windows and Linux where per-user Open With registration and
+// desktop shortcuts are supported.
+bool openWithSupported();
+
+// True when a system package (/usr/share/applications/ffchan.desktop) or
+// installer (HKLM) already registers this executable for "Open With".
+bool openWithSystemProvided(const QString &exePath);
+
+// True when this executable is registered as an "Open With" candidate (either
+// system-wide or per-user).
+bool openWithRegisteredFor(const QString &exePath);
+
+// True when a per-user "Open With" registration exists (even if stale/moved).
+bool hasUserOpenWithRegistration();
+
+bool registerOpenWith(const QString &exePath, QString *error);
+bool unregisterOpenWith(QString *error);
+
+bool desktopShortcutSupported();
+bool desktopShortcutExists();
+bool desktopShortcutMatches(const QString &exePath);
+bool createDesktopShortcut(const QString &exePath, QString *error);
+bool removeDesktopShortcut(QString *error);
+
+} // namespace OpenWithRegistry
+} // namespace FFChan

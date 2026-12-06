@@ -29,6 +29,8 @@ set(FFCHAN_CORE_SOURCES
   core/shell/LinuxContextMenu.h
   core/shell/LinuxMenuFiles.cpp
   core/shell/LinuxMenuFiles.h
+  core/shell/OpenWithRegistry.cpp
+  core/shell/OpenWithRegistry.h
   core/shell/ShellRegistry.cpp
   core/shell/ShellRegistry.h
   core/Sysfetch.cpp

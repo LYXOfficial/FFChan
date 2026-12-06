@@ -1,6 +1,7 @@
 #include "core/shell/LinuxContextMenu.h"
 
 #include "core/shell/LinuxMenuFiles.h"
+#include "core/shell/OpenWithRegistry.h"
 
 #include <QDir>
 #include <QFile>
@@ -192,7 +193,8 @@ bool uninstall(QString *error) {
     if (!LinuxMenuFiles::remove(backend, &backendError))
       errors << backendKey(backend) + QStringLiteral(": ") + backendError;
   }
-  removeIcon();
+  if (!OpenWithRegistry::hasUserOpenWithRegistration() && !OpenWithRegistry::desktopShortcutExists())
+    removeIcon();
   if (!errors.isEmpty()) {
     setError(error, errors.join(QStringLiteral("; ")));
     return false;

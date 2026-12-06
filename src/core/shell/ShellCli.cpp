@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSet>
+#include <QUrl>
 
 namespace FFChan {
 namespace ShellCli {
@@ -15,6 +16,20 @@ namespace {
 bool isSafeAction(const QString &action) {
   static const QRegularExpression pattern(QStringLiteral("^[A-Za-z0-9_]{1,32}$"));
   return pattern.match(action).hasMatch();
+}
+
+// Converts file:// URIs (e.g. %U in .desktop files or desktop-icon drops) to
+// local paths and resolves existing relative paths against the caller's cwd so
+// second-instance forwarding stays valid regardless of the running instance's cwd.
+QString normalizeInputPath(const QString &raw) {
+  QString resolved = raw;
+  if (raw.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+    const QUrl url(raw);
+    if (url.isValid() && url.isLocalFile())
+      resolved = url.toLocalFile();
+  }
+  const QFileInfo info(resolved);
+  return info.exists() ? info.absoluteFilePath() : resolved;
 }
 
 } // namespace
@@ -41,7 +56,7 @@ Request parseCommandLine(const QStringList &arguments) {
       continue; // every other switch belongs to Qt / the window manager
     }
     if (!arg.isEmpty())
-      request.files.append(arg);
+      request.files.append(normalizeInputPath(arg));
   }
   request.action = request.action.trimmed();
   if (!isSafeAction(request.action))
@@ -63,7 +78,7 @@ QStringList expandRequestPaths(const QStringList &paths, int limit) {
   for (const QString &raw : paths) {
     if (out.size() >= limit)
       break;
-    const QFileInfo info(raw);
+    const QFileInfo info(normalizeInputPath(raw));
     if (!info.exists())
       continue;
     if (!info.isDir()) {

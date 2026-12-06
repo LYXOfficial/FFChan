@@ -69,7 +69,7 @@ Payload 必须包含 `FFChan.exe`、`Qt6Core.dll`、`platforms/qwindows.dll`、`
 - **范围**：每机器安装，需要管理员/UAC；默认 `C:\Program Files\FFChan`，目录页可改。安装到可写目录时
   应用会退化为便携布局（配置写在 exe 旁）；装在 Program Files 时配置写入当前用户的
   `%LOCALAPPDATA%\FFChan\ffchan_config.yaml`（由 `AppPaths` 自动选择）。
-- **组件**：主程序（必需）、内置 FFmpeg（可选，默认勾选）、桌面快捷方式（可选，默认不勾）。
+- **组件**：主程序（必需）、内置 FFmpeg（可选，默认勾选）、系统「打开方式」注册（可选，默认勾选，不抢占默认程序）、桌面快捷方式（可选，默认不勾）。
 - **开始菜单**：`ProgramData\Microsoft\Windows\Start Menu\Programs\FFChan\FFChan.lnk` 与卸载快捷方式。
 - **注册表**（只写安装元数据，不复制应用设置）：
   - `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\FFChan`（版本、Publisher、图标、卸载命令、
@@ -125,5 +125,5 @@ Wine 下的页面预览（同一份脚本、合成 payload）：[欢迎](preview
 
 - 只支持 x64 / ARM64 的 Windows 10+；ARM64 安装器会拒绝在 x64 上运行（x64 安装器也不在 ARM64 上运行，
   请选对应架构）。
-- 不写文件关联，不抢占默认程序：媒体/图片/文档的打开方式仍由用户在系统里选择。
+- 不抢占默认程序：安装器只注册「打开方式」候选（`Applications\FFChan.exe`、`FFChan.OpenWith`、`SystemFileAssociations` 与 `Capabilities`），不改动任何文件类型的默认打开程序。
 - 卸载只清理当前管理员用户的 HKCU 右键菜单项（其它用户的菜单项需各自在应用内关闭，或重新登录后由应用重写）。

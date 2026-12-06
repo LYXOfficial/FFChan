@@ -30,6 +30,7 @@ FFChan 只有一个可编辑的持久化配置真源：`ffchan_config.yaml`。�
 | `doc.*` | 文档引擎与转换参数（见下） |
 | `tray.*` / `widget.*` | 托盘、关闭到托盘、悬浮控件 |
 | `shell.context-menu` | 是否写入系统右键菜单 |
+| `shell.open-with` | 是否注册到系统「打开方式」 |
 | `checker.*` | 透明背景棋盘格颜色 |
 | `overwrite.warn` / `open.*` / `font.*` | 覆盖提醒、打开行为、字体 |
 

@@ -189,6 +189,11 @@ LangString SecFFmpeg ${LANG_ENGLISH} "Bundled FFmpeg (recommended)"
 LangString SecFFmpegDesc ${LANG_SIMPCHINESE} "随包 FFmpeg 与 FFprobe；取消则使用系统 FFmpeg。"
 LangString SecFFmpegDesc ${LANG_ENGLISH} "Bundles FFmpeg + FFprobe; clear to use a system FFmpeg."
 
+LangString SecOpenWith ${LANG_SIMPCHINESE} "添加到系统“打开方式”"
+LangString SecOpenWith ${LANG_ENGLISH} "Register for Open With"
+LangString SecOpenWithDesc ${LANG_SIMPCHINESE} "让 FFChan 出现在文件“打开方式”列表中（不改变任何文件默认打开程序）。"
+LangString SecOpenWithDesc ${LANG_ENGLISH} "Show FFChan in Explorer's Open With list without changing any default app."
+
 LangString SecDesktop ${LANG_SIMPCHINESE} "创建桌面快捷方式"
 LangString SecDesktop ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDesktopDesc ${LANG_SIMPCHINESE} "在公共桌面放置快捷方式。"
@@ -371,6 +376,89 @@ Section "$(SecFFmpeg)" SEC_FFMPEG
 SectionEnd
 !endif
 
+!macro RegisterOpenWithExt ext
+  WriteRegStr HKLM "Software\Classes\Applications\${PRODUCT_EXE}\SupportedTypes" ".${ext}" ""
+  WriteRegStr HKLM "Software\FFChan\Capabilities\FileAssociations" ".${ext}" "FFChan.OpenWith"
+!macroend
+
+Section "$(SecOpenWith)" SEC_OPENWITH
+  WriteRegStr HKLM "Software\Classes\FFChan.OpenWith" "" "${PRODUCT_NAME}"
+  WriteRegStr HKLM "Software\Classes\FFChan.OpenWith" "FriendlyTypeName" "${PRODUCT_NAME}"
+  WriteRegStr HKLM "Software\Classes\FFChan.OpenWith\DefaultIcon" "" "$INSTDIR\${PRODUCT_EXE},0"
+  WriteRegStr HKLM "Software\Classes\FFChan.OpenWith\shell\open" "FriendlyAppName" "${PRODUCT_NAME}"
+  WriteRegStr HKLM "Software\Classes\FFChan.OpenWith\shell\open\command" "" `"$INSTDIR\${PRODUCT_EXE}" "%1"`
+
+  WriteRegStr HKLM "Software\Classes\Applications\${PRODUCT_EXE}" "FriendlyAppName" "${PRODUCT_NAME}"
+  WriteRegStr HKLM "Software\Classes\Applications\${PRODUCT_EXE}\DefaultIcon" "" "$INSTDIR\${PRODUCT_EXE},0"
+  WriteRegStr HKLM "Software\Classes\Applications\${PRODUCT_EXE}\shell\open" "FriendlyAppName" "${PRODUCT_NAME}"
+  WriteRegStr HKLM "Software\Classes\Applications\${PRODUCT_EXE}\shell\open\command" "" `"$INSTDIR\${PRODUCT_EXE}" "%1"`
+
+  WriteRegStr HKLM "Software\Classes\SystemFileAssociations\video\OpenWithList\${PRODUCT_EXE}" "" ""
+  WriteRegStr HKLM "Software\Classes\SystemFileAssociations\audio\OpenWithList\${PRODUCT_EXE}" "" ""
+  WriteRegStr HKLM "Software\Classes\SystemFileAssociations\image\OpenWithList\${PRODUCT_EXE}" "" ""
+  WriteRegStr HKLM "Software\Classes\SystemFileAssociations\text\OpenWithList\${PRODUCT_EXE}" "" ""
+
+  WriteRegStr HKLM "Software\FFChan\Capabilities" "ApplicationName" "${PRODUCT_NAME}"
+  WriteRegStr HKLM "Software\FFChan\Capabilities" "ApplicationDescription" "FFChan Media, Image, Code & Document Studio"
+  WriteRegStr HKLM "Software\RegisteredApplications" "${PRODUCT_NAME}" "Software\FFChan\Capabilities"
+
+  !insertmacro RegisterOpenWithExt "mp4"
+  !insertmacro RegisterOpenWithExt "mkv"
+  !insertmacro RegisterOpenWithExt "webm"
+  !insertmacro RegisterOpenWithExt "mov"
+  !insertmacro RegisterOpenWithExt "avi"
+  !insertmacro RegisterOpenWithExt "flv"
+  !insertmacro RegisterOpenWithExt "ts"
+  !insertmacro RegisterOpenWithExt "wmv"
+  !insertmacro RegisterOpenWithExt "gif"
+  !insertmacro RegisterOpenWithExt "mp3"
+  !insertmacro RegisterOpenWithExt "m4a"
+  !insertmacro RegisterOpenWithExt "flac"
+  !insertmacro RegisterOpenWithExt "wav"
+  !insertmacro RegisterOpenWithExt "ogg"
+  !insertmacro RegisterOpenWithExt "opus"
+  !insertmacro RegisterOpenWithExt "aac"
+  !insertmacro RegisterOpenWithExt "png"
+  !insertmacro RegisterOpenWithExt "jpg"
+  !insertmacro RegisterOpenWithExt "jpeg"
+  !insertmacro RegisterOpenWithExt "webp"
+  !insertmacro RegisterOpenWithExt "avif"
+  !insertmacro RegisterOpenWithExt "bmp"
+  !insertmacro RegisterOpenWithExt "ico"
+  !insertmacro RegisterOpenWithExt "tiff"
+  !insertmacro RegisterOpenWithExt "svg"
+  !insertmacro RegisterOpenWithExt "heic"
+  !insertmacro RegisterOpenWithExt "pdf"
+  !insertmacro RegisterOpenWithExt "doc"
+  !insertmacro RegisterOpenWithExt "docx"
+  !insertmacro RegisterOpenWithExt "wps"
+  !insertmacro RegisterOpenWithExt "ofd"
+  !insertmacro RegisterOpenWithExt "odt"
+  !insertmacro RegisterOpenWithExt "rtf"
+  !insertmacro RegisterOpenWithExt "ppt"
+  !insertmacro RegisterOpenWithExt "pptx"
+  !insertmacro RegisterOpenWithExt "odp"
+  !insertmacro RegisterOpenWithExt "xls"
+  !insertmacro RegisterOpenWithExt "xlsx"
+  !insertmacro RegisterOpenWithExt "ods"
+  !insertmacro RegisterOpenWithExt "epub"
+  !insertmacro RegisterOpenWithExt "txt"
+  !insertmacro RegisterOpenWithExt "md"
+  !insertmacro RegisterOpenWithExt "html"
+  !insertmacro RegisterOpenWithExt "json"
+  !insertmacro RegisterOpenWithExt "yaml"
+  !insertmacro RegisterOpenWithExt "yml"
+  !insertmacro RegisterOpenWithExt "xml"
+  !insertmacro RegisterOpenWithExt "py"
+  !insertmacro RegisterOpenWithExt "js"
+  !insertmacro RegisterOpenWithExt "cpp"
+  !insertmacro RegisterOpenWithExt "h"
+  !insertmacro RegisterOpenWithExt "go"
+  !insertmacro RegisterOpenWithExt "rs"
+
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+SectionEnd
+
 Section "$(SecDesktop)" SEC_DESKTOP
   CreateShortCut "$DESKTOP\FFChan.lnk" "$INSTDIR\${PRODUCT_EXE}" "" "$INSTDIR\${PRODUCT_EXE}" 0
 SectionEnd
@@ -380,6 +468,7 @@ SectionEnd
   !if "${FFMPEG_PRESENT}" == "1"
     !insertmacro MUI_DESCRIPTION_TEXT ${SEC_FFMPEG} "$(SecFFmpegDesc)"
   !endif
+  !insertmacro MUI_DESCRIPTION_TEXT ${SEC_OPENWITH} "$(SecOpenWithDesc)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DESKTOP} "$(SecDesktopDesc)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
@@ -451,8 +540,25 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\Classes\Directory\Background\shellex\ContextMenuHandlers\FFChan"
   DeleteRegKey HKCU "Software\Classes\CLSID\${SHELL_CLSID}"
   DeleteRegKey HKCU "${SHELL_APP_KEY}"
+  DeleteRegKey HKCU "Software\Classes\FFChan.OpenWith"
+  DeleteRegKey HKCU "Software\Classes\Applications\${PRODUCT_EXE}"
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\video\OpenWithList\${PRODUCT_EXE}"
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\audio\OpenWithList\${PRODUCT_EXE}"
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\image\OpenWithList\${PRODUCT_EXE}"
+  DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\text\OpenWithList\${PRODUCT_EXE}"
+  DeleteRegKey HKCU "Software\FFChan\Capabilities"
+  DeleteRegValue HKCU "Software\RegisteredApplications" "${PRODUCT_NAME}"
+  DeleteRegKey HKLM "Software\Classes\FFChan.OpenWith"
+  DeleteRegKey HKLM "Software\Classes\Applications\${PRODUCT_EXE}"
+  DeleteRegKey HKLM "Software\Classes\SystemFileAssociations\video\OpenWithList\${PRODUCT_EXE}"
+  DeleteRegKey HKLM "Software\Classes\SystemFileAssociations\audio\OpenWithList\${PRODUCT_EXE}"
+  DeleteRegKey HKLM "Software\Classes\SystemFileAssociations\image\OpenWithList\${PRODUCT_EXE}"
+  DeleteRegKey HKLM "Software\Classes\SystemFileAssociations\text\OpenWithList\${PRODUCT_EXE}"
+  DeleteRegKey HKLM "Software\FFChan\Capabilities"
+  DeleteRegValue HKLM "Software\RegisteredApplications" "${PRODUCT_NAME}"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "FFChan"
   DeleteRegKey HKCU "${INSTALLER_LANG_KEY}"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
   ; Remove the Windows 11 sparse package and its trusted signing certificate.
   nsExec::Exec `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-AppxPackage -Name '${PRODUCT_SHELL_PACKAGE_NAME}' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue"`

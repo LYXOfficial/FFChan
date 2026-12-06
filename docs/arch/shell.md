@@ -29,6 +29,7 @@
 | 悬浮控件窗口、LayerShell 几何、KWin 规则 | `src/app/AppShellWidget.cpp`（窗口/规则）、`src/app/AppShellLayerWidget.cpp`（LayerShell 拖拽与跨屏几何） |
 | 命令行解析、目录展开 | `src/core/shell/ShellCli.cpp` |
 | Windows 注册表（经典动词 / Win11 / 自启） | `src/core/shell/ShellRegistry.cpp` |
+| 系统「打开方式」与桌面快捷方式 | `src/core/shell/OpenWithRegistry.{h,cpp}`、`packaging/ffchan.desktop` |
 | Linux 菜单后端与文件写入 | `src/core/shell/LinuxContextMenu.cpp`、`LinuxMenuFiles.cpp` |
 | 开关、重写、图标、AppImage 路径 | `src/core/ShellIntegration.cpp` |
 | Win11 COM 处理器 DLL | `src/shell/FFChanShell.cpp`、`src/CMakeLists.txt` 的 `ffchan_shell` |
@@ -45,7 +46,7 @@
 
 ### 3.2 设置键与卡片
 
-- 键：`tray/{enabled,close-to-tray,close-prompted,start-minimized,autostart}`、`widget/{enabled,x,y,screen}`、`shell/context-menu`。
+- 键：`tray/{enabled,close-to-tray,close-prompted,start-minimized,autostart}`、`widget/{enabled,x,y,screen}`、`shell/{context-menu,open-with}`。
 - 卡片在 `qml/pages/settings/SettingsResidentCards.qml`：Windows 显示经典 / Win11 两行，Linux 显示每个文件管理器的启用状态芯片。
 
 ### 3.3 悬浮控件
@@ -76,7 +77,7 @@
 
 ### 3.5 命令行
 
-`ShellCli` 解析 `--action <preset>`（`mp4_h264` / `mkv_h265` / `audio_mp3` / `extract_frame`）、`--tray`（`--hidden` / `--minimized` 同义）以及文件与目录；目录只展开一层，上限 500 个。
+- `ShellCli` 解析 `--action <preset>`（`mp4_h264` / `mkv_h265` / `audio_mp3` / `extract_frame`）、`--tray`（`--hidden` / `--minimized` 同义）以及文件与目录；目录只展开一层，上限 500 个。传入的文件参数会在解析时把 `file://` URI 解码为本地路径，并将相对路径按调用方工作目录规范化为绝对路径，确保通过 `.desktop` `%U`、拖放到桌面图标/可执行文件或单实例转发时都能正确定位。
 
 ### 3.6 菜单与快捷动作分离
 
@@ -101,7 +102,7 @@
 
 Windows 与 Linux 都只注册「用 FFChan 打开」，不再生成转 MP4 / 转 HEVC / 提取音频 / 抽取一帧等快捷动作（这些快捷动作仍在悬浮控件与 `--action` 命令行里）。
 
-Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 `shell/context-menu` 开关，按检测到的文件管理器写入用户级原生菜单：
+Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 `shell/context-menu` 开关，按检测到的文件管理器写入用户级原生菜单（**当前仅 KDE + Dolphin 经过实机验证，其余非 KDE + Dolphin 环境均未测试**）：
 
 - **KDE**：`~/.local/share/kio/servicemenus/ffchan.desktop` 单条 ServiceMenu。
   - 命令必须**同时**写在 `[Desktop Entry]` 的 `Exec=` 和 `[Desktop Action ffchan-open]` 的 `Exec=` 里：菜单项来自 action，但 KIO 实际执行的是服务本身；服务没有命令时它会退化成执行被右键的那个文件，报「您没有此文件的执行权限」（KIO: "You are not authorized to execute this file."）。
@@ -164,7 +165,7 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 ## 6. 验证
 
 - 构建：`cmake --build build -j4`；冒烟（隔离环境）：`tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan; echo "EXIT=$?"`，期望 `EXIT=124`。
-- Linux 在目标桌面手工确认菜单：KDE（Dolphin）、Nemo、Thunar、Nautilus 各看一次顶层项与点击结果。
+- Linux 在目标桌面手工确认菜单、打开方式与桌面图标：目前仅 **KDE + Dolphin** 已实机验证；GNOME（Nautilus）、Nemo、Thunar、Caja 等非 KDE + Dolphin 环境均尚未实测。
 - Windows 真机确认经典菜单与 Win11 新菜单；没有自动化用例，也不要用 Wine 代替。
 - 悬浮控件：KDE Wayland 下拖拽、展开、收起各一次，重点看左上角闪烁、松手后尺寸、阴影是否铺满屏。
 - 常驻：关窗应隐藏到托盘且任务继续；无托盘环境应给出可理解的提示；开机自启开关重启后仍生效。

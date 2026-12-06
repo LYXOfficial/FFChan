@@ -248,8 +248,11 @@ void AppShell::openSettings() {
 
 void AppShell::openFiles(const QStringList &paths, const QString &action) {
   const QStringList expanded = ShellCli::expandRequestPaths(paths);
-  if (expanded.isEmpty())
+  if (expanded.isEmpty()) {
+    if (!paths.isEmpty())
+      showMainWindow();
     return;
+  }
   recordRecentFiles(expanded);
   if (!m_mainWindow) {
     // Wizard still open: hand the files over once the main window appears.

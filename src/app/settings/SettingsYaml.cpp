@@ -233,8 +233,11 @@ bool SettingsManager::loadYaml(const QString &path, SettingsStore &store) {
     }
   }
   const YAML::Node shellNode = config["shell"];
-  if (shellNode && shellNode.IsMap() && shellNode["context-menu"]) {
-    writeBoolSetting(store, "shell/context-menu", sanitizedYamlScalar(shellNode["context-menu"]), false);
+  if (shellNode && shellNode.IsMap()) {
+    if (shellNode["context-menu"])
+      writeBoolSetting(store, "shell/context-menu", sanitizedYamlScalar(shellNode["context-menu"]), false);
+    if (shellNode["open-with"])
+      writeBoolSetting(store, "shell/open-with", sanitizedYamlScalar(shellNode["open-with"]), false);
   }
   const YAML::Node ff = config["ffmpeg"];
   if (ff && ff.IsMap()) {
@@ -381,6 +384,8 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
     out << YAML::BeginMap;
     out << YAML::Key << "context-menu" << YAML::Value
         << store.value("shell/context-menu", "false").toString().toStdString();
+    out << YAML::Key << "open-with" << YAML::Value
+        << store.value("shell/open-with", "false").toString().toStdString();
     out << YAML::EndMap;
 
     out << YAML::Key << "ffmpeg";

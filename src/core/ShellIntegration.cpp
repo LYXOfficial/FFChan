@@ -3,6 +3,7 @@
 #include "app/Settings.h"
 #include "core/Translator.h"
 #include "core/shell/LinuxContextMenu.h"
+#include "core/shell/OpenWithRegistry.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -13,6 +14,7 @@ namespace FFChan {
 namespace {
 
 constexpr auto kContextMenuSetting = "shell/context-menu";
+constexpr auto kOpenWithSetting = "shell/open-with";
 constexpr auto kAutostartSetting = "tray/autostart";
 
 } // namespace
@@ -63,6 +65,20 @@ QVariantList ShellIntegration::contextMenuBackends() const {
 }
 
 bool ShellIntegration::autostartSupported() const { return ShellRegistry::autostartSupported(); }
+
+bool ShellIntegration::openWithSupported() const { return OpenWithRegistry::openWithSupported(); }
+
+bool ShellIntegration::openWithSystemProvided() const {
+  return OpenWithRegistry::openWithSystemProvided(executablePath());
+}
+
+bool ShellIntegration::openWithRegistered() const {
+  return OpenWithRegistry::openWithRegisteredFor(executablePath());
+}
+
+bool ShellIntegration::desktopShortcutSupported() const { return OpenWithRegistry::desktopShortcutSupported(); }
+
+bool ShellIntegration::desktopShortcutExists() const { return OpenWithRegistry::desktopShortcutExists(); }
 
 bool ShellIntegration::autostartEnabled() const { return !ShellRegistry::autostartCommand().isEmpty(); }
 
@@ -117,6 +133,27 @@ bool ShellIntegration::setContextMenuEnabled(bool enabled) {
   return ok;
 }
 
+bool ShellIntegration::setOpenWithEnabled(bool enabled) {
+  m_openWithError.clear();
+  if (openWithSystemProvided()) {
+    emit stateChanged();
+    return true;
+  }
+  const bool ok = enabled ? OpenWithRegistry::registerOpenWith(executablePath(), &m_openWithError)
+                          : OpenWithRegistry::unregisterOpenWith(&m_openWithError);
+  setSetting(QLatin1String(kOpenWithSetting), openWithRegistered() && !openWithSystemProvided());
+  emit stateChanged();
+  return ok;
+}
+
+bool ShellIntegration::setDesktopShortcutEnabled(bool enabled) {
+  m_desktopShortcutError.clear();
+  const bool ok = enabled ? OpenWithRegistry::createDesktopShortcut(executablePath(), &m_desktopShortcutError)
+                          : OpenWithRegistry::removeDesktopShortcut(&m_desktopShortcutError);
+  emit stateChanged();
+  return ok;
+}
+
 bool ShellIntegration::setAutostartEnabled(bool enabled) {
   m_autostartError.clear();
   const bool ok = ShellRegistry::setAutostart(enabled, executablePath(), &m_autostartError);
@@ -128,6 +165,8 @@ bool ShellIntegration::setAutostartEnabled(bool enabled) {
 void ShellIntegration::syncWithSettings() {
   m_contextMenuError.clear();
   m_win11Error.clear();
+  m_openWithError.clear();
+  m_desktopShortcutError.clear();
   m_autostartError.clear();
   const QString exe = executablePath();
 #ifdef Q_OS_LINUX
@@ -158,6 +197,15 @@ void ShellIntegration::syncWithSettings() {
     }
   }
 #endif
+  if (getSettingBool(QLatin1String(kOpenWithSetting), false)) {
+    if (!OpenWithRegistry::openWithRegisteredFor(exe))
+      OpenWithRegistry::registerOpenWith(exe, &m_openWithError);
+  } else if (!OpenWithRegistry::openWithSystemProvided(exe) && OpenWithRegistry::hasUserOpenWithRegistration()) {
+    OpenWithRegistry::unregisterOpenWith(&m_openWithError);
+  }
+  if (OpenWithRegistry::desktopShortcutExists() && !OpenWithRegistry::desktopShortcutMatches(exe)) {
+    OpenWithRegistry::createDesktopShortcut(exe, &m_desktopShortcutError);
+  }
   if (getSettingBool(QLatin1String(kAutostartSetting), false) &&
       ShellRegistry::autostartCommand() != ShellRegistry::autostartCommandFor(exe)) {
     ShellRegistry::setAutostart(true, exe, &m_autostartError);

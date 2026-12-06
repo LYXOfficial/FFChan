@@ -1,9 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=FFChan
-Comment=FFChan Media Studio
-Exec=FFChan
+GenericName=Media Studio
+GenericName[zh_CN]=媒体小工坊
+Comment=FFChan Media, Image, Code & Document Studio
+Comment[zh_CN]=媒体、图片、代码截图与办公文档处理工具
+Exec=FFChan %U
 Icon=ffchan
 Categories=AudioVideo;Graphics;Office;Utility;
 Terminal=false
 StartupWMClass=ffchan
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/x-flv;video/mp2t;video/mpeg;video/ogg;video/x-ms-wmv;video/x-ms-asf;video/3gpp;video/3gpp2;video/mp2p;video/mxf;application/vnd.rn-realmedia;application/vnd.rn-realmedia-vbr;audio/mpeg;audio/flac;audio/wav;audio/x-wav;audio/ogg;audio/opus;audio/aac;audio/mp4;audio/x-m4a;audio/x-ms-wma;audio/ac3;audio/eac3;audio/x-aiff;audio/amr;audio/x-ape;audio/x-musepack;audio/x-wavpack;audio/x-matroska;audio/x-mpegurl;application/vnd.apple.mpegurl;image/png;image/jpeg;image/webp;image/avif;image/gif;image/bmp;image/x-icon;image/vnd.microsoft.icon;image/tiff;image/svg+xml;image/heic;image/heif;image/x-tga;image/x-portable-pixmap;image/x-portable-graymap;image/x-portable-bitmap;image/x-portable-anymap;image/jp2;image/jpx;image/x-exr;application/pdf;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.presentation;application/vnd.oasis.opendocument.spreadsheet;application/rtf;text/rtf;application/epub+zip;application/x-mobipocket-ebook;application/vnd.ms-xpsdocument;application/oxps;application/ofd;text/plain;text/markdown;text/html;text/csv;text/tab-separated-values;text/x-csrc;text/x-c++src;text/x-chdr;text/x-c++hdr;text/x-python;application/javascript;text/javascript;application/typescript;text/x-java;text/x-go;text/x-rust;text/x-csharp;text/x-kotlin;text/x-swift;application/x-php;application/x-ruby;text/css;application/json;application/xml;text/xml;application/yaml;application/x-yaml;text/x-shellscript;application/x-shellscript;text/x-sql;

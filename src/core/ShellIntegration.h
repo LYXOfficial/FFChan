@@ -10,9 +10,10 @@ namespace FFChan {
 
 class Translator;
 
-// QML-facing facade over ShellRegistry. Owns the two settings that control OS
-// integration (shell/context-menu, tray/autostart) and keeps the registration
-// in sync with the current executable path and UI language.
+// QML-facing facade over ShellRegistry & OpenWithRegistry. Owns the settings
+// that control OS integration (shell/context-menu, shell/open-with,
+// tray/autostart) and keeps registrations in sync with the current executable
+// path and UI language.
 class ShellIntegration : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool contextMenuSupported READ contextMenuSupported CONSTANT)
@@ -24,6 +25,13 @@ class ShellIntegration : public QObject {
   Q_PROPERTY(QString contextMenuWin11Error READ contextMenuWin11Error NOTIFY stateChanged)
   // Linux: one row per supported file manager ({key, detected, installed}).
   Q_PROPERTY(QVariantList contextMenuBackends READ contextMenuBackends NOTIFY stateChanged)
+  Q_PROPERTY(bool openWithSupported READ openWithSupported CONSTANT)
+  Q_PROPERTY(bool openWithSystemProvided READ openWithSystemProvided NOTIFY stateChanged)
+  Q_PROPERTY(bool openWithRegistered READ openWithRegistered NOTIFY stateChanged)
+  Q_PROPERTY(QString openWithError READ openWithError NOTIFY stateChanged)
+  Q_PROPERTY(bool desktopShortcutSupported READ desktopShortcutSupported CONSTANT)
+  Q_PROPERTY(bool desktopShortcutExists READ desktopShortcutExists NOTIFY stateChanged)
+  Q_PROPERTY(QString desktopShortcutError READ desktopShortcutError NOTIFY stateChanged)
   Q_PROPERTY(QString executablePath READ currentExecutablePath CONSTANT)
   Q_PROPERTY(bool autostartSupported READ autostartSupported CONSTANT)
   Q_PROPERTY(bool autostartEnabled READ autostartEnabled NOTIFY stateChanged)
@@ -40,6 +48,13 @@ public:
   bool contextMenuWin11Registered() const;
   QString contextMenuWin11Error() const { return m_win11Error; }
   QVariantList contextMenuBackends() const;
+  bool openWithSupported() const;
+  bool openWithSystemProvided() const;
+  bool openWithRegistered() const;
+  QString openWithError() const { return m_openWithError; }
+  bool desktopShortcutSupported() const;
+  bool desktopShortcutExists() const;
+  QString desktopShortcutError() const { return m_desktopShortcutError; }
   bool autostartSupported() const;
   bool autostartEnabled() const;
   QString autostartError() const { return m_autostartError; }
@@ -52,6 +67,8 @@ public:
   // Register / unregister and persist the resulting state. Returns false when
   // the platform refused; the reason is then in contextMenuError().
   Q_INVOKABLE bool setContextMenuEnabled(bool enabled);
+  Q_INVOKABLE bool setOpenWithEnabled(bool enabled);
+  Q_INVOKABLE bool setDesktopShortcutEnabled(bool enabled);
   Q_INVOKABLE bool setAutostartEnabled(bool enabled);
 
   // Re-applies the persisted settings: a portable copy that moved or a
@@ -68,6 +85,8 @@ private:
   Translator *m_translator = nullptr;
   QString m_contextMenuError;
   QString m_win11Error;
+  QString m_openWithError;
+  QString m_desktopShortcutError;
   QString m_autostartError;
 };
 

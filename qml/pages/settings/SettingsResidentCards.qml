@@ -134,6 +134,42 @@ ColumnLayout {
             }
         }
 
+        SettingsRow {
+            visible: root.shell.openWithSupported
+            title: (i18n.locale, i18n.tr("settings.openWithTitle"))
+            description: root.shell.openWithError.length > 0
+                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.openWithError)
+                         : (root.shell.openWithSystemProvided
+                            ? (i18n.locale, i18n.tr("settings.openWithSystemDesc"))
+                            : (i18n.locale, i18n.tr("settings.openWithDesc")))
+
+            AppSwitch {
+                enabled: root.shell.openWithSupported && !root.shell.openWithSystemProvided
+                checked: root.shell.openWithRegistered
+                onClicked: {
+                    root.shell.setOpenWithEnabled(checked)
+                    checked = Qt.binding(function() { return root.shell.openWithRegistered })
+                }
+            }
+        }
+
+        SettingsRow {
+            visible: root.shell.desktopShortcutSupported
+            title: (i18n.locale, i18n.tr("settings.desktopShortcutTitle"))
+            description: root.shell.desktopShortcutError.length > 0
+                         ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.desktopShortcutError)
+                         : (i18n.locale, i18n.tr("settings.desktopShortcutDesc"))
+
+            AppSwitch {
+                enabled: root.shell.desktopShortcutSupported
+                checked: root.shell.desktopShortcutExists
+                onClicked: {
+                    root.shell.setDesktopShortcutEnabled(checked)
+                    checked = Qt.binding(function() { return root.shell.desktopShortcutExists })
+                }
+            }
+        }
+
         // Linux: which native menu files were written for which file manager.
         SettingsStack {
             visible: shellCard.linuxHost
