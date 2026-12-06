@@ -65,11 +65,57 @@ struct IEnumExplorerCommand : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Clone(IEnumExplorerCommand **ppenum) = 0;
 };
 
+// {FC4801A3-2BA9-11CF-A229-00AA003D7352}
+struct IObjectWithSite : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE SetSite(IUnknown *pUnkSite) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetSite(REFIID riid, void **ppvSite) = 0;
+};
+
+// {6D5140C1-7436-11CE-8034-00AA006009FA}
+struct IServiceProvider : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE QueryService(REFGUID guidService, REFIID riid, void **ppvObject) = 0;
+};
+
+// {00000114-0000-0000-C000-000000000046}
+struct IOleWindow : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetWindow(HWND *phwnd) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ContextSensitiveHelp(BOOL fEnterMode) = 0;
+};
+
+// {000214E2-0000-0000-C000-000000000046} (only slots up to QueryActiveShellView are needed)
+struct IShellBrowser : public IOleWindow {
+  virtual HRESULT STDMETHODCALLTYPE InsertMenusSB(HMENU hmenuShared, void *lpMenuWidths) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetMenuSB(HMENU hmenuShared, void *holemenuRes, HWND hwndActiveObject) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RemoveMenusSB(HMENU hmenuShared) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetStatusTextSB(LPCWSTR pszStatusText) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnableModelessSB(BOOL fEnable) = 0;
+  virtual HRESULT STDMETHODCALLTYPE TranslateAcceleratorSB(MSG *pmsg, WORD wID) = 0;
+  virtual HRESULT STDMETHODCALLTYPE BrowseObject(const void *pidl, UINT wFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetViewStateStream(DWORD grfMode, IUnknown **ppStrm) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetControlWindow(UINT id, HWND *phwnd) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SendControlMsg(UINT id, UINT uMsg, WPARAM wParam, LPARAM lParam,
+                                                   LRESULT *pret) = 0;
+  virtual HRESULT STDMETHODCALLTYPE QueryActiveShellView(IUnknown **ppshv) = 0;
+};
+
+// {CDE725B0-CCC9-4519-917E-325D72FAB4CE} (only slots up to GetFolder are needed)
+struct IFolderView : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetCurrentViewMode(UINT *pViewMode) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetCurrentViewMode(UINT ViewMode) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetFolder(REFIID riid, void **ppv) = 0;
+};
+
 constexpr GUID kIID_IUnknown = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr GUID kIID_IClassFactory = {0x00000001, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+constexpr GUID kIID_IShellItem = {0x43826d1e, 0xe28f, 0x4aed, {0x85, 0xec, 0xd3, 0x6c, 0x3e, 0x17, 0xc4, 0xfb}};
 constexpr GUID kIID_IExplorerCommand = {0xa08ce4d0, 0xfa25, 0x44ab, {0xb5, 0x7c, 0xc7, 0xb1, 0xc3, 0x23, 0xe0, 0xb9}};
 constexpr GUID kIID_IEnumExplorerCommand = {
     0xa88826f8, 0x186f, 0x4987, {0xaa, 0xde, 0xea, 0x0c, 0xef, 0x8f, 0xbf, 0xe8}};
+constexpr GUID kIID_IObjectWithSite = {0xfc4801a3, 0x2ba9, 0x11cf, {0xa2, 0x29, 0x00, 0xaa, 0x00, 0x3d, 0x73, 0x52}};
+constexpr GUID kIID_IServiceProvider = {0x6d5140c1, 0x7436, 0x11ce, {0x80, 0x34, 0x00, 0xaa, 0x00, 0x60, 0x09, 0xfa}};
+constexpr GUID kSID_STopLevelBrowser = {0x4c96be40, 0x915c, 0x11cf, {0x99, 0xd3, 0x00, 0xaa, 0x00, 0x4a, 0xe8, 0x37}};
+constexpr GUID kIID_IShellBrowser = {0x000214e2, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+constexpr GUID kIID_IFolderView = {0xcde725b0, 0xccc9, 0x4519, {0x91, 0x7e, 0x32, 0x5d, 0x72, 0xfa, 0xb4, 0xce}};
 
 // Raw vtable slots used by the test host to build fake selection objects
 // without linking against the shell itself.

@@ -130,6 +130,16 @@ def header_bitmap() -> Image.Image:
     return image.resize((width, height), Image.LANCZOS).convert("RGB")
 
 
+def shell_logos() -> dict[str, Image.Image]:
+    """Square transparent icons packed inside FFChanShell.msix."""
+    icon = Image.open(ICON).convert("RGBA")
+    return {
+        "shell-store-logo.png": icon.resize((50, 50), Image.LANCZOS),
+        "shell-square-44.png": icon.resize((44, 44), Image.LANCZOS),
+        "shell-square-150.png": icon.resize((150, 150), Image.LANCZOS),
+    }
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     welcome = welcome_bitmap()
@@ -139,8 +149,11 @@ def main() -> None:
     # PNG previews for review (not used by NSIS).
     welcome.save(OUT / "welcome-preview.png")
     header.save(OUT / "header-preview.png")
+    for filename, logo in shell_logos().items():
+        logo.save(OUT / filename, format="PNG")
     print(f"wrote {OUT / 'welcome.bmp'} ({welcome.size[0]}x{welcome.size[1]})")
     print(f"wrote {OUT / 'header.bmp'} ({header.size[0]}x{header.size[1]})")
+    print(f"wrote shell logos under {OUT}")
 
 
 if __name__ == "__main__":

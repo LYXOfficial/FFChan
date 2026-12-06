@@ -13,32 +13,34 @@ struct ShellMenuLabels {
 
 // Per-user OS integration: Explorer context menus and "start with the
 // session" registration. Windows registers the classic menu through plain
-// verbs (the whole menu on Windows 10, "Show more options" on Windows 11). The
-// Windows 11 compact menu additionally requires the app to have package
-// identity (an MSIX / sparse package): entries written straight into the
-// registry never reach it, with or without administrator rights. Everything is
-// written under HKCU, so no administrator rights are needed, and every function
-// is a safe no-op on platforms that do not support it.
+// verbs (the whole menu on Windows 10, "Show more options" on Windows 11). On
+// Windows 11, FFChanShell.dll + FFChanShell.msix (a sparse MSIX package)
+// register the top-level modern menu entry via desktop4:FileExplorerContextMenus.
+// Everything except trusting a self-signed certificate for the first time on
+// portable builds (one-time certutil into LocalMachine\TrustedPeople; the NSIS
+// installer does this at install time) stays under HKCU with no admin rights.
 namespace ShellRegistry {
 
 struct ContextMenuResult {
   bool classic = false; // classic verbs registered
-  bool win11 = false;   // Windows 11 COM handler written (see the note above)
+  bool win11 = false;   // Windows 11 sparse package registered
   QString error;        // why the classic registration failed
-  QString win11Error;   // why the Windows 11 handler could not be written
+  QString win11Error;   // why the Windows 11 sparse package could not be registered
 };
 
 bool contextMenuSupported();
 
-// Creates (or refreshes) both menus. Stale entries are wiped first so a moved
-// portable copy or a language switch never leaves old labels behind. The
-// classic verbs are mandatory; the Windows 11 handler is best effort because
-// it needs FFChanShell.dll next to the executable.
-ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLabels &labels);
+// Creates (or refreshes) both menus. Stale classic entries are wiped first so
+// a moved portable copy or a language switch never leaves old labels behind.
+// When |allowElevation| is true, portable builds may prompt once via UAC to
+// trust FFChanShell.cer in LocalMachine\TrustedPeople if not already trusted.
+ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLabels &labels,
+                                      bool allowElevation = true);
 bool unregisterContextMenu(QString *error);
 // True when the classic file verb exists and points at |exePath|.
 bool contextMenuRegisteredFor(const QString &exePath);
-// Windows 11 menu: the handler DLL exists / is registered for |exePath|.
+// Windows 11 menu: OS is Windows 11+ / handler DLL + MSIX exist / registered for |exePath|.
+bool win11MenuSupported();
 bool win11MenuAvailable(const QString &exePath);
 bool win11MenuRegisteredFor(const QString &exePath);
 

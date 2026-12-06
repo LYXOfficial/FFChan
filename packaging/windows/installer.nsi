@@ -82,9 +82,13 @@ ManifestSupportedOS all
 !define PRODUCT_NAME "FFChan"
 !define PRODUCT_EXE "FFChan.exe"
 !define PRODUCT_SHELL_DLL "FFChanShell.dll"
+!define PRODUCT_SHELL_MSIX "FFChanShell.msix"
+!define PRODUCT_SHELL_CER "FFChanShell.cer"
+!define PRODUCT_SHELL_PACKAGE_NAME "FFChan.Shell"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\FFChan"
 !define APP_PATHS_KEY "Software\Microsoft\Windows\CurrentVersion\App Paths\FFChan.exe"
 !define SHELL_CLSID "{7C3F9A52-41D8-4E6B-B2A7-5F0E8C1D9B34}"
+!define SHELL_APP_KEY "Software\FFChan\Shell"
 !define INSTALLER_LANG_KEY "Software\FFChan\Installer"
 
 Name "${PRODUCT_NAME} ${APP_VERSION_DISPLAY}"
@@ -322,6 +326,13 @@ Section "$(SecApp)" SEC_APP
   ; Never ship a packing machine's portable config (see CONFIG.md).
   File /r /x ffmpeg /x ffchan_config.yaml /x ffchan_history.json /x *.pdb "${DIST_DIR}\*"
 
+  ; Trust the self-signed certificate for the Windows 11 sparse package once
+  ; during elevated setup so enabling the context menu in Settings needs no UAC.
+  ${If} ${FileExists} "$INSTDIR\${PRODUCT_SHELL_CER}"
+    nsExec::Exec `"$SYSDIR\certutil.exe" -addstore -f TrustedPeople "$INSTDIR\${PRODUCT_SHELL_CER}"`
+    Pop $0
+  ${EndIf}
+
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; "Run" and "Open with" entry points.
@@ -439,13 +450,22 @@ Section "Uninstall"
   DeleteRegKey HKCU "Software\Classes\Directory\shellex\ContextMenuHandlers\FFChan"
   DeleteRegKey HKCU "Software\Classes\Directory\Background\shellex\ContextMenuHandlers\FFChan"
   DeleteRegKey HKCU "Software\Classes\CLSID\${SHELL_CLSID}"
+  DeleteRegKey HKCU "${SHELL_APP_KEY}"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "FFChan"
   DeleteRegKey HKCU "${INSTALLER_LANG_KEY}"
+
+  ; Remove the Windows 11 sparse package and its trusted signing certificate.
+  nsExec::Exec `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-AppxPackage -Name '${PRODUCT_SHELL_PACKAGE_NAME}' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue"`
+  Pop $0
+  nsExec::Exec `"$SYSDIR\certutil.exe" -delstore TrustedPeople "FFChan"`
+  Pop $0
 
   ; Application payload. User data (ffchan_config.yaml / ffchan_history.json)
   ; is deliberately left in place; RMDir below only removes an empty directory.
   Delete "$INSTDIR\${PRODUCT_EXE}"
   Delete "$INSTDIR\${PRODUCT_SHELL_DLL}"
+  Delete "$INSTDIR\${PRODUCT_SHELL_MSIX}"
+  Delete "$INSTDIR\${PRODUCT_SHELL_CER}"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\LICENSE.md"
   Delete "$INSTDIR\qt.conf"

@@ -91,7 +91,106 @@ function Find-CrtDirectory([string]$arch) {
     return $null
 }
 
-function Remove-PathSilently([string]$path) {
+function Find-WindowsSdkTool([string]$exeName, [string]$arch) {
+    $command = Get-Command $exeName -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+
+    $roots = @()
+    if ($env:WindowsSdkDir) { $roots += (Join-Path $env:WindowsSdkDir "bin") }
+    if (${env:ProgramFiles(x86)}) { $roots += (Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin") }
+    if ($env:ProgramFiles) { $roots += (Join-Path $env:ProgramFiles "Windows Kits\10\bin") }
+
+    $archOrder = @($arch, "x64", "arm64", "x86") | Select-Object -Unique
+    foreach ($root in $roots) {
+        if (-not $root -or -not (Test-Path $root)) { continue }
+        $versions = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^\d+\.' } |
+            Sort-Object Name -Descending
+        foreach ($ver in $versions) {
+            foreach ($a in $archOrder) {
+                $candidate = Join-Path $ver.FullName "$a\$exeName"
+                if (Test-Path $candidate) { return $candidate }
+            }
+        }
+        foreach ($a in $archOrder) {
+            $candidate = Join-Path $root "$a\$exeName"
+            if (Test-Path $candidate) { return $candidate }
+        }
+    }
+    return $null
+}
+
+function Get-MsixVersion([string]$rawVersion) {
+    $display = $rawVersion -replace '^[vV]', ''
+    $numbers = @()
+    foreach ($part in ($display -split '[.\-+]')) {
+        if ($part -match '^\d+$') { $numbers += [int]$part } else { break }
+    }
+    while ($numbers.Count -lt 4) { $numbers += 0 }
+    $quad = $numbers[0..3]
+    if (($quad[0] + $quad[1] + $quad[2] + $quad[3]) -eq 0) {
+        return "1.0.0.0"
+    }
+    return ($quad -join '.')
+}
+
+function New-ShellSparsePackage([string]$distDir, [string]$arch, [string]$rawVersion) {
+    $makeappx = Find-WindowsSdkTool "makeappx.exe" $arch
+    $signtool = Find-WindowsSdkTool "signtool.exe" $arch
+    if (-not $makeappx -or -not $signtool) {
+        Write-Warning "package: makeappx.exe or signtool.exe not found; skipping FFChanShell.msix"
+        return
+    }
+
+    $manifestTemplate = Join-Path $PSScriptRoot "AppxManifest.xml.in"
+    $assetsDir = Join-Path $PSScriptRoot "assets"
+    if (-not (Test-Path $manifestTemplate)) {
+        Write-Warning "package: AppxManifest.xml.in missing; skipping FFChanShell.msix"
+        return
+    }
+
+    $msixArch = if ($arch -eq "arm64") { "arm64" } else { "x64" }
+    $msixVersion = Get-MsixVersion $rawVersion
+    $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("ffchan-shell-msix-" + [System.Guid]::NewGuid().ToString("N"))
+    $msixOut = Join-Path $distDir "FFChanShell.msix"
+    $cerOut = Join-Path $distDir "FFChanShell.cer"
+    $cert = $null
+
+    try {
+        New-Item -ItemType Directory -Force -Path (Join-Path $stage "Assets") | Out-Null
+        $manifest = (Get-Content -LiteralPath $manifestTemplate -Raw -Encoding UTF8) `
+            -replace '@VERSION@', $msixVersion `
+            -replace '@ARCH@', $msixArch
+        [System.IO.File]::WriteAllText((Join-Path $stage "AppxManifest.xml"), $manifest, (New-Object System.Text.UTF8Encoding($false)))
+
+        Copy-Item (Join-Path $assetsDir "shell-store-logo.png") (Join-Path $stage "Assets\StoreLogo.png") -Force
+        Copy-Item (Join-Path $assetsDir "shell-square-44.png") (Join-Path $stage "Assets\Square44x44Logo.png") -Force
+        Copy-Item (Join-Path $assetsDir "shell-square-150.png") (Join-Path $stage "Assets\Square150x150Logo.png") -Force
+
+        Remove-Item $msixOut, $cerOut -Force -ErrorAction SilentlyContinue
+        & $makeappx pack /o /h SHA256 /d $stage /p $msixOut /nv | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $msixOut)) {
+            Stop-Packaging "makeappx failed to build FFChanShell.msix (exit code $LASTEXITCODE)"
+        }
+
+        $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=FFChan" `
+            -KeyUsage DigitalSignature -FriendlyName "FFChan Shell Signing" `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -NotAfter (Get-Date).AddYears(20) `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+        Export-Certificate -Cert $cert -FilePath $cerOut -Type CERT | Out-Null
+        & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $msixOut | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Packaging "signtool failed to sign FFChanShell.msix (exit code $LASTEXITCODE)"
+        }
+        Write-Step "bundled signed Windows 11 sparse package (FFChanShell.msix + FFChanShell.cer)"
+    } finally {
+        if ($cert -and $cert.Thumbprint) {
+            Remove-Item ("Cert:\CurrentUser\My\" + $cert.Thumbprint) -Force -ErrorAction SilentlyContinue
+        }
+        Remove-PathSilently $stage
+    }
+}
     if (Test-Path $path) { Remove-Item -Recurse -Force $path -ErrorAction SilentlyContinue }
 }
 
@@ -143,10 +242,12 @@ Copy-Item $Binary $target -Force
 
 # Windows 11 context-menu handler (optional: without it only the classic menu
 # is registered). It is built next to FFChan.exe and must stay next to it.
+$arch = Get-TargetArch
 $shellDll = Join-Path (Split-Path -Parent (Resolve-Path $Binary).Path) "FFChanShell.dll"
 if (Test-Path $shellDll) {
     Copy-Item $shellDll (Join-Path $DistDir "FFChanShell.dll") -Force
     Write-Step "bundled Windows 11 context-menu handler"
+    New-ShellSparsePackage $DistDir $arch $Version
 } else {
     Write-Warning "package: FFChanShell.dll not found next to $Binary; the Windows 11 context menu will not be available"
 }
@@ -172,7 +273,6 @@ if (-not $SkipDeploy) {
 # ---------------------------------------------------------------------------
 # 3. App-local MSVC runtime (self-contained on clean Windows / Wine)
 # ---------------------------------------------------------------------------
-$arch = Get-TargetArch
 $crtDir = Find-CrtDirectory $arch
 if ($crtDir) {
     Write-Step "copying MSVC runtime from $crtDir"

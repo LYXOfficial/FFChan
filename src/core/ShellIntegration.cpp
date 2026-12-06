@@ -40,6 +40,8 @@ bool ShellIntegration::contextMenuRegistered() const {
 #endif
 }
 
+bool ShellIntegration::contextMenuWin11Supported() const { return ShellRegistry::win11MenuSupported(); }
+
 bool ShellIntegration::contextMenuWin11Available() const { return ShellRegistry::win11MenuAvailable(executablePath()); }
 
 bool ShellIntegration::contextMenuWin11Registered() const {
@@ -141,12 +143,16 @@ void ShellIntegration::syncWithSettings() {
   }
 #else
   if (getSettingBool(QLatin1String(kContextMenuSetting), false)) {
-    // The portable copy moved, the entry was removed by hand or the handler
-    // DLL was added since the last run: refresh whatever is stale.
-    const bool stale = !ShellRegistry::contextMenuRegisteredFor(exe) ||
-                       (ShellRegistry::win11MenuAvailable(exe) && !ShellRegistry::win11MenuRegisteredFor(exe));
+    // The portable copy moved, the entry was removed by hand or the sparse
+    // package was added since the last run: refresh silently without prompting
+    // UAC at startup.
+    const bool stale =
+        !ShellRegistry::contextMenuRegisteredFor(exe) ||
+        (ShellRegistry::win11MenuSupported() && ShellRegistry::win11MenuAvailable(exe) &&
+         !ShellRegistry::win11MenuRegisteredFor(exe));
     if (stale) {
-      const ShellRegistry::ContextMenuResult result = ShellRegistry::registerContextMenu(exe, labels());
+      const ShellRegistry::ContextMenuResult result =
+          ShellRegistry::registerContextMenu(exe, labels(), /*allowElevation=*/false);
       m_contextMenuError = result.error;
       m_win11Error = result.win11Error;
     }

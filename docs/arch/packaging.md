@@ -9,7 +9,7 @@
 
 - 上游输入：Windows 是 `windeployqt` 部署后的 payload 目录（`package.ps1` 产出）；Linux 是 `cmake --install` 的安装树（`build-packages.sh` 读取）。
 - 下游输出：GitHub Release 资产（ZIP / setup.exe / AppImage / deb / rpm / pacman）。
-- 相邻模块：`FFChanShell.dll`（Win11 右键菜单）由 `src/shell/` 构建、由 `package.ps1` 拷进便携包；Linux 右键菜单不打包，由程序运行时写用户级配置。
+- 相邻模块：`FFChanShell.dll`（Win11 右键菜单 COM 处理器）由 `src/shell/` 构建，并由 `package.ps1` 打包生成带自签名的 Sparse MSIX 包 `FFChanShell.msix` 与公钥证书 `FFChanShell.cer` 拷进便携包与安装器；Linux 右键菜单不打包，由程序运行时写用户级配置。
 - 发布流程：`nightly.yml` 产出夜间包，`packages.yml` 在 Debian/Fedora/Arch 容器里打发行版包并做真实安装冒烟（deb/rpm 覆盖 x86_64 与 arm64，pacman 仅 x86_64）。
 
 最小数据流（Windows）：

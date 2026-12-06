@@ -171,13 +171,13 @@ ColumnLayout {
             }
         }
 
-        // Windows: classic verbs and the Windows 11 COM handler.
+        // Windows: classic verbs and the Windows 11 sparse package handler.
         SettingsRow {
             visible: shellCard.windowsHost && root.shell.contextMenuSupported
             title: (i18n.locale, i18n.tr("settings.shellClassic"))
             description: root.shell.contextMenuError.length > 0
                          ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.contextMenuError)
-                         : ""
+                         : (i18n.locale, i18n.tr("settings.shellClassicDesc"))
 
             SettingsChip {
                 text: (i18n.locale, i18n.tr(root.shell.contextMenuRegistered ? "settings.shellStatusOn"
@@ -187,15 +187,20 @@ ColumnLayout {
         }
 
         SettingsRow {
-            visible: shellCard.windowsHost && root.shell.contextMenuSupported
+            visible: shellCard.windowsHost && root.shell.contextMenuSupported && root.shell.contextMenuWin11Supported
             title: (i18n.locale, i18n.tr("settings.shellWin11"))
-            description: (i18n.locale, i18n.tr("settings.shellWin11Hint"))
+            description: !root.shell.contextMenuWin11Available
+                         ? (i18n.locale, i18n.tr("settings.shellWin11Missing"))
+                         : (root.shell.contextMenuWin11Error.length > 0
+                            ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.contextMenuWin11Error)
+                            : (i18n.locale, i18n.tr("settings.shellWin11Desc")))
 
             SettingsChip {
-                // Registry registration never reaches the new menu (it needs
-                // package identity), so the row is informational and greyed.
-                text: (i18n.locale, i18n.tr("settings.shellWin11Unavailable"))
-                tone: "muted"
+                text: !root.shell.contextMenuWin11Available
+                      ? (i18n.locale, i18n.tr("settings.shellWin11Unavailable"))
+                      : (i18n.locale, i18n.tr(root.shell.contextMenuWin11Registered ? "settings.shellStatusOn"
+                                                                                   : "settings.shellStatusOff"))
+                tone: root.shell.contextMenuWin11Available && root.shell.contextMenuWin11Registered ? "ok" : "muted"
             }
         }
 

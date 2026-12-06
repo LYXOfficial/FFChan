@@ -7,7 +7,7 @@ Windows 发布同时提供两种形态：
 | 便携 ZIP | `FFChan-<version>-windows-<arch>.zip` / `..._with_ffmpeg.zip` | 解压即用、放 U 盘、无管理员权限 |
 | 安装程序 | `FFChan-<version>-windows-<arch>-setup.exe` | 常规安装：开始菜单、桌面快捷方式、卸载项、Windows 11 右键菜单 DLL |
 
-两者内容同源：都由 `package.ps1` 用 `windeployqt` 部署同一份 Qt 运行时 + `FFChanShell.dll` + 可选 `ffmpeg/`，
+两者内容同源：都由 `package.ps1` 用 `windeployqt` 部署同一份 Qt 运行时 + `FFChanShell.dll` / `FFChanShell.msix` / `FFChanShell.cer` + 可选 `ffmpeg/`，
 安装程序只是在这份 payload 外面加一层 NSIS 向导。安装器**内置 FFmpeg 为可选组件（默认勾选）**，
 不想要内置 FFmpeg 的用户可以在组件页取消勾选，或直接使用精简 ZIP。
 
@@ -75,8 +75,7 @@ Payload 必须包含 `FFChan.exe`、`Qt6Core.dll`、`platforms/qwindows.dll`、`
   - `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\FFChan`（版本、Publisher、图标、卸载命令、
     `EstimatedSize`、`InstallLanguage`）
   - `HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths\FFChan.exe`（支持 `Win+R` 输入 `FFChan`）
-- **右键菜单**：安装器只携带 `FFChanShell.dll`，不预先注册。用户在设置页打开「右键菜单」后由应用写 HKCU；
-  卸载器会清理这些 HKCU 动词/COM 注册与 `Run` 自启项（不影响其它程序）。
+- **右键菜单**：安装器携带 `FFChanShell.dll`、`FFChanShell.msix` 与 `FFChanShell.cer`，安装时自动将 `FFChanShell.cer` 导入本机 `TrustedPeople` 证书存储，不预先注册菜单项。用户在设置页打开「右键菜单」后由应用写 HKCU 并注册 Sparse 包；卸载器会清理这些 HKCU 动词 / Sparse 包、`Run` 自启项与证书。
 - **升级**：检测到同一 `InstallLocation` 的旧版本时，先静默运行旧卸载器再覆盖安装，避免残留旧 Qt DLL；
   用户自定义安装目录会被记住（`.onInit` 在 64 位注册表视图下解析）。
 - **卸载**：删除安装的文件、开始菜单/桌面快捷方式、卸载项与 App Paths；**保留用户数据**：

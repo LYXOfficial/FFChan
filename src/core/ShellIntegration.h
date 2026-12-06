@@ -18,6 +18,7 @@ class ShellIntegration : public QObject {
   Q_PROPERTY(bool contextMenuSupported READ contextMenuSupported CONSTANT)
   Q_PROPERTY(bool contextMenuRegistered READ contextMenuRegistered NOTIFY stateChanged)
   Q_PROPERTY(QString contextMenuError READ contextMenuError NOTIFY stateChanged)
+  Q_PROPERTY(bool contextMenuWin11Supported READ contextMenuWin11Supported CONSTANT)
   Q_PROPERTY(bool contextMenuWin11Available READ contextMenuWin11Available CONSTANT)
   Q_PROPERTY(bool contextMenuWin11Registered READ contextMenuWin11Registered NOTIFY stateChanged)
   Q_PROPERTY(QString contextMenuWin11Error READ contextMenuWin11Error NOTIFY stateChanged)
@@ -33,7 +34,8 @@ public:
   bool contextMenuSupported() const;
   bool contextMenuRegistered() const;
   QString contextMenuError() const { return m_contextMenuError; }
-  // Windows 11 menu: the FFChanShell.dll handler is present / registered.
+  // Windows 11 menu: Windows 11+ host / sparse package files present / registered.
+  bool contextMenuWin11Supported() const;
   bool contextMenuWin11Available() const;
   bool contextMenuWin11Registered() const;
   QString contextMenuWin11Error() const { return m_win11Error; }

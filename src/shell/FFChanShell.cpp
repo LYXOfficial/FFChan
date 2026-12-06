@@ -151,25 +151,71 @@ bool exePath(wchar_t *out, size_t cch) {
   return copyString(out, cch, module) && appendString(out, cch, L"\\FFChan.exe");
 }
 
-// Localized titles are written by FFChan.exe next to the CLSID, so switching
-// the UI language only needs a re-registration, never a rebuilt DLL.
+// Localized titles are written by FFChan.exe into HKCU, so switching the UI
+// language only needs a re-registration, never a rebuilt DLL.
+bool readRegistryString(const wchar_t *subKey, const wchar_t *valueName, wchar_t *out, size_t cch) {
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
+    return false;
+  DWORD type = 0;
+  DWORD bytes = static_cast<DWORD>(cch * sizeof(wchar_t));
+  const LSTATUS status = RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<LPBYTE>(out), &bytes);
+  RegCloseKey(key);
+  if (status == ERROR_SUCCESS && type == REG_SZ && bytes >= sizeof(wchar_t)) {
+    out[bytes / sizeof(wchar_t) - 1] = L'\0';
+    return out[0] != L'\0';
+  }
+  return false;
+}
+
 void readTitle(const wchar_t *valueName, const wchar_t *fallback, wchar_t *out, size_t cch) {
-  wchar_t subKey[160];
   out[0] = L'\0';
-  if (copyString(subKey, 160, L"Software\\Classes\\CLSID\\" FFCHAN_SHELL_CLSID L"\\" FFCHAN_SHELL_TITLES_SUBKEY)) {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, subKey, 0, KEY_QUERY_VALUE, &key) == ERROR_SUCCESS) {
-      DWORD type = 0;
-      DWORD bytes = static_cast<DWORD>(cch * sizeof(wchar_t));
-      const LSTATUS status = RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<LPBYTE>(out), &bytes);
-      RegCloseKey(key);
-      if (status == ERROR_SUCCESS && type == REG_SZ && bytes >= sizeof(wchar_t)) {
-        out[bytes / sizeof(wchar_t) - 1] = L'\0';
-        return;
-      }
-    }
+  if (readRegistryString(L"" FFCHAN_SHELL_APP_SUBKEY, valueName, out, cch))
+    return;
+  wchar_t subKey[160];
+  if (copyString(subKey, 160, L"Software\\Classes\\CLSID\\" FFCHAN_SHELL_CLSID L"\\" FFCHAN_SHELL_TITLES_SUBKEY) &&
+      readRegistryString(subKey, valueName, out, cch)) {
+    return;
   }
   copyString(out, cch, fallback);
+}
+
+// On Directory\Background, Windows 11 passes a null or empty IShellItemArray;
+// resolve the active Explorer folder through IObjectWithSite instead.
+bool appendFolderFromSite(IUnknown *site, wchar_t *arguments, size_t cch) {
+  if (site == nullptr)
+    return false;
+  IServiceProvider *sp = nullptr;
+  if (FAILED(site->QueryInterface(kIID_IServiceProvider, reinterpret_cast<void **>(&sp))) || sp == nullptr)
+    return false;
+  IShellBrowser *browser = nullptr;
+  const HRESULT browserResult =
+      sp->QueryService(kSID_STopLevelBrowser, kIID_IShellBrowser, reinterpret_cast<void **>(&browser));
+  sp->Release();
+  if (FAILED(browserResult) || browser == nullptr)
+    return false;
+  IUnknown *viewUnknown = nullptr;
+  const HRESULT viewResult = browser->QueryActiveShellView(&viewUnknown);
+  browser->Release();
+  if (FAILED(viewResult) || viewUnknown == nullptr)
+    return false;
+  IFolderView *folderView = nullptr;
+  const HRESULT fvResult = viewUnknown->QueryInterface(kIID_IFolderView, reinterpret_cast<void **>(&folderView));
+  viewUnknown->Release();
+  if (FAILED(fvResult) || folderView == nullptr)
+    return false;
+  IShellItem *folderItem = nullptr;
+  const HRESULT folderResult = folderView->GetFolder(kIID_IShellItem, reinterpret_cast<void **>(&folderItem));
+  folderView->Release();
+  if (FAILED(folderResult) || folderItem == nullptr)
+    return false;
+  LPWSTR path = nullptr;
+  const bool ok = SUCCEEDED(folderItem->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path != nullptr &&
+                  appendArgument(arguments, cch, path);
+  if (path != nullptr)
+    CoTaskMemFree(path);
+  folderItem->Release();
+  return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -178,12 +224,16 @@ void readTitle(const wchar_t *valueName, const wchar_t *fallback, wchar_t *out, 
 
 class ExplorerCommand;
 
-class ExplorerCommand final : public IExplorerCommand {
+class ExplorerCommand final : public IExplorerCommand, public IObjectWithSite {
 public:
   ExplorerCommand() { InterlockedIncrement(&g_objectCount); }
   ExplorerCommand(const ExplorerCommand &) = delete;
   ExplorerCommand &operator=(const ExplorerCommand &) = delete;
-  ~ExplorerCommand() { InterlockedDecrement(&g_objectCount); }
+  ~ExplorerCommand() {
+    if (m_site != nullptr)
+      m_site->Release();
+    InterlockedDecrement(&g_objectCount);
+  }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppv) override;
   ULONG STDMETHODCALLTYPE AddRef() override;
@@ -198,8 +248,12 @@ public:
   HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS *pFlags) override;
   HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand **ppEnum) override;
 
+  HRESULT STDMETHODCALLTYPE SetSite(IUnknown *pUnkSite) override;
+  HRESULT STDMETHODCALLTYPE GetSite(REFIID riid, void **ppvSite) override;
+
 private:
   volatile LONG m_refs = 1;
+  IUnknown *m_site = nullptr;
 };
 
 HRESULT STDMETHODCALLTYPE ExplorerCommand::QueryInterface(REFIID riid, void **ppv) {
@@ -207,6 +261,11 @@ HRESULT STDMETHODCALLTYPE ExplorerCommand::QueryInterface(REFIID riid, void **pp
     return E_POINTER;
   if (sameGuid(riid, kIID_IUnknown) || sameGuid(riid, kIID_IExplorerCommand)) {
     *ppv = static_cast<IExplorerCommand *>(this);
+    AddRef();
+    return S_OK;
+  }
+  if (sameGuid(riid, kIID_IObjectWithSite)) {
+    *ppv = static_cast<IObjectWithSite *>(this);
     AddRef();
     return S_OK;
   }
@@ -221,6 +280,24 @@ ULONG STDMETHODCALLTYPE ExplorerCommand::Release() {
   if (refs == 0)
     delete this;
   return refs;
+}
+
+HRESULT STDMETHODCALLTYPE ExplorerCommand::SetSite(IUnknown *pUnkSite) {
+  if (m_site != nullptr)
+    m_site->Release();
+  m_site = pUnkSite;
+  if (m_site != nullptr)
+    m_site->AddRef();
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE ExplorerCommand::GetSite(REFIID riid, void **ppvSite) {
+  if (ppvSite == nullptr)
+    return E_POINTER;
+  *ppvSite = nullptr;
+  if (m_site == nullptr)
+    return E_FAIL;
+  return m_site->QueryInterface(riid, ppvSite);
 }
 
 HRESULT STDMETHODCALLTYPE ExplorerCommand::GetTitle(IShellItemArray *, LPWSTR *ppszName) {
@@ -261,28 +338,28 @@ HRESULT STDMETHODCALLTYPE ExplorerCommand::GetState(IShellItemArray *, BOOL, EXP
 }
 
 HRESULT STDMETHODCALLTYPE ExplorerCommand::Invoke(IShellItemArray *psiItemArray, IBindCtx *) {
-  if (psiItemArray == nullptr)
-    return E_INVALIDARG;
-  DWORD count = 0;
-  const HRESULT countResult = psiItemArray->GetCount(&count);
-  if (FAILED(countResult))
-    return countResult;
-
   wchar_t arguments[kMaxArguments];
   arguments[0] = L'\0';
   DWORD added = 0;
-  for (DWORD i = 0; i < count && added < kMaxItems; ++i) {
-    IShellItem *item = nullptr;
-    if (FAILED(psiItemArray->GetItemAt(i, &item)) || item == nullptr)
-      continue;
-    LPWSTR path = nullptr;
-    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path != nullptr) {
-      if (appendArgument(arguments, kMaxArguments, path))
-        ++added;
-      CoTaskMemFree(path);
+  if (psiItemArray != nullptr) {
+    DWORD count = 0;
+    if (SUCCEEDED(psiItemArray->GetCount(&count))) {
+      for (DWORD i = 0; i < count && added < kMaxItems; ++i) {
+        IShellItem *item = nullptr;
+        if (FAILED(psiItemArray->GetItemAt(i, &item)) || item == nullptr)
+          continue;
+        LPWSTR path = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path != nullptr) {
+          if (appendArgument(arguments, kMaxArguments, path))
+            ++added;
+          CoTaskMemFree(path);
+        }
+        item->Release();
+      }
     }
-    item->Release();
   }
+  if (added == 0 && appendFolderFromSite(m_site, arguments, kMaxArguments))
+    ++added;
   if (added == 0)
     return E_FAIL;
 
