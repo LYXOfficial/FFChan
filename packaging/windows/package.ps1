@@ -104,7 +104,7 @@ function Find-WindowsSdkTool([string]$exeName, [string]$arch) {
     foreach ($root in $roots) {
         if (-not $root -or -not (Test-Path $root)) { continue }
         $versions = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match '^\d+\.' } |
+            Where-Object { $_.Name -match '^\d+\.\d+' } |
             Sort-Object Name -Descending
         foreach ($ver in $versions) {
             foreach ($a in $archOrder) {
@@ -168,8 +168,9 @@ function New-ShellSparsePackage([string]$distDir, [string]$arch, [string]$rawVer
         Copy-Item (Join-Path $assetsDir "shell-square-150.png") (Join-Path $stage "Assets\Square150x150Logo.png") -Force
 
         Remove-Item $msixOut, $cerOut -Force -ErrorAction SilentlyContinue
-        & $makeappx pack /o /h SHA256 /d $stage /p $msixOut /nv | Out-Null
+        $makeappxOut = & $makeappx pack /o /h SHA256 /d $stage /p $msixOut /nv 2>&1
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $msixOut)) {
+            $makeappxOut | ForEach-Object { Write-Host $_ }
             Stop-Packaging "makeappx failed to build FFChanShell.msix (exit code $LASTEXITCODE)"
         }
 
@@ -179,8 +180,9 @@ function New-ShellSparsePackage([string]$distDir, [string]$arch, [string]$rawVer
             -NotAfter (Get-Date).AddYears(20) `
             -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
         Export-Certificate -Cert $cert -FilePath $cerOut -Type CERT | Out-Null
-        & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $msixOut | Out-Null
+        $signtoolOut = & $signtool sign /fd SHA256 /s My /sha1 $cert.Thumbprint $msixOut 2>&1
         if ($LASTEXITCODE -ne 0) {
+            $signtoolOut | ForEach-Object { Write-Host $_ }
             Stop-Packaging "signtool failed to sign FFChanShell.msix (exit code $LASTEXITCODE)"
         }
         Write-Step "bundled signed Windows 11 sparse package (FFChanShell.msix + FFChanShell.cer)"
@@ -191,6 +193,8 @@ function New-ShellSparsePackage([string]$distDir, [string]$arch, [string]$rawVer
         Remove-PathSilently $stage
     }
 }
+
+function Remove-PathSilently([string]$path) {
     if (Test-Path $path) { Remove-Item -Recurse -Force $path -ErrorAction SilentlyContinue }
 }
 
