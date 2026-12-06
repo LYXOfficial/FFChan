@@ -69,6 +69,7 @@ set(FFCHAN_CORE_SOURCES
   services/document/DocumentFormats.cpp
   services/document/DocumentInternals.h
   services/document/DocumentNative.cpp
+  services/document/DocumentMobi.cpp
   services/document/DocumentOdfEpub.cpp
   services/document/DocumentOfd.cpp
   services/document/ofd/OfdExport.cpp
@@ -180,15 +181,47 @@ else()
   set_source_files_properties(${FFCHAN_QSOURCEHIGHLITE_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
 endif()
 
+# Vendored, LGPL-3.0-or-later Kindle/MOBI parser (libmobi 0.12, third_party/libmobi).
+# Its DRM module (encryption.c/sha1.c/randombytes.c) is not vendored: FFChan only reads
+# DRM-free files. Compression uses the zlib we already link instead of libmobi's bundled
+# miniz, which would clash with third_party/miniz on the mz_* symbols. See the README there.
+set(FFCHAN_LIBMOBI_DIR "${CMAKE_SOURCE_DIR}/third_party/libmobi")
+set(FFCHAN_LIBMOBI_SOURCES
+  "${FFCHAN_LIBMOBI_DIR}/buffer.c"
+  "${FFCHAN_LIBMOBI_DIR}/compression.c"
+  "${FFCHAN_LIBMOBI_DIR}/debug.c"
+  "${FFCHAN_LIBMOBI_DIR}/index.c"
+  "${FFCHAN_LIBMOBI_DIR}/memory.c"
+  "${FFCHAN_LIBMOBI_DIR}/meta.c"
+  "${FFCHAN_LIBMOBI_DIR}/opf.c"
+  "${FFCHAN_LIBMOBI_DIR}/parse_rawml.c"
+  "${FFCHAN_LIBMOBI_DIR}/read.c"
+  "${FFCHAN_LIBMOBI_DIR}/structure.c"
+  "${FFCHAN_LIBMOBI_DIR}/util.c"
+  "${FFCHAN_LIBMOBI_DIR}/write.c"
+  "${FFCHAN_LIBMOBI_DIR}/xmlwriter.c"
+)
+if(FFCHAN_MSVC_LIKE)
+  set_source_files_properties(${FFCHAN_LIBMOBI_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "/w"
+    COMPILE_DEFINITIONS "USE_XMLWRITER")
+else()
+  set_source_files_properties(${FFCHAN_LIBMOBI_SOURCES} PROPERTIES
+    COMPILE_OPTIONS "-w"
+    COMPILE_DEFINITIONS "USE_XMLWRITER")
+endif()
+
 # Reusable static library with every application component except main().
 # The executable and every test binary link against this so tested code is
 # byte-for-byte the code that ships.
-add_library(ffchan_core STATIC ${FFCHAN_CORE_SOURCES} ${FFCHAN_MINIZ_SOURCES} ${FFCHAN_QSOURCEHIGHLITE_SOURCES})
+add_library(ffchan_core STATIC ${FFCHAN_CORE_SOURCES} ${FFCHAN_MINIZ_SOURCES} ${FFCHAN_QSOURCEHIGHLITE_SOURCES}
+  ${FFCHAN_LIBMOBI_SOURCES})
 
 target_include_directories(ffchan_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${FFCHAN_MINIZ_DIR}
-  ${FFCHAN_QSOURCEHIGHLITE_DIR})
+  ${FFCHAN_QSOURCEHIGHLITE_DIR}
+  ${FFCHAN_LIBMOBI_DIR})
 
 target_link_libraries(ffchan_core PUBLIC
   Qt6::Quick

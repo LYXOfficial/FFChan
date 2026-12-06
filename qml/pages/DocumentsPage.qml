@@ -246,7 +246,7 @@ RowLayout {
     }
     function browseInput(append) {
         const chosen = sysfetch.openFiles(
-            "Documents (*.docx *.docm *.dotx *.dotm *.doc *.dot *.odt *.ott *.fodt *.rtf *.wps *.wpt *.ofd *.xps *.oxps *.pptx *.pptm *.ppsx *.ppsm *.potx *.potm *.ppam *.sldx *.sldm *.ppt *.pps *.pot *.odp *.otp *.fodp *.dps *.dpt *.xlsx *.xlsm *.xltx *.xltm *.xlam *.xlsb *.xls *.xlt *.ods *.ots *.fods *.et *.ett *.pdf *.csv *.tsv *.md *.markdown *.txt *.html *.htm *.epub *.rst *.tex *.org *.adoc *.json *.yaml *.yml *.xml);;All Files (*)",
+            "Documents (*.docx *.docm *.dotx *.dotm *.doc *.dot *.odt *.ott *.fodt *.rtf *.wps *.wpt *.ofd *.xps *.oxps *.pptx *.pptm *.ppsx *.ppsm *.potx *.potm *.ppam *.sldx *.sldm *.ppt *.pps *.pot *.odp *.otp *.fodp *.dps *.dpt *.xlsx *.xlsm *.xltx *.xltm *.xlam *.xlsb *.xls *.xlt *.ods *.ots *.fods *.et *.ett *.pdf *.csv *.tsv *.md *.markdown *.txt *.html *.htm *.epub *.mobi *.azw *.azw3 *.rst *.tex *.org *.adoc *.json *.yaml *.yml *.xml);;All Files (*)",
             (i18n.locale, i18n.tr("docs.selectInput"))
         )
         if (chosen && chosen.length > 0) {

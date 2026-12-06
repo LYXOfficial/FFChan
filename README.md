@@ -54,3 +54,9 @@ nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
 ## 开源协议
 
 本项目基于 [MIT License](./LICENSE.md) 开源。
+
+随包编译的第三方组件：
+
+- `third_party/miniz`（MIT）——ZIP/OOXML 容器解包；
+- `third_party/qsourcehighlite`（MIT）——代码截图语法高亮；
+- `third_party/libmobi`（LGPL-3.0-or-later）——Kindle 电子书（`.mobi` / `.azw` / `.azw3`）解析，源码见该目录。libmobi 以未修改的源码静态链接，本项目源码完整提供，可按 LGPL 要求替换该库并重新构建。

@@ -152,7 +152,7 @@ QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIn
   }
 
   if (isWordOoxml(ext) || isPptOoxml(ext) || ext == QStringLiteral("odt") || ext == QStringLiteral("odp") ||
-      ext == QStringLiteral("epub")) {
+      ext == QStringLiteral("epub") || isMobiExt(ext)) {
     QString html, plain;
     bool ok = false;
     // Preview caps inline images off for huge docs so QML Text renders instantaneously
@@ -162,6 +162,8 @@ QVariantMap DocumentService::previewDocument(const QString &filePath, int pageIn
       ok = extractPptxToHtmlAndText(filePath, html, plain);
     else if (ext == QStringLiteral("epub"))
       ok = extractEpubToHtmlAndText(filePath, html, plain, false);
+    else if (isMobiExt(ext))
+      ok = (extractMobiToHtmlAndText(filePath, html, plain, false) == MobiReadResult::Ok);
     else
       ok = extractOdfToHtmlAndText(filePath, html, plain);
     if (ok && !plain.trimmed().isEmpty()) {

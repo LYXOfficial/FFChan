@@ -172,6 +172,17 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     }
   }
 
+  // DRM-protected Kindle containers: no engine can read them, but LibreOffice imports the raw
+  // PalmDB records as text and reports success with garbage (verified on libmobi's DRM fixtures).
+  // Refuse before the engine chain with the same message the native reader would give.
+  if (isMobiExt(inExt)) {
+    bool mobiEncrypted = false;
+    if (probeMobiEncryption(inputPath, mobiEncrypted) && mobiEncrypted) {
+      res["message"] = mobiDrmBlockedMessage();
+      return res;
+    }
+  }
+
   // Every document engine writes to a staging file next to the target; it is validated (magic /
   // minimum structure) and only then atomically renamed over the target. A failed or garbage
   // conversion therefore never truncates an existing user file (docs review D6/D16/R3-P1-04).
@@ -197,6 +208,11 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
 
   static const QStringList dataFormats = {"csv", "tsv", "json", "yaml", "yml"};
   const bool pureDataPair = dataFormats.contains(inExt) && dataFormats.contains(outExt);
+  // Kindle containers are readable only by the native reader. No Office/WPS/LibreOffice/Pandoc
+  // filter understands PalmDB, and LibreOffice silently imports the raw records as text and
+  // reports success with binary garbage, so the engine chain must never see the .mobi path.
+  // The HTML -> Word bridge below is unaffected: it re-enters with a .html input.
+  const bool kindleContainer = isMobiExt(inExt);
   static const QStringList pandocFriendly = {"md",  "markdown", "html", "htm",  "docx", "odt", "epub",
                                              "rst", "tex",      "org",  "adoc", "rtf",  "txt"};
   const bool pandocRichPair =
@@ -254,7 +270,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runWinOffice = [&]() -> bool {
-    if (!hasOfficeCom())
+    if (kindleContainer || !hasOfficeCom())
       return false;
     QFile::remove(workPath);
     QString e;
@@ -270,7 +286,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runLinuxWps = [&]() -> bool {
-    if (!hasLinuxWps())
+    if (kindleContainer || !hasLinuxWps())
       return false;
     QFile::remove(workPath);
     QString e;
@@ -286,7 +302,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runWineOffice = [&]() -> bool {
-    if (!hasWineOffice())
+    if (kindleContainer || !hasWineOffice())
       return false;
     QFile::remove(workPath);
     QString e;
@@ -312,6 +328,8 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runPandoc = [&](bool forceAllFriendly) -> bool {
+    if (kindleContainer)
+      return false;
     const bool allow = forceAllFriendly
                            ? (hasPandoc() && pandocFriendly.contains(inExt) && pandocFriendly.contains(outExt))
                            : pandocRichPair;
@@ -329,7 +347,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runLibre = [&](bool forceAny) -> bool {
-    if (!(forceAny ? hasLibreOffice() : loPreferredPair))
+    if (kindleContainer || !(forceAny ? hasLibreOffice() : loPreferredPair))
       return false;
     QFile::remove(workPath);
     QString e;
@@ -486,20 +504,23 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return res;
   }
 
-  // Markdown and EPUB: no engine opens them directly except Pandoc, and both native readers
-  // flatten to plain text. Every Word-class engine can import HTML (LibreOffice through its
-  // Writer HTML filter, Word/WPS through their HTML importer), so hand them the structured HTML
-  // the native extractor already produces and let the normal engine priority pick the winner.
-  // Targets Pandoc cannot write (doc/docm/dotx/rtf-without-standalone) come here too.
+  // Markdown, EPUB and Kindle containers: no engine opens them directly except Pandoc, and
+  // every native reader flattens to plain text. Every Word-class engine can import HTML
+  // (LibreOffice through its Writer HTML filter, Word/WPS through their HTML importer), so hand
+  // them the structured HTML the native extractor already produces and let the normal engine
+  // priority pick the winner. Targets Pandoc cannot write come here too.
   const bool htmlBridgeTarget =
       outExt == QLatin1String("docx") || outExt == QLatin1String("docm") || outExt == QLatin1String("dotx") ||
       outExt == QLatin1String("doc") || outExt == QLatin1String("rtf") || outExt == QLatin1String("odt");
-  const bool htmlBridgeInput =
-      inExt == QLatin1String("md") || inExt == QLatin1String("markdown") || inExt == QLatin1String("epub");
-  // Skip the bridge only when Pandoc can actually write this target (docx/odt/rtf); for
-  // doc/docm/dotx Pandoc has no writer, so the HTML bridge has to cover those too.
-  const bool pandocWritesTarget = hasPandoc() && pandocFriendly.contains(outExt);
-  if (htmlBridgeTarget && htmlBridgeInput && !pandocWritesTarget && enginePriority != QLatin1String("native") &&
+  const bool htmlBridgeInput = inExt == QLatin1String("md") || inExt == QLatin1String("markdown") ||
+                               inExt == QLatin1String("epub") || isMobiExt(inExt);
+  // Skip the bridge only when Pandoc can handle the whole pair: it must be able to read the
+  // source as well as write the target. Kindle containers are not a Pandoc input format, so
+  // they always take the bridge even when Pandoc is installed (otherwise mobi->docx would
+  // silently degrade to the built-in plain-text Word writer).
+  const bool pandocCoversPair =
+      hasPandoc() && pandocFriendly.contains(inExt) && pandocFriendly.contains(outExt);
+  if (htmlBridgeTarget && htmlBridgeInput && !pandocCoversPair && enginePriority != QLatin1String("native") &&
       (hasLibreOffice() || hasOfficeCom() || hasWineOffice() || hasLinuxWps())) {
     QTemporaryFile tmpHtml(QDir::tempPath() + QStringLiteral("/ffchan_markup2word_XXXXXX.html"));
     if (tmpHtml.open()) {
@@ -530,13 +551,49 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     }
   }
 
+  // Kindle -> markup targets that only Pandoc can write (epub/rst/tex/org/adoc): Pandoc cannot
+  // read PalmDB either, so feed it the structured HTML from the native reader. Without this the
+  // .mobi -> .epub target advertised by compatibleTargets() would always fail.
+  const bool pandocMarkupTarget =
+      outExt == QLatin1String("epub") || outExt == QLatin1String("rst") || outExt == QLatin1String("tex") ||
+      outExt == QLatin1String("org") || outExt == QLatin1String("adoc");
+  if (isMobiExt(inExt) && pandocMarkupTarget && hasPandoc() && enginePriority != QLatin1String("native")) {
+    QTemporaryFile tmpHtml(QDir::tempPath() + QStringLiteral("/ffchan_kindle2markup_XXXXXX.html"));
+    if (tmpHtml.open()) {
+      const QString htmlPath = tmpHtml.fileName();
+      tmpHtml.close();
+      QString nativeErr;
+      if (tryNativeConvert(inputPath, inExt, htmlPath, QStringLiteral("html"), nativeErr)) {
+        const QVariantMap bridged = convertDocument(htmlPath, outputPath, {});
+        if (bridged.value(QStringLiteral("ok")).toBool()) {
+          const QString eng =
+              QStringLiteral("Native HTML + %1").arg(bridged.value(QStringLiteral("engine")).toString());
+          res["ok"] = true;
+          res["engine"] = eng;
+          res["message"] = localizeText(QStringLiteral("转换完成 · %1")).arg(eng);
+          const QString bridgeLog = bridged.value(QStringLiteral("log")).toString();
+          if (!bridgeLog.isEmpty())
+            res["log"] = bridgeLog;
+          return res;
+        }
+        const QString bridgeErr = bridged.value(QStringLiteral("message")).toString();
+        if (!bridgeErr.isEmpty()) {
+          err = bridgeErr;
+          traceLog << QStringLiteral("[Kindle → HTML → %1] %2").arg(outExt, bridgeErr);
+        }
+      } else if (!nativeErr.isEmpty()) {
+        err = nativeErr;
+      }
+    }
+  }
+
   // OFD target: structured text inputs keep the native text-based OFD (small, selectable).
   // Office/EPUB inputs must be wrapped from a real PDF: writeTextDocToOfd only emits text
   // fragments, so the native shortcut silently dropped every image and the page layout.
   const bool ofdRichInput =
       isWordOoxml(inExt) || isPptOoxml(inExt) || isExcelOoxml(inExt) || isOdfWord(inExt) ||
       isOdfExcel(inExt) || isOdfPpt(inExt) || isLegacyOffice(inExt) || inExt == QLatin1String("epub") ||
-      inExt == QLatin1String("xlsb");
+      isMobiExt(inExt) || inExt == QLatin1String("xlsb");
   if (outExt == QLatin1String("ofd") && ofdRichInput && enginePriority != QLatin1String("native")) {
     QTemporaryFile tmpPdf(QDir::tempPath() + QStringLiteral("/ffchan_ofdwrap_XXXXXX.pdf"));
     if (tmpPdf.open()) {

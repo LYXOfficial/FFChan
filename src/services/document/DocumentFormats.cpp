@@ -202,6 +202,10 @@ bool isLegacyOffice(const QString &ext) {
          ext == "wps" || ext == "wpt" || ext == "et" || ext == "ett" || ext == "dps" || ext == "dpt";
 }
 
+// PalmDB-based Kindle containers. .prc/.pdb also hold MOBI data but are claimed
+// by other apps, so only the three Kindle extensions are advertised.
+bool isMobiExt(const QString &ext) { return ext == "mobi" || ext == "azw" || ext == "azw3"; }
+
 } // namespace document
 
 QStringList DocumentService::allTargetFormats() const {
@@ -221,7 +225,7 @@ QStringList DocumentService::supportedInputExtensions() const {
           "xps",  "oxps", "pptx", "pptm", "ppsx", "ppsm", "potx", "potm", "ppam", "sldx", "sldm",     "ppt",  "pps",
           "pot",  "odp",  "otp",  "fodp", "dps",  "dpt",  "xlsx", "xlsm", "xltx", "xltm", "xlam",     "xlsb", "xls",
           "xlt",  "ods",  "ots",  "fods", "et",   "ett",  "csv",  "tsv",  "pdf",  "md",   "markdown", "txt",  "html",
-          "htm",  "epub", "rst",  "tex",  "org",  "adoc", "json", "yaml", "yml",  "xml"};
+          "htm",  "epub", "mobi", "azw",  "azw3", "rst",  "tex",  "org",  "adoc", "json", "yaml",     "yml",  "xml"};
 }
 bool DocumentService::isImageTarget(const QString &targetExt) const {
   const QString e = targetExt.toLower();
@@ -260,7 +264,7 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
     return {"json", "yaml", "csv", "md", "html", "pdf", "ofd", "png", "jpg", "webp", "txt"};
   }
   if (ext == "md" || ext == "markdown" || ext == "html" || ext == "htm" || ext == "txt" || ext == "rst" ||
-      ext == "tex" || ext == "org" || ext == "adoc" || ext == "epub" || ext == "xml") {
+      ext == "tex" || ext == "org" || ext == "adoc" || ext == "epub" || isMobiExt(ext) || ext == "xml") {
     return {"pdf",  "ofd", "png", "jpg", "webp", "html", "md",  "txt", "docx", "docm",
             "dotx", "doc", "odt", "rtf", "epub", "rst",  "tex", "org", "adoc"};
   }

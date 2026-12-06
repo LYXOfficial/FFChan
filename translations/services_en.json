@@ -178,5 +178,10 @@
   "进程启动失败: %1": "Could not start the process: %1",
   "透明度合成失败（内存不足）": "Alpha compositing failed (out of memory)",
   "长图拼接失败：所需画布尺寸超出可分配范围或像素上限": "Stitching the long image failed: the required canvas exceeds the allocatable size or pixel limit",
-  "队列中已有使用同一输出路径的任务": "Another queued task already uses the same output path"
+  "队列中已有使用同一输出路径的任务": "Another queued task already uses the same output path",
+  "无法打开该电子书文件": "Could not open the ebook file",
+  "无法解析 MOBI/AZW 文档（文件可能已损坏、被截断或不是 Kindle 电子书）": "Could not parse the MOBI/AZW document (it may be corrupt, truncated, or not a Kindle ebook)",
+  "该文件受 Kindle DRM 保护，无法读取内容；请改用无 DRM 的副本或 EPUB 版本": "This file is protected by Kindle DRM and cannot be read; use a DRM-free copy or an EPUB version instead",
+  "文档内容过大（解压后约 %1 MB，内置解析上限 %2 MB）": "Document too large (about %1 MB once decompressed; the built-in parser limit is %2 MB)",
+  "该 Kindle 电子书没有可提取的正文（可能是 Print Replica 版式书）": "This Kindle ebook has no extractable text (it may be a Print Replica layout book)"
 }

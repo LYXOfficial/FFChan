@@ -31,6 +31,7 @@
 | 转换主流程与引擎顺序 | `src/services/document/DocumentConvert.cpp` |
 | 引擎探测、安装与外部 CLI | `DocumentEngineProbe.cpp`、`DocumentEngineInstall.cpp`、`DocumentEnginesCli.cpp`、`DocumentEnginesWineWps.cpp` |
 | 原生解析（OOXML/ODF/EPUB/RTF/XPS）与 PDF 渲染/文本层 | `DocumentNative.cpp`、`DocumentOoxml*.cpp`、`DocumentOdfEpub.cpp`、`DocumentPdf.cpp`、`DocumentPreview.cpp` |
+| Kindle 电子书（MOBI/AZW/AZW3） | `DocumentMobi.cpp`（包装 vendored `third_party/libmobi`，见该目录 README） |
 | OFD 解析 / 渲染 / 导出 | `src/services/document/ofd/`（`OfdPackage*` / `OfdTextExtractor` / `OfdRenderer` / `OfdExport` / `OfdWriter`） |
 | 大小判定与超时 | `DocumentServiceCore.cpp`（`isLargeInput` / `isPreviewTooLarge`）、`DocumentEnginesCli.cpp`（`engineTimeoutMs`） |
 | 进程树清理与错误归一化 | `DocumentEnginesCli.cpp`（`killEngineTree`、`engineEnvironment`）、`src/core/ToolOutputCleanup.h`（`cleanEngineOutput`） |
@@ -117,11 +118,11 @@
 - 图像型 XPS（例如本项目 `writePdfToXps` 的产物，整页是 PNG）**不进桥**：转出来的 PDF 没有文本层，PDF→Word 链的文本层探测会拒绝它；这种文件继续走原生读取器里的 LibreOffice 整页图片桥，版式仍然是保留的。
 - 桥接一律写在 `convertDocument`（外层），不要写进 `tryNativeConvert`：外层负责 `workPath` staging 与 `publish()`，在里层再递归一次会把两套 staging/引擎标签搅在一起。
 
-### 3.7.2 Markdown / EPUB → Word 的 HTML 桥与 OFD 目标顺序
+### 3.7.2 Markdown / EPUB / Kindle → Word 的 HTML 桥与 OFD 目标顺序
 
-- Markdown / EPUB 没有能直接打开它们的引擎：Pandoc 在时由 `pandocRichPair` 接管；没有 Pandoc 时内置只输出纯文本。
+- Markdown / EPUB / Kindle 容器没有能直接打开它们的引擎：Pandoc 在时由 `pandocRichPair` 接管（Kindle 不在 Pandoc 输入格式里，永远走桥）；没有 Pandoc 时内置只输出纯文本。
 - 引擎链之前多一步统一的 **HTML 桥**：目标 `docx/docm/dotx/doc/rtf/odt` + 本机有 LibreOffice / Office / WPS / Wine 任一 + `enginePriority != native` + **Pandoc 写不了该目标**（没装 Pandoc，或目标不在 `pandocFriendly` 里，如 `doc/docm/dotx`）时，内置先出结构化 HTML，再 `convertDocument(html, out)` 递归；引擎按正常优先级选，标签 `Native HTML + <engine>`。失败则照旧回退纯文本（带「仅提取文字，版式不保留」提示）。
-  - 判断条件必须是「Pandoc 能不能写这个目标」，不能写成「有没有装 Pandoc」：装了就跳过桥会让 `md→doc` 落到内置的 RTF 伪装 `.doc`（325 B、无标题无表格），而 LO/WPS/Office 本来就能原生输出真正的 Word 97 `.doc`。
+  - 判断条件必须是「Pandoc 能不能**同时**读源格式、写目标格式」（`pandocCoversPair`），不能只写「有没有装 Pandoc」：只看写入端会让 `md→doc` 落到内置的 RTF 伪装 `.doc`（325 B、无标题无表格）；而只看安装状态又会让 `mobi→docx` 在装了 Pandoc 的机器上跳过桥、退化成纯文本。
 - 因此 **Word / WPS / Wine Office 的 `wordFamily` 必须接受 `html`/`htm` 输入**（`DocumentEnginesCli.cpp` 的 Windows COM、`DocumentEnginesWineWps.cpp` 的 Wine 与 Linux WPS 三处）。
 - Linux 原生 WPS 走 pywpsrpc：需要数据目录下的 `pywpsrpc-venv`（`AppPaths::dataDirectory()/pywpsrpc-venv/bin/python` 能 import `pywpsrpc`），否则 `hasLinuxWps()` 为 false、设置页显示灰色 chip。实测 WPS 导入 HTML 会**保留内联 `data:` 图片**（写进 `word/media/`），比 Wine Word 强；首次调用有约 10 s 的 WPS 启动开销。
 - **PDF 不能喂给 Wine Word**：实测 `Documents.Open(pdf)` 会把原始 `%PDF-1.7` 字节当正文，导出的 docx 全是二进制垃圾；`tryWineOfficeConvert()` 里对 PDF 的拒绝是有意为之，不要为了“PDF 重排”放开。原生 Windows Word 的 PDF Reflow 反而可用（COM 路径保留 PDF 输入）。
@@ -133,6 +134,16 @@
   - **`QTextDocument::clone()` 不复制 `baseUrl`**，而 Markdown/HTML 的相对 `<img src="...">` 依赖 baseUrl 解析。克隆后必须 `setBaseUrl(doc.baseUrl())`，否则图片全是 16×16 破图占位符。
 
 
+
+### 3.7.3 Kindle 电子书（MOBI / AZW / AZW3）
+
+- 容器本质：PalmDB 记录库，正文用 PalmDOC（1/2）或 HUFF-CDIC（17480）压缩；`.azw3` 是 KF8（FDST + skeleton/fragment 索引），`.azw` 可能是 MOBI6、KF8 或两者合一的 combo 文件。整套二进制解析约 1500 行，所以直接 vendor [libmobi 0.12](https://github.com/bfabiszewski/libmobi)（LGPL-3.0-or-later）到 `third_party/libmobi/`，`DocumentMobi.cpp` 只做桥接。
+- vendor 清单写在 `third_party/libmobi/README.md`：只编 13 个 `.c`（加头文件）。**不含** `encryption.c` / `sha1.c` / `randombytes.c`（DRM 规避能力），也**不含** `miniz.c`（用已有的 `ZLIB::ZLIB`，避免与 `third_party/miniz` 的 `mz_*` 符号重复定义）。宏契约：`USE_XMLWRITER`，不定义 `USE_ENCRYPTION` / `USE_MINIZ` / `USE_LIBXML2`。
+- 对外契约与 EPUB 完全一致：`extractMobiToHtmlAndText()` 输出 `htmlOut` + `plainOut`，图片按 `resourceNNNNN.ext` 反查 `rawml->resources` 内联成 `data:` URI（50 张 / 单图 2 MiB / 合计 32 MiB 封顶，超限保留原引用）。因此预览、PDF/OFD/图片导出、`docx/odt/rtf` 的 HTML 桥全部自动复用，不需要为 Kindle 单独写导出路径。
+- **禁止把 `.mobi` 路径交给任何外部引擎**：LibreOffice 会把 PalmDB 记录当纯文本导入，返回「成功」但内容是一坨二进制乱码。`DocumentConvert.cpp` 用 `kindleContainer` 一次性挡掉 `runWinOffice` / `runLinuxWps` / `runWineOffice` / `runPandoc` / `runLibre` 五个入口，只剩原生读取器；HTML 桥不受影响，它用临时 `.html` 重新进入 `convertDocument()`。
+- **DRM 在引擎链之前快速失败**：`probeMobiEncryption()` 只读 PDB 头（0x4C 记录数、记录表首项偏移）和 record 0（`encryption_type` @12、"MOBI" @16），代价是两次 `read`。加密文件直接返回可操作提示，与「加密 PDF 不打给 Word COM」同一策略。禁止为了「能读用户自己的书」打开 `USE_ENCRYPTION`：libmobi 的 V1 密钥直接从文件自身推导（`mobi_drmkey_get_v1`），开启即等于内建规避手段。
+- **`epub` / `rst` / `tex` / `org` / `adoc` 目标需要 Pandoc**：Pandoc 读不了 PalmDB，所以先由原生读出 HTML，再 `convertDocument(tmp.html, out)` 交给 Pandoc（标签 `Native HTML + Pandoc`）。没有 Pandoc 时这几个目标直接失败，`missingEngineFor()` 已在界面上提示缺件。不要把它们从 `compatibleTargets()` 里删掉——桥接是可用路径。
+- 已知取舍：图片型漫画（如 azw3 漫画）纯文本为空，预览与 `epub` 行为一致；导出 `txt` 会得到空文件。Print Replica（azw4）等没有 HTML 正文的容器返回「没有可提取正文」。
 
 ### 3.8 ZIP / OOXML 容器（ZipMini + miniz）
 
@@ -157,6 +168,8 @@
 - **ZipMini 必须 fail closed 且只用内存 API**：解包的是不可信输入；`MINIZ_NO_STDIO` 下没有 `*_file` 符号，Windows 非 ASCII 路径需要 `QFile`。违反症状：压缩比炸弹或坏 CRC 把内存打爆，或把半截内容交给上层解析。
 - **新增引擎两处都接**：`missingEngineFor()` 管提示，`runXxx()` 管执行。违反症状：设置页说可用，转换却永远走不到它。
 - **错误文本先归一化再进日志**：CLIXML 原样展示等于把 XML 丢给用户。
+- **Kindle 容器禁止进外部引擎链**：LibreOffice 会把 PalmDB 记录当文本「成功」导入。违反症状：DRM 或损坏的 `.mobi` 转出几百字节乱码，界面却显示转换完成。
+- **不要给 libmobi 加回 `encryption.c` 三件套**：开启 `USE_ENCRYPTION` 后 V1 加密文件无需任何用户密钥即可解密（`mobi_drmkey_get_v1` 从文件自身推导），等于把规避手段编进 MIT 发布物。
 
 ## 5. 常见改动怎么做
 
@@ -176,6 +189,7 @@ tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan; echo "EXIT
 手工验证（没有文档转换的自动化用例）：
 
 1. 新增输入格式：用最小 OFD/PDF 各转一次目标格式，确认能打开。
+   Kindle：`.mobi`（MOBI6）与 `.azw3`（KF8）各转一次 `txt`/`docx`/`pdf`；加密样本必须立刻报「DRM」而不是跑完引擎链；损坏样本必须报解析失败而不是「成功」。
 2. PDF/OFD 边界：扫描件 PDF 转 txt 应立刻提示「先导图再 OCR」；OFD 转 PDF/PNG 原生渲染正常，加密 OFD 报加密而不是崩溃。
 3. 超大文档：用一个大 docx 转 PDF，确认没有因为体积被跳过引擎、且超时按正文增长。
 4. 遗留表格：`.xls` 转 txt/csv，确认没有乱码。

@@ -451,9 +451,10 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
     return false;
   }
 
-  // Native pure-C++ OOXML (.docx/.docm/.dotx/.pptx/.pptm/.ppsx/.potx), ODF (.odt/.odp), EPUB & Legacy 97-2003 fallback
+  // Native pure-C++ OOXML (.docx/.docm/.dotx/.pptx/.pptm/.ppsx/.potx), ODF (.odt/.odp), EPUB,
+  // Kindle containers (.mobi/.azw/.azw3) & Legacy 97-2003 fallback
   if (isWordOoxml(inExt) || isPptOoxml(inExt) || inExt == "odt" || inExt == "odp" || inExt == "epub" ||
-      (isLegacyOffice(inExt) && !isSpreadsheetExt(inExt))) {
+      isMobiExt(inExt) || (isLegacyOffice(inExt) && !isSpreadsheetExt(inExt))) {
     QString html, plain;
     bool extracted = false;
     if (isWordOoxml(inExt))
@@ -462,7 +463,14 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
       extracted = extractPptxToHtmlAndText(inPath, html, plain);
     else if (inExt == "epub")
       extracted = extractEpubToHtmlAndText(inPath, html, plain, true);
-    else if (isLegacyOffice(inExt))
+    else if (isMobiExt(inExt)) {
+      // Encrypted / oversized / Print-Replica input has its own actionable message;
+      // do not let the generic "corrupt or encrypted" text below replace it.
+      QString mobiError;
+      extracted = (extractMobiToHtmlAndText(inPath, html, plain, true, &mobiError) == MobiReadResult::Ok);
+      if (!extracted && !mobiError.isEmpty())
+        errorOut = mobiError;
+    } else if (isLegacyOffice(inExt))
       extracted = extractLegacyOfficeText(inPath, inExt, html, plain);
     else
       extracted = extractOdfToHtmlAndText(inPath, html, plain);
@@ -486,7 +494,7 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
         doc.setHtml(html);
         return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
       }
-    } else {
+    } else if (errorOut.isEmpty()) {
       errorOut = localizeText(QStringLiteral("无法解析文档内容（文件可能已损坏、被截断或已加密）"));
     }
   }

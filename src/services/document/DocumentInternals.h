@@ -37,6 +37,10 @@ constexpr qint64 kMaxStitchPixels = 200LL * 1000 * 1000;
 
 enum class OfdReadResult { Ok, NotOfd, Encrypted, GlyphOnly, NoText, Corrupt };
 
+// Kindle containers need a distinct "encrypted" answer: unlike a corrupt file,
+// the user can act on it (supply a DRM-free copy) instead of re-downloading.
+enum class MobiReadResult { Ok, Encrypted, TooLarge, Unsupported, Corrupt };
+
 // Distinguishes a real text layer from an image-only (scanned) PDF before the
 // expensive Office/LibreOffice engines are launched.
 enum class PdfTextLayerState { HasText, NoText, Encrypted, Unknown };
@@ -67,6 +71,7 @@ bool isOdfWord(const QString &ext);
 bool isOdfPpt(const QString &ext);
 bool isOdfExcel(const QString &ext);
 bool isLegacyOffice(const QString &ext);
+bool isMobiExt(const QString &ext);
 bool isSpreadsheetExt(const QString &ext);
 int wordComFormatId(const QString &outExt);
 int excelComFormatId(const QString &outExt);
@@ -77,6 +82,16 @@ bool extractXlsxSheets(const QString &xlsxPath, QList<QPair<QString, QList<QStri
 bool extractXlsxToRows(const QString &xlsxPath, QList<QStringList> &rowsOut);
 bool extractOdfToHtmlAndText(const QString &odfPath, QString &htmlOut, QString &plainOut);
 bool extractEpubToHtmlAndText(const QString &epubPath, QString &htmlOut, QString &plainOut, bool includeImages = true);
+// .mobi / .azw / .azw3 (PalmDB + MOBI/KF8). DRM-encrypted input is rejected via
+// MobiReadResult::Encrypted; errorOut receives an actionable message when set.
+MobiReadResult extractMobiToHtmlAndText(const QString &mobiPath, QString &htmlOut, QString &plainOut,
+                                        bool includeImages = true, QString *errorOut = nullptr);
+// Localized "DRM-protected, cannot read" message shared by the extractor and the
+// conversion entry point (which refuses before any engine sees the file).
+QString mobiDrmBlockedMessage();
+// Header-only DRM check (PDB record 0), cheap enough to run before the engine chain.
+// Returns false when the file is not a PalmDB/MOBI container.
+bool probeMobiEncryption(const QString &mobiPath, bool &encryptedOut);
 bool extractLegacyOfficeText(const QString &filePath, const QString &ext, QString &htmlOut, QString &plainOut);
 bool extractXpsToHtmlAndText(const QString &filePath, QString &htmlOut, QString &plainOut);
 OfdReadResult extractOfdToHtmlAndText(const QString &ofdPath, QString &htmlOut, QString &plainOut);

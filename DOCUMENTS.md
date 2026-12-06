@@ -12,7 +12,7 @@
 
 - **内置零依赖引擎（Native）**：FFChan 自带的纯 C++ 解析与生成引擎，**不装任何第三方办公软件也能直接用**。它擅长：
   - 纯文本、Markdown、HTML、CSV/TSV、JSON、YAML 的互转与表格转换；
-  - 从 `.docx` / `.pptx` / `.xlsx` / `.odt` / `.odp` / `.epub` / `.pdf` / `.xps` 快速提取文字或数据；
+  - 从 `.docx` / `.pptx` / `.xlsx` / `.odt` / `.odp` / `.epub` / `.mobi` / `.azw` / `.azw3` / `.pdf` / `.xps` 快速提取文字或数据；
   - **国标 OFD（GB/T 33190）的原生解析、版式渲染与导出**（无需外挂阅读器）。
 - **外部版式引擎（Office / WPS / LibreOffice）**：负责**高保真还原排版、字体、页眉页脚、图表与复杂公式**。当你把 Word / PPT / Excel 转成 PDF，或者在 `.doc` / `.xls` / `.ppt` / `.wps` 等老旧二进制格式之间互转时，FFChan 会自动调用本机已安装的 Microsoft Office、WPS Office 或 LibreOffice。
 - **标记语言引擎（Pandoc）**：专精富文本与学术/技术标记语言互转（如 Markdown ↔ DOCX / EPUB / LaTeX / reStructuredText / Org / AsciiDoc）。
@@ -31,6 +31,7 @@
 | **有文字层的 PDF 提取文本或转 Word** | `.txt` / `.md` / `.docx` | 内置 PDF 引擎 / Office / LibreOffice | 转纯文本/Markdown 时优先走内置快速提取；转可编辑 `.docx` 建议配合 Office/WPS 或 LibreOffice。 |
 | **扫描件 / 纯图片 PDF 提取文字** | `.png` / `.jpg`（先导图） | PDF 渲染器 + 外部 OCR | FFChan 会提前探测 PDF 是否含文本层；纯扫描件会直接拦截并提示先导图再 OCR，避免干等超时。 |
 | **Excel 多工作表提取为表格或数据** | `.csv` / `.json` / `.yaml` / `.md` | 内置表格引擎 | 内置引擎会**合并所有工作表**导出，避免部分外部引擎只导出第一个工作表导致丢数据。 |
+| **Kindle 电子书转文档或图片** | `.docx` / `.epub` / `.pdf` / `.png` | 内置 Kindle 引擎（转 EPUB/LaTeX 等标记格式时再用 Pandoc） | 直接读取 `.mobi` / `.azw` / `.azw3` 的文字与插图，不需要装 Calibre；转可编辑 Word 时借用本机 LibreOffice/Office/WPS 保留版式。受 DRM 保护的文件会明确提示无法读取。 |
 | **Markdown / LaTeX / EPUB 等互转** | `.docx` / `.epub` / `.tex` / `.html` | Pandoc（兜底内置 + Word 桥） | 装有 Pandoc 时保留标题、列表、代码块、引用等富文本结构；没装 Pandoc 时，会把内置解析出的 HTML 直接交给 LibreOffice / Word / WPS 导入（保留标题、列表、表格结构），不会只剩纯文字；Wine 下的 Word 导入不保留图片。 |
 
 ---
@@ -47,6 +48,7 @@
 | **老旧二进制与 WPS 格式** | `doc` `dot` `xls` `xlt` `xlsb` `ppt` `pps` `pot` `wps` `wpt` `et` `ett` `dps` `dpt` | 97-2003 二进制与金山 WPS 专用格式；除纯文本提取外，通常需外部办公引擎或 `xls2csv`。 |
 | **开放文档格式（ODF）** | `odt` `ott` `fodt` `odp` `otp` `fodp` `ods` `ots` `fods` | LibreOffice / OpenOffice 标准格式（含扁平 XML 变体）。 |
 | **固定版式与电子书** | `pdf` `ofd` `xps` `oxps` `epub` | PDF、国标 OFD、微软 XPS、EPUB 电子书。 |
+| **Kindle 电子书** | `mobi` `azw` `azw3` | PalmDB 容器（MOBI6 / KF8）。内置解析，无需安装 Kindle 软件或 Calibre；受 DRM 保护的文件不支持。 |
 | **标记语言与富文本** | `md` `markdown` `html` `htm` `rtf` `txt` `rst` `tex` `org` `adoc` `xml` | Markdown、网页、RTF、纯文本、reStructuredText、LaTeX、Org-mode、AsciiDoc、XML。 |
 | **结构化数据** | `csv` `tsv` `json` `yaml` `yml` | 逗号/制表符分隔表、JSON、YAML。 |
 
@@ -63,6 +65,7 @@
 | **OFD** | `pdf` `png` `jpg` `webp` `docx` `doc` `rtf` `txt` `md` `html` `xps` |
 | **XPS / OXPS** | `pdf` `ofd` `png` `jpg` `webp` `docx` `doc` `odt` `rtf` `html` `md` `txt` |
 | **标记语言 / EPUB / XML** | `pdf` `ofd` `png` `jpg` `webp` `html` `md` `txt` `docx` `docm` `dotx` `doc` `odt` `rtf` `epub` `rst` `tex` `org` `adoc` |
+| **Kindle 电子书**（`.mobi` / `.azw` / `.azw3`） | `pdf` `ofd` `png` `jpg` `webp` `html` `md` `txt` `docx` `docm` `dotx` `doc` `odt` `rtf` `epub` `rst` `tex` `org` `adoc` |
 | **CSV / TSV** | `csv` `tsv` `json` `yaml` `md` `html` `docx` `doc` `pdf` `ofd` `png` `jpg` `webp` `txt` `xlsx` `xlsm` `xltx` `xlsb` `xls` `ods` |
 | **JSON / YAML** | `json` `yaml` `csv` `md` `html` `pdf` `ofd` `png` `jpg` `webp` `txt` |
 

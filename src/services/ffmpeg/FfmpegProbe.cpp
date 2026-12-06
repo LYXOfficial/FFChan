@@ -39,9 +39,10 @@ bool FFmpegService::isDocumentFile(const QString &filePath) const {
       QStringLiteral("ots"),  QStringLiteral("fods"), QStringLiteral("et"),       QStringLiteral("ett"),
       QStringLiteral("xps"),  QStringLiteral("oxps"), QStringLiteral("csv"),      QStringLiteral("tsv"),
       QStringLiteral("txt"),  QStringLiteral("md"),   QStringLiteral("markdown"), QStringLiteral("html"),
-      QStringLiteral("htm"),  QStringLiteral("epub"), QStringLiteral("rst"),      QStringLiteral("tex"),
-      QStringLiteral("org"),  QStringLiteral("adoc"), QStringLiteral("json"),     QStringLiteral("yaml"),
-      QStringLiteral("yml"),  QStringLiteral("xml")};
+      QStringLiteral("htm"),  QStringLiteral("epub"), QStringLiteral("mobi"),     QStringLiteral("azw"),
+      QStringLiteral("azw3"), QStringLiteral("rst"),  QStringLiteral("tex"),      QStringLiteral("org"),
+      QStringLiteral("adoc"), QStringLiteral("json"), QStringLiteral("yaml"),     QStringLiteral("yml"),
+      QStringLiteral("xml")};
   return docExts.contains(QFileInfo(filePath).suffix().toLower());
 }
 
