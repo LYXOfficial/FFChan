@@ -39,7 +39,7 @@
 - 自身文件统一带 `ffchan_` 前缀：`ffchan_config.yaml`、`ffchan_history.json`；旧版 `config.yaml` / `history.json` 会在首次启动时自动改名迁移。
 - 运行期设置只驻留内存（`SettingsStore`），YAML 是唯一持久化真源；不再生成或使用 `FFChan.ini` / `FFChan.conf`（旧副本仅在启动清理时被识别备份），也不写 `HKCU\Software\FFChan` 注册表副本。
 - 目录解析：`FFCHAN_CONFIG_DIR` 环境变量 → `.AppImage` 所在目录 → 可执行文件目录 → `QStandardPaths::AppConfigLocation`。
-- 选择规则：优先选已有配置文件且可写的目录；其次是可迁移的旧 `config.yaml`；再次是第一个可写目录；只读安装（如 `/usr/bin`）才落到用户配置目录。
+- 选择规则：优先选已有配置文件且可写的目录；其次是可迁移的旧 `config.yaml`；再次是第一个可写目录；只读安装（如 `/usr/bin` 或 Windows `Program Files`）才落到用户配置目录。可写性检测必须用真实临时文件创建（`QTemporaryFile`）以及对既有配置文件的替换权限校验，不能只靠 `QFileInfo::isWritable()`（Qt 在 Windows 上默认不查 NTFS ACL，会对 `Program Files` 误报可写）；NSIS 完成页也通过 `explorer.exe` 降权拉起主程序，避免首次以管理员身份把配置写进安装目录。
 - AppImage 从任意工作目录启动，配置读写都发生在 `.AppImage` 同目录；解压式便携包则发生在 `FFChan` 可执行文件同目录，因此「当前路径」始终可预期。
 
 ### 3.2 设置页结构

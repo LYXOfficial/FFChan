@@ -135,8 +135,9 @@ VIAddVersionKey "Comments" "${PRODUCT_URL}"
 !define MUI_WELCOMEPAGE_TEXT "$(WelcomeText)"
 !define MUI_LICENSEPAGE_TEXT_TOP "$(LicenseTop)"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "$(DirTop)"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${PRODUCT_EXE}"
+!define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "$(FinishRun)"
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchAppDeElevated
 !define MUI_FINISHPAGE_TEXT "$(FinishText)"
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "$(UninstallConfirm)"
 
@@ -471,6 +472,14 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_OPENWITH} "$(SecOpenWithDesc)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SEC_DESKTOP} "$(SecDesktopDesc)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+Function LaunchAppDeElevated
+  ; Setup runs elevated (RequestExecutionLevel admin). Launching through the
+  ; interactive user's Explorer starts FFChan de-elevated so it uses AppData
+  ; instead of writing admin-owned config into Program Files, and keeps
+  ; Explorer drag-and-drop working across UIPI.
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${PRODUCT_EXE}"'
+FunctionEnd
 
 Function .onInit
   SetRegView 64

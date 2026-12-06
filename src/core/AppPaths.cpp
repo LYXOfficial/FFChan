@@ -10,8 +10,13 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 
 #include <utility>
+
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#endif
 
 #if defined(Q_OS_UNIX)
 #include <unistd.h>
@@ -34,7 +39,35 @@ bool isWritableDir(const QString &dir) {
   if (dir.isEmpty())
     return false;
   const QFileInfo info(dir);
-  return info.exists() && info.isDir() && info.isWritable();
+  if (!info.exists() || !info.isDir() || !info.isWritable())
+    return false;
+  // On Windows, QFileInfo::isWritable() skips NTFS ACL evaluation unless
+  // QT_NTFS_PERMISSION_LOOKUP is set, so it falsely reports Program Files as
+  // writable for non-admin users. Probe actual file creation instead.
+  QTemporaryFile probe(QDir(dir).filePath(QStringLiteral(".ffchan_write_probe_XXXXXX")));
+  if (!probe.open())
+    return false;
+  probe.close();
+  probe.remove();
+  return true;
+}
+
+bool canReplaceExistingFile(const QString &path) {
+  const QFileInfo info(path);
+  if (!info.exists() || !info.isFile())
+    return true;
+#if defined(Q_OS_WIN)
+  const std::wstring native = QDir::toNativeSeparators(path).toStdWString();
+  const HANDLE handle = CreateFileW(native.c_str(), GENERIC_WRITE | DELETE,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (handle == INVALID_HANDLE_VALUE)
+    return false;
+  CloseHandle(handle);
+  return true;
+#else
+  return info.isWritable();
+#endif
 }
 
 // Fixed per-user directory that holds the single-instance lock. Never the
@@ -147,10 +180,13 @@ QString resolveDataDirectory(const QString &appImageDir, const QString &appDir, 
   }
 
   // 1) An existing (current) config wins, but only in a directory we can write
-  //    to: silently selecting a read-only directory makes every save fail.
+  //    to and where the existing file itself is replaceable (e.g. not left
+  //    behind by an elevated installer launch in Program Files).
   for (const QString &dir : candidates) {
-    if (hasCurrentConfig(dir) && isWritableDir(dir))
+    if (hasCurrentConfig(dir) && isWritableDir(dir) &&
+        canReplaceExistingFile(QDir(dir).filePath(QLatin1String(kConfigName)))) {
       return dir;
+    }
   }
   // 2) A genuine FFChan legacy config.yaml is migrated next (writable only).
   for (const QString &dir : candidates) {
@@ -209,6 +245,20 @@ QString dataDirectory() {
   }
   if (!isWritableDir(s_dataDir)) {
     qWarning() << "AppPaths: data directory is not writable" << s_dataDir;
+  }
+
+  // If an earlier elevated run left ffchan_config.yaml in a now-unwritable
+  // install directory, copy it read-only into the user config dir once so
+  // settings are preserved without failing future saves.
+  if (override.isEmpty() && !hasCurrentConfig(s_dataDir)) {
+    for (const QString &dir : {appImageDirectory(), QCoreApplication::applicationDirPath()}) {
+      if (dir.isEmpty() || QDir::cleanPath(dir) == s_dataDir || !hasCurrentConfig(dir))
+        continue;
+      const QString src = QDir(dir).filePath(QLatin1String(kConfigName));
+      const QString dst = QDir(s_dataDir).filePath(QLatin1String(kConfigName));
+      if (QFile::copy(src, dst))
+        break;
+    }
   }
 
   migrateLegacyFiles(s_dataDir);
