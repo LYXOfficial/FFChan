@@ -75,6 +75,15 @@ QString shellKeyPath(const char *scope) {
   return QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes\\%1\\shell").arg(QLatin1String(scope));
 }
 
+// Registry paths must be native: QCoreApplication::applicationFilePath() (and
+// therefore ShellIntegration::executablePath()) hands out forward slashes, and
+// Explorer executes the verb through the shell rather than re-parsing argv, so
+// `D:/Program Files/FFChan/FFChan.exe` made every verb fail with "Windows
+// cannot access the specified device, path, or file" while the same command
+// typed into PowerShell worked. Compare with the raw exePath nowhere: all
+// writers and readers go through this helper.
+QString nativeExePath(const QString &exePath) { return QDir::toNativeSeparators(exePath); }
+
 // One plain verb: "Open with FFChan". The quick Convert presets live in the
 // app (floating widget / CLI), not in the shell context menu.
 //
@@ -82,8 +91,8 @@ QString shellKeyPath(const char *scope) {
 // the quotes have to be part of the registered command: unquoted, every path
 // containing a space reaches the app as several arguments.
 QString entryCommand(const QString &exePath, const char *placeholder) {
-  return ShellCli::quoteWindowsArgument(exePath) + QStringLiteral(" \"") + QLatin1String(placeholder) +
-         QLatin1Char('"');
+  return ShellCli::quoteWindowsArgument(nativeExePath(exePath)) + QStringLiteral(" \"") +
+         QLatin1String(placeholder) + QLatin1Char('"');
 }
 
 QString runKeyPath() { return QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"); }
@@ -390,10 +399,10 @@ ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLab
   removeLegacyComEntries(nullptr);
 
   const QString label = labels.open.isEmpty() ? QStringLiteral("Open with FFChan") : labels.open;
+  const QString iconValue = nativeExePath(exePath) + QStringLiteral(",0");
   for (const Scope &scope : kScopes) {
     if (!writeKey(verbKeyPath(scope.key),
-                  {{QStringLiteral("MUIVerb"), label}, {QStringLiteral("Icon"), exePath + QStringLiteral(",0")}},
-                  &result.error)) {
+                  {{QStringLiteral("MUIVerb"), label}, {QStringLiteral("Icon"), iconValue}}, &result.error)) {
       return result;
     }
     if (!writeKey(verbKeyPath(scope.key) + QStringLiteral("\\command"),
@@ -487,7 +496,9 @@ bool autostartSupported() {
 
 QString autostartCommandFor(const QString &exePath) {
 #ifdef Q_OS_WIN
-  return ShellCli::buildShellCommand(exePath, {QStringLiteral("--tray")});
+  // Same native-separator rule as the classic verbs: the Run value is handed to
+  // the shell verbatim.
+  return ShellCli::buildShellCommand(nativeExePath(exePath), {QStringLiteral("--tray")});
 #else
   return ShellCli::quotePosixArgument(exePath) + QStringLiteral(" --tray");
 #endif

@@ -88,6 +88,7 @@
 
 - `ShellRegistry` 写入 HKCU：经典文件动词（`…\shell\FFChan`，直接一个「用 FFChan 打开」），以及供 `FFChanShell.dll` 读取的本地化标题（`HKCU\Software\FFChan\Shell`）。
 - 经典动词的命令里 `%1` / `%V` **必须自带引号**（`"exe" "%1"`）：Explorer 原样替换占位符、不会补引号，漏了引号时带空格的路径会被拆成多个参数。
+- 注册表里的可执行路径**必须是原生反斜杠**：`ShellIntegration::executablePath()` 来自 `QCoreApplication::applicationFilePath()`，是 `D:/Program Files/FFChan/FFChan.exe` 这种正斜杠形式；Explorer 通过 shell 执行动词、不会像命令行那样把 `/` 当分隔符转换，结果是右键任何文件/文件夹都弹「Windows 无法访问指定设备、路径或文件」，而在 PowerShell 里手敲同一条命令却正常。所以 `ShellRegistry::nativeExePath()` 是唯一出口，经典动词、`Icon` 与 `Run` 自启值都过它；`contextMenuRegisteredFor()` 也用它比对，旧的正斜杠条目会被 `syncWithSettings()` 判为过期并自动重写。
 - Win11 新菜单（compact menu）**只有带包标识的应用能进**：`packaging/windows/package.ps1` 用 `AppxManifest.xml.in` + `makeappx` + 自签证书打出 `FFChanShell.msix` 与 `FFChanShell.cer`，通过 `desktop4:FileExplorerContextMenus` + `<com:SurrogateServer>` 指向同目录的 `FFChanShell.dll`。
 - `FFChanShell.dll`（`src/CMakeLists.txt` 的 `ffchan_shell` MODULE 目标，`-fno-exceptions -fno-rtti`，实现 `IExplorerCommand` + `IObjectWithSite`）：以 COM surrogate 进程外加载；右键文件夹空白处（`Directory\Background`）时若 Win11 传入空 `IShellItemArray`，通过 `IObjectWithSite` → `IServiceProvider` → `IShellBrowser` → `IFolderView::GetFolder` 获取当前目录路径。
 - 注册与状态检测：`registerContextMenu()` 调 PowerShell `Add-AppxPackage -Path <msix> -ExternalLocation <dir>`，便携版若遇证书未信任则仅在用户主动触发（`allowElevation=true`）时通过 UAC `certutil -addstore -f TrustedPeople` 导入一次证书；安装版在 `installer.nsi` 安装阶段已完成证书导入。`win11MenuRegisteredFor()` 通过 `kernel32!FindPackagesByPackageFamily` 实时探测 `FFChan.Shell_dbs0z9zcc9sga`，不在启动时起子进程。
@@ -146,6 +147,7 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 - **`panelSurface` 按真实宽高判断**：用 `panelShown` 会在合成器往返期间误判，阴影尺寸跟着跳。
 - **Wayland 下不要在 QML 里设窗口 `x/y`**：客户端没有定位权；只有 KDE 的 KWin 规则能置顶 / 去任务栏。
 - **右键菜单保持只有一项**：加回快捷动作会让菜单与悬浮控件 / `--action` 形成两套入口。
+- **Windows 注册表里的路径必须过 `nativeExePath()`**：正斜杠的 exe 路径会让经典动词全线报「无法访问指定设备、路径或文件」，命令行里手敲却正常，极易误判成权限问题。
 - **KDE 菜单不要写 `X-KDE-Submenu`**：Dolphin 会多套一层子菜单。
 - **Xfce 改完 `uca.xml` 必须重启 Thunar**：否则读的是旧配置；用户在 Thunar 里编辑动作还会用内存态覆盖整个文件，靠下次 `syncWithSettings()` 补回。
 - **Nautilus/Caja 脚本不要信任 argv 相对路径**：第二个实例的 cwd 不同，会解析错文件。
