@@ -84,14 +84,19 @@ bool probeMobiEncryption(const QString &mobiPath, bool &encryptedOut) {
   if (pdb.size() < 0x4E) {
     return false;
   }
+  // Keep every operand unsigned: quint8 promotes to int, and shifting a signed operand is both
+  // flagged by clang-tidy and a sign-extension hazard for the high byte of the big-endian word.
   const auto readU16 = [](const QByteArray &buf, int offset) {
-    return static_cast<quint16>((static_cast<quint8>(buf[offset]) << 8) | static_cast<quint8>(buf[offset + 1]));
+    const unsigned hi = static_cast<quint8>(buf[offset]);
+    const unsigned lo = static_cast<quint8>(buf[offset + 1]);
+    return static_cast<quint16>((hi << 8U) | lo);
   };
   const auto readU32 = [](const QByteArray &buf, int offset) {
-    return (static_cast<quint32>(static_cast<quint8>(buf[offset])) << 24) |
-           (static_cast<quint32>(static_cast<quint8>(buf[offset + 1])) << 16) |
-           (static_cast<quint32>(static_cast<quint8>(buf[offset + 2])) << 8) |
-           static_cast<quint32>(static_cast<quint8>(buf[offset + 3]));
+    const auto b0 = static_cast<quint32>(static_cast<quint8>(buf[offset]));
+    const auto b1 = static_cast<quint32>(static_cast<quint8>(buf[offset + 1]));
+    const auto b2 = static_cast<quint32>(static_cast<quint8>(buf[offset + 2]));
+    const auto b3 = static_cast<quint32>(static_cast<quint8>(buf[offset + 3]));
+    return (b0 << 24U) | (b1 << 16U) | (b2 << 8U) | b3;
   };
   if (readU16(pdb, 0x4C) == 0) {
     return false;

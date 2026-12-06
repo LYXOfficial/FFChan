@@ -64,7 +64,7 @@
 | `src/core/TaskQueueManager.cpp` | `src/core/queue/` | `QueueApi`（入队 / 查询）、`QueueJobs`（执行）、`QueueOutput`（输出安全）、`QueueHistory` |
 | `src/core/Sysfetch.cpp` | `src/core/sysfetch/` | FFmpeg 发现、输出命名、系统外观 |
 | `src/core/ShellIntegration.cpp` | `src/core/shell/` | `ShellCli`、`ShellRegistry`、Linux 原生菜单 |
-| `src/app/AppShell.cpp` | `src/app/AppShellWidget.cpp`（同目录拆出） | 悬浮控件窗口、LayerShell 几何 |
+| `src/app/AppShell.cpp` | `src/app/AppShellWidget.cpp`、`src/app/AppShellLayerWidget.cpp`（同目录拆出） | 悬浮控件窗口、LayerShell 几何 |
 
 - 子目录共享的内部结构放 `*Internal.h`，只由门面或同目录实现包含，不从别的模块 include。
 - QML 页面同一约定：`qml/pages/ConvertPage.qml` 是外壳，正文在 `qml/pages/convert/`；Pictures / CodeShot / Documents / Settings 同理。

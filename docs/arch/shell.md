@@ -2,7 +2,7 @@
 
 > **职责**：让 FFChan 关窗后继续常驻（托盘 / 悬浮控件）、在系统菜单里提供「用 FFChan 打开」，并把命令行、托盘、悬浮控件和第二实例的请求路由给主窗口。
 > **什么时候读**：改托盘、悬浮控件几何、开机自启、Windows 注册表或 Linux 原生菜单时。
-> **代码入口**：`src/app/AppShell.{h,cpp}`、`src/app/AppShellWidget.cpp`、`src/core/shell/`、`src/shell/`、`qml/components/Floating*.qml`。
+> **代码入口**：`src/app/AppShell.{h,cpp}`、`src/app/AppShellWidget.cpp`、`src/app/AppShellLayerWidget.cpp`、`src/core/shell/`、`src/shell/`、`qml/components/Floating*.qml`。
 > **权威说明**：相关配置键见 [CONFIG.md](../../CONFIG.md)，用户行为见 [MANUAL.md](../../MANUAL.md)。
 
 ## 1. 它在整体里的位置
@@ -25,7 +25,7 @@
 | 你要找的 | 去哪里 |
 |---|---|
 | 托盘、关闭到托盘、最近文件、请求路由 | `src/app/AppShell.cpp` |
-| 悬浮控件窗口、LayerShell 几何、KWin 规则 | `src/app/AppShellWidget.cpp` |
+| 悬浮控件窗口、LayerShell 几何、KWin 规则 | `src/app/AppShellWidget.cpp`（窗口/规则）、`src/app/AppShellLayerWidget.cpp`（LayerShell 拖拽与跨屏几何） |
 | 命令行解析、目录展开 | `src/core/shell/ShellCli.cpp` |
 | Windows 注册表（经典动词 / Win11 / 自启） | `src/core/shell/ShellRegistry.cpp` |
 | Linux 菜单后端与文件写入 | `src/core/shell/LinuxContextMenu.cpp`、`LinuxMenuFiles.cpp` |
@@ -144,7 +144,7 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 
 1. **加快捷动作 preset**：`ShellCli` 接受新的安全 id → `AppShell::openFiles` 路由 → `FloatingWidgetPanel` 加入口 → ConvertPage 识别 preset；不需要动右键菜单。
 2. **加一种 Linux 文件管理器**：`LinuxContextMenu.cpp` 的 `Backend` / 检测 / 安装 / 移除 / 状态 → `LinuxMenuFiles.cpp` 写文件 → `SettingsResidentCards` 芯片会自动出现。
-3. **改悬浮控件尺寸**：`FloatingDropWidget.qml` 的 `orbSize` / `panelWidth` 与 `AppShellWidget.cpp` 的 `kWidgetSize` 必须一致，再检查 LayerShell 四步几何。
+3. **改悬浮控件尺寸**：`FloatingDropWidget.qml` 的 `orbSize` / `panelWidth` 与 `AppShellWidgetInternal.h` 的 `kWidgetSize` 必须一致，再检查 LayerShell 四步几何。
 4. **改托盘行为**：`AppShell::eventFilter`（关闭）→ `reloadSettings` / `applySetting` → `SettingsResidentCards` 的开关与提示文案。
 
 ## 6. 验证

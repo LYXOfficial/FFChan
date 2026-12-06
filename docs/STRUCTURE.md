@@ -90,6 +90,8 @@ FFChan/
 │   │   ├── Loader.cpp/.h         # QML 引擎初始化、context property 注册、单实例激活服务
 │   │   ├── AppShell.cpp/.h       # 常驻：托盘、关闭到托盘、悬浮控件、开机自启、启动请求路由
 │   │   ├── AppShellWidget.cpp/.h # 悬浮控件窗口（LayerShell / 置顶几何）
+│   │   ├── AppShellLayerWidget.cpp # 悬浮控件 LayerShell 拖拽、跨屏迁移
+│   │   ├── AppShellWidgetInternal.h # 两份 Widget 实现共享的 kWidgetSize / widgetScreen
 │   │   ├── WindowShadow.cpp/.h   # 无边框窗口阴影（可选 KF6WindowSystem）
 │   │   ├── Settings.cpp/.h       # 内存设置门面（SettingsStore + SettingsManager）
 │   │   ├── settings/             # SettingsStore.h / SettingsYaml.cpp（YAML 键白名单）/ SettingsInternals.h

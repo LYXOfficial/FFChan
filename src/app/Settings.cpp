@@ -263,7 +263,7 @@ void setSetting(const QString &key, const QVariant &value) {
     normalized = boolToString(parseBoolSetting(text, boolSettingDefault(key)));
   } else if (isWidgetPositionKey(key)) {
     normalized = normalizedWidgetPosition(text);
-  } else if (key == QLatin1String("widget/screen")) {
+  } else if (key == QLatin1String("widget/screen") || key == QLatin1String("language")) {
     normalized = text.trimmed();
   } else if (key == QLatin1String("queue/concurrency")) {
     bool ok = false;
@@ -271,8 +271,6 @@ void setSetting(const QString &key, const QVariant &value) {
     if (!ok)
       concurrency = 2;
     normalized = QString::number(qBound(1, concurrency, 8));
-  } else if (key == QLatin1String("language")) {
-    normalized = text.trimmed();
   }
   s.setValue(key, normalized);
 

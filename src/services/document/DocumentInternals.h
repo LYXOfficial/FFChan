@@ -14,6 +14,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 class QImage;
 class QTextDocument;
 class QXmlStreamReader;
@@ -23,6 +25,9 @@ class Node;
 }
 
 namespace FFChan {
+
+class DocumentService;
+
 namespace document {
 
 // Input/export budgets shared by the native backends.
@@ -131,6 +136,27 @@ bool looksLikeRtfDocument(const QByteArray &head);
 bool validateConvertedOutput(const QString &path, const QString &outExt, QString &errorOut);
 bool publishStagedOutput(const QString &stagingPath, const QString &finalPath, const QString &outExt,
                          QString &errorOut);
+
+// Runtime handed to DocumentService::convertEnginePhase(). The phase lives in DocumentConvertEngines.cpp so the
+// dispatcher stays inside the file-length budget; the lambdas capture locals
+// of convertDocument(), so the phase must run before it returns.
+struct ConvertEnginePhase {
+  QString inputPath;
+  QString outputPath;
+  QString inExt;
+  QString outExt;
+  QString enginePriority;
+  QString workPath;
+  bool pureDataPair = false;
+  const QStringList *pandocFriendly = nullptr;
+  std::function<bool()> publish;
+  std::function<bool()> runNative;
+  std::function<bool()> runAllOffice;
+  std::function<bool()> runLinuxWps;
+  std::function<bool()> runWineOffice;
+  std::function<bool(bool)> runPandoc;
+  std::function<bool(bool)> runLibre;
+};
 
 } // namespace document
 } // namespace FFChan

@@ -1,7 +1,9 @@
 set(FFCHAN_CORE_SOURCES
   app/AppShell.cpp
   app/AppShell.h
+  app/AppShellLayerWidget.cpp
   app/AppShellWidget.cpp
+  app/AppShellWidgetInternal.h
   app/Loader.cpp
   app/Loader.h
   app/Settings.cpp
@@ -62,6 +64,7 @@ set(FFCHAN_CORE_SOURCES
   services/DocumentService.cpp
   services/DocumentService.h
   services/document/DocumentConvert.cpp
+  services/document/DocumentConvertEngines.cpp
   services/document/DocumentEngineInstall.cpp
   services/document/DocumentEngineProbe.cpp
   services/document/DocumentEnginesCli.cpp

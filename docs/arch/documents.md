@@ -2,7 +2,7 @@
 
 > **职责**：办公文档的格式识别、引擎选择与转换（含 PDF 渲染、OFD 原生解析），以及所有 ZIP/OOXML 容器的安全解包（`ZipMini`）。
 > **什么时候读**：加输入/输出格式、改引擎回退、动 PDF/OFD 渲染、调超时与大小判定、改 ZipMini 预算时。
-> **代码入口**：门面 `src/services/DocumentService.h` + `src/services/document/DocumentServiceCore.cpp`；转换主流程在 `src/services/document/DocumentConvert.cpp`；OFD 在 `src/services/document/ofd/`；ZIP 容器在 `src/core/ZipMini.h`；页面在 `qml/pages/documents/`。
+> **代码入口**：门面 `src/services/DocumentService.h` + `src/services/document/DocumentServiceCore.cpp`；转换主流程在 `src/services/document/DocumentConvert.cpp`，引擎链与 OFD/XPS/标记桥接阶段在 `src/services/document/DocumentConvertEngines.cpp`；OFD 在 `src/services/document/ofd/`；ZIP 容器在 `src/core/ZipMini.h`；页面在 `qml/pages/documents/`。
 > **权威说明**：用户可读的格式与引擎说明见 [DOCUMENTS.md](../../DOCUMENTS.md)；引擎超时等配置键见 [CONFIG.md](../../CONFIG.md)。
 
 ## 1. 它在整体里的位置
@@ -28,7 +28,7 @@
 | 你要找的 | 去哪里 |
 |---|---|
 | 门面、引擎状态属性 | `src/services/DocumentService.h`、`src/services/document/DocumentServiceCore.cpp` |
-| 转换主流程与引擎顺序 | `src/services/document/DocumentConvert.cpp` |
+| 转换主流程与引擎顺序 | `src/services/document/DocumentConvert.cpp`（校验/图片导出/引擎 lambda）、`src/services/document/DocumentConvertEngines.cpp`（引擎链、OFD/XPS/标记桥接、PDF/OFD/XPS 兜底） |
 | 引擎探测、安装与外部 CLI | `DocumentEngineProbe.cpp`、`DocumentEngineInstall.cpp`、`DocumentEnginesCli.cpp`、`DocumentEnginesWineWps.cpp` |
 | 原生解析（OOXML/ODF/EPUB/RTF/XPS）与 PDF 渲染/文本层 | `DocumentNative.cpp`、`DocumentOoxml*.cpp`、`DocumentOdfEpub.cpp`、`DocumentPdf.cpp`、`DocumentPreview.cpp` |
 | Kindle 电子书（MOBI/AZW/AZW3） | `DocumentMobi.cpp`（包装 vendored `third_party/libmobi`，见该目录 README） |
@@ -106,7 +106,7 @@
 - `src/services/document/ofd/` 已能**原生渲染页面**并导出 PDF/PNG/JPG/WebP/XPS 等目标，**不再需要外部 OFD 阅读器**。旧结论「版式渲染必须用 WPS」已过期，不要再加这类提示。
 - 加密包（`encryptions.xml` / `decryptseed.dat` / `entriesmap.dat`）和不含 Unicode 的纯字形 OFD 仍分别报错，不要假装能处理。
 - OFD 输入必须在 Office/WPS/LibreOffice 之前走原生分支：COM 打不开 OFD，只会超时并吐 CLIXML。
-- **可编辑 Word 目标走 PDF 桥**：`docx` / `doc` / `rtf` 需要流式文档，而原生写入器只输出纯文本。`DocumentConvert.cpp` 的 OFD 分支先判 `enginePriority != native` 且本机有 Office/WPS/Wine/LibreOffice，再用 `tryOfdToPdf` 渲染无损 PDF，然后**递归调用 `convertDocument(pdf, out)`** 复用整条 PDF→Word 链（引擎优先级、文本层探测、180 s COM 超时、staging/原子替换全部继承）。桥接前必须先 `extractOfdToHtmlAndText()` 确认有 Unicode 文本：纯图 OFD 否则会白渲染一遍再产出空 Word。没有重排引擎时保持原有纯文本提取，不白渲染。
+- **可编辑 Word 目标走 PDF 桥**：`docx` / `doc` / `rtf` 需要流式文档，而原生写入器只输出纯文本。`DocumentConvertEngines.cpp` 的 OFD 分支先判 `enginePriority != native` 且本机有 Office/WPS/Wine/LibreOffice，再用 `tryOfdToPdf` 渲染无损 PDF，然后**递归调用 `convertDocument(pdf, out)`** 复用整条 PDF→Word 链（引擎优先级、文本层探测、180 s COM 超时、staging/原子替换全部继承）。桥接前必须先 `extractOfdToHtmlAndText()` 确认有 Unicode 文本：纯图 OFD 否则会白渲染一遍再产出空 Word。没有重排引擎时保持原有纯文本提取，不白渲染。
 - 桥接失败（引擎超时/崩溃）会回退到原生纯文本提取，日志里有 `[OFD → PDF → Word]` 记录；`enginePriority=native` 时**永不桥接**（用户显式要求只用内置引擎）。
 - 已知取舍：LibreOffice 的 `writer_pdf_import` 会把每行文字变成整页文本框，并把部分中日韩字形映射到康熙部首/兼容汉字（如 `一` → `⼀`，视觉一致但搜索/复制会失配）；Word 的 PDF 重排没有这个问题。这是引擎侧行为，不要在本项目里写清洗补丁。
 
@@ -114,7 +114,7 @@
 
 - XPS 同样是固定版式：内置读取器只从 `.fpage` 抽 `<Glyphs>`，每页拼成**一个段落**，比 OFD 还粗。
 - `DocumentNative.cpp` 里原有「XPS→PDF→LibreOffice」桥接**永远走不到**：文本提取成功就先 `return writeMinimalDocx(plain)` 了；且它直接调 `tryLibreOfficeConvert`，绕过引擎优先级。
-- 现在与 OFD 一致：`DocumentConvert.cpp` 的判断在引擎链之前——`docx`/`doc`/`rtf` 目标先 `extractXpsToHtmlAndText()` 探一次文本，有文本且本机有重排引擎时 `tryXpsToPdf` → 递归 `convertDocument(pdf, out)`；无工具或无引擎才回退纯文本，并明确提示「仅提取文字，版式不保留」。
+- 现在与 OFD 一致：`DocumentConvertEngines.cpp` 的判断在引擎链之前——`docx`/`doc`/`rtf` 目标先 `extractXpsToHtmlAndText()` 探一次文本，有文本且本机有重排引擎时 `tryXpsToPdf` → 递归 `convertDocument(pdf, out)`；无工具或无引擎才回退纯文本，并明确提示「仅提取文字，版式不保留」。
 - 图像型 XPS（例如本项目 `writePdfToXps` 的产物，整页是 PNG）**不进桥**：转出来的 PDF 没有文本层，PDF→Word 链的文本层探测会拒绝它；这种文件继续走原生读取器里的 LibreOffice 整页图片桥，版式仍然是保留的。
 - 桥接一律写在 `convertDocument`（外层），不要写进 `tryNativeConvert`：外层负责 `workPath` staging 与 `publish()`，在里层再递归一次会把两套 staging/引擎标签搅在一起。
 
@@ -140,7 +140,7 @@
 - 容器本质：PalmDB 记录库，正文用 PalmDOC（1/2）或 HUFF-CDIC（17480）压缩；`.azw3` 是 KF8（FDST + skeleton/fragment 索引），`.azw` 可能是 MOBI6、KF8 或两者合一的 combo 文件。整套二进制解析约 1500 行，所以直接 vendor [libmobi 0.12](https://github.com/bfabiszewski/libmobi)（LGPL-3.0-or-later）到 `third_party/libmobi/`，`DocumentMobi.cpp` 只做桥接。
 - vendor 清单写在 `third_party/libmobi/README.md`：只编 13 个 `.c`（加头文件）。**不含** `encryption.c` / `sha1.c` / `randombytes.c`（DRM 规避能力），也**不含** `miniz.c`（用已有的 `ZLIB::ZLIB`，避免与 `third_party/miniz` 的 `mz_*` 符号重复定义）。宏契约：`USE_XMLWRITER`，不定义 `USE_ENCRYPTION` / `USE_MINIZ` / `USE_LIBXML2`。
 - 对外契约与 EPUB 完全一致：`extractMobiToHtmlAndText()` 输出 `htmlOut` + `plainOut`，图片按 `resourceNNNNN.ext` 反查 `rawml->resources` 内联成 `data:` URI（50 张 / 单图 2 MiB / 合计 32 MiB 封顶，超限保留原引用）。因此预览、PDF/OFD/图片导出、`docx/odt/rtf` 的 HTML 桥全部自动复用，不需要为 Kindle 单独写导出路径。
-- **禁止把 `.mobi` 路径交给任何外部引擎**：LibreOffice 会把 PalmDB 记录当纯文本导入，返回「成功」但内容是一坨二进制乱码。`DocumentConvert.cpp` 用 `kindleContainer` 一次性挡掉 `runWinOffice` / `runLinuxWps` / `runWineOffice` / `runPandoc` / `runLibre` 五个入口，只剩原生读取器；HTML 桥不受影响，它用临时 `.html` 重新进入 `convertDocument()`。
+- **禁止把 `.mobi` 路径交给任何外部引擎**：LibreOffice 会把 PalmDB 记录当纯文本导入，返回「成功」但内容是一坨二进制乱码。`DocumentConvertEngines.cpp` 用 `kindleContainer` 一次性挡掉 `runWinOffice` / `runLinuxWps` / `runWineOffice` / `runPandoc` / `runLibre` 五个入口，只剩原生读取器；HTML 桥不受影响，它用临时 `.html` 重新进入 `convertDocument()`。
 - **DRM 在引擎链之前快速失败**：`probeMobiEncryption()` 只读 PDB 头（0x4C 记录数、记录表首项偏移）和 record 0（`encryption_type` @12、"MOBI" @16），代价是两次 `read`。加密文件直接返回可操作提示，与「加密 PDF 不打给 Word COM」同一策略。禁止为了「能读用户自己的书」打开 `USE_ENCRYPTION`：libmobi 的 V1 密钥直接从文件自身推导（`mobi_drmkey_get_v1`），开启即等于内建规避手段。
 - **`epub` / `rst` / `tex` / `org` / `adoc` 目标需要 Pandoc**：Pandoc 读不了 PalmDB，所以先由原生读出 HTML，再 `convertDocument(tmp.html, out)` 交给 Pandoc（标签 `Native HTML + Pandoc`）。没有 Pandoc 时这几个目标直接失败，`missingEngineFor()` 已在界面上提示缺件。不要把它们从 `compatibleTargets()` 里删掉——桥接是可用路径。
 - 已知取舍：图片型漫画（如 azw3 漫画）纯文本为空，预览与 `epub` 行为一致；导出 `txt` 会得到空文件。Print Replica（azw4）等没有 HTML 正文的容器返回「没有可提取正文」。
@@ -173,7 +173,7 @@
 
 ## 5. 常见改动怎么做
 
-1. 加输入格式：`DocumentFormats.cpp` 的格式表/`isXxx` 分类 → `missingEngineFor()` → `DocumentConvert.cpp` 的引擎链 → 原生解析分支（`DocumentNative.cpp`），最后用最小样本各转一次。
+1. 加输入格式：`DocumentFormats.cpp` 的格式表/`isXxx` 分类 → `missingEngineFor()` → `DocumentConvertEngines.cpp` 的引擎链 → 原生解析分支（`DocumentNative.cpp`），最后用最小样本各转一次。
 2. 加外部引擎：新 `runXxx()` → 接入 `missingEngineFor()` 与 auto 链 → `engineEnvironment()` 打 token → 超时走 `killEngineTree()`。
 3. 改超时或大小阈值：超时只动 `engineTimeoutMs()` 并同步根目录 [CONFIG.md](../../CONFIG.md)；阈值在 `DocumentService.h` 的 `kLargeBodyBytes` / `kPreviewSkipBytes` / `kLegacyLargeInputBytes`，不要在各调用点写数字。
 4. 改 PDF/OFD 渲染：先确认 `hasPdfRender()` 分支与 `FFCHAN_HAS_QT_PDF` 编译开关，再改 `DocumentPdf.cpp` / `DocumentOfd.cpp`。

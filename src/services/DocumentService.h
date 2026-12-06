@@ -14,6 +14,10 @@ class QTemporaryDir;
 
 namespace FFChan {
 
+namespace document {
+struct ConvertEnginePhase;
+}
+
 class DocumentService : public QObject {
   Q_OBJECT
   Q_PROPERTY(QString libreOfficePath READ libreOfficePath NOTIFY enginesChanged)
@@ -223,6 +227,12 @@ private:
                             QString &errorOut) const;
   bool tryLinuxWpsConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                           QString &errorOut) const;
+
+  // Engine/final-format phase of convertDocument(): the OFD/XPS/markup bridges, the
+  // engine-priority dispatch and the PDF/OFD/XPS fallbacks. Defined in
+  // DocumentConvertEngines.cpp so the dispatcher stays inside the file-length budget.
+  QVariantMap convertEnginePhase(const document::ConvertEnginePhase &phase, QVariantMap &res, QString &err,
+                                 QStringList &traceLog) const;
 
   QString m_libreOfficePath;
   QString m_pandocPath;
