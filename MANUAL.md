@@ -195,7 +195,7 @@ FFChan 的配置保存在 **`ffchan_config.yaml`**（如果开启任务历史记
 - **添加右键菜单**：在文件管理器中右键任意文件或文件夹，会看到 **用 FFChan 打开** 这一项（Windows 与 Linux 都只注册这一项）：
   - **Windows**：同时支持经典菜单（Windows 10 直接显示，Windows 11 位于「显示更多选项」）与 **Windows 11 一级右键菜单**。使用安装程序安装时会自动信任组件证书，在设置页开启开关即可直接出现在新菜单中；便携版首次开启时会申请一次管理员权限导入同目录的 `FFChanShell.cer`（拒绝时仍可使用经典菜单）。如果同目录缺少 `FFChanShell.dll` 或 `FFChanShell.msix`，仅经典菜单可用。
   - **Linux**：自动检测当前桌面环境并写入用户级原生菜单，支持 **KDE Dolphin**、**GNOME 文件**（位于「脚本 → FFChan」子菜单）、**Cinnamon Nemo**、**Xfce Thunar**（修改后需重启 Thunar）、**MATE Caja**，以及 **LXDE PCManFM / LXQt PCManFM-Qt**（**高度实验性，未测试**）。如果更新菜单后未立即生效，重启文件管理器即可。**注：当前 Linux 桌面集成（右键菜单、打开方式、桌面图标与悬浮控件等）仅在 KDE + Dolphin 下实际测试过，其余非 KDE + Dolphin 环境（包括高度实验性的 PCManFM / PCManFM-Qt）均未实测。**
-- **注册到系统「打开方式」**：在系统「打开方式」列表中显示 FFChan（不会修改任何文件类型的默认打开程序）。Linux 发行版安装包会通过 `/usr/share/applications/ffchan.desktop` 自动提供，Windows 安装程序默认勾选注册；便携版 / AppImage 用户也可在设置里一键开关。
+- **注册到系统「打开方式」**：在系统「打开方式」列表中显示 FFChan（不会修改任何文件类型的默认打开程序）。Linux 发行版安装包会通过 `/usr/share/applications/ffchan.desktop` 自动提供，Windows 安装程序默认勾选注册（安装时可在组件页取消勾选，安装后也可在设置里开关移除）；便携版 / AppImage 用户也可在设置里一键开关。
 - **创建桌面图标 & 拖入直接打开**：在桌面生成快捷图标（Windows 为 `FFChan.lnk`，Linux 为 `~/Desktop/ffchan.desktop`）。把文件或文件夹直接拖到桌面图标或 `FFChan.exe` / `FFChan` / `.AppImage` 程序文件上即可启动或唤醒主窗口打开。
 
 > 「转换为 MP4 / HEVC」「提取音频」「抽取一帧」这类快捷动作不在右键菜单里：它们由桌面悬浮控件和下面 7.4 的命令行 `--action` 提供。

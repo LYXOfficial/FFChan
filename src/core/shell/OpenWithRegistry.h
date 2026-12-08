@@ -13,6 +13,11 @@ bool openWithSupported();
 // installer (HKLM) already registers this executable for "Open With".
 bool openWithSystemProvided(const QString &exePath);
 
+// True when the system registration is managed outside the user's control
+// (e.g. a Linux distro package in /usr/share/applications) and cannot be
+// toggled off from Settings.
+bool openWithLocked(const QString &exePath);
+
 // True when this executable is registered as an "Open With" candidate (either
 // system-wide or per-user).
 bool openWithRegisteredFor(const QString &exePath);
@@ -21,10 +26,11 @@ bool openWithRegisteredFor(const QString &exePath);
 bool hasUserOpenWithRegistration();
 
 bool registerOpenWith(const QString &exePath, QString *error);
-bool unregisterOpenWith(QString *error);
+bool unregisterOpenWith(const QString &exePath, QString *error);
 
 bool desktopShortcutSupported();
 bool desktopShortcutExists();
+bool hasUserDesktopShortcut();
 bool desktopShortcutMatches(const QString &exePath);
 bool createDesktopShortcut(const QString &exePath, QString *error);
 bool removeDesktopShortcut(QString *error);

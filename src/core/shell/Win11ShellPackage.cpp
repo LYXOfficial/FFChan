@@ -11,6 +11,7 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <shellapi.h>
+#include <string>
 #endif
 
 namespace FFChan {
@@ -126,15 +127,43 @@ bool win11PackageInstalled() {
   return (status == ERROR_INSUFFICIENT_BUFFER || status == ERROR_SUCCESS) && count > 0;
 }
 
+QString decodeConsoleOutput(const QByteArray &raw) {
+  if (raw.isEmpty())
+    return QString();
+  const int utf8Len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw.constData(), raw.size(), nullptr, 0);
+  if (utf8Len > 0) {
+    std::wstring wide(static_cast<size_t>(utf8Len), L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw.constData(), raw.size(), wide.data(), utf8Len);
+    return QString::fromStdWString(wide);
+  }
+  const UINT oemCp = GetOEMCP();
+  const int oemLen = MultiByteToWideChar(oemCp, 0, raw.constData(), raw.size(), nullptr, 0);
+  if (oemLen > 0) {
+    std::wstring wide(static_cast<size_t>(oemLen), L'\0');
+    MultiByteToWideChar(oemCp, 0, raw.constData(), raw.size(), wide.data(), oemLen);
+    return QString::fromStdWString(wide);
+  }
+  return QString::fromLocal8Bit(raw);
+}
+
 bool runPowerShell(const QString &displayCmd, const QString &script, QString *error, QString *logOut) {
   appendLog(logOut, QStringLiteral("$ ") + displayCmd);
-  const QByteArray utf16Bytes(reinterpret_cast<const char *>(script.utf16()),
-                              script.size() * static_cast<qsizetype>(sizeof(char16_t)));
+  // Suppress progress CLIXML noise and force UTF-8 text output so Chinese Windows
+  // hosts do not emit #< CLIXML or GBK bytes into the log box.
+  const QString wrappedScript = QStringLiteral(
+                                    "$ProgressPreference = 'SilentlyContinue'\n"
+                                    "$__ffchanUtf8 = New-Object System.Text.UTF8Encoding($false)\n"
+                                    "[Console]::OutputEncoding = $__ffchanUtf8\n"
+                                    "$OutputEncoding = $__ffchanUtf8\n") +
+                                script;
+  const QByteArray utf16Bytes(reinterpret_cast<const char *>(wrappedScript.utf16()),
+                              wrappedScript.size() * static_cast<qsizetype>(sizeof(char16_t)));
   QProcess proc;
   proc.setProcessChannelMode(QProcess::MergedChannels);
   proc.start(QStringLiteral("powershell.exe"),
              {QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"), QStringLiteral("-ExecutionPolicy"),
-              QStringLiteral("Bypass"), QStringLiteral("-EncodedCommand"), QString::fromLatin1(utf16Bytes.toBase64())});
+              QStringLiteral("Bypass"), QStringLiteral("-OutputFormat"), QStringLiteral("Text"),
+              QStringLiteral("-EncodedCommand"), QString::fromLatin1(utf16Bytes.toBase64())});
   if (!proc.waitForStarted(15000)) {
     const QString msg = QStringLiteral("failed to start powershell.exe: ") + proc.errorString();
     appendLog(logOut, msg);
@@ -149,7 +178,7 @@ bool runPowerShell(const QString &displayCmd, const QString &script, QString *er
     setError(error, msg);
     return false;
   }
-  const QString output = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+  const QString output = decodeConsoleOutput(proc.readAllStandardOutput()).trimmed();
   if (!output.isEmpty())
     appendLog(logOut, output);
   appendLog(logOut, QStringLiteral("[exit %1]").arg(proc.exitCode()));

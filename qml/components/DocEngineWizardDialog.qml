@@ -134,7 +134,6 @@ Popup {
                     }
                     AppSwitch {
                         enabled: docWizard.mirrorApplicable
-                        opacity: enabled ? 1.0 : 0.4
                         checked: docWizard.useChinaMirror
                         onToggled: docWizard.useChinaMirror = checked
                     }

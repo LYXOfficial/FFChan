@@ -135,8 +135,8 @@ bool sameGuid(REFGUID a, REFGUID b) {
   return true;
 }
 
-// "<directory of this DLL>\FFChan.exe"
-bool exePath(wchar_t *out, size_t cch) {
+// "<directory of this DLL>"
+bool exeDirPath(wchar_t *out, size_t cch) {
   wchar_t module[kMaxPath];
   const DWORD len = GetModuleFileNameW(g_module, module, static_cast<DWORD>(kMaxPath));
   if (len == 0 || len >= kMaxPath)
@@ -148,7 +148,12 @@ bool exePath(wchar_t *out, size_t cch) {
   if (slash == 0)
     return false;
   module[slash - 1] = L'\0';
-  return copyString(out, cch, module) && appendString(out, cch, L"\\FFChan.exe");
+  return copyString(out, cch, module);
+}
+
+// "<directory of this DLL>\FFChan.exe"
+bool exePath(wchar_t *out, size_t cch) {
+  return exeDirPath(out, cch) && appendString(out, cch, L"\\FFChan.exe");
 }
 
 // Localized titles are written by FFChan.exe into HKCU, so switching the UI
@@ -218,7 +223,7 @@ bool appendFolderFromSite(IUnknown *site, wchar_t *arguments, size_t cch) {
   return ok;
 }
 
-bool launchWithDesktopBreakaway(const wchar_t *exe, wchar_t *cmdLine, DWORD policy) {
+bool launchWithDesktopBreakaway(const wchar_t *exe, const wchar_t *workDir, wchar_t *cmdLine, DWORD policy) {
   using InitAttrListFn = BOOL(WINAPI *)(void *, DWORD, DWORD, PSIZE_T);
   using UpdateAttrFn = BOOL(WINAPI *)(void *, DWORD, DWORD_PTR, PVOID, SIZE_T, PVOID, PSIZE_T);
   using DeleteAttrListFn = void(WINAPI *)(void *);
@@ -258,7 +263,7 @@ bool launchWithDesktopBreakaway(const wchar_t *exe, wchar_t *cmdLine, DWORD poli
       si.startupInfo.wShowWindow = SW_SHOWNORMAL;
       si.attributeList = attrList;
       PROCESS_INFORMATION pi{};
-      if (CreateProcessW(exe, cmdLine, nullptr, nullptr, FALSE, kExtendedStartupInfoPresent, nullptr, nullptr,
+      if (CreateProcessW(exe, cmdLine, nullptr, nullptr, FALSE, kExtendedStartupInfoPresent, nullptr, workDir,
                          &si.startupInfo, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -271,28 +276,28 @@ bool launchWithDesktopBreakaway(const wchar_t *exe, wchar_t *cmdLine, DWORD poli
   return launched;
 }
 
-// FFChanShell.dll runs inside a packaged COM surrogate (FFChan.Shell). Spawning
-// FFChan.exe normally would let it inherit the sparse package identity — which
-// hides its Win32 taskbar icon (blank square) and virtualizes %LOCALAPPDATA%
-// away from an already-running unpackaged FFChan instance. Break away so
-// FFChan.exe always starts as a normal unpackaged Win32 process.
+// FFChanShell.dll runs inside a packaged COM surrogate (FFChan.Shell).
+// Note: PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_OVERRIDE (0x04) forces the
+// immediate child *inside* the desktop app runtime environment — never combine
+// it with ENABLE_PROCESS_TREE (0x01) when breaking away.
 bool launchUnpackaged(const wchar_t *exe, const wchar_t *arguments) {
   constexpr size_t kCmdCch = kMaxPath + kMaxArguments + 4;
+  wchar_t workDir[kMaxPath];
+  const wchar_t *cwd = exeDirPath(workDir, kMaxPath) ? workDir : nullptr;
   auto *cmdLine = static_cast<wchar_t *>(HeapAlloc(GetProcessHeap(), 0, kCmdCch * sizeof(wchar_t)));
   bool launched = false;
   if (cmdLine != nullptr) {
     cmdLine[0] = L'\0';
     if (appendArgument(cmdLine, kCmdCch, exe) &&
         (arguments[0] == L'\0' || (appendString(cmdLine, kCmdCch, L" ") && appendString(cmdLine, kCmdCch, arguments)))) {
-      // PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_ENABLE_PROCESS_TREE (0x01) |
-      // PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_OVERRIDE (0x04)
-      launched = launchWithDesktopBreakaway(exe, cmdLine, 0x05) || launchWithDesktopBreakaway(exe, cmdLine, 0x01);
+      // PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_ENABLE_PROCESS_TREE (0x01)
+      launched = launchWithDesktopBreakaway(exe, cwd, cmdLine, 0x01);
     }
     HeapFree(GetProcessHeap(), 0, cmdLine);
   }
   if (launched)
     return true;
-  const HINSTANCE fallback = ShellExecuteW(nullptr, L"open", exe, arguments, nullptr, SW_SHOWNORMAL);
+  const HINSTANCE fallback = ShellExecuteW(nullptr, L"open", exe, arguments, cwd, SW_SHOWNORMAL);
   return reinterpret_cast<INT_PTR>(fallback) > 32;
 }
 

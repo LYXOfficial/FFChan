@@ -30,6 +30,7 @@ class ShellIntegration : public QObject {
   Q_PROPERTY(QVariantList contextMenuBackends READ contextMenuBackends NOTIFY stateChanged)
   Q_PROPERTY(bool openWithSupported READ openWithSupported CONSTANT)
   Q_PROPERTY(bool openWithSystemProvided READ openWithSystemProvided NOTIFY stateChanged)
+  Q_PROPERTY(bool openWithLocked READ openWithLocked NOTIFY stateChanged)
   Q_PROPERTY(bool openWithRegistered READ openWithRegistered NOTIFY stateChanged)
   Q_PROPERTY(QString openWithError READ openWithError NOTIFY stateChanged)
   Q_PROPERTY(bool desktopShortcutSupported READ desktopShortcutSupported CONSTANT)
@@ -56,6 +57,7 @@ public:
   QVariantList contextMenuBackends() const;
   bool openWithSupported() const;
   bool openWithSystemProvided() const;
+  bool openWithLocked() const;
   bool openWithRegistered() const;
   QString openWithError() const { return m_openWithError; }
   bool desktopShortcutSupported() const;

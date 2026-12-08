@@ -136,6 +136,7 @@ function Get-MsixVersion([string]$rawVersion) {
 
 function New-ShellSparsePackage([string]$distDir, [string]$arch, [string]$rawVersion) {
     $makeappx = Find-WindowsSdkTool "makeappx.exe" $arch
+    $makepri = Find-WindowsSdkTool "makepri.exe" $arch
     $signtool = Find-WindowsSdkTool "signtool.exe" $arch
     if (-not $makeappx -or -not $signtool) {
         Write-Warning "package: makeappx.exe or signtool.exe not found; skipping FFChanShell.msix"
@@ -152,6 +153,7 @@ function New-ShellSparsePackage([string]$distDir, [string]$arch, [string]$rawVer
     $msixArch = if ($arch -eq "arm64") { "arm64" } else { "x64" }
     $msixVersion = Get-MsixVersion $rawVersion
     $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("ffchan-shell-msix-" + [System.Guid]::NewGuid().ToString("N"))
+    $priConfig = "$stage-priconfig.xml"
     $msixOut = Join-Path $distDir "FFChanShell.msix"
     $cerOut = Join-Path $distDir "FFChanShell.cer"
     $cert = $null
@@ -161,11 +163,30 @@ function New-ShellSparsePackage([string]$distDir, [string]$arch, [string]$rawVer
         $manifest = (Get-Content -LiteralPath $manifestTemplate -Raw -Encoding UTF8) `
             -replace '@VERSION@', $msixVersion `
             -replace '@ARCH@', $msixArch
-        [System.IO.File]::WriteAllText((Join-Path $stage "AppxManifest.xml"), $manifest, (New-Object System.Text.UTF8Encoding($false)))
+        $manifestPath = Join-Path $stage "AppxManifest.xml"
+        [System.IO.File]::WriteAllText($manifestPath, $manifest, (New-Object System.Text.UTF8Encoding($false)))
 
         Copy-Item (Join-Path $assetsDir "shell-store-logo.png") (Join-Path $stage "Assets\StoreLogo.png") -Force
         Copy-Item (Join-Path $assetsDir "shell-square-44.png") (Join-Path $stage "Assets\Square44x44Logo.png") -Force
+        Copy-Item (Join-Path $assetsDir "shell-square-44.png") (Join-Path $stage "Assets\Square44x44Logo.targetsize-44_altform-unplated.png") -Force
         Copy-Item (Join-Path $assetsDir "shell-square-150.png") (Join-Path $stage "Assets\Square150x150Logo.png") -Force
+
+        # Build resources.pri so Windows 11 Taskbar / Shell MRT can resolve
+        # Square44x44Logo if any window associates with the FFChan.Shell identity.
+        if ($makepri) {
+            $priCfgOut = & $makepri createconfig /cf $priConfig /dq en-US /o 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                $priCfgOut | ForEach-Object { Write-Host $_ }
+                Stop-Packaging "makepri createconfig failed (exit code $LASTEXITCODE)"
+            }
+            $priNewOut = & $makepri new /pr $stage /cf $priConfig /mn $manifestPath /of (Join-Path $stage "resources.pri") /o 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                $priNewOut | ForEach-Object { Write-Host $_ }
+                Stop-Packaging "makepri new failed (exit code $LASTEXITCODE)"
+            }
+        } else {
+            Write-Warning "package: makepri.exe not found; FFChanShell.msix will lack resources.pri"
+        }
 
         Remove-Item $msixOut, $cerOut -Force -ErrorAction SilentlyContinue
         $makeappxOut = & $makeappx pack /o /h SHA256 /d $stage /p $msixOut /nv 2>&1
@@ -190,6 +211,7 @@ function New-ShellSparsePackage([string]$distDir, [string]$arch, [string]$rawVer
         if ($cert -and $cert.Thumbprint) {
             Remove-Item ("Cert:\CurrentUser\My\" + $cert.Thumbprint) -Force -ErrorAction SilentlyContinue
         }
+        Remove-PathSilently $priConfig
         Remove-PathSilently $stage
     }
 }

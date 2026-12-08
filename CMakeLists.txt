@@ -137,6 +137,19 @@ else()
   endif()
 endif()
 
+# Third-party code is not ours to fix, so keep its warnings out of our build log.
+# yaml-cpp compiles itself at /W3 on MSVC and then reports C4267 (size_t -> int)
+# from src/fptostring.cpp and contrib/dragonbox.h, each with pages of template
+# instantiation notes. Appending /W0 after yaml-cpp's own /W3 lets the later
+# flag win. System-package (IMPORTED) targets refuse compile options, so skip
+# those; -DFFCHAN_BUNDLE_YAMLCPP=OFF users keep the distro's own flags.
+if(TARGET yaml-cpp AND FFCHAN_MSVC_LIKE)
+  get_target_property(FFCHAN_YAMLCPP_IMPORTED yaml-cpp IMPORTED)
+  if(NOT FFCHAN_YAMLCPP_IMPORTED)
+    target_compile_options(yaml-cpp PRIVATE /W0)
+  endif()
+endif()
+
 # QtAwesome (Font Awesome vector icon provider)
 # QtAwesome ships unconditional install() rules for its own static library and
 # headers. EXCLUDE_FROM_ALL (CMake >= 3.28) keeps them out of `cmake --install`

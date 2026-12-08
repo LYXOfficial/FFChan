@@ -8,9 +8,10 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 0
 fi
 
+tz="$(git show -s --format=%cd --date=format:%z HEAD)"
 day="$(git show -s --format=%cd --date=format:%Y-%m-%d HEAD)"
 stamp="$(git show -s --format=%cd --date=format:%y.%m.%d HEAD)"
-n="$(git rev-list --count --since="${day} 00:00:00" --until="${day} 23:59:59" HEAD 2>/dev/null || true)"
+n="$(git rev-list --count --since="${day} 00:00:00 ${tz}" --until="${day} 23:59:59 ${tz}" HEAD 2>/dev/null || true)"
 case "$n" in
   ''|*[!0-9]*) n=1 ;;
 esac

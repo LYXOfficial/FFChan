@@ -24,6 +24,13 @@
 #include <QDesktopServices>
 #include <QUrl>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <objbase.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#endif
+
 namespace FFChan {
 
 QString Sysfetch::openFile(const QString &filter) const {
@@ -236,10 +243,28 @@ bool Sysfetch::revealInFileManager(const QString &path) const {
 #if defined(Q_OS_WIN)
   const QString nativePath = QDir::toNativeSeparators(absPath);
   if (info.isDir()) {
-    return QProcess::startDetached(QStringLiteral("explorer.exe"), QStringList() << nativePath);
+    const HINSTANCE res = ShellExecuteW(nullptr, L"open", reinterpret_cast<LPCWSTR>(nativePath.utf16()), nullptr,
+                                        nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(res) > 32)
+      return true;
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(absPath));
   }
-  return QProcess::startDetached(QStringLiteral("explorer.exe"), QStringList()
-                                                                     << QStringLiteral("/select,") + nativePath);
+  const HRESULT initHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  const bool shouldUninit = (initHr == S_OK || initHr == S_FALSE);
+  bool ok = false;
+  if (SUCCEEDED(initHr) || initHr == RPC_E_CHANGED_MODE) {
+    PIDLIST_ABSOLUTE pidl = nullptr;
+    if (SUCCEEDED(SHParseDisplayName(reinterpret_cast<LPCWSTR>(nativePath.utf16()), nullptr, &pidl, 0, nullptr)) &&
+        pidl != nullptr) {
+      ok = SUCCEEDED(SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0));
+      ILFree(pidl);
+    }
+    if (shouldUninit)
+      CoUninitialize();
+  }
+  if (ok)
+    return true;
+  return QDesktopServices::openUrl(QUrl::fromLocalFile(info.absolutePath()));
 #elif defined(Q_OS_MAC)
   if (info.isDir()) {
     return QProcess::startDetached(QStringLiteral("open"), QStringList() << absPath);

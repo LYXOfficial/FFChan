@@ -259,8 +259,8 @@ elseif(TARGET yaml-cpp)
 endif()
 
 if(WIN32)
-  # ole32/uuid: ITaskbarList3 (taskbar progress) COM class and GUIDs.
-  target_link_libraries(ffchan_core PUBLIC dxgi ole32 uuid)
+  # ole32/uuid: ITaskbarList3 (taskbar progress) COM class and GUIDs; shell32: SHOpenFolderAndSelectItems.
+  target_link_libraries(ffchan_core PUBLIC dxgi ole32 shell32 uuid)
 endif()
 
 if(TARGET Qt6::DBus)

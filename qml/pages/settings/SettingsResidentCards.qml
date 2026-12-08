@@ -334,7 +334,7 @@ ColumnLayout {
                             : (i18n.locale, i18n.tr("settings.openWithDesc")))
 
             AppSwitch {
-                enabled: root.shell.openWithSupported && !root.shell.openWithSystemProvided
+                enabled: root.shell.openWithSupported && !root.shell.openWithLocked
                 checked: root.shell.openWithRegistered
                 onClicked: {
                     root.shell.setOpenWithEnabled(checked)

@@ -12,6 +12,7 @@
 #include <QSettings>
 #include <windows.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #else
@@ -67,6 +68,184 @@ QString openCommand(const QString &exePath) {
 QString desktopShortcutPath() {
   const QString desktop = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
   return desktop.isEmpty() ? QString() : QDir(desktop).filePath(QStringLiteral("FFChan.lnk"));
+}
+
+QString publicDesktopShortcutPath() {
+  wchar_t buf[MAX_PATH] = {};
+  if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_DESKTOPDIRECTORY, nullptr, SHGFP_TYPE_CURRENT, buf)) &&
+      buf[0] != L'\0') {
+    return QDir(QString::fromWCharArray(buf)).filePath(QStringLiteral("FFChan.lnk"));
+  }
+  return QString();
+}
+
+QString resolveShortcutTarget(const QString &lnkPath) {
+  if (lnkPath.isEmpty() || !QFileInfo::exists(lnkPath))
+    return QString();
+  const HRESULT initHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  const bool shouldUninit = (initHr == S_OK || initHr == S_FALSE);
+  if (FAILED(initHr) && initHr != RPC_E_CHANGED_MODE)
+    return QString();
+
+  QString resolved;
+  IShellLinkW *shellLink = nullptr;
+  if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
+                                 reinterpret_cast<void **>(&shellLink))) &&
+      shellLink) {
+    IPersistFile *persistFile = nullptr;
+    if (SUCCEEDED(shellLink->QueryInterface(IID_IPersistFile, reinterpret_cast<void **>(&persistFile))) &&
+        persistFile) {
+      const QString nativeLink = QDir::toNativeSeparators(lnkPath);
+      if (SUCCEEDED(persistFile->Load(reinterpret_cast<LPCWSTR>(nativeLink.utf16()), STGM_READ))) {
+        wchar_t target[MAX_PATH] = {};
+        if (SUCCEEDED(shellLink->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH)) && target[0] != L'\0') {
+          resolved = QDir::cleanPath(QDir::fromNativeSeparators(QString::fromWCharArray(target)));
+        } else if (SUCCEEDED(shellLink->GetPath(target, MAX_PATH, nullptr, 0)) && target[0] != L'\0') {
+          resolved = QDir::cleanPath(QDir::fromNativeSeparators(QString::fromWCharArray(target)));
+        }
+      }
+      persistFile->Release();
+    }
+    shellLink->Release();
+  }
+  if (shouldUninit)
+    CoUninitialize();
+  return resolved;
+}
+
+bool shortcutTargetMatches(const QString &lnkPath, const QString &exePath) {
+  const QString target = resolveShortcutTarget(lnkPath);
+  if (target.isEmpty() || exePath.isEmpty())
+    return false;
+  const QString cleanExe = QDir::cleanPath(QDir::fromNativeSeparators(exePath));
+  return QString::compare(target, cleanExe, Qt::CaseInsensitive) == 0;
+}
+
+bool runElevated(const wchar_t *file, const std::wstring &params, QString *error, const QString &cancelMsg,
+                 const QString &failPrefix) {
+  SHELLEXECUTEINFOW sei{};
+  sei.cbSize = sizeof(sei);
+  sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+  sei.lpVerb = L"runas";
+  sei.lpFile = file;
+  sei.lpParameters = params.c_str();
+  sei.nShow = SW_HIDE;
+  if (!ShellExecuteExW(&sei)) {
+    const DWORD err = GetLastError();
+    setError(error, err == ERROR_CANCELLED ? cancelMsg : QStringLiteral("%1 (%2)").arg(failPrefix).arg(err));
+    return false;
+  }
+  DWORD exitCode = 1;
+  if (sei.hProcess != nullptr) {
+    WaitForSingleObject(sei.hProcess, 30000);
+    GetExitCodeProcess(sei.hProcess, &exitCode);
+    CloseHandle(sei.hProcess);
+  }
+  if (exitCode != 0) {
+    setError(error, QStringLiteral("%1 (exit %2)").arg(failPrefix).arg(exitCode));
+    return false;
+  }
+  return true;
+}
+
+bool hklmKeyExists(const wchar_t *subKey) {
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, subKey, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
+    RegCloseKey(key);
+    return true;
+  }
+  return false;
+}
+
+bool hklmValueExists(const wchar_t *subKey, const wchar_t *valueName) {
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, subKey, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
+    return false;
+  const LSTATUS status = RegQueryValueExW(key, valueName, nullptr, nullptr, nullptr, nullptr);
+  RegCloseKey(key);
+  return status == ERROR_SUCCESS;
+}
+
+constexpr const wchar_t *kHklmOpenWithKeys[] = {
+    L"Software\\Classes\\FFChan.OpenWith",
+    L"Software\\Classes\\Applications\\FFChan.exe",
+    L"Software\\Classes\\SystemFileAssociations\\video\\OpenWithList\\FFChan.exe",
+    L"Software\\Classes\\SystemFileAssociations\\audio\\OpenWithList\\FFChan.exe",
+    L"Software\\Classes\\SystemFileAssociations\\image\\OpenWithList\\FFChan.exe",
+    L"Software\\Classes\\SystemFileAssociations\\text\\OpenWithList\\FFChan.exe",
+    L"Software\\FFChan\\Capabilities",
+};
+
+bool hasHklmOpenWithRegistration() {
+  for (const wchar_t *subKey : kHklmOpenWithKeys) {
+    if (hklmKeyExists(subKey))
+      return true;
+  }
+  return hklmValueExists(L"Software\\RegisteredApplications", L"FFChan");
+}
+
+bool unregisterHklmOpenWith(QString *error) {
+  if (!hasHklmOpenWithRegistration())
+    return true;
+
+  bool accessDenied = false;
+  for (const wchar_t *subKey : kHklmOpenWithKeys) {
+    HKEY key = nullptr;
+    const LSTATUS openRes = RegOpenKeyExW(HKEY_LOCAL_MACHINE, subKey, 0, DELETE | KEY_ENUMERATE_SUB_KEYS |
+                                                                           KEY_QUERY_VALUE | KEY_WOW64_64KEY,
+                                          &key);
+    if (openRes == ERROR_FILE_NOT_FOUND)
+      continue;
+    if (openRes == ERROR_ACCESS_DENIED) {
+      accessDenied = true;
+      continue;
+    }
+    if (openRes == ERROR_SUCCESS) {
+      const LSTATUS delTreeRes = RegDeleteTreeW(key, nullptr);
+      RegCloseKey(key);
+      const LSTATUS delSelfRes = RegDeleteKeyExW(HKEY_LOCAL_MACHINE, subKey, KEY_WOW64_64KEY, 0);
+      if (delTreeRes == ERROR_ACCESS_DENIED || delSelfRes == ERROR_ACCESS_DENIED)
+        accessDenied = true;
+    }
+  }
+  {
+    HKEY regApps = nullptr;
+    const LSTATUS openRes =
+        RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\RegisteredApplications", 0, KEY_SET_VALUE | KEY_WOW64_64KEY,
+                      &regApps);
+    if (openRes == ERROR_ACCESS_DENIED) {
+      accessDenied = true;
+    } else if (openRes == ERROR_SUCCESS) {
+      const LSTATUS delVal = RegDeleteValueW(regApps, L"FFChan");
+      if (delVal == ERROR_ACCESS_DENIED)
+        accessDenied = true;
+      RegCloseKey(regApps);
+    }
+  }
+  if (!hasHklmOpenWithRegistration())
+    return true;
+  if (!accessDenied) {
+    setError(error, QStringLiteral("failed to remove HKLM Open With registration"));
+    return false;
+  }
+
+  std::wstring cmd = L"/d /c \"";
+  for (const wchar_t *subKey : kHklmOpenWithKeys) {
+    cmd += L"reg delete \"HKLM\\";
+    cmd += subKey;
+    cmd += L"\" /f /reg:64 >nul 2>&1 & ";
+  }
+  cmd += L"reg delete \"HKLM\\Software\\RegisteredApplications\" /v \"FFChan\" /f /reg:64 >nul 2>&1 & exit /b 0\"";
+  if (!runElevated(L"cmd.exe", cmd, error,
+                   QStringLiteral("removing system Open With registration requires administrator approval"),
+                   QStringLiteral("failed to remove HKLM Open With registration"))) {
+    return false;
+  }
+  if (hasHklmOpenWithRegistration()) {
+    setError(error, QStringLiteral("failed to remove HKLM Open With registration"));
+    return false;
+  }
+  return true;
 }
 
 QString hklmAppCommand() {
@@ -265,6 +444,15 @@ bool openWithSystemProvided(const QString &exePath) {
 #endif
 }
 
+bool openWithLocked(const QString &exePath) {
+#ifdef Q_OS_LINUX
+  return openWithSystemProvided(exePath);
+#else
+  Q_UNUSED(exePath);
+  return false;
+#endif
+}
+
 bool hasUserOpenWithRegistration() {
 #ifdef Q_OS_WIN
   return !hkcuAppCommand().isEmpty() || !hkcuProgIdCommand().isEmpty();
@@ -363,7 +551,7 @@ bool registerOpenWith(const QString &exePath, QString *error) {
 #endif
 }
 
-bool unregisterOpenWith(QString *error) {
+bool unregisterOpenWith(const QString &exePath, QString *error) {
 #ifdef Q_OS_WIN
   QSettings classes(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes"), QSettings::NativeFormat);
   classes.remove(QLatin1String(kProgId));
@@ -388,9 +576,15 @@ bool unregisterOpenWith(QString *error) {
   if (!checkSettings(regApps, QStringLiteral("RegisteredApplications"), error))
     return false;
 
+  if (!exePath.isEmpty() && openWithSystemProvided(exePath)) {
+    if (!unregisterHklmOpenWith(error))
+      return false;
+  }
+
   SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
   return true;
 #elif defined(Q_OS_LINUX)
+  Q_UNUSED(exePath);
   const QString path = userDesktopEntryPath();
   if (!path.isEmpty() && QFileInfo::exists(path)) {
     if (!QFile::remove(path)) {
@@ -401,13 +595,16 @@ bool unregisterOpenWith(QString *error) {
   }
   return true;
 #else
+  Q_UNUSED(exePath);
   setError(error, QStringLiteral("unsupported platform"));
   return false;
 #endif
 }
 
 bool desktopShortcutSupported() {
-#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+#if defined(Q_OS_WIN)
+  return !desktopShortcutPath().isEmpty() || !publicDesktopShortcutPath().isEmpty();
+#elif defined(Q_OS_LINUX)
   return !desktopShortcutPath().isEmpty();
 #else
   return false;
@@ -415,18 +612,42 @@ bool desktopShortcutSupported() {
 }
 
 bool desktopShortcutExists() {
+#ifdef Q_OS_WIN
+  const QString userPath = desktopShortcutPath();
+  const QString publicPath = publicDesktopShortcutPath();
+  return (!userPath.isEmpty() && QFileInfo::exists(userPath)) ||
+         (!publicPath.isEmpty() && QFileInfo::exists(publicPath));
+#else
+  const QString path = desktopShortcutPath();
+  return !path.isEmpty() && QFileInfo::exists(path);
+#endif
+}
+
+bool hasUserDesktopShortcut() {
   const QString path = desktopShortcutPath();
   return !path.isEmpty() && QFileInfo::exists(path);
 }
 
 bool desktopShortcutMatches(const QString &exePath) {
-  const QString path = desktopShortcutPath();
-  if (path.isEmpty() || !QFileInfo::exists(path) || exePath.isEmpty())
+  if (exePath.isEmpty())
     return false;
 #ifdef Q_OS_WIN
-  return true;
+  const QString userPath = desktopShortcutPath();
+  const QString publicPath = publicDesktopShortcutPath();
+  const bool userExists = !userPath.isEmpty() && QFileInfo::exists(userPath);
+  const bool publicExists = !publicPath.isEmpty() && QFileInfo::exists(publicPath);
+  if (userExists) {
+    // If both exist and Public already points to us, force deduplication.
+    if (publicExists && shortcutTargetMatches(publicPath, exePath))
+      return false;
+    return shortcutTargetMatches(userPath, exePath);
+  }
+  if (publicExists)
+    return shortcutTargetMatches(publicPath, exePath);
+  return false;
 #elif defined(Q_OS_LINUX)
-  return desktopFileMatches(path, exePath);
+  const QString path = desktopShortcutPath();
+  return !path.isEmpty() && QFileInfo::exists(path) && desktopFileMatches(path, exePath);
 #else
   return false;
 #endif
@@ -443,6 +664,12 @@ bool createDesktopShortcut(const QString &exePath, QString *error) {
     return false;
   }
 #ifdef Q_OS_WIN
+  const QString publicPath = publicDesktopShortcutPath();
+  if (!publicPath.isEmpty() && QFileInfo::exists(publicPath) && shortcutTargetMatches(publicPath, exePath)) {
+    if (QFileInfo::exists(path))
+      QFile::remove(path);
+    return true;
+  }
   const QString nativeExe = nativeExePath(exePath);
   const QString nativeDir = QDir::toNativeSeparators(QFileInfo(exePath).absolutePath());
   const QString nativeLink = QDir::toNativeSeparators(path);
@@ -497,12 +724,30 @@ bool createDesktopShortcut(const QString &exePath, QString *error) {
 
 bool removeDesktopShortcut(QString *error) {
   const QString path = desktopShortcutPath();
-  if (path.isEmpty() || !QFileInfo::exists(path))
-    return true;
-  if (!QFile::remove(path)) {
-    setError(error, path + QStringLiteral(": cannot remove"));
-    return false;
+  if (!path.isEmpty() && QFileInfo::exists(path)) {
+    if (!QFile::remove(path)) {
+      setError(error, path + QStringLiteral(": cannot remove"));
+      return false;
+    }
   }
+#ifdef Q_OS_WIN
+  const QString publicPath = publicDesktopShortcutPath();
+  if (!publicPath.isEmpty() && QFileInfo::exists(publicPath)) {
+    if (!QFile::remove(publicPath)) {
+      const QString nativePublic = QDir::toNativeSeparators(publicPath);
+      const std::wstring params = L"/d /c del /f /q \"" + nativePublic.toStdWString() + L"\"";
+      if (!runElevated(L"cmd.exe", params, error,
+                       QStringLiteral("removing the public desktop shortcut requires administrator approval"),
+                       QStringLiteral("failed to remove public desktop shortcut"))) {
+        return false;
+      }
+      if (QFileInfo::exists(publicPath)) {
+        setError(error, publicPath + QStringLiteral(": cannot remove"));
+        return false;
+      }
+    }
+  }
+#endif
   return true;
 }
 

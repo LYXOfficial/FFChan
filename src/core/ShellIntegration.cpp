@@ -81,6 +81,10 @@ bool ShellIntegration::openWithSystemProvided() const {
   return OpenWithRegistry::openWithSystemProvided(executablePath());
 }
 
+bool ShellIntegration::openWithLocked() const {
+  return OpenWithRegistry::openWithLocked(executablePath());
+}
+
 bool ShellIntegration::openWithRegistered() const {
   return OpenWithRegistry::openWithRegisteredFor(executablePath());
 }
@@ -191,12 +195,13 @@ bool ShellIntegration::setContextMenuEnabled(bool enabled) {
 
 bool ShellIntegration::setOpenWithEnabled(bool enabled) {
   m_openWithError.clear();
-  if (openWithSystemProvided()) {
+  if (openWithLocked()) {
     emit stateChanged();
     return true;
   }
-  const bool ok = enabled ? OpenWithRegistry::registerOpenWith(executablePath(), &m_openWithError)
-                          : OpenWithRegistry::unregisterOpenWith(&m_openWithError);
+  const QString exe = executablePath();
+  const bool ok = enabled ? OpenWithRegistry::registerOpenWith(exe, &m_openWithError)
+                          : OpenWithRegistry::unregisterOpenWith(exe, &m_openWithError);
   setSetting(QLatin1String(kOpenWithSetting), openWithRegistered() && !openWithSystemProvided());
   emit stateChanged();
   return ok;
@@ -263,9 +268,9 @@ void ShellIntegration::syncWithSettings() {
     if (!OpenWithRegistry::openWithRegisteredFor(exe))
       OpenWithRegistry::registerOpenWith(exe, &m_openWithError);
   } else if (!OpenWithRegistry::openWithSystemProvided(exe) && OpenWithRegistry::hasUserOpenWithRegistration()) {
-    OpenWithRegistry::unregisterOpenWith(&m_openWithError);
+    OpenWithRegistry::unregisterOpenWith(QString(), &m_openWithError);
   }
-  if (OpenWithRegistry::desktopShortcutExists() && !OpenWithRegistry::desktopShortcutMatches(exe)) {
+  if (OpenWithRegistry::hasUserDesktopShortcut() && !OpenWithRegistry::desktopShortcutMatches(exe)) {
     OpenWithRegistry::createDesktopShortcut(exe, &m_desktopShortcutError);
   }
   if (getSettingBool(QLatin1String(kAutostartSetting), false) &&
