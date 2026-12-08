@@ -30,7 +30,7 @@
 | 门面、引擎状态属性 | `src/services/DocumentService.h`、`src/services/document/DocumentServiceCore.cpp` |
 | 转换主流程与引擎顺序 | `src/services/document/DocumentConvert.cpp`（校验/图片导出/引擎 lambda）、`src/services/document/DocumentConvertEngines.cpp`（引擎链、OFD/XPS/标记桥接、PDF/OFD/XPS 兜底） |
 | 引擎探测、安装与外部 CLI | `DocumentEngineProbe.cpp`、`DocumentEngineInstall.cpp`、`DocumentEnginesCli.cpp`、`DocumentEnginesWineWps.cpp` |
-| 原生解析（OOXML/ODF/EPUB/RTF/XPS）与 PDF 渲染/文本层 | `DocumentNative.cpp`、`DocumentOoxml*.cpp`、`DocumentOdfEpub.cpp`、`DocumentPdf.cpp`、`DocumentPreview.cpp` |
+| 原生解析（OOXML/ODF/EPUB/RTF/XPS）与 PDF 渲染/文本层/扫描页嵌图 | `DocumentNative.cpp`、`DocumentOoxml*.cpp`、`DocumentOdfEpub.cpp`、`DocumentPdf.cpp`、`DocumentPdfExport.cpp`、`DocumentPreview.cpp` |
 | Kindle 电子书（MOBI/AZW/AZW3） | `DocumentMobi.cpp`（包装 vendored `third_party/libmobi`，见该目录 README） |
 | OFD 解析 / 渲染 / 导出 | `src/services/document/ofd/`（`OfdPackage*` / `OfdTextExtractor` / `OfdRenderer` / `OfdExport` / `OfdWriter`） |
 | 大小判定与超时 | `DocumentServiceCore.cpp`（`isLargeInput` / `isPreviewTooLarge`）、`DocumentEnginesCli.cpp`（`engineTimeoutMs`） |
@@ -46,8 +46,10 @@
 - 安装向导有「PDF 页面渲染（poppler / pdftoppm）」卡片：
   - 内置 Qt PDF 时显示「内置 · 无需安装」并隐藏安装按钮。
   - 未内置时给 `installEngine("pdftoppm")`（pacman `poppler` / apt·dnf `poppler-utils` / zypper `poppler-tools`，经 pkexec）、复制命令和 poppler 官网。
-- PDF→TXT/MD/HTML/DOCX/DOC/RTF 前先跑 `probePdfTextLayer()`：用 Qt6::Pdf 看前 3 页，必要时用 `pdftotext` 复核。
-- 无文本层（扫描件/纯图片）或加密 PDF 直接返回可操作提示（导出图片后 OCR / 先解除密码），不要交给 Word COM 空转到 60–180 秒。Office COM 对 PDF 的超时放宽到 180 秒，其他格式仍为 60 秒。
+- PDF→`txt`/`md`/`html`/`docx`/`docm`/`dotx`/`doc`/`odt`/`rtf` 前先跑 `probePdfTextLayer()`：用 Qt6::Pdf 看前 3 页，必要时用 `pdftotext` 复核。
+- 加密 PDF 直接返回解除密码提示；无文本层（扫描件/纯图片）时：
+  - 纯文本目标（`txt`/`md`）直接拦截并给出「先导图再 OCR 或改用支持图片格式」的可操作提示。
+  - 支持图片的文档目标（`html`/`htm`/`docx`/`docm`/`dotx`/`dotm`/`doc`/`rtf`/`odt`/`ott`）不再空转 Word COM 或直接失败，而是走 `exportScannedPdfWithImages()`（`DocumentPdfExport.cpp`）逐页渲染并直接以图片嵌入生成目标文档（配合 `workPath` 暂存校验与明确「不含可编辑文字」提示）。Office COM 对含文本 PDF 的超时放宽到 180 秒，其他格式仍为 60 秒。
 
 ### 3.2 引擎状态与 Wine 校验
 
@@ -190,7 +192,7 @@ tools/test/run-isolated.sh --offscreen timeout 2s ./build/src/FFChan; echo "EXIT
 
 1. 新增输入格式：用最小 OFD/PDF 各转一次目标格式，确认能打开。
    Kindle：`.mobi`（MOBI6）与 `.azw3`（KF8）各转一次 `txt`/`docx`/`pdf`；加密样本必须立刻报「DRM」而不是跑完引擎链；损坏样本必须报解析失败而不是「成功」。
-2. PDF/OFD 边界：扫描件 PDF 转 txt 应立刻提示「先导图再 OCR」；OFD 转 PDF/PNG 原生渲染正常，加密 OFD 报加密而不是崩溃。
+2. PDF/OFD 边界：扫描件 PDF 转 `txt`/`md` 应立刻提示「先导图再 OCR」，转 `docx`/`html`/`odt`/`rtf` 应直接嵌图成功并提示不含可编辑文字；OFD 转 PDF/PNG 原生渲染正常，加密 OFD 报加密而不是崩溃。
 3. 超大文档：用一个大 docx 转 PDF，确认没有因为体积被跳过引擎、且超时按正文增长。
 4. 遗留表格：`.xls` 转 txt/csv，确认没有乱码。
 5. ZipMini：`tools/test/run_test.sh tst_zipmini`（畸形中央目录/坏 CRC/压缩比炸弹/非 ASCII 名往返）。

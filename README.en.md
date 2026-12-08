@@ -4,20 +4,23 @@
 
 # FFChan
 
-Successor to Alckan — a local media, image, and document utility built with C++23 / Qt6 / QtQuick.
+Successor to Alckan — a cross-platform local media, image, code-screenshot, and document utility built with C++23 / Qt 6 / Qt Quick.
 
 [中文](./README.md) | English
 
 </div>
 
-> **Note: This project is currently under active development. UI, behavior, and details change frequently; the feature descriptions below are for reference only.**
+> **100% local processing**: All files are processed on your own machine with no cloud uploads. Task outputs are written atomically via temporary files with overwrite confirmation enabled by default to protect source files.
+>
+> Core workspaces, background queue, and multi-platform installers/packages are ready and documented in the manuals. Some cross-platform desktop integrations (such as non-KDE Linux desktops) and Windows hardware-acceleration combinations are still being tested across real hardware — feedback and PRs are welcome.
 
-## What It Does
+## Features
 
-- **Audio & Video**: Common and niche container/codec transcoding, hardware acceleration probed against your actual GPU (VA-API / AMF / NVENC / QSV), single-range trimming, live GPU preview for color/filters/rotation/interactive crop, real-time audio mixing audition (5-band EQ, reverb, compressor, limiter, loudnorm), independent video/audio reverse, frame extraction, and video-to-GIF. Exotic formats that Qt Multimedia cannot play directly automatically build a compatible preview proxy in the background.
-- **Images**: Static images and multi-frame GIF/WebP (frame picker, animated vs. static export, GIF palette & dithering options), scaling algorithms, cropping, rotation & rounded corners, region matting, filters/color adjustments, side-by-side compare, and custom multi-size ICO export.
-- **Documents**: Local conversion and page-to-image export across common office formats, plain text, Markdown, and PDF, including native OFD text extraction; image-only PDFs are detected up front and reported with an OCR hint. LibreOffice/Pandoc are optional backends.
-- **Task Queue**: Background queue with progress tracking, pause/resume/cancel, and command logs.
+- **Audio & Video**: Common and niche container/codec transcoding, hardware acceleration probed against your GPU (VA-API / AMF / NVENC / QSV / VideoToolbox), range trimming and target-size bitrate estimation, live GPU preview for color/filters/rotation/interactive crop, soft/hard subtitles with dual-subtitle burn-in preview, real-time audio mixing audition (5-band EQ, reverb, compressor, limiter, loudnorm), independent video/audio reverse & speed, frame extraction, and palette-tuned GIF export. Exotic formats automatically build a compatible preview proxy in the background.
+- **Image Studio**: 14 static and professional output formats, multi-frame GIF/WebP frame picker and animated/static export, scaling algorithms, free-angle crop/rotation/rounded corners, region matting (smart background removal / edge wand / global chroma key + manual refinement brushes), filters & color adjustments, side-by-side compare, multi-size ICO export, and a safe conversion-only mode for ultra-large images above 144 MP.
+- **Code Screenshots**: Browser-free native rendering with syntax highlighting for 28 languages, 10 color themes, 3 frame styles, CJK fallback font support, word wrap, and multi-page splitting for long files, with lightbox preview, clipboard copy, or PNG / JPG / WebP export.
+- **Documents**: Zero-dependency built-in engine for common office formats, text/Markdown/data conversions, and image export, plus native OFD text extraction, rendering, and PDF/image export. Scanned image-only PDFs are detected up front with an OCR hint; local Office / WPS / LibreOffice / Pandoc can also be used as high-fidelity backends.
+- **Queue & Desktop Integration**: Concurrent video/audio queue with progress/ETA, taskbar progress, pause/resume/cancel, and command logs; plus a 6-step first-run wizard, global drag-and-drop, system tray residency, always-on-top floating drop widget, native Windows (including Windows 11 top-level menu) and Linux context menus, "Open With" registration, and `--tray` / `--action` CLI shortcuts.
 
 ## Documentation
 
@@ -25,7 +28,7 @@ The user manuals are currently written in Chinese:
 
 | Document | Contents |
 |---|---|
-| [MANUAL.md](./MANUAL.md) | Walkthrough of every page and option |
+| [MANUAL.md](./MANUAL.md) | Walkthrough of every page, option, tray residency, and CLI |
 | [CODECS.md](./CODECS.md) | Containers, codecs, hardware acceleration, subtitles, HLS |
 | [DOCUMENTS.md](./DOCUMENTS.md) | Office formats, conversion engines, PDF / OFD, large-document safeguards |
 | [CONFIG.md](./CONFIG.md) | Where the config lives, manual editing, recovery |
@@ -34,10 +37,12 @@ The user manuals are currently written in Chinese:
 
 ## Downloads & Building
 
-- **Releases**: A versioned formal release is published whenever new commits land. Windows (x64 / ARM64) ships `<version>-windows-<arch>.zip` (slim, no FFmpeg) and `<version>-windows-<arch>_with_ffmpeg.zip` (complete, recommended); Linux (x64 / ARM64) ships a `.AppImage` (complete Qt runtime + FFmpeg, ready to run) and a minimal `.tar.gz`.
-- **Distribution packages**: `.github/workflows/packages.yml` builds `.deb` and `.rpm` packages (x86_64 and arm64) plus x86_64 pacman packages inside Debian / Fedora / Arch containers; after the nightly quality gate they ship with the nightly release (a `v*` tag or a manual `release_tag` run can attach them too). Those packages do not bundle Qt/FFmpeg and rely on the distribution runtime; see [packaging/linux/README.md](./packaging/linux/README.md) for the build, signing and limitations.
-- **Build from Source**: See [BUILDING.md](./BUILDING.md) (Chinese). Running from source needs `ffmpeg` and `ffprobe` (in `PATH` or configured in Settings); the official `.AppImage` and `_with_ffmpeg` bundles include them.
-- **Portable config**: FFChan stores its own files as `ffchan_config.yaml` and `ffchan_history.json` next to the executable / `.AppImage` (falling back to the user config directory for read-only installs).
+- **Automated Releases (Windows / Linux)**: When new commits pass the nightly quality gate, a versioned release is published automatically:
+  - **Windows (x64 / ARM64)**: NSIS installer `FFChan-<version>-windows-<arch>-setup.exe` (bundles FFmpeg optionally and handles the Win11 context-menu certificate automatically), plus portable archives `<version>-windows-<arch>_with_ffmpeg.zip` (complete, recommended) and `<version>-windows-<arch>.zip` (slim, no FFmpeg).
+  - **Linux (x64 / ARM64)**: `.AppImage` (bundles full Qt runtime + FFmpeg, ready to run) and a minimal `.tar.gz` (relies on system Qt/FFmpeg).
+- **Distribution packages**: `.github/workflows/packages.yml` builds `.deb` and `.rpm` packages (x86_64 and arm64) plus x86_64 pacman packages inside Debian / Fedora / Arch containers, relying on the distribution's Qt/FFmpeg runtime. See [packaging/linux/README.md](./packaging/linux/README.md) for details, signing, and limitations.
+- **Build from Source**: See [BUILDING.md](./BUILDING.md) (Chinese). Running from source requires `ffmpeg` and `ffprobe` (in `PATH`, configured in Settings, or installed via the guided setup).
+- **Portable & Installed Config**: FFChan stores `ffchan_config.yaml` and `ffchan_history.json` beside the executable / `.AppImage` when writable, and automatically falls back to the user config directory for read-only system installs (see [CONFIG.md](./CONFIG.md)).
 
 ```bash
 # Linux
@@ -47,6 +52,16 @@ make && make run
 nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
 ```
 
+## Screenshot
+
+![](https://img.0v0.my/2026/12/02/4def6ea7b6d13071.webp)
+
 ## License
 
 Licensed under the [MIT License](./LICENSE.md).
+
+Bundled third-party components:
+
+- `third_party/miniz` (MIT) — ZIP/OOXML container unpacking;
+- `third_party/qsourcehighlite` (MIT) — syntax highlighting for Code Screenshots;
+- `third_party/libmobi` (LGPL-3.0-or-later) — Kindle ebook (`.mobi` / `.azw` / `.azw3`) parsing, source located in that directory. `libmobi` is statically linked from unmodified source; full source is provided so it can be replaced and rebuilt under the LGPL terms.

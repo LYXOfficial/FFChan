@@ -46,6 +46,8 @@ constexpr BoolSettingDefault kBoolSettings[]{
     {"tray/close-to-tray", false},
     {"tray/close-prompted", false},
     {"tray/start-minimized", false},
+    {"tray/notify-task-complete", true},
+    {"tray/notify-hide", true},
     {"tray/autostart", false},
     {"widget/enabled", false},
     {"shell/context-menu", false},

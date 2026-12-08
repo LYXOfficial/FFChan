@@ -183,5 +183,10 @@
   "无法解析 MOBI/AZW 文档（文件可能已损坏、被截断或不是 Kindle 电子书）": "Could not parse the MOBI/AZW document (it may be corrupt, truncated, or not a Kindle ebook)",
   "该文件受 Kindle DRM 保护，无法读取内容；请改用无 DRM 的副本或 EPUB 版本": "This file is protected by Kindle DRM and cannot be read; use a DRM-free copy or an EPUB version instead",
   "文档内容过大（解压后约 %1 MB，内置解析上限 %2 MB）": "Document too large (about %1 MB once decompressed; the built-in parser limit is %2 MB)",
-  "该 Kindle 电子书没有可提取的正文（可能是 Print Replica 版式书）": "This Kindle ebook has no extractable text (it may be a Print Replica layout book)"
+  "该 Kindle 电子书没有可提取的正文（可能是 Print Replica 版式书）": "This Kindle ebook has no extractable text (it may be a Print Replica layout book)",
+  "PDF 页面图像编码失败": "Failed to encode the PDF page image",
+  "PDF 渲染后图片总大小超出导出上限，请降低 DPI 或分批导出": "The rendered PDF images exceed the export size limit. Lower the DPI or export in batches.",
+  "PDF 页数超出单文档打包上限，请拆分后导出": "The PDF page count exceeds the single-document archive limit; split the file before exporting",
+  "该 PDF 没有文本层（扫描件或纯图片），无法直接提取为纯文本。可先把目标格式改为图片（PNG/JPG）导出页面，再用 OCR 工具识别，或改用 DOCX/HTML/ODT 等支持图片的格式导出": "This PDF has no text layer (a scan or pure images), so plain text cannot be extracted. Export the pages as images (PNG/JPG) for OCR, or choose an image-capable format such as DOCX/HTML/ODT.",
+  "转换完成 · 已将扫描页作为图片嵌入（原 PDF 无文本层，不含可编辑文字）": "Conversion complete · scanned pages embedded as images (the source PDF has no text layer, so text is not editable)"
 }

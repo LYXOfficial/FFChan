@@ -76,6 +76,11 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   const QString enginePriority = this->enginePriority();
   const QString officeComName = this->officeComName();
   const QString wineOfficeName = this->wineOfficeName();
+  QString pdftoppmPath;
+  {
+    QMutexLocker locker(&m_engineMutex);
+    pdftoppmPath = m_pdftoppmPath;
+  }
 
   // Never convert a file onto itself: engines (and the atomic writer) would replace the source
   // (DOCE3-16).
@@ -152,12 +157,14 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return res;
   }
 
-  // Scanned / image-only PDFs contain no text layer: Word/WPS "PDF Reflow" then stalls until the
-  // 60 s COM timeout and LibreOffice imports hundreds of page images for nothing. Probe once and
-  // fail fast with an actionable message instead of burning minutes in the queue.
-  const bool pdfTextTarget = inExt == QLatin1String("pdf") && (outExt == "txt" || outExt == "md" || outExt == "html" ||
-                                                               outExt == "docx" || outExt == "doc" || outExt == "rtf");
-  if (pdfTextTarget) {
+  // Scanned / image-only PDFs contain no text layer: Word/WPS "PDF Reflow" stalls until the
+  // COM timeout, and LibreOffice imports page images slowly. Probe once: refuse pure-text
+  // targets (txt/md) immediately, and route image-capable document targets directly to the
+  // native PDF-page image embedder instead of burning minutes in external engines.
+  const bool pdfPlainTextTarget = inExt == QLatin1String("pdf") && (outExt == "txt" || outExt == "md");
+  const bool pdfImageEmbedTarget = inExt == QLatin1String("pdf") && isPdfImageEmbedTarget(outExt);
+  bool scannedPdfImageExport = false;
+  if (pdfPlainTextTarget || pdfImageEmbedTarget) {
     const PdfTextLayerState textLayer = probePdfTextLayer(inputPath);
     if (textLayer == PdfTextLayerState::Encrypted) {
       res["message"] = localizeText(QStringLiteral(
@@ -165,10 +172,13 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
       return res;
     }
     if (textLayer == PdfTextLayerState::NoText) {
-      res["message"] = localizeText(QStringLiteral(
-          "该 PDF 没有文本层（扫描件或纯图片），Word/WPS 也提取不到文字。可先把目标格式改为图片（PNG/JPG）导出"
-          "页面，再用 OCR 工具识别；或使用带 OCR 的 PDF 软件处理后重试"));
-      return res;
+      if (pdfPlainTextTarget) {
+        res["message"] = localizeText(QStringLiteral(
+            "该 PDF 没有文本层（扫描件或纯图片），无法直接提取为纯文本。可先把目标格式改为图片（PNG/JPG）导出"
+            "页面，再用 OCR 工具识别，或改用 DOCX/HTML/ODT 等支持图片的格式导出"));
+        return res;
+      }
+      scannedPdfImageExport = true;
     }
   }
 
@@ -205,6 +215,27 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     staging.published = true;
     return true;
   };
+
+  if (scannedPdfImageExport) {
+    const int dpi = qBound(72, opts.value(QStringLiteral("dpi"), 150).toInt(), 600);
+    QString renderErr;
+    if (exportScannedPdfWithImages(inputPath, workPath, outExt, dpi, pdftoppmPath,
+                                   [this]() { return m_shuttingDown.load() || m_abortConversion.load(); },
+                                   renderErr)) {
+      if (publish()) {
+        res["ok"] = true;
+        res["engine"] = QStringLiteral("PDF Image Embed");
+        res["message"] =
+            localizeText(QStringLiteral("转换完成 · 已将扫描页作为图片嵌入（原 PDF 无文本层，不含可编辑文字）"));
+        return res;
+      }
+    } else {
+      err = renderErr.isEmpty() ? localizeText(QStringLiteral("无法将 PDF 渲染为图片")) : renderErr;
+    }
+    if (!err.isEmpty())
+      res["message"] = err;
+    return res;
+  }
 
   static const QStringList dataFormats = {"csv", "tsv", "json", "yaml", "yml"};
   const bool pureDataPair = dataFormats.contains(inExt) && dataFormats.contains(outExt);

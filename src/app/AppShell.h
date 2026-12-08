@@ -140,6 +140,9 @@ private:
   void applyWidgetWindowRules();
   void flushPending();
   void routeToMainWindow(const QStringList &paths, const QString &action);
+  void hideMainWindowToTray();
+  void showTrayNotification(const QString &title, const QString &body, int msecs = 5000);
+  void onTaskCompleted(int id, bool success, const QString &outputPath, const QString &message);
   // Mirror the queue's live progress onto the taskbar button (best effort).
   void updateTaskbarProgress();
   bool trayUsable() const { return m_trayAvailable && m_trayEnabled; }
@@ -166,7 +169,14 @@ private:
   bool m_closeToTray = false;
   bool m_closePrompted = false;
   bool m_startMinimized = false;
+  bool m_notifyTaskComplete = true;
+  bool m_notifyHide = true;
   bool m_widgetEnabled = false;
+  int m_batchSucceeded = 0;
+  int m_batchFailed = 0;
+  QString m_lastBatchTitle;
+  QString m_lastBatchOutput;
+  QString m_lastBatchMessage;
   bool m_wayland = false;
   bool m_layerShellActive = false;
   bool m_kdeSession = false;

@@ -29,8 +29,10 @@ set(FFCHAN_CORE_SOURCES
   core/shell/LinuxContextMenu.h
   core/shell/LinuxMenuFiles.cpp
   core/shell/LinuxMenuFiles.h
+  core/shell/DesktopShortcut.cpp
   core/shell/OpenWithRegistry.cpp
   core/shell/OpenWithRegistry.h
+  core/shell/OpenWithRegistryInternal.h
   core/shell/ShellRegistry.cpp
   core/shell/ShellRegistry.h
   core/shell/Win11ShellPackage.cpp
@@ -97,6 +99,7 @@ set(FFCHAN_CORE_SOURCES
   services/document/DocumentOoxml.cpp
   services/document/DocumentOoxmlSheet.cpp
   services/document/DocumentPdf.cpp
+  services/document/DocumentPdfExport.cpp
   services/document/DocumentPreview.cpp
   services/document/DocumentRtfLegacy.cpp
   services/document/DocumentServiceCore.cpp

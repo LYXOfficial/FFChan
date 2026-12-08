@@ -34,6 +34,16 @@ QString TaskQueueManager::taskErrorMessage(int id) const {
   return idx >= 0 ? m_tasks[idx].message : QString();
 }
 
+QString TaskQueueManager::taskStatus(int id) const {
+  const int idx = findTaskIndex(id);
+  return idx >= 0 ? m_tasks[idx].status : QString();
+}
+
+QString TaskQueueManager::taskTitle(int id) const {
+  const int idx = findTaskIndex(id);
+  return idx >= 0 ? m_tasks[idx].title : QString();
+}
+
 void TaskQueueManager::rerunTask(int id) {
   const int idx = findTaskIndex(id);
   if (idx < 0)

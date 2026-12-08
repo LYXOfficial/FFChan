@@ -154,6 +154,8 @@ public:
   // Full, untruncated failure/status message for a task (no C++ elision). QML
   // shows it in a scrollable detail area instead of a one-line elided label.
   Q_INVOKABLE QString taskErrorMessage(int id) const;
+  QString taskStatus(int id) const;
+  QString taskTitle(int id) const;
 
 signals:
   void tasksChanged();

@@ -176,7 +176,11 @@ QtObject {
             appShell.recordRecentFiles(docFiles)
             load = () => { mainWindow.currentTab = 4; docsPage.loadInputFiles(docFiles, append) }
         }
-        if (!load) return
+        if (!load) {
+            if (paths.length > 0)
+                mainWindow.showDropToast((i18n.locale, i18n.tr("drop.unsupportedType")).replace("%1", sysfetch.fileName(paths[0])))
+            return
+        }
         const chosenCount = target === "media" ? mediaFiles.length
                           : target === "image" ? imageFiles.length
                           : target === "document" ? docFiles.length

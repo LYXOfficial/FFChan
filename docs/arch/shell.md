@@ -29,7 +29,7 @@
 | 悬浮控件窗口、LayerShell 几何、KWin 规则 | `src/app/AppShellWidget.cpp`（窗口/规则）、`src/app/AppShellLayerWidget.cpp`（LayerShell 拖拽与跨屏几何） |
 | 命令行解析、目录展开 | `src/core/shell/ShellCli.cpp` |
 | Windows 注册表（经典动词 / Win11 / 自启） | `src/core/shell/ShellRegistry.cpp`、`Win11ShellPackage.cpp` |
-| 系统「打开方式」与桌面快捷方式 | `src/core/shell/OpenWithRegistry.{h,cpp}`、`packaging/ffchan.desktop` |
+| 系统「打开方式」与桌面快捷方式 | `src/core/shell/OpenWithRegistry.{h,cpp}`、`DesktopShortcut.cpp`、`packaging/ffchan.desktop` |
 | Linux 菜单后端与文件写入 | `src/core/shell/LinuxContextMenu.cpp`、`LinuxMenuFiles.cpp` |
 | 开关、重写、图标、AppImage 路径 | `src/core/ShellIntegration.cpp` |
 | Win11 COM 处理器 DLL | `src/shell/FFChanShell.cpp`、`src/CMakeLists.txt` 的 `ffchan_shell` |
@@ -46,7 +46,8 @@
 
 ### 3.2 设置键与卡片
 
-- 键：`tray/{enabled,close-to-tray,close-prompted,start-minimized,autostart}`、`widget/{enabled,x,y,screen}`、`shell/{context-menu,open-with}`。
+- 键：`tray/{enabled,close-to-tray,close-prompted,start-minimized,notify-task-complete,notify-hide,autostart}`、`widget/{enabled,x,y,screen}`、`shell/{context-menu,open-with}`。
+- 托盘通知：`tray/notify-task-complete` 与 `tray/notify-hide` 默认均为 `true`，通过 `QSystemTrayIcon::showMessage` 发送系统通知（点击通知唤醒主窗口）；批处理队列在全部活跃任务结束后汇总为一条通知，已取消任务不提示。
 - 卡片在 `qml/pages/settings/SettingsResidentCards.qml`：Windows 显示经典 / Win11 两行，Linux 显示每个文件管理器的启用状态芯片。
 
 ### 3.3 悬浮控件

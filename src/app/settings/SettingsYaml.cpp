@@ -213,6 +213,12 @@ bool SettingsManager::loadYaml(const QString &path, SettingsStore &store) {
     if (tray["start-minimized"]) {
       writeBoolSetting(store, "tray/start-minimized", sanitizedYamlScalar(tray["start-minimized"]), false);
     }
+    if (tray["notify-task-complete"]) {
+      writeBoolSetting(store, "tray/notify-task-complete", sanitizedYamlScalar(tray["notify-task-complete"]), true);
+    }
+    if (tray["notify-hide"]) {
+      writeBoolSetting(store, "tray/notify-hide", sanitizedYamlScalar(tray["notify-hide"]), true);
+    }
     if (tray["autostart"]) {
       writeBoolSetting(store, "tray/autostart", sanitizedYamlScalar(tray["autostart"]), false);
     }
@@ -367,6 +373,10 @@ bool SettingsManager::saveYaml(const QString &path, const SettingsStore &store) 
         << store.value("tray/close-prompted", "false").toString().toStdString();
     out << YAML::Key << "start-minimized" << YAML::Value
         << store.value("tray/start-minimized", "false").toString().toStdString();
+    out << YAML::Key << "notify-task-complete" << YAML::Value
+        << store.value("tray/notify-task-complete", "true").toString().toStdString();
+    out << YAML::Key << "notify-hide" << YAML::Value
+        << store.value("tray/notify-hide", "true").toString().toStdString();
     out << YAML::Key << "autostart" << YAML::Value << store.value("tray/autostart", "false").toString().toStdString();
     out << YAML::EndMap;
 

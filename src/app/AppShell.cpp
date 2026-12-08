@@ -106,6 +106,7 @@ void AppShell::start(QQmlApplicationEngine &engine, SettingsBridge *settings, Ta
     // Progress ticks are lightweight (no tasksChanged()), so mirror both.
     connect(m_taskQueue, &TaskQueueManager::runningProgressChanged, this, &AppShell::updateTaskbarProgress);
     connect(m_taskQueue, &TaskQueueManager::tasksChanged, this, &AppShell::updateTaskbarProgress);
+    connect(m_taskQueue, &TaskQueueManager::taskCompleted, this, &AppShell::onTaskCompleted);
   }
   if (m_translator) {
     connect(m_translator, &Translator::localeChanged, this, [this]() {
@@ -125,6 +126,8 @@ void AppShell::reloadSettings() {
   m_closeToTray = getSettingBool(QStringLiteral("tray/close-to-tray"), false);
   m_closePrompted = getSettingBool(QStringLiteral("tray/close-prompted"), false);
   m_startMinimized = getSettingBool(QStringLiteral("tray/start-minimized"), false);
+  m_notifyTaskComplete = getSettingBool(QStringLiteral("tray/notify-task-complete"), true);
+  m_notifyHide = getSettingBool(QStringLiteral("tray/notify-hide"), true);
   m_widgetEnabled = getSettingBool(QStringLiteral("widget/enabled"), false);
   updateTray();
   updateWidget();
@@ -134,6 +137,7 @@ void AppShell::reloadSettings() {
 void AppShell::applySetting(const QString &key) {
   if (key == QLatin1String("tray/enabled") || key == QLatin1String("tray/close-to-tray") ||
       key == QLatin1String("tray/close-prompted") || key == QLatin1String("tray/start-minimized") ||
+      key == QLatin1String("tray/notify-task-complete") || key == QLatin1String("tray/notify-hide") ||
       key == QLatin1String("widget/enabled")) {
     reloadSettings();
   }
@@ -174,6 +178,7 @@ void AppShell::updateTray() {
 #endif
       }
     });
+    connect(m_tray, &QSystemTrayIcon::messageClicked, this, &AppShell::showMainWindow);
     rebuildTrayMenu();
   }
   if (m_tray)
@@ -259,8 +264,14 @@ void AppShell::showMainWindow() {
   }
   if (!window)
     return;
-  if (window->visibility() == QWindow::Minimized)
-    window->showNormal();
+  if (window->visibility() == QWindow::Minimized) {
+    // Wayland xdg-shell has no unset_minimized request, so remapping is the
+    // reliable way to bring a minimized window back to the desktop.
+    if (m_wayland)
+      window->hide();
+    else
+      window->showNormal();
+  }
   if (!window->isVisible())
     window->show();
   window->raise();
@@ -359,14 +370,101 @@ void AppShell::routeToMainWindow(const QStringList &paths, const QString &action
                             Q_ARG(QVariant, QVariant::fromValue(paths)), Q_ARG(QVariant, action));
 }
 
+void AppShell::showTrayNotification(const QString &title, const QString &body, int msecs) {
+  if (!m_tray || !m_tray->isVisible())
+    return;
+  // Pass the app QIcon explicitly instead of MessageIcon::Information so
+  // KDE Plasma / Windows toasts display FFChan's icon rather than a generic
+  // system placeholder when running uninstalled.
+  const QIcon icon = m_tray->icon().isNull() ? QIcon(QStringLiteral(":/icon.png")) : m_tray->icon();
+  m_tray->showMessage(title, body, icon, msecs);
+}
+
+void AppShell::hideMainWindowToTray() {
+  if (!m_mainWindow || !trayUsable())
+    return;
+  const bool wasVisible = m_mainWindow->isVisible();
+  m_mainWindow->hide();
+  if (wasVisible && m_notifyHide) {
+    showTrayNotification(translate("tray.notify.hiddenTitle", "FFChan minimized to tray"),
+                         translate("tray.notify.hiddenBody", "Click the tray icon to reopen the window"), 4000);
+  }
+}
+
+void AppShell::onTaskCompleted(int id, bool success, const QString &outputPath, const QString &message) {
+  if (!m_taskQueue)
+    return;
+  if (m_taskQueue->taskStatus(id) == QLatin1String("cancelled")) {
+    if (m_taskQueue->activeCount() == 0) {
+      m_batchSucceeded = 0;
+      m_batchFailed = 0;
+    }
+    return;
+  }
+  if (!m_notifyTaskComplete || !trayUsable() || !m_tray || !m_tray->isVisible()) {
+    if (m_taskQueue->activeCount() == 0) {
+      m_batchSucceeded = 0;
+      m_batchFailed = 0;
+    }
+    return;
+  }
+
+  if (success)
+    ++m_batchSucceeded;
+  else
+    ++m_batchFailed;
+
+  const QString title = m_taskQueue->taskTitle(id);
+  m_lastBatchTitle = title.isEmpty() ? translate("tray.notify.defaultTask", "Task") : title;
+  m_lastBatchOutput = outputPath;
+  m_lastBatchMessage = message;
+
+  // Coalesce batch completions until the queue drains so multi-file exports
+  // send a single summary notification instead of flooding the tray.
+  if (m_taskQueue->activeCount() > 0)
+    return;
+
+  const int succeeded = m_batchSucceeded;
+  const int failed = m_batchFailed;
+  m_batchSucceeded = 0;
+  m_batchFailed = 0;
+  const int total = succeeded + failed;
+  if (total <= 0)
+    return;
+
+  if (total == 1) {
+    if (succeeded == 1) {
+      const QString outName = m_lastBatchOutput.isEmpty() ? QString() : QFileInfo(m_lastBatchOutput).fileName();
+      const QString body = outName.isEmpty() || outName == m_lastBatchTitle
+                               ? m_lastBatchTitle
+                               : QStringLiteral("%1\n%2").arg(m_lastBatchTitle, outName);
+      showTrayNotification(translate("tray.notify.taskDoneTitle", "Task completed"), body, 5000);
+    } else {
+      const QString summary = m_lastBatchMessage.section(QLatin1Char('\n'), 0, 0).trimmed();
+      const QString body =
+          summary.isEmpty() ? m_lastBatchTitle : QStringLiteral("%1: %2").arg(m_lastBatchTitle, summary);
+      showTrayNotification(translate("tray.notify.taskFailTitle", "Task failed"), body, 5000);
+    }
+    return;
+  }
+
+  if (failed == 0) {
+    showTrayNotification(translate("tray.notify.batchDoneTitle", "Queue completed"),
+                         translate("tray.notify.batchDoneBody", "Completed %1 tasks").arg(succeeded), 5000);
+  } else {
+    showTrayNotification(translate("tray.notify.batchMixedTitle", "Queue finished with errors"),
+                         translate("tray.notify.batchMixedBody", "%1 succeeded, %2 failed").arg(succeeded).arg(failed),
+                         5000);
+  }
+}
+
 void AppShell::confirmCloseToTray(bool remember) {
   writeShellBool(m_settings, QStringLiteral("tray/close-prompted"), true);
   if (remember)
     writeShellBool(m_settings, QStringLiteral("tray/close-to-tray"), true);
   if (!m_settings)
     reloadSettings();
-  if (m_mainWindow && trayUsable())
-    m_mainWindow->hide();
+  hideMainWindowToTray();
 }
 
 void AppShell::confirmCloseQuit() {
@@ -409,7 +507,7 @@ bool AppShell::eventFilter(QObject *watched, QEvent *event) {
       if (closeToTray()) {
         // Residency: closing the window only hides it, queued tasks keep running.
         static_cast<QCloseEvent *>(event)->ignore();
-        m_mainWindow->hide();
+        hideMainWindowToTray();
         return true;
       }
       if (!hasActiveTasks()) {

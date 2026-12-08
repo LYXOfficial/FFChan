@@ -118,6 +118,10 @@ bool writeMinimalXlsx(const QString &outPath, const QList<QStringList> &rows);
 bool tryXpsToPdf(const QString &inPath, const QString &outPdfPath, QString &errorOut);
 bool writePdfToXps(const QString &pdfPath, const QString &outXpsPath, QString &errorOut);
 PdfTextLayerState probePdfTextLayer(const QString &filePath);
+bool isPdfImageEmbedTarget(const QString &ext);
+bool exportScannedPdfWithImages(const QString &pdfPath, const QString &outPath, const QString &outExt, int dpi,
+                                const QString &pdftoppmPath, const std::function<bool()> &shouldAbort,
+                                QString &errorOut);
 
 QString resolvedFFmpegPath();
 QString xmlColumnToIndexHelper(const QString &cellRef);

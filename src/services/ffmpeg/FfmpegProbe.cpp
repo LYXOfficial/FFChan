@@ -56,13 +56,19 @@ bool FFmpegService::isMediaFile(const QString &filePath) const {
   const QString ext = QFileInfo(filePath).suffix().toLower();
   if (ext.isEmpty())
     return false;
-  // Explicitly reject static images and documents so users cannot drop PNG/DOCX into Media Studio
+  // Explicitly reject static images, documents, subtitles, and MIDI scores:
+  // Linux FFmpeg builds with libmodplug probe .mid as synthetic PCM without
+  // soundfonts, which should never enter the media converter or Qt MediaPlayer.
   if (isImageFile(filePath) && ext != QStringLiteral("gif"))
     return false;
   if (isDocumentFile(filePath))
     return false;
   if (isSubtitleFile(filePath))
     return false;
+  if (ext == QStringLiteral("mid") || ext == QStringLiteral("midi") || ext == QStringLiteral("kar") ||
+      ext == QStringLiteral("rmi")) {
+    return false;
+  }
 
   static const QStringList mediaExts = {
       QStringLiteral("mp4"),  QStringLiteral("mkv"),  QStringLiteral("webm"), QStringLiteral("mov"),

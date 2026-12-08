@@ -64,6 +64,28 @@ ColumnLayout {
         }
 
         SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.notifyTaskCompleteTitle"))
+            description: (i18n.locale, i18n.tr("settings.notifyTaskCompleteDesc"))
+
+            AppSwitch {
+                enabled: root.trayUsable
+                checked: settings.get("tray/notify-task-complete", "true") === "true"
+                onToggled: settings.set("tray/notify-task-complete", checked ? "true" : "false")
+            }
+        }
+
+        SettingsRow {
+            title: (i18n.locale, i18n.tr("settings.notifyHideTitle"))
+            description: (i18n.locale, i18n.tr("settings.notifyHideDesc"))
+
+            AppSwitch {
+                enabled: root.trayUsable
+                checked: settings.get("tray/notify-hide", "true") === "true"
+                onToggled: settings.set("tray/notify-hide", checked ? "true" : "false")
+            }
+        }
+
+        SettingsRow {
             title: (i18n.locale, i18n.tr("settings.autostartTitle"))
             description: root.shell.autostartError.length > 0
                          ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.autostartError)

@@ -4,7 +4,7 @@
 
 # FFChan
 
-Alckan 的继任者喵，采用 C++23 / Qt6 / QtQuick 开发的本地媒体、图片与文档处理小工具。
+Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地媒体、图片、代码截图与办公文档处理工具。
 
 特别鸣谢：Gemini 4 Neon&Hydrogen / DeepSeek V4.1 Flash 1017
 
@@ -12,14 +12,17 @@ Alckan 的继任者喵，采用 C++23 / Qt6 / QtQuick 开发的本地媒体、�
 
 </div>
 
-> **注意：当前项目仍在频繁开发中，界面、交互和细节随时可能改动，下面的功能说明仅供参考，不保证与最新提交完全一致。**
+> **纯本地运行**：所有文件均在你的设备上完成处理，不上传云端；任务写盘采用临时文件原子替换并默认开启覆盖提醒，不轻易损毁原文件。
+>
+> 核心工作台、后台队列与多平台打包体系已成型并配有完整手册；部分跨平台桌面集成（如非 KDE 的 Linux 桌面环境）与部分 Windows 硬件加速组合仍在持续实测完善中，欢迎试用与反馈。
 
-## 大概能干什么
+## 功能概览
 
-- **音视频处理**：常见及小众封装/编码互转、硬解硬编（按本机显卡实测启用 VA-API / AMF / NVENC / QSV 等）、单段裁剪、画面调色/滤镜/旋转/框选裁剪实时 GPU 预览、5 段 EQ / 混响 / 压缩器 / 限制器 / 响度标准化实时试听、音视频独立倒放、抽帧、转 GIF；小众格式预览不了时会自动在后台生成兼容预览代理。
-- **图片处理**：常见静图与 GIF/WebP 动图（逐帧选择、动态/静态导出、GIF 调色板与抖动参数），缩放算法、裁剪、旋转圆角、区域抠图、滤镜调色、并排对照以及自定义多尺寸 ICO 生成。
-- **文档处理**：常见办公文档与纯文本/Markdown/PDF 互转及导出图片，支持 OFD 版式文件文本提取；扫描版 PDF 会直接提示改用图片 + OCR，基础转换不强制依赖 LibreOffice，本机有安装时也可作为后端使用。
-- **后台任务队列**：任务排队、进度显示、暂停/继续/取消以及命令日志查看。
+- **音视频处理**：常见及小众封装/编码互转、按本机显卡实测启用的硬解硬编（VA-API / AMF / NVENC / QSV / VideoToolbox）、时间段裁剪与按目标体积估算码率、实时 GPU 画面调色/滤镜/旋转/框选裁剪、外挂与内嵌字幕软硬处理及双语烧录预览、5 段 EQ / 混响 / 压缩器 / 限制器 / 响度标准化实时试听、音视频独立倒放与倍速、抽帧与调色板 GIF 导出；小众格式自动在后台生成兼容预览代理。
+- **图片工坊**：支持 14 种常见及专业输出格式、GIF/WebP 动图逐帧选择与动静态导出、缩放插值、自由角度裁剪旋转与圆角、区域抠图（智能去背 / 边缘魔棒 / 全局色键 + 手动精修画笔）、滤镜调色、并排对照、多尺寸 ICO 生成，以及 1.44 亿像素以上超大图安全导出模式。
+- **代码截图**：无需浏览器内核，纯本地渲染 28 种语言语法高亮、10 套配色方案、3 种边框样式、CJK 字体回落、自动换行与长代码分页导出，支持放大灯箱预览、一键复制剪贴板或导出 PNG / JPG / WebP。
+- **办公文档**：内置零依赖引擎，开箱即可处理常见办公文档、文本/Markdown/数据格式互转与导出图片，原生支持 OFD 版式文件文本提取、页面渲染及导出 PDF/图片；扫描版 PDF 自动探测并提示改用图片 + OCR；本机安装有 Office / WPS / LibreOffice / Pandoc 时也可作为高保真后端调用。
+- **任务队列与桌面效率**：支持音视频并发排队、进度与 ETA、任务栏进度、暂停/继续/取消与命令日志；提供首次 6 步向导、全局拖放、系统托盘常驻、置顶悬浮拖放控件、Windows（含 Win11 一级菜单）/ Linux 原生右键菜单、「打开方式」注册以及 `--tray` / `--action` 命令行快捷调用。
 
 ## 文档
 
@@ -34,10 +37,12 @@ Alckan 的继任者喵，采用 C++23 / Qt6 / QtQuick 开发的本地媒体、�
 
 ## 获取与构建
 
-- **自动发布**：仓库会在有新提交时发布带版本号的正式 Release。Windows（x64 / ARM64）提供 `<版本>-windows-<arch>.zip`（精简，不含 FFmpeg）与 `<版本>-windows-<arch>_with_ffmpeg.zip`（完整，推荐）；Linux（x64 / ARM64）提供 `.AppImage`（内含完整 Qt 运行时与 FFmpeg，可直接运行）和精简 `.tar.gz`。
-- **发行版安装包**：`.github/workflows/packages.yml` 在 Debian / Fedora / Arch 容器里分别构建 `.deb`、`.rpm`（x86_64 与 arm64）和 pacman 包（x86_64）；nightly 质量门通过后会随 nightly release 发布（推 `v*` tag 或手动指定 `release_tag` 也可补包）。包内不捆绑 Qt/FFmpeg，依赖发行版运行时，构建方法、签名与已知限制见 [packaging/linux/README.md](./packaging/linux/README.md)。
-- **从源码构建**：见 [BUILDING.md](./BUILDING.md)。从源码运行需要本机有 `ffmpeg` / `ffprobe`（也可以在设置页手动填路径）；官方 `.AppImage` 与 `_with_ffmpeg` 包已内置。
-- **便携配置**：自身文件为 `ffchan_config.yaml` 与 `ffchan_history.json`，保存在可执行文件 / `.AppImage` 同目录（只读安装位置则回退到用户配置目录）。
+- **自动发布（Windows / Linux）**：有新提交且通过 nightly 质量门后会自动发布带版本号的 Release：
+  - **Windows（x64 / ARM64）**：提供安装程序 `FFChan-<版本>-windows-<arch>-setup.exe`（内置 FFmpeg，安装时可取消勾选，并自动处理 Win11 右键菜单证书），以及便携包 `<版本>-windows-<arch>_with_ffmpeg.zip`（完整，内置 FFmpeg）与 `<版本>-windows-<arch>.zip`（精简，不含 FFmpeg）。
+  - **Linux（x64 / ARM64）**：提供 `.AppImage`（内含完整 Qt 运行时与 FFmpeg，开箱即用）与精简 `.tar.gz`（依赖系统 Qt/FFmpeg）。
+- **发行版安装包**：`.github/workflows/packages.yml` 在 Debian / Fedora / Arch 容器里构建 `.deb`、`.rpm`（x86_64 与 arm64）和 pacman 包（x86_64），依赖发行版 Qt/FFmpeg 运行时；构建方式、签名与已知限制见 [packaging/linux/README.md](./packaging/linux/README.md)。
+- **从源码构建**：见 [BUILDING.md](./BUILDING.md)。从源码运行需本机安装 `ffmpeg` / `ffprobe`（也可在设置页手动指定或使用内置引导安装）。
+- **配置与便携布局**：自身配置文件为 `ffchan_config.yaml` 与 `ffchan_history.json`，在可写目录（如便携包 / `.AppImage` 同目录）下随程序存放，安装到只读系统目录时自动回退至用户配置目录（详见 [CONFIG.md](./CONFIG.md)）。
 
 ```bash
 # Linux
