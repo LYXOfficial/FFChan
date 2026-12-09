@@ -4,7 +4,11 @@ import QtQuick.Layouts
 import "../../components"
 
 // Background residency: tray icon and menu, close-to-tray, hidden start,
-// autostart, the always-on floating drop widget and the Windows context menu.
+// autostart, the always-on floating drop widget and the
+// Windows / Linux context menu.
+// macOS has no Finder menu here (a Quick Action / Finder Sync extension would
+// be a separate signed bundle), so the shell card stays hidden there while the
+// autostart switch works through ~/Library/LaunchAgents.
 ColumnLayout {
     id: root
     Layout.fillWidth: true

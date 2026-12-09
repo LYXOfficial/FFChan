@@ -5,12 +5,24 @@
 
 #include <QQmlApplicationEngine>
 #include <QString>
+#include <QStringList>
+
+#include <functional>
 
 namespace FFChan {
 
 // Prepare settings (create config file with defaults if missing).
 // Returns true if a config file existed prior to this call.
 bool prepareSettings(const QString &cfgPath);
+
+// macOS: Finder delivers double-clicked files and "Open With" to the *running*
+// process through QFileOpenEvent instead of argv (QApplication::event). The
+// application class calls dispatchFileOpen() for each path. Until the engine has
+// installed its handler the paths are queued and then folded into the startup
+// request, so a launch that carries files loses nothing either way.
+void dispatchFileOpen(const QStringList &paths);
+void setFileOpenHandler(std::function<void(const QStringList &)> handler);
+QStringList takePendingFileOpens();
 
 // Initialize engine with all context properties, load QML, and run event loop.
 // |request| carries the files / quick action / hidden start from the command

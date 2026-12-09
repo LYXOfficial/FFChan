@@ -32,7 +32,7 @@ The user manuals are currently written in Chinese:
 | [CODECS.md](./CODECS.md) | Containers, codecs, hardware acceleration, subtitles, HLS |
 | [DOCUMENTS.md](./DOCUMENTS.md) | Office formats, conversion engines, PDF / OFD, large-document safeguards |
 | [CONFIG.md](./CONFIG.md) | Where the config lives, manual editing, recovery |
-| [BUILDING.md](./BUILDING.md) | Building and packaging from source on Linux / Windows |
+| [BUILDING.md](./BUILDING.md) | Building and packaging from source on Linux / Windows (macOS: best-effort self-build) |
 | [Developer docs](./docs/README.md) | Architecture, module notes and CI conventions for contributors and coding agents |
 
 ## Downloads & Building

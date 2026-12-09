@@ -324,6 +324,17 @@ if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/icon.ico")
   list(APPEND FFCHAN_EXE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/icon.rc")
 endif()
 
+# macOS: the icon has to live in FFChan.app/Contents/Resources, otherwise the
+# bundle falls back to the generic application icon. The .icns is checked in
+# (packaging/macos/FFChan.icns) so no icnsutil/iconutil step is needed at build
+# time — a missing tool would otherwise break the whole build.
+if(APPLE AND EXISTS "${CMAKE_SOURCE_DIR}/packaging/macos/FFChan.icns")
+  message(STATUS "Bundling macOS app icon from packaging/macos/FFChan.icns")
+  list(APPEND FFCHAN_EXE_SOURCES "${CMAKE_SOURCE_DIR}/packaging/macos/FFChan.icns")
+  set_source_files_properties("${CMAKE_SOURCE_DIR}/packaging/macos/FFChan.icns" PROPERTIES
+    MACOSX_PACKAGE_LOCATION "Resources")
+endif()
+
 qt_add_executable(FFChan
   ${FFCHAN_EXE_SOURCES}
   qml.qrc
@@ -340,6 +351,21 @@ set_target_properties(FFChan PROPERTIES
   WIN32_EXECUTABLE TRUE
   MACOSX_BUNDLE TRUE
 )
+
+# macOS bundle metadata (best effort; see packaging/macos/README.md).
+# CFBundleVersion must stay numeric, so it uses the CMake project version
+# (0.2.0) rather than FFCHAN_VERSION, which is "v.dev" for local builds.
+if(APPLE)
+  set_target_properties(FFChan PROPERTIES
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/packaging/macos/Info.plist.in"
+    MACOSX_BUNDLE_BUNDLE_NAME "FFChan"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "com.ffchan.FFChan"
+    MACOSX_BUNDLE_ICON_FILE "FFChan.icns"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_COPYRIGHT "MIT License"
+  )
+endif()
 
 # Windows 11 context-menu handler. Explorer loads this in-process COM DLL for
 # the modern menu (the classic menu uses plain registry verbs written by
@@ -371,8 +397,11 @@ target_link_libraries(FFChan PRIVATE ffchan_core)
 
 # System install rule used by the Linux distribution packages (see
 # packaging/linux). Data files (desktop entry, icon, license, docs) are
-# installed from the top-level CMakeLists.txt.
-install(TARGETS FFChan RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+# installed from the top-level CMakeLists.txt. On macOS RUNTIME covers the
+# executable and BUNDLE the .app wrapper that has to be installed as a whole.
+install(TARGETS FFChan
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        BUNDLE DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 if(FFCHAN_STRICT_WARNINGS)
   if(FFCHAN_MSVC_LIKE)
@@ -385,6 +414,13 @@ endif()
 if(FFCHAN_MSVC_LIKE)
   target_link_options(FFChan PRIVATE
     $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:/OPT:REF /OPT:ICF /INCREMENTAL:NO>
+  )
+elseif(APPLE)
+  # ld64 has neither --gc-sections nor --as-needed (GNU ld only) and `-s` would
+  # strip the symbol table out of crash reports; -dead_strip is the macOS
+  # equivalent of the section garbage collection above.
+  target_link_options(FFChan PRIVATE
+    $<$<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>:-Wl,-dead_strip>
   )
 else()
   target_link_options(FFChan PRIVATE

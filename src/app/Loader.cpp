@@ -32,7 +32,9 @@
 #include <windows.h>
 #endif
 
+#include <functional>
 #include <memory>
+#include <utility>
 
 namespace FFChan {
 
@@ -189,7 +191,51 @@ void applyTheme(ThemeManager &themeManager, Sysfetch &sysfetch) {
   themeManager.applyTheme();
 }
 
+// See dispatchFileOpen(): files that arrive before the shell exists wait here.
+QStringList &pendingFileOpens() {
+  static QStringList paths;
+  return paths;
+}
+
+std::function<void(const QStringList &)> &fileOpenHandler() {
+  static std::function<void(const QStringList &)> handler;
+  return handler;
+}
+
+// Installs the Finder relay for the lifetime of the engine. A QFileOpenEvent
+// can only be user-visible after the event loop starts, but the handler must
+// still be dropped before AppShell dies, so the relay is RAII.
+class FileOpenHandlerGuard {
+public:
+  explicit FileOpenHandlerGuard(std::function<void(const QStringList &)> handler) {
+    fileOpenHandler() = std::move(handler);
+  }
+  ~FileOpenHandlerGuard() { fileOpenHandler() = nullptr; }
+  FileOpenHandlerGuard(const FileOpenHandlerGuard &) = delete;
+  FileOpenHandlerGuard &operator=(const FileOpenHandlerGuard &) = delete;
+};
+
 } // namespace
+
+void dispatchFileOpen(const QStringList &paths) {
+  if (paths.isEmpty())
+    return;
+  if (fileOpenHandler()) {
+    fileOpenHandler()(paths);
+    return;
+  }
+  pendingFileOpens() += paths;
+}
+
+void setFileOpenHandler(std::function<void(const QStringList &)> handler) {
+  fileOpenHandler() = std::move(handler);
+}
+
+QStringList takePendingFileOpens() {
+  QStringList paths;
+  paths.swap(pendingFileOpens());
+  return paths;
+}
 
 bool requestRunningInstance(const ShellCli::Request &request) {
   if (!singleInstanceEnabled())
@@ -221,6 +267,12 @@ bool prepareSettings(const QString &cfgPath) {
 }
 
 int initializeAndRunEngine(const ShellCli::Request &request) {
+  // Files macOS delivered before the event loop started (double-click in
+  // Finder, Dock drop, "Open With") join the startup request, exactly like the
+  // argv paths the other platforms pass in.
+  ShellCli::Request startupRequest = request;
+  startupRequest.files += takePendingFileOpens();
+
   const QString cfgPath = AppPaths::configFilePath();
   const bool configExisted = prepareSettings(cfgPath);
 
@@ -307,8 +359,22 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
 
     // Tray / floating widget / command-line files. Started before the QML is
     // loaded so MainWindow can attach itself and consume the startup request.
-    appShell.setStartupRequest(request.files, request.action, request.hidden);
+    appShell.setStartupRequest(startupRequest.files, startupRequest.action, startupRequest.hidden);
     appShell.start(engine, &settingsBridge, &taskQueue);
+
+    // Finder keeps sending files to this process for as long as it runs: hand
+    // them to the live shell instead of the startup request. Anything that
+    // arrived while the engine was still booting is delivered right after the
+    // handler is in place, so nothing is dropped.
+    FileOpenHandlerGuard fileOpenGuard([&appShell](const QStringList &paths) {
+      if (paths.isEmpty())
+        appShell.showMainWindow();
+      else
+        appShell.openFiles(paths);
+    });
+    const QStringList lateFileOpens = takePendingFileOpens();
+    if (!lateFileOpens.isEmpty())
+      appShell.openFiles(lateFileOpens);
 
     if (configExisted) {
       engine.load(QUrl(QStringLiteral("qrc:/qml/MainWindow.qml")));

@@ -9,9 +9,9 @@
 
 `AppShell` 是常驻与系统集成的总控：持有托盘、悬浮控件窗口、KWin 规则、最近文件列表，并把外部打开请求交给主窗口。`src/core/shell/` 放纯逻辑（命令行、注册表、Linux 菜单文件），`src/shell/` 是 Win11 菜单 DLL。
 
-- 上游：托盘菜单、悬浮控件、Explorer / 文件管理器右键菜单、`--action` 命令行、第二实例投递。
+- 上游：托盘菜单、悬浮控件、Explorer / 文件管理器右键菜单、macOS `QFileOpenEvent`、`--action` 命令行、第二实例投递。
 - 下游：`AppShell::openFiles(paths, action)` → 主窗口 `openExternalFiles()` → 对应页面。
-- 平台：Windows 走 HKCU 注册表 + `FFChanShell.dll`；Linux 走用户级原生菜单文件（KDE / GNOME / Nemo / Thunar / Caja / PCManFM·PCManFM-Qt）。
+- 平台：Windows 走 HKCU 注册表 + `FFChanShell.dll`；Linux 走用户级原生菜单文件（KDE / GNOME / Nemo / Thunar / Caja / PCManFM·PCManFM-Qt）；macOS 是尽力而为的降级路径（无 Finder 菜单，开机自启写 LaunchAgent，文件经 `QFileOpenEvent` 投递），见 §3.11。
 
 最小数据流：
 
@@ -25,7 +25,8 @@
 | 你要找的 | 去哪里 |
 |---|---|
 | 托盘、关闭到托盘、最近文件、请求路由 | `src/app/AppShell.cpp` |
-| 任务栏进度（Windows / KDE / Unity） | `src/app/TaskbarProgress.{h,cpp}` |
+| 任务栏进度（Windows / KDE / Unity / macOS Dock 徽标） | `src/app/TaskbarProgress.{h,cpp}` |
+| macOS 文件打开事件（Finder 双击 / 打开方式） | `src/main.cpp`（`FFChanApplication`）、`src/app/Loader.{h,cpp}`（`dispatchFileOpen` / `setFileOpenHandler`） |
 | 悬浮控件窗口、LayerShell 几何、KWin 规则 | `src/app/AppShellWidget.cpp`（窗口/规则）、`src/app/AppShellLayerWidget.cpp`（LayerShell 拖拽与跨屏几何） |
 | 命令行解析、目录展开 | `src/core/shell/ShellCli.cpp` |
 | Windows 注册表（经典动词 / Win11 / 自启） | `src/core/shell/ShellRegistry.cpp`、`Win11ShellPackage.cpp` |
@@ -141,8 +142,17 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 - 进度取主任务（`runningProgress`），与右上角队列按钮显示的百分比一致；没有运行中的任务时清除。
 - **Windows**：`ITaskbarList3`（`CoCreateInstance(CLSID_TaskbarList)`）→ `SetProgressState` / `SetProgressValue`；暂停时用 `TBPF_PAUSED`（黄色），否则 `TBPF_NORMAL`，结束 `TBPF_NOPROGRESS`。COM 对象懒创建、失败只记一次不再重试；析构时清进度并 `CoUninitialize()`。链接 `ole32` / `uuid`。
 - **Linux**：只有 KDE Plasma 与 Unity 的任务栏实现了 Ubuntu Launcher API（Chromium 的下载进度用的也是它）。检测 `XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP` / `DESKTOP_SESSION` 含 `kde` / `plasma` / `unity`，且会话总线可用时，向 `com.canonical.Unity.LauncherEntry.Update` 发 `application://<desktop-file-id>.desktop` + `{progress, progress-visible}`；其余桌面保持静默。
+- **macOS**：Dock 没有进度条接口，改用 `QGuiApplication::setBadgeNumber()` 显示取整百分比（无原生代码，纯 Qt），空闲时传 `-1` 清除；暂停状态在 Dock 上不可见。
 - 纯装饰、尽力而为：原生接口缺失时静默降级，绝不影响任务执行；D-Bus 不可用时不发消息。
 - 打包：Linux 链接 `Qt6::DBus`，deb 依赖 `libqt6dbus6`，AppImage 由 linuxdeploy 自动收集 `libQt6DBus`。
+
+### 3.11 macOS 集成边界（尽力而为）
+
+- **文件投递**：macOS 不走 argv。`main.cpp` 的 `FFChanApplication::event()` 收到 `QFileOpenEvent` 后调 `Loader::dispatchFileOpen()`；引擎起来前到达的路径排队，`initializeAndRunEngine()` 把它们并进启动请求，之后由 `setFileOpenHandler()` 直接交给 `appShell.openFiles()`，`FileOpenHandlerGuard` 保证在 `AppShell` 析构前摘掉回调。
+- **开机自启**：`ShellRegistry::setAutostart()` 写 `~/Library/LaunchAgents/com.ffchan.FFChan.plist`（`ProgramArguments` = 可执行文件 + `--tray`，`RunAtLoad`），读回用 `QXmlStreamReader` 解析第一个 `ProgramArguments`，与 `autostartCommandFor()` 的 `路径 --tray` 字面量保持一致，避免每次启动重写。
+- **右键菜单与默认程序**：`contextMenuSupported()` 在 macOS 返回 `false`（Finder 菜单需要 Quick Action / Finder Sync 扩展，是另一个带签名的 bundle）；`OpenWithRegistry` 不提供注册，`.app` 的 `CFBundleDocumentTypes` 只声明「能打开」，默认程序仍由用户在 Finder 里选。
+- **窗口阴影**：无边框主窗口在 macOS 上没有系统阴影，属于 Qt 无边框窗口的通用限制，不额外处理。
+- **打包**：`packaging/macos/` 只有 `Info.plist.in` 与 `FFChan.icns`，没有签名 / 公证 / dmg 流程。
 
 ## 4. 硬性规则（违反会坏）
 
@@ -175,3 +185,4 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 - 悬浮控件：KDE Wayland 下拖拽、展开、收起各一次，重点看左上角闪烁、松手后尺寸、阴影是否铺满屏。
 - 常驻：关窗应隐藏到托盘且任务继续；无托盘环境应给出可理解的提示；开机自启开关重启后仍生效。
 - 任务栏进度：Windows 真机确认运行时按钮显示进度、暂停变黄、结束后消失；KDE Plasma / Unity 确认图标下进度跟随，GNOME 等桌面确认没有额外 D-Bus 流量。
+- macOS：仓库不跑 macOS CI，以上菜单 / 自启 / 徽标行为均以社区实测为准；改动 `QFileOpenEvent` 或 LaunchAgent 代码后至少要保证 Linux / Windows 构建与冒烟不受影响。

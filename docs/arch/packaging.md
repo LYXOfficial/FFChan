@@ -1,8 +1,8 @@
 # 打包与安装程序
 
-> **职责**：把构建产物打成可分发的形态：Windows 便携 ZIP 与 NSIS 安装程序、Linux AppImage 与 deb/rpm/pacman 包，并维护签名与品牌素材。
+> **职责**：把构建产物打成可分发的形态：Windows 便携 ZIP 与 NSIS 安装程序、Linux AppImage 与 deb/rpm/pacman 包，并维护签名与品牌素材。macOS 只提供 bundle 素材（`packaging/macos/`），不参与打包流水线。
 > **什么时候读**：改打包脚本、安装器页面、安装/卸载行为、Linux 包依赖或发布产物时。
-> **代码入口**：`packaging/windows/`（`package.ps1` / `installer.nsi` / `build-installer.*`）、`packaging/linux/`（`build-appimage.sh` / `build-packages.sh` / `nfpm.yaml` / `sign-artifacts.sh`）；CI 编排在 `.github/workflows/{nightly,packages}.yml`。
+> **代码入口**：`packaging/windows/`（`package.ps1` / `installer.nsi` / `build-installer.*`）、`packaging/linux/`（`build-appimage.sh` / `build-packages.sh` / `nfpm.yaml` / `sign-artifacts.sh`）、`packaging/macos/`（`Info.plist.in` / `FFChan.icns`）；CI 编排在 `.github/workflows/{nightly,packages}.yml`。
 > **权威说明**：从源码构建见 [BUILDING.md](../../BUILDING.md)；构建、测试、CI 与发版门禁见 [BUILD_AND_CI.md](../BUILD_AND_CI.md)。
 
 ## 1. 它在整体里的位置
@@ -11,6 +11,7 @@
 - 下游输出：GitHub Release 资产（ZIP / setup.exe / AppImage / deb / rpm / pacman）。
 - 相邻模块：`FFChanShell.dll`（Win11 右键菜单 COM 处理器）由 `src/shell/` 构建，并由 `package.ps1` 打包生成带自签名的 Sparse MSIX 包 `FFChanShell.msix` 与公钥证书 `FFChanShell.cer` 拷进便携包与安装器；Linux 右键菜单不打包，由程序运行时写用户级配置。
 - 发布流程：`nightly.yml` 产出夜间包，`packages.yml` 在 Debian/Fedora/Arch 容器里打发行版包并做真实安装冒烟（deb/rpm 覆盖 x86_64 与 arm64，pacman 仅 x86_64）。
+- macOS：**不产出任何发布资产**——没有 CI、没有 dmg、没有签名与公证；`packaging/macos/` 只放 bundle 素材（`Info.plist.in`、`FFChan.icns`），供用户按 [BUILDING.md](../../BUILDING.md) 自建。
 
 最小数据流（Windows）：
 
@@ -38,6 +39,7 @@
 | 签名 | `packaging/linux/sign-artifacts.sh` |
 | 发行版包依赖策略与已知限制 | [packaging/linux/README.md](../../packaging/linux/README.md) |
 | Windows 包细节与静默参数 | [packaging/windows/README.md](../../packaging/windows/README.md) |
+| macOS bundle 素材（Info.plist / icns） | `packaging/macos/`、[packaging/macos/README.md](../../packaging/macos/README.md) |
 
 ## 3. 关键设计
 

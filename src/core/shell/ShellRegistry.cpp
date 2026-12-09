@@ -9,6 +9,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QXmlStreamReader>
 
 #include <initializer_list>
 
@@ -120,6 +121,48 @@ bool removeClassicVerbs(QString *error) {
   return ok;
 }
 
+#elif defined(Q_OS_MAC)
+
+// macOS login items live in ~/Library/LaunchAgents/*.plist; launchd ignores the
+// FreeDesktop autostart directory, so writing a .desktop file there (the Linux
+// branch below) would silently do nothing.
+QString autostartFilePath() {
+  const QString home = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+  return QDir(home).filePath(QStringLiteral("Library/LaunchAgents/com.ffchan.FFChan.plist"));
+}
+
+QString launchAgentLabel() { return QStringLiteral("com.ffchan.FFChan"); }
+
+QString xmlEscape(const QString &value) {
+  QString out = value;
+  out.replace(QLatin1Char('&'), QStringLiteral("&amp;"));
+  out.replace(QLatin1Char('<'), QStringLiteral("&lt;"));
+  out.replace(QLatin1Char('>'), QStringLiteral("&gt;"));
+  return out;
+}
+
+// First ProgramArguments entry of the plist we wrote (the executable). A
+// hand-edited or foreign plist that does not parse simply reads as "off".
+QString launchAgentProgram(const QString &path) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    return QString();
+  const QString xml = QString::fromUtf8(file.readAll());
+  const int key = xml.indexOf(QStringLiteral("<key>ProgramArguments</key>"));
+  if (key < 0)
+    return QString();
+  const int arrayStart = xml.indexOf(QStringLiteral("<array>"), key);
+  const int arrayEnd = xml.indexOf(QStringLiteral("</array>"), arrayStart);
+  if (arrayStart < 0 || arrayEnd < 0)
+    return QString();
+  QXmlStreamReader reader(xml.mid(arrayStart, arrayEnd - arrayStart));
+  while (!reader.atEnd()) {
+    if (reader.readNext() == QXmlStreamReader::StartElement && reader.name() == QLatin1StringView("string"))
+      return reader.readElementText();
+  }
+  return QString();
+}
+
 #else
 
 QString autostartFilePath() {
@@ -209,7 +252,7 @@ bool contextMenuRegisteredFor(const QString &exePath) {
 }
 
 bool autostartSupported() {
-#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MAC)
   return true;
 #else
   return false;
@@ -221,6 +264,10 @@ QString autostartCommandFor(const QString &exePath) {
   // Same native-separator rule as the classic verbs: the Run value is handed to
   // the shell verbatim.
   return ShellCli::buildShellCommand(nativeExePath(exePath), {QStringLiteral("--tray")});
+#elif defined(Q_OS_MAC)
+  // launchd execs ProgramArguments directly (no shell), so this is the argv
+  // form the plist stores, and autostartCommand() compares against it verbatim.
+  return exePath + QStringLiteral(" --tray");
 #else
   return ShellCli::quotePosixArgument(exePath) + QStringLiteral(" --tray");
 #endif
@@ -244,6 +291,49 @@ bool setAutostart(bool enabled, const QString &exePath, QString *error) {
   run.sync();
   if (run.status() != QSettings::NoError) {
     setError(error, runKeyPath() + QStringLiteral(": ") + statusText(run.status()));
+    return false;
+  }
+  return true;
+#elif defined(Q_OS_MAC)
+  const QString path = autostartFilePath();
+  if (!enabled) {
+    if (QFile::exists(path) && !QFile::remove(path)) {
+      setError(error, path + QStringLiteral(": cannot remove"));
+      return false;
+    }
+    return true;
+  }
+  if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
+    setError(error, path + QStringLiteral(": cannot create directory"));
+    return false;
+  }
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    setError(error, path + QStringLiteral(": ") + file.errorString());
+    return false;
+  }
+  const QString body = QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                                      "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                                      "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                                      "<plist version=\"1.0\">\n"
+                                      "<dict>\n"
+                                      "  <key>Label</key>\n"
+                                      "  <string>%1</string>\n"
+                                      "  <key>ProgramArguments</key>\n"
+                                      "  <array>\n"
+                                      "    <string>%2</string>\n"
+                                      "    <string>--tray</string>\n"
+                                      "  </array>\n"
+                                      "  <key>RunAtLoad</key>\n"
+                                      "  <true/>\n"
+                                      "  <key>ProcessType</key>\n"
+                                      "  <string>Interactive</string>\n"
+                                      "</dict>\n"
+                                      "</plist>\n")
+                           .arg(launchAgentLabel(), xmlEscape(exePath));
+  file.write(body.toUtf8());
+  if (!file.commit()) {
+    setError(error, path + QStringLiteral(": ") + file.errorString());
     return false;
   }
   return true;
@@ -286,6 +376,11 @@ QString autostartCommand() {
 #ifdef Q_OS_WIN
   QSettings run(runKeyPath(), QSettings::NativeFormat);
   return run.value(QLatin1String(kAutostartValue)).toString();
+#elif defined(Q_OS_MAC)
+  const QString program = launchAgentProgram(autostartFilePath());
+  if (program.isEmpty())
+    return QString();
+  return program + QStringLiteral(" --tray");
 #else
   const QString path = autostartFilePath();
   QFile file(path);

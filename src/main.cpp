@@ -3,12 +3,39 @@
 #include "core/shell/ShellCli.h"
 #include <QApplication>
 #include <QByteArray>
+#include <QFileOpenEvent>
 #include <QFont>
 #include <QIcon>
 #include <QLockFile>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <cstdlib>
+
+namespace {
+
+// macOS has no argv hand-off for files: Finder double-click, Dock drops and
+// "Open With" arrive as QFileOpenEvent on the running process (Qt's Cocoa
+// integration posts them to QApplication::event). Forward them to the shell;
+// on every other platform Qt never sends this event, so the override stays
+// inert there.
+class FFChanApplication final : public QApplication {
+public:
+  FFChanApplication(int &argc, char **argv) : QApplication(argc, argv) {}
+
+  bool event(QEvent *event) override {
+    if (event->type() == QEvent::FileOpen) {
+      const auto *open = static_cast<QFileOpenEvent *>(event);
+      const QString file = open->file();
+      if (!file.isEmpty()) {
+        FFChan::dispatchFileOpen({file});
+        return true;
+      }
+    }
+    return QApplication::event(event);
+  }
+};
+
+} // namespace
 
 int main(int argc, char *argv[]) {
 #ifdef Q_OS_LINUX
@@ -20,7 +47,7 @@ int main(int argc, char *argv[]) {
 #endif
   QQuickStyle::setStyle(QStringLiteral("Basic"));
 
-  QApplication app(argc, argv);
+  FFChanApplication app(argc, argv);
   QCoreApplication::setApplicationName("FFChan");
   QCoreApplication::setOrganizationName("FFChan");
   QGuiApplication::setDesktopFileName(QStringLiteral("ffchan"));

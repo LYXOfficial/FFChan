@@ -16,6 +16,8 @@ namespace FFChan {
 // Linux: the Ubuntu Launcher API signal that KDE Plasma's task manager and
 // Unity's launcher implement (the same one Chromium uses). Other desktops have
 // no taskbar progress API, so the class stays inert there.
+// macOS: the Dock has no progress bar, so the badge shows the rounded
+// percentage while a job runs (QGuiApplication::setBadgeNumber, no native code).
 //
 // Purely cosmetic: every platform path degrades to a no-op when the native
 // service is missing, and failures never disturb task execution.
@@ -57,6 +59,9 @@ private:
   bool m_launcherEntry = false;
   bool m_launcherShown = false;
   double m_launcherProgress = -1.0;
+#endif
+#if defined(Q_OS_MAC)
+  int m_badgePercent = -1; // -1 = no badge; only re-sent when the value changes
 #endif
 };
 

@@ -26,12 +26,15 @@ SettingsCard {
 
     readonly property var priorityOptions: {
         const isWin = Qt.platform.os === "windows"
+        // Linux WPS / Wine Office are Linux-only engines; macOS has neither, so
+        // the list there is LibreOffice / Pandoc / built-in only.
+        const isLinux = Qt.platform.os === "linux"
         let list = [
             { id: "auto", label: (i18n.locale, i18n.tr("docs.prioAuto")) }
         ]
         if (isWin) {
             list.push({ id: "office", label: (i18n.locale, i18n.tr("docs.prioOffice")) })
-        } else {
+        } else if (isLinux) {
             list.push({ id: "linux-wps", label: (i18n.locale, i18n.tr("docs.prioLinuxWps")) })
             list.push({ id: "wine-office", label: (i18n.locale, i18n.tr("docs.prioWineOffice")) })
         }
@@ -64,7 +67,7 @@ SettingsCard {
                 tone: docService.hasOfficeCom ? "ok" : "muted"
             }
             SettingsChip {
-                visible: Qt.platform.os !== "windows"
+                visible: Qt.platform.os === "linux"
                 text: docService.hasLinuxWps
                       ? "Linux WPS"
                       : (docService.hasLinuxWpsBinary
@@ -74,7 +77,7 @@ SettingsCard {
                 tone: docService.hasLinuxWps ? "ok" : "muted"
             }
             SettingsChip {
-                visible: Qt.platform.os !== "windows"
+                visible: Qt.platform.os === "linux"
                 text: docService.wineOfficeInstalled
                       ? (docService.wineOfficeName
                          + (docService.wineOfficeComRegistered

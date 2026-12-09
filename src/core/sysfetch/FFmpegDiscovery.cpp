@@ -59,6 +59,13 @@ QStringList Sysfetch::getFFmpegPath() const {
       QDir(appDir).filePath(QStringLiteral("bin")),
       QDir(appDir).filePath(QStringLiteral("ffmpeg/bin")),
   };
+#if defined(Q_OS_MAC)
+  // Inside a .app bundle applicationDirPath() is Contents/MacOS, so a copy that
+  // ships next to the bundle's resources (Contents/Resources/ffmpeg) has to be
+  // addressed through .. and is preferred over anything found on PATH.
+  bundledDirs << QDir(appDir).filePath(QStringLiteral("../Resources/ffmpeg"))
+              << QDir(appDir).filePath(QStringLiteral("../Resources"));
+#endif
   const QString appImageDir = AppPaths::appImageDirectory();
   if (!appImageDir.isEmpty()) {
     bundledDirs << QDir(appImageDir).filePath(QStringLiteral("ffmpeg")) << appImageDir;

@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Info.plist template for the macOS .app bundle (best effort, see
+  packaging/macos/README.md). CMake configures this file with the
+  MACOSX_BUNDLE_* target properties set in src/CMakeLists.txt, so keep the
+  ${...} placeholders intact.
+
+  CFBundleDocumentTypes only advertises the bundle to LaunchServices: Finder
+  double-click / "Open With" then reaches the app through QFileOpenEvent
+  (src/main.cpp). Making FFChan the *default* handler still needs
+  LSSetDefaultRoleHandlerForContentType, which this project does not ship.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+    <key>CFBundleIdentifier</key>
+    <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+    <key>CFBundleDisplayName</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+    <key>CFBundleIconFile</key>
+    <string>${MACOSX_BUNDLE_ICON_FILE}</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+    <key>CFBundleVersion</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.video</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>${MACOSX_BUNDLE_COPYRIGHT}</string>
+
+    <!-- Files offered to the app via Finder double-click / "Open With". The
+         list mirrors what the convert / image / document pages accept; it is
+         only a hint to LaunchServices, FFChan still validates the file. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Video</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>mp4</string>
+                <string>mkv</string>
+                <string>mov</string>
+                <string>m4v</string>
+                <string>webm</string>
+                <string>avi</string>
+                <string>flv</string>
+                <string>wmv</string>
+                <string>ts</string>
+                <string>mpg</string>
+                <string>mpeg</string>
+                <string>m2ts</string>
+                <string>ogv</string>
+                <string>3gp</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Audio</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>mp3</string>
+                <string>m4a</string>
+                <string>aac</string>
+                <string>flac</string>
+                <string>wav</string>
+                <string>ogg</string>
+                <string>opus</string>
+                <string>wma</string>
+                <string>aiff</string>
+                <string>amr</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Image</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>png</string>
+                <string>jpg</string>
+                <string>jpeg</string>
+                <string>webp</string>
+                <string>bmp</string>
+                <string>gif</string>
+                <string>tif</string>
+                <string>tiff</string>
+                <string>heic</string>
+                <string>avif</string>
+                <string>svg</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Document</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>pdf</string>
+                <string>ofd</string>
+                <string>docx</string>
+                <string>doc</string>
+                <string>xlsx</string>
+                <string>xls</string>
+                <string>pptx</string>
+                <string>ppt</string>
+                <string>odt</string>
+                <string>ods</string>
+                <string>odp</string>
+                <string>epub</string>
+                <string>mobi</string>
+                <string>rtf</string>
+                <string>md</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

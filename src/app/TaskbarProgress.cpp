@@ -163,6 +163,16 @@ void TaskbarProgress::apply() {
     taskbar->SetProgressValue(hwnd, static_cast<ULONGLONG>(rounded * 10000.0 + 0.5), 10000);
     m_appliedProgress = rounded;
   }
+#elif defined(Q_OS_MAC)
+  // The Dock exposes no progress bar; the badge is the only per-app surface
+  // reachable without Objective-C++. setBadgeNumber() is an application slot
+  // (not a static), and a negative value removes the badge.
+  const int percent = m_active ? qBound(0, static_cast<int>(std::lround(m_progress * 100.0)), 100) : -1;
+  if (percent == m_badgePercent)
+    return;
+  m_badgePercent = percent;
+  if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
+    app->setBadgeNumber(percent);
 #elif defined(FFCHAN_HAVE_DBUS)
   if (!m_launcherEntry)
     return;

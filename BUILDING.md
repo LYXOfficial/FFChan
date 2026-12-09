@@ -1,6 +1,6 @@
 # 构建指南
 
-本文档说明如何在 Linux（x64 / ARM64）和 Windows（x64 / ARM64）上从源码构建 FFChan。
+本文档说明如何在 Linux（x64 / ARM64）和 Windows（x64 / ARM64）上从源码构建 FFChan，以及如何在 macOS 上自建（尽力而为，见文末）。
 只想下载使用请看 [README.md](./README.md)；改代码、跑 CI 与测试体系的说明见 [docs/BUILD_AND_CI.md](./docs/BUILD_AND_CI.md)。
 
 ---
@@ -197,6 +197,43 @@ pwsh -File packaging/windows/build-installer.ps1 `
 本机没有 NSIS 时脚本会自动下载官方便携版；在 Linux 上可用
 `packaging/windows/build-installer.sh`（原生 makensis 或 Wine）。详见
 [`packaging/windows/README.md`](packaging/windows/README.md)。
+
+---
+
+## macOS（尽力而为 / 社区自建）
+
+macOS 支持是**尽力而为**：仓库不跑 macOS CI、不发布 `.app`、不做签名与公证，也没有人保证实测覆盖。能编译、核心功能（转码 / 预览 / 图片 / 文档 / 队列）可用；系统集成只保留能纯 Qt 实现的部分，清单见 [`packaging/macos/README.md`](packaging/macos/README.md)。
+
+### 1. 准备环境
+
+1. 安装 Xcode Command Line Tools：`xcode-select --install`（提供 AppleClang 与 macOS SDK；C++23 需要 Xcode 15+）。
+2. `brew install cmake ninja ffmpeg`。
+3. 安装 Qt 6.8（二选一）：
+   - `brew install qt`（Homebrew，通常在 `/opt/homebrew/opt/qt` 或 `/usr/local/opt/qt`）；
+   - `aqt install-qt mac desktop 6.8.3 clang_64 --outputdir ~/Qt`（与官方 Qt 安装器同源，路径形如 `~/Qt/6.8.3/macOS`）。
+   需要 Quick / QuickControls2 / Qml / Widgets / Multimedia / ShaderTools，可选 PDF。
+
+### 2. 构建
+
+```bash
+cmake -B build-mac -G Ninja \
+  -DCMAKE_BUILD_TYPE=MinSizeRel \
+  -DFFCHAN_ENABLE_LTO=ON \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+  -DCMAKE_PREFIX_PATH="$HOME/Qt/6.8.3/macOS"   # Homebrew 改用 /opt/homebrew/opt/qt
+
+cmake --build build-mac -j4
+open build-mac/src/FFChan.app
+```
+
+产物是 `build-mac/src/FFChan.app`：图标取自 `packaging/macos/FFChan.icns`，`Info.plist` 由 `packaging/macos/Info.plist.in` 生成。拷进 `/Applications` 之后，Finder 的「打开方式」会列出 FFChan，双击文件经 `QFileOpenEvent` 进入主窗口（macOS 不通过 argv 传文件）。
+
+### 3. 注意
+
+- **Gatekeeper**：未签名、未公证的 bundle 从网络拷来时会被拦，右键「打开」一次或用 `xattr -dr com.apple.quarantine FFChan.app` 去掉 quarantine 标记即可；自己构建的产物没有这个标记。
+- **FFmpeg**：优先 `.app/Contents/Resources/ffmpeg/ffmpeg`，其次 Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）与 PATH；向导的「下载 FFmpeg」按钮在 macOS 上不显示，请用 `brew install ffmpeg` 或手动指定路径。
+- **硬件加速**：VideoToolbox（`h264_videotoolbox` / `hevc_videotoolbox`）；设置页的硬解 / 硬编列表会自动列出 Apple 系列。
+- **不提供**：Finder 右键菜单（需 Quick Action / Finder Sync 扩展）、注册为默认打开程序、`.dmg` / 安装器、签名与公证、macOS CI。
 
 ---
 

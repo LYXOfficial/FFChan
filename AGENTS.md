@@ -10,7 +10,7 @@
 - **测试不是开发步骤**：自动化只保留 5 个纯逻辑单测（命令见 `docs/BUILD_AND_CI.md`）；夜间手动慢测看 `.agents/TEST_METHODOLOGY.md`。测试红了记台账，第二天再修。
 - **问题只记一处**：`.agents/OPEN_ISSUES.md`。不写轮次报告、不存归档截图。
 - **行为变了改对应文档**：用户可见行为改根目录 `MANUAL.md` / `CODECS.md` / `DOCUMENTS.md` / `CONFIG.md`；开发约定改 `AGENTS.md` 或 `docs/arch/<主题>.md`。不写 changelog。
-- **跨平台同时成立**：Linux 与 Windows（x64 & ARM64）；进程暂停/恢复、路径、硬编探测、着色器尤其注意。
+- **跨平台同时成立**：Linux 与 Windows（x64 & ARM64）；进程暂停/恢复、路径、硬编探测、着色器尤其注意。macOS 是尽力而为的降级支持——改动不得破坏它（`Q_OS_MAC` 分支不进 CI），也不要为它引入原生 ObjC++ 依赖。
 - **禁止读取或修改 `.vscode/`**。
 
 ## 1. 项目
@@ -28,7 +28,7 @@ Windows 便携包另带可选的 `FFChanShell.dll`、`FFChanShell.msix` 与 `FFC
 | `qml/` | `pages/<模块>/`、`components/`、`wizard/` |
 | `tests/` | `unit/`（仅保留 5 个纯逻辑测试）、`support/`、`fixtures/` |
 | `docs/` | **开发文档**：`README.md`（入口）、`ARCHITECTURE.md`（总览）、`arch/`（模块避坑）、`BUILD_AND_CI.md`、`STRUCTURE.md` |
-| `packaging/` | AppImage、deb/rpm/pacman、Windows 便携包与 NSIS |
+| `packaging/` | AppImage、deb/rpm/pacman、Windows 便携包与 NSIS、macOS bundle 素材（`macos/`） |
 | `translations/` | 界面 `en/zh_CN`、服务层 `services_en.json` |
 
 ## 3. 命令
