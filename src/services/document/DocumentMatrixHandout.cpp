@@ -140,7 +140,7 @@ QVariantMap DocumentService::exportMatrixHandout(const QStringList &inputPaths, 
   for (int i = 0; i < inputPaths.size(); ++i) {
     if (isConversionAborted())
       return cancelled();
-    const QString path = inputPaths.at(i);
+    const QString &path = inputPaths.at(i);
     const QFileInfo info(path);
     if (!info.isFile()) {
       res["message"] = localizeText(QStringLiteral("输入文件不存在: %1")).arg(path);

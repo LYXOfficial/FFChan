@@ -367,7 +367,7 @@ void DocumentService::requestComposePreview(const QString &mode, const QStringLi
     for (int i = 0; i < inputPaths.size(); ++i) {
       if (guard->m_shuttingDown.load() || reqCounter->load() != reqId)
         return;
-      const QString path = inputPaths.at(i);
+      const QString &path = inputPaths.at(i);
       const QFileInfo fi(path);
       if (!fi.isFile())
         continue;

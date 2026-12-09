@@ -131,7 +131,7 @@ QVariantMap DocumentService::imagesToPdf(const QStringList &inputPaths, const QS
     if (isConversionAborted())
       return cancelled();
 
-    const QString path = inputPaths.at(i);
+    const QString &path = inputPaths.at(i);
     QImage img;
     QString decodeErr;
     if (!decodeComposeImage(path, img, decodeErr)) {
