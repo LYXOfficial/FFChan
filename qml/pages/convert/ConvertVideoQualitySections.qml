@@ -50,6 +50,21 @@ ColumnLayout {
         }
     }
 
+    Label {
+        readonly property int customW: parseInt(customWidthField.text) || 0
+        readonly property int customH: parseInt(customHeightField.text) || 0
+        readonly property string curPixFmt: (pixFmtBox.currentIndex >= 0 && pixFmtBox.currentIndex < page.pixFmtOptions.length)
+                                            ? (page.pixFmtOptions[pixFmtBox.currentIndex].id || "auto") : "auto"
+        visible: encodingVideo && resPresetBox.currentIndex === page.resPresets.length - 1
+                 && ((customW > 0 && customW % 2 === 1) || (customH > 0 && customH % 2 === 1))
+                 && ffmpeg.requiresEvenDimensions(page.selectedVideoCodecId(), curPixFmt)
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        font.pixelSize: 11
+        color: theme.mutedTextColor
+        text: (i18n.locale, i18n.tr("convert.oddDimEvenHint"))
+    }
+
     RowLayout {
         visible: encodingVideo && page.batchMode && resPresetBox.currentIndex > 0
         Layout.fillWidth: true; spacing: 8

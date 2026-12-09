@@ -104,16 +104,19 @@ ColumnLayout {
                  ? (i18n.locale, i18n.tr("docs.exportAsImage"))
                  : (i18n.locale, i18n.tr("docs.convertNow")))
         onClicked: {
-            const ext = page.currentTargetExt().toUpperCase()
-            const opts = {
-                dpi: page.renderDpi,
-                stitchLongImage: page.stitchLongImage,
-                stitchCols: page.stitchCols,
-                stitchRows: page.stitchRows,
-                // Shared page/sequence naming rule for per-page image export.
-                pageIndexRegex: settings.get("output/index-regex", "(.+)"),
-                pageIndexReplace: settings.get("output/index-replace", "\\1_{n}")
-            }
+            const targetExt = page.currentTargetExt()
+            const ext = targetExt.toUpperCase()
+            const opts = docService.isImageTarget(targetExt)
+                         ? {
+                               dpi: page.renderDpi,
+                               stitchLongImage: page.stitchLongImage,
+                               stitchCols: page.stitchCols,
+                               stitchRows: page.stitchRows,
+                               // Shared page/sequence naming rule for per-page image export.
+                               pageIndexRegex: settings.get("output/index-regex", "(.+)"),
+                               pageIndexReplace: settings.get("output/index-replace", "\\1_{n}")
+                           }
+                         : ({})
             if (page.batchMode) {
                 const items = page.batchMeta.items
                 let reserved = ({})

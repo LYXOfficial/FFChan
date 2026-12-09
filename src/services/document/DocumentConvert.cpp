@@ -11,6 +11,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -70,6 +71,20 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   const QString inExt = QFileInfo(inputPath).suffix().toLower();
   const QString outExt = QFileInfo(outputPath).suffix().toLower();
   QString err;
+
+  if (!validateInputDocument(inputPath, inExt, err)) {
+    res["message"] = err;
+    return res;
+  }
+
+  const int overrideTimeoutSec = m_conversionTimeoutSec.load();
+  const qint64 overrideTimeoutMs = overrideTimeoutSec > 0 ? static_cast<qint64>(overrideTimeoutSec) * 1000 : 0;
+  QElapsedTimer conversionTimer;
+  conversionTimer.start();
+  ScopedConversionAbort abortScope([this, &conversionTimer, overrideTimeoutMs]() {
+    return m_shuttingDown.load() || m_abortConversion.load() ||
+           (overrideTimeoutMs > 0 && conversionTimer.elapsed() >= overrideTimeoutMs);
+  });
 
   // Snapshot all engine state under the mutex once; conversion runs on worker threads while
   // detectEngines() may commit on the GUI thread (review P1-2/R3-P1-21).
@@ -208,6 +223,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   auto publish = [&]() -> bool {
     QString publishError;
     if (!publishStagedOutput(workPath, outputPath, outExt, publishError)) {
+      publishError.replace(workPath, outputPath);
       err = publishError;
       res["message"] = publishError;
       return false;
@@ -217,23 +233,35 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   };
 
   if (scannedPdfImageExport) {
-    const int dpi = qBound(72, opts.value(QStringLiteral("dpi"), 150).toInt(), 600);
+    PdfImageEmbedOptions embedOpts;
+    embedOpts.requestedDpi = opts.value(QStringLiteral("dpi"), 150).toInt();
+    embedOpts.pdftoppmPath = pdftoppmPath;
+    embedOpts.displayOutputPath = outputPath;
+    embedOpts.shouldAbort = []() { return isConversionAborted(); };
     QString renderErr;
-    if (exportScannedPdfWithImages(inputPath, workPath, outExt, dpi, pdftoppmPath,
-                                   [this]() { return m_shuttingDown.load() || m_abortConversion.load(); },
-                                   renderErr)) {
+    if (exportScannedPdfWithImages(inputPath, workPath, outExt, embedOpts, renderErr)) {
       if (publish()) {
         res["ok"] = true;
         res["engine"] = QStringLiteral("PDF Image Embed");
-        res["message"] =
+        QString msg =
             localizeText(QStringLiteral("转换完成 · 已将扫描页作为图片嵌入（原 PDF 无文本层，不含可编辑文字）"));
+        if (embedOpts.pageDownsampled) {
+          msg += QStringLiteral(" · ") +
+                 localizeText(QStringLiteral("部分页面受单页 16 MP 上限限制，实际降至 %1 DPI")).arg(embedOpts.minEffectiveDpi);
+        } else if (embedOpts.dpiClamped) {
+          msg += QStringLiteral(" · ") +
+                 localizeText(QStringLiteral("请求 DPI 超出范围，已调整为 %1 DPI")).arg(embedOpts.appliedDpi);
+        }
+        res["message"] = msg;
         return res;
       }
     } else {
       err = renderErr.isEmpty() ? localizeText(QStringLiteral("无法将 PDF 渲染为图片")) : renderErr;
     }
-    if (!err.isEmpty())
+    if (!err.isEmpty()) {
+      err.replace(workPath, outputPath);
       res["message"] = err;
+    }
     return res;
   }
 
@@ -276,6 +304,8 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   };
 
   auto runNative = [&]() -> bool {
+    if (isConversionAborted())
+      return false;
     QFile::remove(workPath); // never let a previous engine's leftovers count as success
     QString e;
     if (tryNativeConvert(inputPath, inExt, workPath, outExt, e)) {
@@ -301,7 +331,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runWinOffice = [&]() -> bool {
-    if (kindleContainer || !hasOfficeCom())
+    if (isConversionAborted() || kindleContainer || !hasOfficeCom())
       return false;
     QFile::remove(workPath);
     QString e;
@@ -317,7 +347,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runLinuxWps = [&]() -> bool {
-    if (kindleContainer || !hasLinuxWps())
+    if (isConversionAborted() || kindleContainer || !hasLinuxWps())
       return false;
     QFile::remove(workPath);
     QString e;
@@ -333,7 +363,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runWineOffice = [&]() -> bool {
-    if (kindleContainer || !hasWineOffice())
+    if (isConversionAborted() || kindleContainer || !hasWineOffice())
       return false;
     QFile::remove(workPath);
     QString e;
@@ -359,7 +389,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runPandoc = [&](bool forceAllFriendly) -> bool {
-    if (kindleContainer)
+    if (isConversionAborted() || kindleContainer)
       return false;
     const bool allow = forceAllFriendly
                            ? (hasPandoc() && pandocFriendly.contains(inExt) && pandocFriendly.contains(outExt))
@@ -378,7 +408,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     return false;
   };
   auto runLibre = [&](bool forceAny) -> bool {
-    if (kindleContainer || !(forceAny ? hasLibreOffice() : loPreferredPair))
+    if (isConversionAborted() || kindleContainer || !(forceAny ? hasLibreOffice() : loPreferredPair))
       return false;
     QFile::remove(workPath);
     QString e;

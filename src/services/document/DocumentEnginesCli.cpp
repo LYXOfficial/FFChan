@@ -140,7 +140,8 @@ bool DocumentService::waitForProcessCancellable(QProcess &proc, int timeoutMs) c
   QElapsedTimer elapsed;
   elapsed.start();
   while (!proc.waitForFinished(100)) {
-    if (m_shuttingDown.load() || m_abortConversion.load() || elapsed.elapsed() >= timeoutMs) {
+    if (m_shuttingDown.load() || m_abortConversion.load() || isConversionAborted() ||
+        elapsed.elapsed() >= timeoutMs) {
       killEngineTree(proc);
       proc.waitForFinished(200);
       return false;
@@ -202,7 +203,9 @@ bool DocumentService::tryPandocConvert(const QString &inPath, const QString &out
     // (docs review DOCE3-09/R3-P1-08).
     killEngineTree(proc);
     proc.waitForFinished(2000);
-    errorOut = localizeText(QStringLiteral("Pandoc 转换超时（%1 秒），已终止进程")).arg(pandocTimeoutMs / 1000);
+    errorOut = (m_shuttingDown.load() || m_abortConversion.load())
+                   ? localizeText(QStringLiteral("已取消"))
+                   : localizeText(QStringLiteral("Pandoc 转换超时（%1 秒），已终止进程")).arg(pandocTimeoutMs / 1000);
     return false;
   }
   const QString stderrText = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardError()));
@@ -271,7 +274,9 @@ bool DocumentService::tryLibreOfficeConvert(const QString &inPath, const QString
     // process kept running for hours (docs review R3-P1-05).
     killEngineTree(proc);
     proc.waitForFinished(2000);
-    errorOut = localizeText(QStringLiteral("LibreOffice 转换超时（%1 秒），已终止进程")).arg(loTimeoutMs / 1000);
+    errorOut = (m_shuttingDown.load() || m_abortConversion.load())
+                   ? localizeText(QStringLiteral("已取消"))
+                   : localizeText(QStringLiteral("LibreOffice 转换超时（%1 秒），已终止进程")).arg(loTimeoutMs / 1000);
     return false;
   }
   const QString stderrText = cleanEngineOutput(QString::fromUtf8(proc.readAllStandardError()));
@@ -429,7 +434,9 @@ bool DocumentService::tryWindowsOfficeComConvert(const QString &inPath, const QS
   if (!waitForProcessCancellable(proc, comTimeoutMs)) {
     killEngineTree(proc);
     proc.waitForFinished(2000);
-    errorOut = localizeText(QStringLiteral("Office COM 转换超时（%1 秒），已终止进程")).arg(comTimeoutMs / 1000);
+    errorOut = (m_shuttingDown.load() || m_abortConversion.load())
+                   ? localizeText(QStringLiteral("已取消"))
+                   : localizeText(QStringLiteral("Office COM 转换超时（%1 秒），已终止进程")).arg(comTimeoutMs / 1000);
     return false;
   }
   if (proc.exitCode() != 0 || !QFileInfo::exists(outPath) || QFileInfo(outPath).size() == 0) {

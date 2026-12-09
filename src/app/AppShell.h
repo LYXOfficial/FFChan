@@ -58,6 +58,9 @@ public:
   void setStartupRequest(const QStringList &paths, const QString &action, bool hidden);
   // Wires the shell to the running engine; call once before loading QML.
   void start(QQmlApplicationEngine &engine, SettingsBridge *settings, TaskQueueManager *taskQueue = nullptr);
+  // Destroys QML-owned shell windows (floating widget, drag ghost, tray menu)
+  // while both AppShell and the QML engine are still alive.
+  void shutdown();
 
   bool trayAvailable() const { return m_trayAvailable; }
   bool trayEnabled() const { return m_trayEnabled; }
@@ -143,6 +146,7 @@ private:
   void hideMainWindowToTray();
   void showTrayNotification(const QString &title, const QString &body, int msecs = 5000);
   void onTaskCompleted(int id, bool success, const QString &outputPath, const QString &message);
+  void flushBatchNotificationIfDrained();
   // Mirror the queue's live progress onto the taskbar button (best effort).
   void updateTaskbarProgress();
   bool trayUsable() const { return m_trayAvailable && m_trayEnabled; }

@@ -162,6 +162,9 @@ bool renderTextDocToPdf(const QTextDocument &doc, const QString &outputPath) {
   if (contentW <= 0.0 || contentH <= 0.0)
     return false;
 
+  if (isConversionAborted())
+    return false;
+
   std::unique_ptr<QTextDocument> render(doc.clone());
   // clone() drops the base URL, which makes relative <img src="..."/> resolve to nothing and
   // render as the broken-image placeholder.
@@ -169,12 +172,19 @@ bool renderTextDocToPdf(const QTextDocument &doc, const QString &outputPath) {
   render->setDocumentMargin(0.0);
   render->setTextWidth(contentW);
   render->setPageSize(QSizeF(contentW, contentH));
+  if (isConversionAborted())
+    return false;
 
   QPainter painter(&writer);
   if (!painter.isActive())
     return false;
   const int pageCount = qMax(1, render->pageCount());
   for (int i = 0; i < pageCount; ++i) {
+    if (isConversionAborted()) {
+      painter.end();
+      QFile::remove(outputPath);
+      return false;
+    }
     if (i > 0)
       writer.newPage();
     painter.save();

@@ -310,6 +310,10 @@ bool writeTextDocToOfd(const QTextDocument &doc, const QString &title, const QSt
   };
 
   for (QTextBlock block = cloned->begin(); block.isValid(); block = block.next()) {
+    if (isConversionAborted()) {
+      errorOut = localizeText(QStringLiteral("转换已取消或超时"));
+      return false;
+    }
     const QTextLayout *layout = block.layout();
     const QString blockText = block.text();
     const int lineCount = layout ? layout->lineCount() : 0;

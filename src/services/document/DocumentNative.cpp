@@ -92,6 +92,11 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
   // be parsed here at all (ZipMini fails closed). Say why instead of the generic
   // "corrupt or encrypted" text: the file is fine, just far bigger than the
   // built-in readers accept (a 26 MB .docx can carry a 290 MB document.xml).
+  if (isConversionAborted()) {
+    errorOut = localizeText(QStringLiteral("转换已取消或超时"));
+    return false;
+  }
+
   const qint64 bodyBytes = documentBodyBytes(inPath);
   if (bodyBytes > kMaxTextInputBytes) {
     errorOut =
@@ -487,13 +492,22 @@ bool DocumentService::tryNativeConvert(const QString &inPath, const QString &inE
       if (outExt == "pdf") {
         QTextDocument doc;
         doc.setHtml(html);
-        return renderTextDocToPdf(doc, outPath);
+        const bool ok = !isConversionAborted() && renderTextDocToPdf(doc, outPath);
+        if (!ok && isConversionAborted())
+          errorOut = localizeText(QStringLiteral("转换已取消或超时"));
+        return ok;
       }
       if (outExt == "ofd") {
         QTextDocument doc;
         doc.setHtml(html);
-        return writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
+        const bool ok = !isConversionAborted() &&
+                        writeTextDocToOfd(doc, QFileInfo(inPath).completeBaseName(), outPath, errorOut);
+        if (!ok && isConversionAborted())
+          errorOut = localizeText(QStringLiteral("转换已取消或超时"));
+        return ok;
       }
+    } else if (isConversionAborted()) {
+      errorOut = localizeText(QStringLiteral("转换已取消或超时"));
     } else if (errorOut.isEmpty()) {
       errorOut = localizeText(QStringLiteral("无法解析文档内容（文件可能已损坏、被截断或已加密）"));
     }

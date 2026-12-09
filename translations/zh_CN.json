@@ -126,6 +126,7 @@
   "convert.crf.compact": "高压缩",
   "convert.videoBitrate": "目标视频码率 · kbps",
   "convert.resolution": "视频尺寸",
+  "convert.oddDimEvenHint": "当前编码或像素格式要求偶数尺寸（≥2），奇数或 1px 将自动对齐",
   "convert.aspectFit": "宽高比不同时的适配方式",
   "convert.aspectStretch": "直接拉伸",
   "convert.aspectCrop": "居中裁剪",

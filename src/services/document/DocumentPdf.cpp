@@ -69,14 +69,15 @@ PdfTextLayerState probePdfTextLayer(const QString &filePath) {
       return PdfTextLayerState::Encrypted;
     }
     if (loadError == QPdfDocument::Error::None && pdf.pageCount() > 0) {
-      const int samplePages = qMin(3, pdf.pageCount());
-      QString text;
-      for (int i = 0; i < samplePages; ++i) {
-        text += pdf.getAllText(i).text();
-        if (text.trimmed().size() >= 24)
-          break;
+      const int totalPages = pdf.pageCount();
+      // Scan every page up to 500 pages (strided sampling beyond that) so PDFs
+      // whose text layer starts after page 3 are never misclassified as scans.
+      const int step = (totalPages <= 500) ? 1 : qMax(1, totalPages / 200);
+      for (int i = 0; i < totalPages; i += step) {
+        if (!pdf.getAllText(i).text().trimmed().isEmpty())
+          return PdfTextLayerState::HasText;
       }
-      if (!text.trimmed().isEmpty())
+      if (step > 1 && !pdf.getAllText(totalPages - 1).text().trimmed().isEmpty())
         return PdfTextLayerState::HasText;
       qtLoadedWithoutText = true;
     }
@@ -86,9 +87,8 @@ PdfTextLayerState probePdfTextLayer(const QString &filePath) {
   const QString pdftotext = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
   if (!pdftotext.isEmpty()) {
     QProcess proc;
-    proc.start(pdftotext, QStringList() << QStringLiteral("-f") << QStringLiteral("1") << QStringLiteral("-l")
-                                        << QStringLiteral("3") << QStringLiteral("-enc") << QStringLiteral("UTF-8")
-                                        << filePath << QStringLiteral("-"));
+    proc.start(pdftotext, QStringList() << QStringLiteral("-enc") << QStringLiteral("UTF-8") << filePath
+                                        << QStringLiteral("-"));
     if (proc.waitForFinished(10000) && proc.exitCode() == 0) {
       const QString text = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
       return text.isEmpty() ? PdfTextLayerState::NoText : PdfTextLayerState::HasText;
@@ -223,7 +223,7 @@ bool DocumentService::tryRenderPdfToImages(const QString &pdfPath, const QString
                                            int dpi, bool stitchLongImage, QString &errorOut, int stitchCols,
                                            int stitchRows, const QString &pageIndexRegex,
                                            const QString &pageIndexReplace) const {
-  const int safeDpi = qBound(72, dpi, 1200);
+  const int safeDpi = qBound(36, dpi, 1200);
   QString pdftoppmPath;
   {
     QMutexLocker locker(&m_engineMutex);

@@ -262,6 +262,7 @@ void TaskQueueManager::resolveAllConflicts(const QString &action) {
   }
 
   int resolved = 0;
+  QList<QPair<int, QString>> skipped;
   for (QueueTask &t : m_tasks) {
     if (t.status != QStringLiteral("conflict"))
       continue;
@@ -271,6 +272,7 @@ void TaskQueueManager::resolveAllConflicts(const QString &action) {
       t.message = localizeText(QStringLiteral("已跳过"));
       t.conflictReason.clear();
       releaseOutputPath(t);
+      skipped.append({t.id, t.message});
     } else if (mode == QStringLiteral("rename")) {
       const QString unique = makeUniqueOutputPath(t.outputPath);
       releaseOutputPath(t);
@@ -291,6 +293,8 @@ void TaskQueueManager::resolveAllConflicts(const QString &action) {
   // One emit + one scheduler pass: resolving N conflicts must never deadlock or
   // rebuild the QML delegates N times.
   emit tasksChanged();
+  for (const auto &item : std::as_const(skipped))
+    emit taskCompleted(item.first, false, QString(), item.second);
   emit conflictsResolved(resolved);
   processNext();
 }

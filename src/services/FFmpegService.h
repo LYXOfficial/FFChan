@@ -132,6 +132,7 @@ public:
   Q_INVOKABLE QVariantMap audioCodecCapabilities(const QString &audioCodec) const;
   Q_INVOKABLE int cpuCoreCount() const;
   Q_INVOKABLE bool canStreamCopy(const QString &container, const QString &sourceCodec, bool isVideo) const;
+  Q_INVOKABLE bool requiresEvenDimensions(const QString &videoCodec, const QString &pixFmt) const;
   Q_INVOKABLE QVariantList scalingAlgorithms() const;
 
   // Command builders

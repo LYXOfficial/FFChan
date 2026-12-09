@@ -1,13 +1,66 @@
 # FFChan 未决问题台账（OPEN_ISSUES）
 
 > **定位**：FFChan 唯一「活状态」台账。旧报告与截图已删除（git 历史可查），不要再新建轮次报告。
-> **最后核对**：2026-12-06 00:20（Asia/Shanghai），HEAD `da2c21f` + 未提交工作树。
-> **核对方式**：对当前工作树 `grep` + 手动验证 + 决策记录；Windows / 真机项只做代码核对，**不能算已验证**。
+> **最后核对**：2026-12-09 04:00（Asia/Shanghai），HEAD `5e46233`，工作树干净。
+> **核对方式**：构建 + 离屏冒烟 + 隔离环境真实服务调用（DocumentService / FFmpegService / TaskQueueManager）+ Xvfb GUI（xdotool）+ 代码复核；Windows / 真机项只做代码核对，**不能算已验证**。
 > **台账是备忘，不是债务**：不追求清零。
 
 ---
 
-## 0. 本轮核对（2026-12-05 22:00）
+## 0. 本轮核对（2026-12-09 02:55–04:00，HEAD `5e46233`）
+
+**范围**：本轮改动 = 托盘完成通知与隐藏提示、扫描件 PDF 直接嵌图导出（DOCX/HTML/ODT/RTF 等）、MIDI 拖放拦截、DesktopShortcut 拆分、文档与翻译更新。按 [`TEST_METHODOLOGY.md`](TEST_METHODOLOGY.md) 夜间手动慢测执行：真实服务调用 + 隔离 Xvfb GUI，不跑全量 ctest / lint。
+
+| 项目 | 结论 | 证据 |
+|---|---|---|
+| 构建 + 离屏冒烟 | 通过 | `cmake --build build -j4` 无增量；`run-isolated.sh --offscreen timeout 2s` → `EXIT=124`，stderr 为空 |
+| 扫描件 PDF → docx/docm/dotx/dotm/doc/rtf/odt/ott/html/htm | 功能通过；ODT 包规范问题见 R7-DOC-01 | 按 1/2/12 页、横版与 DPI 72–600 抽样真实转换；LibreOffice 打开页数正确、嵌图尺寸与源页一致（首/中/末页主色实测相同） |
+| 文本层 PDF 回归 → txt/md/html/docx/odt/rtf | 通过 | 内置引擎与 LibreOffice 两条路径正常，文本内容完整；文本 PDF 仍走原引擎链，未被新嵌图分支截走 |
+| 扫描件 → txt/md 拦截、加密 PDF、取消、同路径、失败不覆盖 | 通过 | 均快速失败并给出可读文案；预置的既有目标文件在失败后内容保持原样；无 `.ffchan-*` 暂存残留 |
+| DPI 72/150/300/600 与 16 MP/页上限 | 通过（语义问题见 R7-DOC-03） | 600 dpi A4 实测 3363×4758（≈407 dpi，被上限压回）；72/150/300 像素尺寸符合预期 |
+| 扫描件 → OFD/XPS | 通过（既有 native 路径） | 2 页、页面图 200 dpi、颜色一致；新嵌图器不含 ofd/xps，文档表述见 R7-DOC-07 |
+| MIDI 文件拦截 | 通过 | `.mid/.midi/.kar/.rmi`（含大写）均拒绝；mp4/mkv/mp3/wav/gif 与“未知扩展名 + 有效媒体内容”的探测回退仍接受；`.mod` 由 libopenmpt 当音频接受，属既有能力 |
+| 设置键默认/往返/GUI 开关/中英切换 | 通过 | 默认 `true`；旧 YAML 缺键、`off`、`1`、非法值均正确规范化；GUI 开关即时落盘并在重启后保持；中英切换后新标签即时刷新 |
+| Linux 桌面快捷方式 / 打开方式（隔离 XDG） | 通过 | 创建/删除/匹配、含空格与中文路径的 `Exec` 引号、`%U`、注册/注销均正常 |
+| 队列事件与取消语义 | 通过 | 实测 `taskCompleted` 触发时 `taskStatus/taskTitle` 已就绪（completed / failed / cancelled）；取消后的后续任务继续执行 |
+| 托盘通知 / 隐藏到托盘提示 | 本环境不可验证（仅真机） | Xvfb 无真实托盘宿主；代码级问题见 R7-SHELL-01 |
+| QML 运行期 | 通过（退出期告警见 R7-QML-01） | 向导 6 步可走完；设置页新开关渲染/切换/禁用态、960×620 窄窗正常；`qmllint` 对 2 个改动 QML 文件无输出 |
+| i18n | 通过 | `i18n OK: 1061 keys`（en/zh 键集相等，QML 引用 0 缺失）；`services_en.json` 190 条覆盖本轮新增文案 |
+
+**未验证（本环境）**：Windows 注册表 / COM / 托盘、Wayland 置顶与最小化唤醒、真实托盘通知、真实 GPU 预览与硬编、首次向导各步内容（只验证了 6 步导航）；另无 Qt::Pdf 的 `pdftoppm` 回退分支未覆盖（当前构建启用 Qt PDF，只做了代码核对）。
+
+**按决定不修 / 已知取舍**：`.doc` 输出沿用既有“RTF 内容 + .doc 扩展名”做法（LibreOffice/Word 均可打开）；扫描件文本层只抽样前 3 页（见 R7-DOC-04）。
+
+### 0a. 补充回归（历史遗漏项，2026-12-09 03:00–04:00）
+
+按 `docs/arch/<模块>.md` 的验证清单补测历史项；通过项只在这里留证据，失败/存疑项写入 §2。
+
+| 项目 | 结论 | 证据 |
+|---|---|---|
+| 媒体容器×编码矩阵（21 组） | 通过 | mp4/mkv/webm/mov/avi/flv/ts/m4v/ogv/wmv/mpg/gif/mp3/flac/wav/opus/ogg/m4a/aac 真实转码 + 完整解码全部通过；另测 rm/rv20、3gp/h263、m1v、dts、spx、mxf 长尾格式 |
+| `-c copy` | 通过（UI 守卫） | mp4→mkv、mp4→mp4 通过；mp4→webm 由 UI 的 `canStreamCopy()` 拦截，`validateCombination()` 本身不覆盖该组合 |
+| 内容正确性（reverse+trim） | 通过 | 黑白双色 + 440/880 Hz 素材，裁 0.5–1.5s 再 reverse：黑段首帧 luma=0、440Hz、zcr≈0.055；白段 luma=255、880Hz、zcr≈0.11 |
+| 硬编与极端参数 | 通过 | AMD VA-API `h264_vaapi`/`hevc_vaapi` 真实编码并完整解码；crop/rotate/flip/pad/reverse/eq/blur/sharpen/5 段 EQ/混响/压缩/限幅/loudnorm/fps/stripMetadata/extraArgs 叠加成功；libx265 10-bit、libx264 444 通过 |
+| 尺寸/时长边界 | 部分通过 | 4K、0.1s、101/127/129、1px 能出片；pad 奇数目标与 crop 1×1 失败（R7-MEDIA-01） |
+| 音频边界 | 通过 | 8k/48k/96k、1/2/6 ch、8–512 kbps、volume、atempo、纯音频→视频容器合成、视频→无音轨均正常 |
+| 字幕 | 通过 | SRT 烧录（中文/样式）、MKV 内嵌软轨 `-c:s srt`、MP4 `mov_text`、FLV 回退烧录 |
+| GIF / 抽帧 / 批量 / HLS | 通过 | GIF 2s@10fps=20 帧；抽帧 101×101 OK，越界时间戳无输出（`commitOutput()` 会报“输出文件未生成”）；批量 2fps=4 帧；HLS 播放列表 + 2 段可完整解码 |
+| 图片加载/导出 | 通过（动图见 R7-IMG-01） | 18 个样本（PNG/JPG/WebP/GIF/BMP/TIFF/ICO/RGBA/EXIF 6/8/1×1/100000×1/损坏）判定正确；14 种格式全部导出成功；PNG 压缩档体积单调、JPG 质量/4:4:4/渐进式、WebP 无损、ICO 多尺寸、AVIF 通过；抠图笔刷 remove 后中心 alpha=0、角点 alpha 不变 |
+| 图片预览 vs 导出 | 通过 | crop/rotate 15°/blur/sharpen/corner/cropAngle 组合 RMSE=0 |
+| 大图/动画边界 | 通过（GIF 帧数见 R7-IMG-01） | `FFCHAN_MAX_EDITABLE_PIXELS=1000` 下 2000×2000 进入转换模式、640px 预览、FFmpeg 导出 2000×2000；`FFCHAN_MAX_SOURCE_PIXELS` 拒绝；`FFCHAN_ANIM_FRAME_BUDGET_MB=20` 截断为 10/60 帧并返回 `pictures.loadWarning.animTruncated` |
+| 文档转换矩阵（39 组） | 通过 | md/html/txt/csv/json/yaml/docx/odt/rtf/xlsx/xls/pdf 互转；输出用 LibreOffice 重新打开校验页数/内容 |
+| PDF 提取 / 图片导出 | 通过 | 10 页文本 PDF→txt：12 个页标记、478 行完整；逐页 PNG 命名 `_pNN` 与自定义 `{n:03d}`；长图约 9.79MP |
+| OFD | 通过 | PDF→OFD→PDF（1 页）、OFD→PNG 长图、文本型 OFD→TXT 均正常 |
+| 大文档 | 通过（取消/超时见 P2-6） | 18MB body docx→PDF native 23s、→txt 0.3s；80MB body native→txt 1.4s；139MB body 被 128MiB 预算拒绝后回退 LO 成功（36s）；18MB body 强制 LO 52.6s |
+| 文档边界 | 部分通过 | 截断文件报错可读、非 ASCII 路径通过、xls 遗留表格通过；0 字节/伪扩展名 docx 被 LO 当空文档转换成功（R7-DOC-09） |
+| 队列 | 通过 | 冲突 rename/overwrite/skip/reselect、暂停/恢复、取消行状态与进度切换、历史开/关/损坏备份均验证；QUEUE-90 仅代码路径核对；trim 越界空输出见 R7-MEDIA-02 |
+| GUI / 历史项 | 通过（个别告警另记） | 单实例无参弹窗/带文件转发/未知类型 toast；960×620 各页；CodeShot 分页 4 页、复制长图 11046px、第 2 页行号从 101 起；大图转换模式；关闭到托盘/重开/退出/`--tray`；R6-21/R7-CODE-01/R7-SCROLL-01/R6-07/R6-11/R6-19/D9 复测通过，QUEUE-90 仅代码路径核对 |
+
+**仍未验证**：Kindle MOBI/AZW3（无样本）、加密 OFD、无 Qt::Pdf 构建的 `pdftoppm` 回退分支、Windows/真实托盘/Wayland（见 §4、§4b）。
+
+---
+
+## 0.1 历史核对（2026-12-05 22:00）
 
 **原则：关闭靠代码审查或用户决定即可；测试不阻塞关闭，也不追求清零。**
 
@@ -27,7 +80,7 @@
 
 **按决定不修**：M-13（FFmpeg 探测同步；实测无感，不再投入线程改造）。
 
-**§2 仅剩**：P2-6 只剩「服务内部同步解析段不可中断」（引擎子进程现在会被整棵树杀掉）。M-13 按决定不修；P2-10 与 M-11 已修。
+**§2 历史状态（2026-12-05）**：当时仅剩 P2-6「服务内部同步解析段不可中断」（引擎子进程现在会被整棵树杀掉）。M-13 按决定不修；P2-10 与 M-11 已修。2026-12-09 夜间验证新增 R7-DOC-01…08、R7-QML-01、R7-DROP-01、R7-SHELL-01，见 §2。
 
 ---
 
@@ -49,7 +102,9 @@
 
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
-| P2-6 | 队列/服务内部长等待不可中断 | P2 | 未修（仅剩服务内部同步解析段；引擎子进程已可整树杀掉） | `archive/round4/FIX_ROUND4.md` §2.3（L124）、§4 第 4 条；`REGRESSION_ROUND6.md` §5.1（L321） | `src/services/document/DocumentEnginesCli.cpp`（`waitForProcessCancellable` / `killEngineTree`） | 取消会 `requestConversionAbort()` 并杀引擎子进程树，worker ~100 ms 返回；纯 CPU 的原生解析段仍无法中断。 |
+| R7-SHELL-01 | 托盘通知批处理计数在取消/入队拒绝时错位 | P3 | 未验证（仅真机） | 2026-12-09 代码复核 + 队列实测 | `src/app/AppShell.cpp`、`src/core/TaskQueueManager.cpp`、`src/core/queue/QueueOutput.cpp` | 已修复代码：运行中取消末项时先冲刷前序汇总、排队/冲突取消与批量跳过补发 `taskCompleted`、并绑定 `tasksChanged`（QueuedConnection）兜底。队列事件已实测通过；真实托盘弹窗输出仍需真机宿主验证。 |
+
+> 其余 §2 历史条目（`P2-6`、`R7-DOC-01`…`10`、`R7-QML-01`、`R7-DROP-01`、`R7-MEDIA-01/02`、`R7-IMG-01/02`、`R7-SHELL-02`）已于 2026-12-09 全部修复并移入 §6。
 
 ## 3. 待用户拍板 / 权衡
 
@@ -67,6 +122,7 @@
 | WIN-06 | 单实例 `raiseMainWindow()` 真实 z 序 | P3 | 仅 Windows 可验证 | `REGRESSION_ROUND6.md` §7 第 4 条 | `src/main.cpp` / `AppShell::showMainWindow` | 本环境无 WM，只验证了 `requestActivate` 焦点落在主窗。 |
 | WIN-07 | CodeShot 字体回落 Windows/macOS `NoFontMerging` 行为 | P3 | 仅 Windows 可验证 | `REGRESSION_ROUND6.md` §7 第 8 条；提交 `3269738` | `src/services/codeshot/CodeFonts.cpp` | 依赖 Qt 平台字体合并策略；仍需 Windows 真机看 `中/简/们`。 |
 | WIN-08 | Windows 构建矩阵回归（Qt 6.8.3 CI 兼容修复后） | P3 | 仅 Windows 可验证 | `REGRESSION_ROUND6.md` §0.1（L25-33）、§7 第 9 条 | `src/services/image/ImageService.cpp` `flippedImage()` | `30bd329` 修了 CI 编译；建议 CI 通过后在 Windows 矩阵再回归一次。 |
+| WIN-10 | 桌面快捷方式 / 打开方式（DesktopShortcut 拆分后）的 Windows COM 实现 | P3 | 仅 Windows 可验证 | HEAD `5e46233` | `src/core/shell/DesktopShortcut.cpp`、`OpenWithRegistry.cpp`、`OpenWithRegistryInternal.h` | Linux 隔离路径已实测创建/删除/匹配与含空格、中文的 `Exec` 引号；`IShellLink`/注册表路径仅在 Linux 编译通过，未真机验证。 |
 
 ### 4b. 其他真机 / 真实桌面无法验证（非 Windows 专项）
 
@@ -74,9 +130,10 @@
 |---|---|---|---|---|---|---|
 | REAL-01 | KDE Wayland 悬浮控件置顶 / 去任务栏（KWin 脚本）、展开与移动 | P1（按需求重要性） | 未验证（仅真实桌面） | `HANDOFF_RESIDENT_TRAY.md` §5（L76-77、L81）、§3 第 4 步（L58-62） | `src/app/AppShell.cpp`、`qml/components/FloatingDropWidget.qml` | Qt 6.12 Wayland 无 layer-shell / keep-above / skip-taskbar，只能靠 KWin 脚本；非 KDE 合成器无等价手段。2026-12-05 深夜重写拖拽/展开/收起的两阶段几何与阴影（见 `docs/arch/shell.md`），待用户在真实桌面复测拖拽、松手、收起动画。 |
 | REAL-02 | 拖文件到悬浮控件（XDND / Wayland DnD） | P2 | 未验证（仅真实桌面） | `HANDOFF_RESIDENT_TRAY.md` §5（L78） | `FloatingDropWidget.qml` DropArea → `appShell.openFiles()` | 下游路由由 GUI 测试覆盖，控件入口未实测。 |
-| REAL-03 | 真实桌面系统托盘 | P2 | 未验证（仅真实桌面） | `HANDOFF_RESIDENT_TRAY.md` §5（L79） | `src/app/AppShell` 托盘 / DBus StatusNotifier | Xvfb 无托盘宿主；关闭到托盘、`--tray` 隐藏启动只在 Xvfb 验证。 |
+| REAL-03 | 真实桌面系统托盘 | P2 | 未验证（仅真实桌面） | `HANDOFF_RESIDENT_TRAY.md` §5（L79） | `src/app/AppShell` 托盘 / DBus StatusNotifier | Xvfb 无托盘宿主；关闭到托盘、`--tray` 隐藏启动只在 Xvfb 验证。HEAD `5e46233` 新增任务完成/隐藏到托盘通知：本环境开关可渲染、配置可持久化，但通知输出无宿主，仍需真实托盘复测。 |
 | REAL-04 | 真实 GPU 预览/着色器/HDR/10-bit、真实声卡混音；M-pause 黑屏复测 | P2 | 未验证（仅真实硬件） | `REGRESSION_ROUND6.md` §7 第 6 条、§3.2 M-pause（L138） | `qml/pages/convert/ConvertVideoStage.qml`、`ConvertPlayback.qml`；`AudioPreviewEngine`；`shaders/video_fx.frag` | llvmpipe/null sink 下无法判断；M-pause 疑环境，需原生 GPU 复测。 |
-| REAL-05 | 首次向导 6 步完整走查 | P3 | 未验证（仅真实桌面） | `REGRESSION_ROUND6.md` §3.5（L213）、§5.2 | `qml/Wizard.qml` + `qml/wizard/` | 无 WM 的 Xvfb 鼠标点击不生效（键盘可操作），只验证第 1 步渲染。 |
+| REAL-05 | 首次向导 6 步完整走查 | P3 | 未验证（仅真实桌面） | `REGRESSION_ROUND6.md` §3.5（L213）、§5.2 | `qml/Wizard.qml` + `qml/wizard/` | 2026-12-09 在 Xvfb 用 xdotool 点击 Next 已走完 6/6 步（按钮坐标点击可用）；各步内容、FFmpeg 下载与系统集成未逐项核对。 |
+| REAL-06 | Wayland 最小化窗口唤醒（新的 hide/show remap） | P2 | 未验证（仅真实桌面） | HEAD `5e46233` | `src/app/AppShell.cpp:264-282` | Qt 6.12 Wayland 无 unset_minimized，改为 `hide()` + `show()` 重映射。需在 KDE/GNOME Wayland 验证还原、焦点、最大化状态与第二实例 / 悬浮控件激活路径。 |
 
 ## 5. 自动化基线现状（快照）
 
@@ -84,17 +141,36 @@
 
 | 项 | 最近一次数字 | 时间 / 出处 | 备注 |
 |---|---|---|---|
-| 离屏冒烟 | `EXIT=124`、stderr 仅 VDPAU 环境噪音 | 2026-12-05 22:00 本轮修改后 | 已过 |
-| 全量 ctest | 未跑（本轮只跑了受影响单测） | — | 最终收口时跑一次 |
-| 严格 lint | 未跑（本轮只跑了 i18n 键一致性，1063 键） | — | 最终收口时跑一次 |
-| 当前工作树 | 构建通过；保留的 5 个纯逻辑单测未跑（按新流程不强制） | 2026-12-05 22:00 | 测试瘦身后只留 5 个纯逻辑用例 |
-| i18n 键 | **1063**（2026-12-05 22:00 实测，`en.json` 与 `zh_CN.json` 键集相等） | 本轮 | 另有 `translations/services_en.json` 178 条服务层英文目录 |
-| 构建产物 | ~3.85 MB（MinSizeRel + LTO，`build/src/FFChan`） | 2026-12-05 22:00 | 以实际打包为准 |
+| 离屏冒烟 | `EXIT=124`、stderr 为空 | 2026-12-09 02:40 本轮验证 | 已过 |
+| 全量 ctest | 未跑（夜间手动测试按方法论不跑；只做真实服务调用） | — | 发版前按需跑 |
+| 严格 lint | 未跑（本轮只对 2 个改动 QML 跑 `qmllint`，无输出；i18n 1061 键通过） | — | 发版前跑 `run_lint` |
+| 当前工作树 | 构建通过（无增量）；保留的 5 个纯逻辑单测未跑 | 2026-12-09 02:55 | 测试瘦身后只留 5 个纯逻辑用例 |
+| i18n 键 | **1062**（`en.json` 与 `zh_CN.json` 键集相等，QML 引用 0 缺失） | 2026-12-09 实测 | `translations/services_en.json` 201 条 |
+| 构建产物 | 4,125,776 B（约 3.93 MiB，MinSizeRel + LTO，`build/src/FFChan`） | 2026-12-09 02:30 | 以实际打包为准 |
+| 手动夜间覆盖 | 文档嵌图导出 / 文本层回归 / MIDI 探测 / 设置键 / Linux 快捷方式 / 队列事件 / GUI 设置页；补充回归：媒体 21 组矩阵、图片 14 格式、文档 39 组矩阵、队列冲突/暂停/历史、单实例/GUI 窄窗与 CodeShot 分页 | 2026-12-09 | 明细见 §0、§0a；未验证项见 §4、§4b |
 
 ## 6. 已修 / 已关闭索引
 
 | 编号 | 一句话 | 轮次 / 提交 |
 |---|---|---|
+| P2-6 | `ScopedConversionAbort` 协作中止 + 固定超时截止，引擎链中止后不再回退 native/catch-all，native 解析与排版循环按片检查中止 | 2026-12-09 工作树 |
+| R7-DOC-01 | `ZipMini::StreamWriter` 首项无压缩写 `mimetype`（`MZ_NO_COMPRESSION`）并给 `manifest.xml` `/` 补 `manifest:version="1.2"`，实测 `file --mime-type` 为 `application/vnd.oasis.opendocument.text` | 2026-12-09 工作树 |
+| R7-DOC-02 | 代码审查确认：Qt PDF / pdftoppm 单页渲染失败时立即报错中止，不再 `continue` 静默丢页 | 2026-12-09 工作树 |
+| R7-DOC-03 | 图片/嵌图 DPI 下限对齐 36、`DocExportFooter` 不再把图片 DPI 传给非图片目标、夹取/16 MP 降采样时在完成文案明确提示实际 DPI | 2026-12-09 工作树 |
+| R7-DOC-04 | `probePdfTextLayer()` 扫描全部页（>500 页步长抽样含末页）且 `pdftotext` 全文复核，4 页后置文本样本实测识别为 `HasText` | 2026-12-09 工作树 |
+| R7-DOC-05 | HTML 扫描件导出媒体上限按 base64 膨胀率折减为 `kMaxTextEncodedMediaBytes * 3 / 4`（72 MiB 原图 ≈ 96 MiB 输出） | 2026-12-09 工作树 |
+| R7-DOC-06 | `PdfImageEmbedOptions::displayOutputPath` + 报错替换 `workPath → outputPath`，不再暴露 `.ffchan-*` 暂存文件名 | 2026-12-09 工作树 |
+| R7-DOC-07 | 同步修正 `DOCUMENTS.md` 与 `docs/arch/documents.md` 中 `probePdfTextLayer` 目标清单、全页探测及扫描件 PDF→OFD/XPS 走 200 DPI 封包路径的描述 | 2026-12-09 工作树 |
+| R7-DOC-08 | `ZipMini::StreamWriter` 直接通过 `mz_zip_writer_init` 自定义写回调流式写入 `QSaveFile`，DOCX/ODT 嵌图不再整包驻留 `QMap` + miniz 堆 | 2026-12-09 工作树 |
+| R7-QML-01 | `Loader.cpp` 调整 `AppShell` 早于 `QQmlApplicationEngine` 声明并加 `ShellUiGuard::shutdown()`，销毁 QML 窗口后再销毁引擎，实测退出零 `appShell` null 告警 | 2026-12-09 工作树 |
+| R7-DROP-01 | `MainWindowDropRouter.qml` toast 文件名替换改用函数替换 `() => name`，免疫 `$&`/`$`/`$'` 模式 | 2026-12-09 工作树 |
+| R7-MEDIA-01 | `FfmpegVideoArgs` 在 `buildVideoFilters` 前对需偶数尺寸的编码/像素格式预先偶数对齐 `width`/`height`/`cropW`/`cropH`，修复 `pad 101×101` / `crop 1×1`，并在 `ConvertVideoQualitySections` 提示自动对齐 | 2026-12-09 工作树 |
+| R7-MEDIA-02 | `buildTranscodeArgs` / `buildBatchFramesArgs` / `buildGifArgs` 拒绝越界/`start>=end` trim，且 `QueueJobs` 捕获 `Output file is empty, nothing was encoded` 标失败不提交空容器 | 2026-12-09 工作树 |
+| R7-IMG-01 | GIF 动图导出不再追加重复末尾帧，改用 `-final_delay` 保留末帧时长，实测 5 帧 GIF 导出精确 5 帧 | 2026-12-09 工作树 |
+| R7-IMG-02 | `formatPixelLabel()` 按当前语言格式化 `亿像素` / `万像素` / `MP`（实测 600MP 中文报 `6 亿像素` / `1 亿像素`，英文报 `600 MP` / `100 MP`） | 2026-12-09 工作树 |
+| R7-DOC-09 | `validateInputDocument()` 拒绝 0 字节文件及与魔数不符的伪 ZIP/PDF/RTF/XML 文档，实测 0B/伪 `.docx` 明确报错 | 2026-12-09 工作树 |
+| R7-DOC-10 | `cleanEngineOutput()` 剥离单行与跨行 `=== Rusticl (perf )?warning: … ===` 噪声，保留真实错误信息 | 2026-12-09 工作树 |
+| R7-SHELL-02 | `Loader.cpp` 仅在 `socket.state() != QLocalSocket::UnconnectedState` 时调用 `waitForDisconnected(200)` | 2026-12-09 工作树 |
 | R7-CODE-01 | 分页代码截图「复制图片」只得到第一页 → `renderWithPreviewLimit` 的 `maxDimension <= 0` 分支先返回整张长图 | 2026-12-06 工作树 |
 | R6-SCROLL-01 | 自定义 `WheelHandler` 直接改 `contentY`（216px 瞬移、无缓动）且默认 blocking 吞事件 → 删除 `AppScrollView`，13 处恢复原生 `ScrollView` | 2026-12-05 工作树 |
 | R6-12 | 输出路径框初载滚到末尾 → `AppTextField` 非聚焦时 `cursorPosition = 0` | 2026-12-05 工作树（测试已随瘦身删除） |
@@ -138,7 +214,7 @@
 | HANDOFF-01 | 常驻/托盘改动已提交并跑构建+冒烟；lint/全量测试按新流程不强制 | 2026-12-05 |
 | FIX4-07 | 全仓库 clang-format → 50 文件纯格式提交 `5334d21`，并加 `.git-blame-ignore-revs` | 2026-12-05 |
 | M-13 | FFmpeg 探测在 GUI 线程同步执行 → 按用户决定不修（实测 0.13–0.28 s 无可感知卡顿） | 2026-12-05 |
-| DOC-BIG-01 | 超大正文文档全引擎失败：26 MB docx 的 `document.xml` 解压后 304 MB，LibreOffice 要分钟级，60 s 超时被掐断，原生解析 >64 MiB 预算后报「文件可能损坏/加密」 | `documentBodyBytes()`（只读 zip 目录）+ `engineTimeoutMs()`（正文 ≤32 MiB 60 s，之后 2 s/MiB，媒体另加 0.5 s/MiB，上限 10 min）；引擎链不精简；原生解析改报「内容过大」 | 2026-12-05 工作树 |
+| DOC-BIG-01 | 超大正文文档全引擎失败：26 MB docx 的 `document.xml` 解压后 304 MB，LibreOffice 要分钟级，60 s 超时被掐断，原生解析 >128 MiB 预算后报「文档内容过大」（2026-12-09 复测：80MB body 通过、139MB body 被拒） | `documentBodyBytes()`（只读 zip 目录）+ `engineTimeoutMs()`（正文 ≤32 MiB 60 s，之后 2 s/MiB，媒体另加 0.5 s/MiB，上限 10 min）；引擎链不精简；原生解析改报「内容过大」 | 2026-12-05 工作树 |
 | DOC-BIG-02 | 引擎超时/取消只 kill 直接子进程 → `oosplash` fork 的 `soffice.bin`、WPS 自动化服务器变成 100 % CPU 孤儿，越积越多拖死整机 | `FFCHAN_ENGINE_TOKEN` 环境戳 + `killEngineTree()`（`/proc/*/environ` 扫杀，Windows `taskkill /T`）；取消即时生效 | 2026-12-05 工作树 |
 | QUEUE-90 | 文档任务取消后队列徽标仍停在取消前的百分比 | `running()/runningCount()/currentProgress()/runningStats()` 跳过 `cancelRequested` 任务；占位进度改 90 % 上限（10 s 常数，89.5 % 吸附） | 2026-12-05 工作树 |
 | R7-SCROLL-01 | 纯文本预览滚轮定位错乱：自定义 `WheelHandler` 每格 `flick(0, ±1200)` 约跳 13 行，回顶后再往下滚「蹦到下面一点」 | 删除 `DocTextPreview` 的 `WheelHandler`，ListView 改 `interactive: true` 走原生滚轮（每格约 3 行；文本拖选不受影响） | 2026-12-06 工作树 |

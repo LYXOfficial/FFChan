@@ -28,6 +28,9 @@ QStringList FFmpegService::buildTranscodeArgs(const QVariantMap &opts) const {
   const QString audioCodec = opts.value("audioCodec", "aac").toString();
   const double startTime = qMax(0.0, opts.value("startTime", 0.0).toDouble());
   const double endTime = opts.value("endTime", 0.0).toDouble();
+  const double durationSec = opts.value("durationSec", 0.0).toDouble();
+  if ((endTime > 0.0 && endTime <= startTime) || (durationSec > 0.0 && startTime >= durationSec))
+    return {};
   const bool keepVideo = !isAudioOnlyContainer(container) && !rawVideoCodec.isEmpty() && rawVideoCodec != "none";
   const bool keepAudio = !audioCodec.isEmpty() && audioCodec != "none";
   if (!keepVideo && !keepAudio)

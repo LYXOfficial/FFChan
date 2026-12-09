@@ -71,7 +71,28 @@ AppShell::AppShell(Translator *translator, QObject *parent)
 #endif
 }
 
-AppShell::~AppShell() { delete m_trayMenu; }
+AppShell::~AppShell() { shutdown(); }
+
+void AppShell::shutdown() {
+  m_quitting = true;
+  if (qApp)
+    qApp->removeEventFilter(this);
+  if (m_tray) {
+    m_tray->hide();
+    delete m_tray;
+    m_tray = nullptr;
+  }
+  delete m_trayMenu;
+  m_trayMenu = nullptr;
+  m_widgetAction = nullptr;
+  delete m_trayMenuWin.data();
+  m_trayMenuWin.clear();
+  delete m_dragGhost.data();
+  m_dragGhost.clear();
+  delete m_widget.data();
+  m_widget.clear();
+  m_engine = nullptr;
+}
 
 void AppShell::setStartupRequest(const QStringList &paths, const QString &action, bool hidden) {
   m_pendingFiles = ShellCli::expandRequestPaths(paths);
@@ -106,6 +127,8 @@ void AppShell::start(QQmlApplicationEngine &engine, SettingsBridge *settings, Ta
     // Progress ticks are lightweight (no tasksChanged()), so mirror both.
     connect(m_taskQueue, &TaskQueueManager::runningProgressChanged, this, &AppShell::updateTaskbarProgress);
     connect(m_taskQueue, &TaskQueueManager::tasksChanged, this, &AppShell::updateTaskbarProgress);
+    connect(m_taskQueue, &TaskQueueManager::tasksChanged, this, &AppShell::flushBatchNotificationIfDrained,
+            Qt::QueuedConnection);
     connect(m_taskQueue, &TaskQueueManager::taskCompleted, this, &AppShell::onTaskCompleted);
   }
   if (m_translator) {
@@ -395,10 +418,7 @@ void AppShell::onTaskCompleted(int id, bool success, const QString &outputPath, 
   if (!m_taskQueue)
     return;
   if (m_taskQueue->taskStatus(id) == QLatin1String("cancelled")) {
-    if (m_taskQueue->activeCount() == 0) {
-      m_batchSucceeded = 0;
-      m_batchFailed = 0;
-    }
+    flushBatchNotificationIfDrained();
     return;
   }
   if (!m_notifyTaskComplete || !trayUsable() || !m_tray || !m_tray->isVisible()) {
@@ -421,13 +441,20 @@ void AppShell::onTaskCompleted(int id, bool success, const QString &outputPath, 
 
   // Coalesce batch completions until the queue drains so multi-file exports
   // send a single summary notification instead of flooding the tray.
-  if (m_taskQueue->activeCount() > 0)
+  flushBatchNotificationIfDrained();
+}
+
+void AppShell::flushBatchNotificationIfDrained() {
+  if (!m_taskQueue || m_taskQueue->activeCount() > 0)
     return;
 
   const int succeeded = m_batchSucceeded;
   const int failed = m_batchFailed;
   m_batchSucceeded = 0;
   m_batchFailed = 0;
+
+  if (!m_notifyTaskComplete || !trayUsable() || !m_tray || !m_tray->isVisible())
+    return;
   const int total = succeeded + failed;
   if (total <= 0)
     return;

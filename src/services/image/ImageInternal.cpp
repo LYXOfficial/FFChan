@@ -228,13 +228,39 @@ bool validateExportSize(const QSize &sourceSize, const QVariantMap &opts, QStrin
     return true;
   if (errorMessage) {
     *errorMessage =
-        localizeText(QStringLiteral("目标尺寸过大（%1×%2，约 %3 万像素），单张图片最多支持 %4 万像素，请减小导出尺寸"))
+        localizeText(QStringLiteral("目标尺寸过大（%1×%2，约 %3），单张图片最多支持 %4，请减小导出尺寸"))
             .arg(estimated.width())
             .arg(estimated.height())
-            .arg(pixels / 10000)
-            .arg(kMaxExportPixels / 10000);
+            .arg(formatPixelLabel(pixels), formatPixelLabel(kMaxExportPixels));
   }
   return false;
+}
+
+QString formatPixelLabel(qint64 pixels) {
+  const QString lang = interfaceLanguage().trimmed().toLower();
+  const bool isZh = lang.isEmpty() || lang.startsWith(QLatin1String("zh"));
+  auto trimDecimal = [](double val, int decimals) {
+    QString s = QString::number(val, 'f', decimals);
+    if (s.contains(QLatin1Char('.'))) {
+      while (s.endsWith(QLatin1Char('0')))
+        s.chop(1);
+      if (s.endsWith(QLatin1Char('.')))
+        s.chop(1);
+    }
+    return s;
+  };
+  if (isZh) {
+    if (pixels >= 100000000)
+      return QStringLiteral("%1 亿像素").arg(trimDecimal(pixels / 100000000.0, 2));
+    if (pixels >= 10000)
+      return QStringLiteral("%1 万像素").arg(pixels / 10000);
+    return QStringLiteral("%1 像素").arg(pixels);
+  }
+  if (pixels >= 1000000)
+    return QStringLiteral("%1 MP").arg(trimDecimal(pixels / 1000000.0, 1));
+  if (pixels >= 1000)
+    return QStringLiteral("%1 K pixels").arg(pixels / 1000);
+  return QStringLiteral("%1 pixels").arg(pixels);
 }
 
 QString formatLabel(const QString &format) {

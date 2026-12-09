@@ -29,7 +29,7 @@
 | **文档导出为图片或长图发微信** | `.png` / `.jpg` / `.webp` | PDF / OFD 渲染器 | PDF 与 OFD 直接渲染页面；其他办公文档会自动先转临时 PDF 再渲染出图，支持按页导出或网格拼长图。 |
 | **电子发票 / 公文 OFD 转 PDF 或图片** | `.pdf` / `.png` / `.jpg` | 内置 OFD 引擎 | 全程原生解析渲染，**无需安装 WPS 或第三方 OFD 阅读器**；也可提取文字到 `.txt` / `.docx`。 |
 | **有文字层的 PDF 提取文本或转 Word** | `.txt` / `.md` / `.docx` | 内置 PDF 引擎 / Office / LibreOffice | 转纯文本/Markdown 时优先走内置快速提取；转可编辑 `.docx` 建议配合 Office/WPS 或 LibreOffice。 |
-| **扫描件 / 纯图片 PDF 转换** | `.png` / `.jpg` / `.docx` / `.html` 等 | PDF 渲染器（内置 / 图像嵌入） | FFChan 会提前探测 PDF 是否含文本层：转 `.txt` / `.md` 等纯文本格式会直接拦截并提示先导图再 OCR；转 `docx` / `docm` / `dotx` / `doc` / `odt` / `rtf` / `html` / `ofd` / `xps` 等支持图片的格式时，会直接逐页渲染并将扫描页作为图片嵌入输出文档（不含可编辑文字）。 |
+| **扫描件 / 纯图片 PDF 转换** | `.png` / `.jpg` / `.docx` / `.html` 等 | PDF 渲染器（图像嵌入 / OFD·XPS 封包） | FFChan 会提前探测 PDF 是否含文本层：转 `.txt` / `.md` 等纯文本格式会直接拦截并提示先导图再 OCR；转 `docx` / `docm` / `dotx` / `dotm` / `doc` / `odt` / `ott` / `rtf` / `html` / `htm` 时，直接逐页渲染并以图片嵌入生成目标文档（不含可编辑文字）；转 `ofd` / `xps` 时走引擎链末端的整页图片封包（固定 200 DPI）。 |
 | **Excel 多工作表提取为表格或数据** | `.csv` / `.json` / `.yaml` / `.md` | 内置表格引擎 | 内置引擎会**合并所有工作表**导出，避免部分外部引擎只导出第一个工作表导致丢数据。 |
 | **Kindle 电子书转文档或图片** | `.docx` / `.epub` / `.pdf` / `.png` | 内置 Kindle 引擎（转 EPUB/LaTeX 等标记格式时再用 Pandoc） | 直接读取 `.mobi` / `.azw` / `.azw3` 的文字与插图，不需要装 Calibre；转可编辑 Word 时借用本机 LibreOffice/Office/WPS 保留版式。受 DRM 保护的文件会明确提示无法读取。 |
 | **Markdown / LaTeX / EPUB 等互转** | `.docx` / `.epub` / `.tex` / `.html` | Pandoc（兜底内置 + Word 桥） | 装有 Pandoc 时保留标题、列表、代码块、引用等富文本结构；没装 Pandoc 时，会把内置解析出的 HTML 直接交给 LibreOffice / Word / WPS 导入（保留标题、列表、表格结构），不会只剩纯文字；Wine 下的 Word 导入不保留图片。 |
@@ -109,12 +109,13 @@
 
 ### 5.1 PDF 文本层探测（扫描件拦截与图片直出）
 
-当你把 **PDF** 转为 `.txt` / `.md` / `.html` / `.docx` / `.docm` / `.dotx` / `.doc` / `.odt` / `.rtf` 时，FFChan 会先抽样检查 PDF 前 3 页是否真的包含文本层：
+当你把 **PDF** 转为 `.txt` / `.md` / `.html` / `.htm` / `.docx` / `.docm` / `.dotx` / `.dotm` / `.doc` / `.odt` / `.ott` / `.rtf` 时，FFChan 会先探测 PDF 是否真的包含文本层（500 页以内全页检查，超长文档抽样覆盖）：
 
 - **加密或受权限保护的 PDF**：直接提示先用阅读器解除密码后另存再转，不浪费时间空转。
 - **扫描件 / 纯图片 PDF**：
   - 输出为 `.txt` / `.md` 等纯文本格式时：直接提示「该 PDF 没有文本层」，建议先导出为 PNG/JPG 再用 OCR 工具识别，或改用支持图片的格式导出。
-  - 输出为 `.html` / `.docx` / `.docm` / `.dotx` / `.doc` / `.odt` / `.rtf` 等支持图片的文档格式时：跳过外部 Office/LibreOffice 等待，直接逐页渲染扫描页并以图片形式嵌入生成目标文档（`OFD` / `XPS` 同样直接封包页面图片）。输出中会明确提示「不含可编辑文字」。
+  - 输出为 `.html` / `.htm` / `.docx` / `.docm` / `.dotx` / `.dotm` / `.doc` / `.odt` / `.ott` / `.rtf` 等支持图片的文档格式时：跳过外部 Office/LibreOffice 等待，直接逐页渲染扫描页并以图片形式嵌入生成目标文档（不含可编辑文字；若触发单页 16 MP 像素上限降采样会在完成提示中说明）。
+  - 输出为 `.ofd` / `.xps` 时：不走上述嵌图直出器，而是走引擎链末端的内置 `OFD` / `XPS` 整页封包器（固定 200 DPI 页面图）。
 
 ### 5.2 OFD（GB/T 33190）原生支持
 

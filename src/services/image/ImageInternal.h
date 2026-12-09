@@ -41,6 +41,7 @@ QString processFailureMessage(QProcess &proc, const QString &toolLabel, bool tim
 QString tempOutputSuffix(const QString &format);
 bool commitTempOutput(const QString &tempPath, const QString &targetPath);
 QString formatLabel(const QString &format);
+QString formatPixelLabel(qint64 pixels);
 QString ffmpegScaleFlags(const QString &algo);
 QImage flippedImage(const QImage &image, Qt::Orientations orientations);
 QImage applyImageTransformation(const QImage &src, QImageIOHandler::Transformations transformation);

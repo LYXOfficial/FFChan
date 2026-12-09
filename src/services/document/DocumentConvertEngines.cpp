@@ -283,68 +283,125 @@ QVariantMap DocumentService::convertEnginePhase(const document::ConvertEnginePha
     }
   }
 
+  auto abortedResponse = [&]() -> QVariantMap {
+    if (!traceLog.isEmpty())
+      res["log"] = traceLog.join(QLatin1Char('\n'));
+    if (m_shuttingDown.load() || m_abortConversion.load()) {
+      res["message"] = localizeText(QStringLiteral("已取消"));
+    } else if (m_conversionTimeoutSec.load() > 0) {
+      res["message"] = localizeText(QStringLiteral("转换超时（%1 秒），已终止")).arg(m_conversionTimeoutSec.load());
+    } else {
+      res["message"] = err.isEmpty() ? localizeText(QStringLiteral("转换已取消或超时")) : err;
+    }
+    return res;
+  };
+
   // Honor user-selected engine priority when not in pure structured-data fast path
   if (pureDataPair && runNative())
     return res;
+  if (isConversionAborted())
+    return abortedResponse();
   if (outExt == QLatin1String("ofd") && runNative())
     return res;
+  if (isConversionAborted())
+    return abortedResponse();
 
   if (enginePriority == QLatin1String("native")) {
     if (runNative())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runAllOffice())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runPandoc(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runLibre(false))
       return res;
   } else if (enginePriority == QLatin1String("libreoffice")) {
     if (runLibre(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runAllOffice())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runPandoc(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runNative())
       return res;
   } else if (enginePriority == QLatin1String("pandoc")) {
     if (runPandoc(true))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runAllOffice())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runLibre(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runNative())
       return res;
   } else if (enginePriority == QLatin1String("linux-wps")) {
     if (runLinuxWps())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runWineOffice())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runLibre(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runPandoc(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runNative())
       return res;
   } else if (enginePriority == QLatin1String("wine-office")) {
     if (runWineOffice())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runLinuxWps())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runLibre(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runPandoc(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runNative())
       return res;
   } else if (enginePriority == QLatin1String("office")) {
     if (runAllOffice())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runLibre(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runPandoc(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runNative())
       return res;
   } else {
@@ -370,15 +427,26 @@ QVariantMap DocumentService::convertEnginePhase(const document::ConvertEnginePha
     // reader still fails fast with the accurate "content too large" message.
     if (runAllOffice())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runPandoc(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (preferNativeFirst && runNative())
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runLibre(false))
       return res;
+    if (isConversionAborted())
+      return abortedResponse();
     if (runNative())
       return res;
   }
+
+  if (isConversionAborted())
+    return abortedResponse();
 
   // Pandoc -> HTML -> Native PDF fallback (for rst/org/tex/adoc -> pdf without LibreOffice)
   if (outExt == "pdf" && hasPandoc() && pandocFriendly.contains(inExt)) {
@@ -387,6 +455,8 @@ QVariantMap DocumentService::convertEnginePhase(const document::ConvertEnginePha
       const QString htmlPath = tmpHtml.fileName();
       tmpHtml.close();
       if (tryPandocConvert(inputPath, htmlPath, err)) {
+        if (isConversionAborted())
+          return abortedResponse();
         QFile hf(htmlPath);
         if (hf.open(QIODevice::ReadOnly | QIODevice::Text)) {
           QTextDocument doc;
@@ -402,9 +472,14 @@ QVariantMap DocumentService::convertEnginePhase(const document::ConvertEnginePha
     }
   }
 
+  if (isConversionAborted())
+    return abortedResponse();
+
   // Final LibreOffice catch-all
   if (runLibre(true))
     return res;
+  if (isConversionAborted())
+    return abortedResponse();
 
   // Native PDF -> OFD or Any Document -> temp PDF -> OFD pipeline
   if (outExt == QLatin1String("ofd")) {
@@ -421,6 +496,8 @@ QVariantMap DocumentService::convertEnginePhase(const document::ConvertEnginePha
         const QString pdfPath = tmpPdf.fileName();
         tmpPdf.close();
         const QVariantMap pdfRes = convertDocument(inputPath, pdfPath, {});
+        if (isConversionAborted())
+          return abortedResponse();
         if (pdfRes.value(QStringLiteral("ok")).toBool() && writePdfToOfd(pdfPath, workPath, err) && publish()) {
           const QString eng = pdfRes.value(QStringLiteral("engine")).toString() + QStringLiteral(" + OFD");
           res["ok"] = true;
@@ -447,6 +524,8 @@ QVariantMap DocumentService::convertEnginePhase(const document::ConvertEnginePha
         const QString pdfPath = tmpPdf.fileName();
         tmpPdf.close();
         const QVariantMap pdfRes = convertDocument(inputPath, pdfPath, {});
+        if (isConversionAborted())
+          return abortedResponse();
         if (pdfRes.value(QStringLiteral("ok")).toBool() && writePdfToXps(pdfPath, workPath, err) && publish()) {
           const QString eng = pdfRes.value(QStringLiteral("engine")).toString() + QStringLiteral(" + XPS");
           res["ok"] = true;
@@ -462,6 +541,7 @@ QVariantMap DocumentService::convertEnginePhase(const document::ConvertEnginePha
     res["log"] = traceLog.join(QLatin1Char('\n'));
   QString message;
   if (!err.isEmpty()) {
+    err.replace(workPath, outputPath);
     message = std::move(err);
   } else if (inExt == "ppt" || inExt == "pptx" || inExt == "odp" || inExt == "xls" || inExt == "xlsx" ||
              inExt == "ods" || inExt == "doc" || inExt == "pdf" || outExt == "pptx" || outExt == "xlsx") {

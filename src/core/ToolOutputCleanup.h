@@ -91,11 +91,18 @@ inline QString cleanEngineOutput(const QString &raw, int maxChars = 4000) {
     text = decoded;
   }
 
+  // Strip Mesa/Rusticl OpenCL driver banners (single-line or wrapped across lines)
+  // emitted on some Linux LibreOffice builds so the actual failure stays visible.
+  static const QRegularExpression rusticlBannerRe(QStringLiteral(R"(===\s*Rusticl(?:\s+perf)?\s+warning:.*?===)"),
+                                                  QRegularExpression::DotMatchesEverythingOption);
+  text.remove(rusticlBannerRe);
+
   QStringList lines;
   for (const QString &line : text.split(QLatin1Char('\n'))) {
     const QString trimmed = line.trimmed();
-    if (!trimmed.isEmpty())
-      lines << trimmed;
+    if (trimmed.isEmpty() || trimmed.startsWith(QStringLiteral("=== Rusticl")))
+      continue;
+    lines << trimmed;
   }
   text = lines.join(QLatin1Char('\n')).trimmed();
   if (maxChars > 0 && text.size() > maxChars) {

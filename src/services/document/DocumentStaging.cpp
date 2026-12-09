@@ -55,6 +55,24 @@ using namespace document;
 
 namespace document {
 
+namespace {
+thread_local std::function<bool()> t_conversionAbortPred;
+} // namespace
+
+ScopedConversionAbort::ScopedConversionAbort(std::function<bool()> pred)
+    : m_prev(std::move(t_conversionAbortPred)) {
+  if (m_prev) {
+    auto prev = m_prev;
+    t_conversionAbortPred = [p = std::move(pred), prev = std::move(prev)]() { return p() || prev(); };
+  } else {
+    t_conversionAbortPred = std::move(pred);
+  }
+}
+
+ScopedConversionAbort::~ScopedConversionAbort() { t_conversionAbortPred = std::move(m_prev); }
+
+bool isConversionAborted() { return t_conversionAbortPred && t_conversionAbortPred(); }
+
 QString stagingPathForOutput(const QString &finalPath) {
   static std::atomic<quint64> sequence{0};
   const QFileInfo fi(finalPath);
@@ -102,6 +120,53 @@ bool looksLikePdfDocument(const QByteArray &head, const QByteArray &tail) {
 bool looksLikeRtfDocument(const QByteArray &head) {
   return head.startsWith(QByteArrayLiteral("{\\rtf")) ||
          head.startsWith(QByteArray("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", 8));
+}
+
+bool validateInputDocument(const QString &inputPath, const QString &inExt, QString &errorOut) {
+  const QFileInfo fi(inputPath);
+  if (fi.size() <= 0) {
+    errorOut = localizeText(QStringLiteral("输入文档为空（0 字节）"));
+    return false;
+  }
+
+  const QString ext = inExt.toLower();
+  static const QStringList zipInputs = {"docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm",
+                                        "xlam", "xlsb", "pptx", "pptm", "ppsx", "ppsm", "potx", "potm",
+                                        "ppam", "sldx", "sldm", "odt",  "ott",  "ods",  "ots",  "odp",
+                                        "otp",  "epub", "xps",  "oxps", "ofd"};
+  if (zipInputs.contains(ext)) {
+    if (!looksLikeZipArchive(readFilePrefix(inputPath, 16), readFileSuffix(inputPath, 65557))) {
+      errorOut = localizeText(QStringLiteral("输入文件不是有效的压缩包文档（可能已损坏或扩展名与实际格式不符）"));
+      return false;
+    }
+    return true;
+  }
+  if (ext == QLatin1String("pdf")) {
+    if (!readFilePrefix(inputPath, 1024).contains(QByteArrayLiteral("%PDF-")) ||
+        !readFileSuffix(inputPath, 2048).contains(QByteArrayLiteral("%%EOF"))) {
+      errorOut = localizeText(QStringLiteral("输入文件不是有效的 PDF 文件（可能已损坏、被截断或扩展名不符）"));
+      return false;
+    }
+    return true;
+  }
+  if (ext == QLatin1String("rtf")) {
+    if (!readFilePrefix(inputPath, 64).trimmed().startsWith(QByteArrayLiteral("{\\rtf"))) {
+      errorOut = localizeText(QStringLiteral("输入文件不是有效的 RTF 文档"));
+      return false;
+    }
+    return true;
+  }
+  if (ext == QLatin1String("fodt") || ext == QLatin1String("fods") || ext == QLatin1String("fodp")) {
+    QByteArray head = readFilePrefix(inputPath, 256);
+    if (head.startsWith(QByteArrayLiteral("\xEF\xBB\xBF")))
+      head = head.mid(3);
+    if (!head.trimmed().startsWith('<')) {
+      errorOut = localizeText(QStringLiteral("输入文件不是有效的 XML 文档"));
+      return false;
+    }
+    return true;
+  }
+  return true;
 }
 bool validateConvertedOutput(const QString &path, const QString &outExt, QString &errorOut) {
   const QFileInfo fi(path);

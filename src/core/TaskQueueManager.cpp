@@ -238,8 +238,10 @@ void TaskQueueManager::cancelTask(int id) {
   if (m_tasks[idx].status == "queued" || m_tasks[idx].status == "conflict" || m_tasks[idx].status == "paused") {
     m_tasks[idx].status = QStringLiteral("cancelled");
     m_tasks[idx].message = localizeText(QStringLiteral("已取消"));
+    const QString msg = m_tasks[idx].message;
     releaseOutputPath(m_tasks[idx]);
     emit tasksChanged();
+    emit taskCompleted(id, false, QString(), msg);
   }
 }
 

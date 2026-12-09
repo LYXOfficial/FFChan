@@ -223,12 +223,12 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
       // the picture makes the crop filter abort with "Invalid too big or non
       // positive size".  The caller may pass sourceWidth/sourceHeight; otherwise
       // probe once, and only when a manual crop is actually set.
+      int srcW = videoOpts.value("sourceWidth", 0).toInt();
+      int srcH = videoOpts.value("sourceHeight", 0).toInt();
       {
         const int cropW = videoOpts.value("cropW", 0).toInt();
         const int cropH = videoOpts.value("cropH", 0).toInt();
         if (cropW > 0 && cropH > 0 && !synthVideo) {
-          int srcW = videoOpts.value("sourceWidth", 0).toInt();
-          int srcH = videoOpts.value("sourceHeight", 0).toInt();
           if (srcW <= 0 || srcH <= 0) {
             const QVariantMap info = ctx.service->probeMedia(inputPath);
             if (srcW <= 0)
@@ -255,22 +255,59 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
         }
       }
 
-      QStringList vfilters = ctx.buildVideoFilters(videoOpts, false, usingVaapiEnc);
-      const int targetW = videoOpts.value("width", 0).toInt();
-      const int targetH = videoOpts.value("height", 0).toInt();
-      const int cropW = videoOpts.value("cropW", 0).toInt();
-      const int cropH = videoOpts.value("cropH", 0).toInt();
+      const int rawTargetW = videoOpts.value("width", 0).toInt();
+      const int rawTargetH = videoOpts.value("height", 0).toInt();
+      const int rawCropW = videoOpts.value("cropW", 0).toInt();
+      const int rawCropH = videoOpts.value("cropH", 0).toInt();
       const bool oddDim =
-          (targetW > 0 && (targetW % 2) != 0) || (targetH > 0 && (targetH % 2) != 0) ||
-          (targetW <= 0 && targetH <= 0 && ((cropW > 0 && (cropW % 2) != 0) || (cropH > 0 && (cropH % 2) != 0)));
-      const bool gifNoTarget = isGifInput && targetW <= 0 && targetH <= 0;
+          (rawTargetW > 0 && (rawTargetW % 2) != 0) || (rawTargetH > 0 && (rawTargetH % 2) != 0) ||
+          (rawTargetW <= 0 && rawTargetH <= 0 &&
+           ((rawCropW > 0 && (rawCropW % 2) != 0) || (rawCropH > 0 && (rawCropH % 2) != 0)));
+      const bool gifNoTarget = isGifInput && rawTargetW <= 0 && rawTargetH <= 0;
       // Odd dimensions only need fixing when the selected pixel format (or a
       // hardware encoder) rejects them; a deliberate yuv444p/odd choice stays.
       const QString requestedPixFmt = videoOpts.value("pixFmt").toString();
       const bool autoPixFmtNeedsEven = (requestedPixFmt.isEmpty() || requestedPixFmt == QStringLiteral("auto")) &&
                                        codecAutoPixFmtNeedsEven(videoCodec);
-      const bool needEven = oddDim && (vaapiSmallFallback || isGifInput || pixFmtNeedsEvenDimensions(requestedPixFmt) ||
-                                       autoPixFmtNeedsEven || hwEncoderNeedsEvenDimensions(videoCodec));
+      const bool codecNeedsEven = vaapiSmallFallback || isGifInput || pixFmtNeedsEvenDimensions(requestedPixFmt) ||
+                                  autoPixFmtNeedsEven || hwEncoderNeedsEvenDimensions(videoCodec);
+      const bool needEven = oddDim && codecNeedsEven;
+
+      // Normalize target/crop dimensions BEFORE buildVideoFilters() so pad/crop
+      // filters never receive odd/1px sizes that yuv420p truncates or rejects
+      // (e.g. pad 101x101 -> "Padded dimensions cannot be smaller", crop 1x1 -> 0).
+      auto evenAlign = [](int d) { return d <= 0 ? 0 : qMax(2, (d / 2) * 2); };
+      if (needEven) {
+        if (rawTargetW > 0)
+          videoOpts[QStringLiteral("width")] = evenAlign(rawTargetW);
+        if (rawTargetH > 0)
+          videoOpts[QStringLiteral("height")] = evenAlign(rawTargetH);
+        if (rawCropW > 0 && rawCropH > 0) {
+          int newCropW = rawCropW;
+          int newCropH = rawCropH;
+          if (rawTargetW <= 0 && rawTargetH <= 0) {
+            newCropW = evenAlign(rawCropW);
+            newCropH = evenAlign(rawCropH);
+          } else {
+            if (newCropW < 2)
+              newCropW = 2;
+            if (newCropH < 2)
+              newCropH = 2;
+          }
+          if (srcW > 0)
+            newCropW = qMin(newCropW, srcW);
+          if (srcH > 0)
+            newCropH = qMin(newCropH, srcH);
+          videoOpts[QStringLiteral("cropW")] = newCropW;
+          videoOpts[QStringLiteral("cropH")] = newCropH;
+          if (srcW > 0)
+            videoOpts[QStringLiteral("cropX")] = qBound(0, videoOpts.value("cropX", 0).toInt(), srcW - newCropW);
+          if (srcH > 0)
+            videoOpts[QStringLiteral("cropY")] = qBound(0, videoOpts.value("cropY", 0).toInt(), srcH - newCropH);
+        }
+      }
+
+      QStringList vfilters = ctx.buildVideoFilters(videoOpts, false, usingVaapiEnc);
       // Macroblock alignment for classic codecs when the UI keeps the source
       // resolution (no explicit width/height was added to videoOpts).
       vfilters << retroFilters;

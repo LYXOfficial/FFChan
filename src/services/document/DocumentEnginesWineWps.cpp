@@ -310,7 +310,9 @@ bool DocumentService::tryWineOfficeConvert(const QString &inPath, const QString 
       killEngineTree(proc);
       proc.waitForFinished(2000);
       exitCodeOut = -1;
-      outputOut = localizeText(QStringLiteral("Wine cscript 超时 (%1s)")).arg(wineTimeoutMs / 1000);
+      outputOut = (m_shuttingDown.load() || m_abortConversion.load())
+                      ? localizeText(QStringLiteral("已取消"))
+                      : localizeText(QStringLiteral("Wine cscript 超时 (%1s)")).arg(wineTimeoutMs / 1000);
       return false;
     }
     exitCodeOut = proc.exitCode();
@@ -489,7 +491,9 @@ bool DocumentService::tryLinuxWpsConvert(const QString &inPath, const QString &i
   if (!waitForProcessCancellable(proc, wpsTimeoutMs)) {
     killEngineTree(proc);
     proc.waitForFinished(2000);
-    errorOut = localizeText(QStringLiteral("Linux WPS 转换超时（%1 秒），已终止进程")).arg(wpsTimeoutMs / 1000);
+    errorOut = (m_shuttingDown.load() || m_abortConversion.load())
+                   ? localizeText(QStringLiteral("已取消"))
+                   : localizeText(QStringLiteral("Linux WPS 转换超时（%1 秒），已终止进程")).arg(wpsTimeoutMs / 1000);
     return false;
   }
   if (proc.exitStatus() == QProcess::CrashExit || proc.exitCode() != 0 || !QFileInfo::exists(outPath) ||

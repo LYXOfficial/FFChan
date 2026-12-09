@@ -479,6 +479,10 @@ void TaskQueueManager::handleJobFinished(int taskId, int exitCode, QProcess::Exi
   // (finished() was queued before the user pressed cancel), the output is valid
   // and must be committed, not marked cancelled/deleted.
   if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+    if (task->log.contains(QLatin1String("Output file is empty, nothing was encoded"), Qt::CaseInsensitive)) {
+      finishJob(job, false, localizeText(QStringLiteral("输出为空（请检查裁剪区间或输入时长）")));
+      return;
+    }
     finishJob(job, true, localizeText(QStringLiteral("处理完成")));
     return;
   }

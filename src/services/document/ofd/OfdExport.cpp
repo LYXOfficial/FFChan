@@ -135,7 +135,7 @@ bool exportOfdToImages(const QString &ofdPath, const QString &outPath, const QSt
     return false;
   }
 
-  const int safeDpi = qBound(72, dpi, 1200);
+  const int safeDpi = qBound(36, dpi, 1200);
   const double scale = safeDpi / 25.4;
   qint64 estimatedPixels = 0;
   for (int i = 0; i < total; ++i) {

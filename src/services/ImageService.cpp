@@ -114,10 +114,10 @@ void ImageService::activateLargeMode(const QString &filePath, const QSize &decla
   m_previewBase = preview;
   m_previewProcessed = preview;
   m_previewRevision++;
-  m_loadWarning = localizeText(QStringLiteral("超大图片（%1×%2，%3 万像素）：已关闭编辑，仅支持格式转换与输出尺寸调整"))
+  m_loadWarning = localizeText(QStringLiteral("超大图片（%1×%2，%3）：已关闭编辑，仅支持格式转换与输出尺寸调整"))
                       .arg(m_sourceWidth)
                       .arg(m_sourceHeight)
-                      .arg((static_cast<qint64>(m_sourceWidth) * m_sourceHeight) / 10000);
+                      .arg(formatPixelLabel(static_cast<qint64>(m_sourceWidth) * m_sourceHeight));
   // The pictures page shows the localized `pictures.largeMode.notice` for this
   // mode; a keyed duplicate banner would only repeat it in another language.
   m_loadWarningKey.clear();
@@ -173,10 +173,10 @@ bool ImageService::loadImage(const QString &filePath) {
       declaredSize.isValid() ? static_cast<qint64>(declaredSize.width()) * declaredSize.height() : 0;
   if (declaredPixels > absoluteBudget) {
     m_lastSuccess = false;
-    m_lastMessage = localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 万像素的处理上限"))
+    m_lastMessage = localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 的处理上限"))
                         .arg(declaredSize.width())
                         .arg(declaredSize.height())
-                        .arg(absoluteBudget / 10000);
+                        .arg(formatPixelLabel(absoluteBudget));
     emit statusChanged();
     return false;
   }

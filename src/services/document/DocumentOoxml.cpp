@@ -138,7 +138,10 @@ bool extractDocxToHtmlAndText(const QString &docxPath, QString &htmlOut, QString
   int rFontSizePt = 0;
   int embeddedImgCount = 0;
 
+  int xmlSteps = 0;
   while (!xml.atEnd()) {
+    if ((++xmlSteps & 0xFF) == 0 && isConversionAborted())
+      return false;
     xml.readNext();
     if (xml.isStartElement()) {
       const QString name = xml.name().toString();

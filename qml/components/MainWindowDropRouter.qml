@@ -79,7 +79,8 @@ QtObject {
             else
                 confirmThenLoad("media", function() { mainWindow.openInConvert(localPath, "", keepParams, true) })
         } else {
-            mainWindow.showDropToast((i18n.locale, i18n.tr("drop.unsupportedType")).replace("%1", sysfetch.fileName(localPath)))
+            const name = sysfetch.fileName(localPath)
+            mainWindow.showDropToast((i18n.locale, i18n.tr("drop.unsupportedType")).replace("%1", () => name))
         }
     }
 
@@ -177,8 +178,10 @@ QtObject {
             load = () => { mainWindow.currentTab = 4; docsPage.loadInputFiles(docFiles, append) }
         }
         if (!load) {
-            if (paths.length > 0)
-                mainWindow.showDropToast((i18n.locale, i18n.tr("drop.unsupportedType")).replace("%1", sysfetch.fileName(paths[0])))
+            if (paths.length > 0) {
+                const name = sysfetch.fileName(paths[0])
+                mainWindow.showDropToast((i18n.locale, i18n.tr("drop.unsupportedType")).replace("%1", () => name))
+            }
             return
         }
         const chosenCount = target === "media" ? mediaFiles.length

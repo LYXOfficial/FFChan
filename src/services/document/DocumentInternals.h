@@ -117,11 +117,21 @@ bool writeTableRtfDoc(const QString &outPath, const QList<QStringList> &rows);
 bool writeMinimalXlsx(const QString &outPath, const QList<QStringList> &rows);
 bool tryXpsToPdf(const QString &inPath, const QString &outPdfPath, QString &errorOut);
 bool writePdfToXps(const QString &pdfPath, const QString &outXpsPath, QString &errorOut);
+struct PdfImageEmbedOptions {
+  int requestedDpi = 150;
+  QString pdftoppmPath;
+  QString displayOutputPath;
+  std::function<bool()> shouldAbort;
+  bool dpiClamped = false;
+  int appliedDpi = 150;
+  bool pageDownsampled = false;
+  int minEffectiveDpi = 0;
+};
+
 PdfTextLayerState probePdfTextLayer(const QString &filePath);
 bool isPdfImageEmbedTarget(const QString &ext);
-bool exportScannedPdfWithImages(const QString &pdfPath, const QString &outPath, const QString &outExt, int dpi,
-                                const QString &pdftoppmPath, const std::function<bool()> &shouldAbort,
-                                QString &errorOut);
+bool exportScannedPdfWithImages(const QString &pdfPath, const QString &outPath, const QString &outExt,
+                                PdfImageEmbedOptions &options, QString &errorOut);
 
 QString resolvedFFmpegPath();
 QString xmlColumnToIndexHelper(const QString &cellRef);
@@ -137,9 +147,23 @@ QByteArray readFileSuffix(const QString &path, qint64 maxBytes);
 bool looksLikeZipArchive(const QByteArray &head, const QByteArray &tail);
 bool looksLikePdfDocument(const QByteArray &head, const QByteArray &tail);
 bool looksLikeRtfDocument(const QByteArray &head);
+bool validateInputDocument(const QString &inputPath, const QString &inExt, QString &errorOut);
 bool validateConvertedOutput(const QString &path, const QString &outExt, QString &errorOut);
 bool publishStagedOutput(const QString &stagingPath, const QString &finalPath, const QString &outExt,
                          QString &errorOut);
+
+// Thread-local cooperative abort & deadline guard for native CPU conversion loops (P2-6).
+class ScopedConversionAbort {
+public:
+  explicit ScopedConversionAbort(std::function<bool()> pred);
+  ~ScopedConversionAbort();
+  ScopedConversionAbort(const ScopedConversionAbort &) = delete;
+  ScopedConversionAbort &operator=(const ScopedConversionAbort &) = delete;
+
+private:
+  std::function<bool()> m_prev;
+};
+bool isConversionAborted();
 
 // Runtime handed to DocumentService::convertEnginePhase(). The phase lives in DocumentConvertEngines.cpp so the
 // dispatcher stays inside the file-length budget; the lambdas capture locals

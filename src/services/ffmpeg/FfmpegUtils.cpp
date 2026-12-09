@@ -1,4 +1,5 @@
 #include "services/ffmpeg/FfmpegUtils.h"
+#include "services/FFmpegService.h"
 
 #include <QSet>
 #include <QString>
@@ -171,6 +172,19 @@ bool codecAutoPixFmtNeedsEven(const QString &videoCodec) {
       QStringLiteral("dnxhd"),      QStringLiteral("prores_ks"),  QStringLiteral("cfhd")};
   return codecs.contains(videoCodec);
 }
+
+} // namespace ffmpeg
+
+bool FFmpegService::requiresEvenDimensions(const QString &videoCodec, const QString &pixFmt) const {
+  if (videoCodec.isEmpty() || videoCodec == QLatin1String("copy") || videoCodec == QLatin1String("none"))
+    return false;
+  const bool autoNeedsEven =
+      (pixFmt.isEmpty() || pixFmt == QLatin1String("auto")) && ffmpeg::codecAutoPixFmtNeedsEven(videoCodec);
+  return ffmpeg::pixFmtNeedsEvenDimensions(pixFmt) || autoNeedsEven ||
+         ffmpeg::hwEncoderNeedsEvenDimensions(videoCodec);
+}
+
+namespace ffmpeg {
 
 QVariantMap makeOption(const QString &id, const QString &label) {
   QVariantMap m;

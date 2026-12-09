@@ -282,6 +282,7 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     }
     QTextStream ts(&listFile);
     QString lastFramePath;
+    double lastDurSec = 0.08;
     int writtenFrames = 0;
     for (int i = 0; i < animFrames.size(); ++i) {
       QImage processedFrame = processImage(animFrames[i], effectiveOpts, false, strokesPtr);
@@ -300,13 +301,17 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       QString escaped = fp;
       escaped.replace(QStringLiteral("'"), QStringLiteral("'\\''"));
       const double durSec = qMax(0.02, animDelays.value(i, 80) / 1000.0);
+      lastDurSec = durSec;
       ts << "file '" << escaped << "'\n";
       ts << "duration " << QString::number(durSec, 'f', 3) << "\n";
     }
     if (writtenFrames == 0) {
       return finish(false, localizeText(QStringLiteral("没有可导出的动图帧")));
     }
-    if (!lastFramePath.isEmpty()) {
+    // GIF muxer determines each frame's delay from the next PTS (and honors
+    // -final_delay for the last frame); duplicating the trailing file here
+    // emits an extra 40 ms frame in GIF. WebP still needs the concat tail.
+    if (format != "gif" && !lastFramePath.isEmpty()) {
       QString escaped = lastFramePath;
       escaped.replace(QStringLiteral("'"), QStringLiteral("'\\''"));
       ts << "file '" << escaped << "'\n";
@@ -318,8 +323,9 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     args << QStringLiteral("-y") << QStringLiteral("-f") << QStringLiteral("concat") << QStringLiteral("-safe")
          << QStringLiteral("0") << QStringLiteral("-i") << listPath;
     if (format == "gif") {
+      const int finalDelayCs = qBound(2, static_cast<int>(qRound(lastDurSec * 100.0)), 65535);
       args << QStringLiteral("-vf") << buildGifPaletteFilter(true) << QStringLiteral("-loop")
-           << QString::number(loopCount);
+           << QString::number(loopCount) << QStringLiteral("-final_delay") << QString::number(finalDelayCs);
     } else {
       const bool lossless = effectiveOpts.value("webpLossless", false).toBool();
       const int method = qBound(0, effectiveOpts.value("webpMethod", 4).toInt(), 6);

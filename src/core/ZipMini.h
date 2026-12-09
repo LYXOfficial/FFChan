@@ -9,6 +9,7 @@
 #include <QtGlobal>
 #include <cstddef>
 #include <cstring>
+#include <memory>
 #include <miniz.h>
 
 namespace FFChan {
@@ -159,61 +160,121 @@ public:
     return true;
   }
 
-  static bool writeAllEntries(const QString &zipPath, const QMap<QString, QByteArray> &entries) {
-    mz_zip_archive zip;
-    std::memset(&zip, 0, sizeof(zip));
-    if (!mz_zip_writer_init_heap(&zip, 0, 0))
-      return false;
-    struct WriterGuard {
-      mz_zip_archive *archive;
-      ~WriterGuard() { mz_zip_writer_end(archive); }
-    } guard{&zip};
+  // Streaming ZIP writer backed by QSaveFile: entries are compressed and written
+  // directly to disk one by one instead of keeping all payloads + the finalized
+  // archive in heap memory at once. Also supports writing an uncompressed
+  // entry first (required for ODF's `mimetype`).
+  class StreamWriter {
+  public:
+    StreamWriter() = default;
+    ~StreamWriter() { cancel(); }
+    StreamWriter(const StreamWriter &) = delete;
+    StreamWriter &operator=(const StreamWriter &) = delete;
 
-    qint64 totalUncompressed = 0;
-    for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
-      const QByteArray nameBytes = it.key().toUtf8();
-      const QByteArray &data = it.value();
-      if (nameBytes.isEmpty() || nameBytes.size() > 65535 || static_cast<qint64>(data.size()) > kMaxEntryUncompressed) {
+    bool begin(const QString &zipPath) {
+      cancel();
+      m_saveFile = std::make_unique<QSaveFile>(zipPath);
+      if (!m_saveFile->open(QIODevice::WriteOnly)) {
+        m_saveFile.reset();
         return false;
       }
-      totalUncompressed += data.size();
-      if (totalUncompressed > kMaxTotalUncompressed)
+      std::memset(&m_zip, 0, sizeof(m_zip));
+      m_zip.m_pWrite = &StreamWriter::writeCallback;
+      m_zip.m_pIO_opaque = m_saveFile.get();
+      if (!mz_zip_writer_init(&m_zip, 0)) {
+        m_saveFile->cancelWriting();
+        m_saveFile.reset();
+        return false;
+      }
+      m_active = true;
+      m_entryCount = 0;
+      m_totalUncompressed = 0;
+      return true;
+    }
+
+    bool addEntry(const QString &name, const QByteArray &data, bool storeUncompressed = false) {
+      if (!m_active)
+        return false;
+      const QByteArray nameBytes = name.toUtf8();
+      if (nameBytes.isEmpty() || nameBytes.size() > 65535 || m_entryCount >= kMaxEntryCount ||
+          static_cast<qint64>(data.size()) > kMaxEntryUncompressed) {
+        return false;
+      }
+      m_totalUncompressed += data.size();
+      if (m_totalUncompressed > kMaxTotalUncompressed)
         return false;
       // miniz sets the UTF-8 name flag (bit 11) unless MZ_ZIP_FLAG_ASCII_FILENAME is passed.
-      if (!mz_zip_writer_add_mem(&zip, nameBytes.constData(), data.constData(), static_cast<size_t>(data.size()),
-                                 MZ_DEFAULT_COMPRESSION)) {
+      const mz_uint level = storeUncompressed ? MZ_NO_COMPRESSION : MZ_DEFAULT_COMPRESSION;
+      if (!mz_zip_writer_add_mem(&m_zip, nameBytes.constData(), data.constData(), static_cast<size_t>(data.size()),
+                                 level)) {
+        return false;
+      }
+      ++m_entryCount;
+      return true;
+    }
+
+    bool commit() {
+      if (!m_active || !m_saveFile)
+        return false;
+      const bool finalized = mz_zip_writer_finalize_archive(&m_zip);
+      mz_zip_writer_end(&m_zip);
+      m_active = false;
+      if (!finalized || !m_saveFile->flush()) {
+        m_saveFile->cancelWriting();
+        m_saveFile.reset();
+        return false;
+      }
+      const QString targetPath = m_saveFile->fileName();
+      if (!m_saveFile->commit()) {
+        m_saveFile.reset();
+        return false;
+      }
+      m_saveFile.reset();
+      return QFileInfo::exists(targetPath) && QFileInfo(targetPath).size() > 0;
+    }
+
+    void cancel() {
+      if (m_active) {
+        mz_zip_writer_end(&m_zip);
+        m_active = false;
+      }
+      if (m_saveFile) {
+        m_saveFile->cancelWriting();
+        m_saveFile.reset();
+      }
+      m_entryCount = 0;
+      m_totalUncompressed = 0;
+    }
+
+  private:
+    static size_t writeCallback(void *opaque, mz_uint64 fileOfs, const void *buf, size_t n) {
+      auto *file = static_cast<QSaveFile *>(opaque);
+      if (!file)
+        return 0;
+      if (static_cast<qint64>(fileOfs) != file->pos() && !file->seek(static_cast<qint64>(fileOfs)))
+        return 0;
+      const qint64 written = file->write(static_cast<const char *>(buf), static_cast<qint64>(n));
+      return written > 0 ? static_cast<size_t>(written) : 0;
+    }
+
+    mz_zip_archive m_zip{};
+    std::unique_ptr<QSaveFile> m_saveFile;
+    bool m_active = false;
+    int m_entryCount = 0;
+    qint64 m_totalUncompressed = 0;
+  };
+
+  static bool writeAllEntries(const QString &zipPath, const QMap<QString, QByteArray> &entries) {
+    StreamWriter writer;
+    if (!writer.begin(zipPath))
+      return false;
+    for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+      if (!writer.addEntry(it.key(), it.value(), false)) {
+        writer.cancel();
         return false;
       }
     }
-
-    void *archiveBytes = nullptr;
-    size_t archiveSize = 0;
-    if (!mz_zip_writer_finalize_heap_archive(&zip, &archiveBytes, &archiveSize) || !archiveBytes || archiveSize == 0) {
-      if (archiveBytes)
-        mz_free(archiveBytes);
-      return false;
-    }
-    struct ArchiveGuard {
-      void *ptr;
-      ~ArchiveGuard() {
-        if (ptr)
-          mz_free(ptr);
-      }
-    } archiveGuard{archiveBytes};
-
-    // Persist atomically: QSaveFile writes to a temp file in the target directory and only
-    // renames it into place on commit(), so an existing target is never truncated on failure.
-    QSaveFile out(zipPath);
-    if (!out.open(QIODevice::WriteOnly))
-      return false;
-    const qint64 expected = static_cast<qint64>(archiveSize);
-    if (out.write(static_cast<const char *>(archiveBytes), expected) != expected) {
-      out.cancelWriting();
-      return false;
-    }
-    if (!out.commit())
-      return false;
-    return QFileInfo::exists(zipPath) && QFileInfo(zipPath).size() > 0;
+    return writer.commit();
   }
 };
 

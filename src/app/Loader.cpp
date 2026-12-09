@@ -209,7 +209,8 @@ bool requestRunningInstance(const ShellCli::Request &request) {
   socket.disconnectFromServer();
   // Give the running instance a moment to read the payload before this process
   // (and the socket) goes away.
-  socket.waitForDisconnected(200);
+  if (socket.state() != QLocalSocket::UnconnectedState)
+    socket.waitForDisconnected(200);
   return true;
 }
 
@@ -252,10 +253,15 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
     taskQueue.setOverwriteWarnEnabled(getSettingBool("overwrite/warn", true));
     taskQueue.setMaxConcurrency(getSettingInt("queue/concurrency", 2, 1, 8));
 
-    QQmlApplicationEngine engine; // destroyed before the services above
-    // AppShell owns the tray icon and the floating widget window (a QML object
-    // created from |engine|), so it must be destroyed before the engine.
+    // AppShell outlives |engine| so QML tear-down never reads a null appShell
+    // context property; the guard below tears down shell-owned QML windows
+    // (floating widget, drag ghost, tray menu) before |engine| is destroyed.
     AppShell appShell(&translator);
+    QQmlApplicationEngine engine; // destroyed before appShell and services
+    struct ShellUiGuard {
+      AppShell &shell;
+      ~ShellUiGuard() { shell.shutdown(); }
+    } shellUiGuard{appShell};
     registerCommonContext(engine, translator, themeManager, sysfetch);
     engine.rootContext()->setContextProperty("settings", &settingsBridge);
     engine.rootContext()->setContextProperty("ffmpeg", &ffmpegService);

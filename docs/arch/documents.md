@@ -46,10 +46,11 @@
 - 安装向导有「PDF 页面渲染（poppler / pdftoppm）」卡片：
   - 内置 Qt PDF 时显示「内置 · 无需安装」并隐藏安装按钮。
   - 未内置时给 `installEngine("pdftoppm")`（pacman `poppler` / apt·dnf `poppler-utils` / zypper `poppler-tools`，经 pkexec）、复制命令和 poppler 官网。
-- PDF→`txt`/`md`/`html`/`docx`/`docm`/`dotx`/`doc`/`odt`/`rtf` 前先跑 `probePdfTextLayer()`：用 Qt6::Pdf 看前 3 页，必要时用 `pdftotext` 复核。
+- PDF→`txt`/`md`/`html`/`htm`/`docx`/`docm`/`dotx`/`dotm`/`doc`/`odt`/`ott`/`rtf` 前先跑 `probePdfTextLayer()`：用 Qt6::Pdf 检查全部页面（>500 页时按步长抽样，含末页），必要时用 `pdftotext` 全文复核。
 - 加密 PDF 直接返回解除密码提示；无文本层（扫描件/纯图片）时：
   - 纯文本目标（`txt`/`md`）直接拦截并给出「先导图再 OCR 或改用支持图片格式」的可操作提示。
-  - 支持图片的文档目标（`html`/`htm`/`docx`/`docm`/`dotx`/`dotm`/`doc`/`rtf`/`odt`/`ott`）不再空转 Word COM 或直接失败，而是走 `exportScannedPdfWithImages()`（`DocumentPdfExport.cpp`）逐页渲染并直接以图片嵌入生成目标文档（配合 `workPath` 暂存校验与明确「不含可编辑文字」提示）。Office COM 对含文本 PDF 的超时放宽到 180 秒，其他格式仍为 60 秒。
+  - 支持图片的文档目标（`html`/`htm`/`docx`/`docm`/`dotx`/`dotm`/`doc`/`rtf`/`odt`/`ott`）不再空转 Word COM 或直接失败，而是走 `exportScannedPdfWithImages()`（`DocumentPdfExport.cpp`）逐页渲染并通过 `ZipMini::StreamWriter` 流式打包（ODT/OTT 首项写无压缩 `mimetype` 且 `manifest.xml` 补 `manifest:version="1.2"`），同时在完成消息里标明不含可编辑文字及任何 DPI 夹取/降采样。单页渲染失败必须报错，不得静默丢页。
+  - `ofd`/`xps` 不在 `exportScannedPdfWithImages()` 中，继续走 `DocumentConvertEngines.cpp` 链尾的 `writePdfToOfd` / `writePdfToXps`（固定 200 DPI）。Office COM 对含文本 PDF 的超时放宽到 180 秒，其他格式仍为 60 秒。
 
 ### 3.2 引擎状态与 Wine 校验
 
@@ -151,7 +152,7 @@
 
 - `src/core/ZipMini.h` 只保留业务逻辑与 IO：
   - 读取：`QFile` 读字节 → `mz_zip_reader_init_mem` → 预算校验 → `mz_zip_reader_extract_to_heap`（miniz 负责中央目录/本地头校验、zip64、CRC32、UTF-8 名）→ `mz_zip_end`。
-  - 写入：`mz_zip_writer_init_heap` + `mz_zip_writer_add_mem` + `mz_zip_writer_finalize_heap_archive` → `QSaveFile` 原子提交。
+  - 写入：`ZipMini::StreamWriter`（`mz_zip_writer_init` 自定义 `m_pWrite` 直接流式写入 `QSaveFile` 并支持 `MZ_NO_COMPRESSION` 首项写入），单页/流式导出无需把全包驻留内存；`writeAllEntries()` 亦复用同一路径。
 - 硬性预算：条目 ≤10000、归档 ≤1 GiB、单条目解压 ≤128 MiB、总解压 ≤512 MiB、deflate 压缩比 ≤1000:1（+64 KiB 余量）。任何越界一律 fail closed（输出 map 保持空）。
 - **不要**恢复自研 inflate/deflate、直接 zlib 调用，或改用 miniz 的 `*_file` API：源文件编译时带 `MINIZ_NO_STDIO`，Windows 非 ASCII 路径必须走 `QFile` + 内存 API。
 

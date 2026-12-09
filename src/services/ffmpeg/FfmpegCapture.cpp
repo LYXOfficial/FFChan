@@ -48,6 +48,8 @@ QStringList FFmpegService::buildBatchFramesArgs(const QString &inputPath, const 
                                                 const QString &scaleAlgo) const {
   if (inputPath.isEmpty() || outputDir.isEmpty())
     return {};
+  if (endSec > 0.0 && endSec <= startSec)
+    return {};
   QStringList args;
   args << QStringLiteral("-y");
   if (startSec > 0.0) {
@@ -92,6 +94,8 @@ QStringList FFmpegService::buildBatchFramesArgs(const QString &inputPath, const 
 QStringList FFmpegService::buildGifArgs(const QString &inputPath, const QString &outputPath, double startSec,
                                         double endSec, int fps, int width, const QString &scaleAlgo) const {
   if (inputPath.isEmpty() || outputPath.isEmpty())
+    return {};
+  if (endSec > 0.0 && endSec <= startSec)
     return {};
   QStringList args;
   args << QStringLiteral("-y");

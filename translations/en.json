@@ -126,6 +126,7 @@
   "convert.crf.compact": "Compact",
   "convert.videoBitrate": "Target Video Bitrate · kbps",
   "convert.resolution": "Video Resolution",
+  "convert.oddDimEvenHint": "Current codec or pixel format requires even dimensions (≥2); odd or 1px values will be aligned automatically",
   "convert.aspectFit": "Aspect Ratio Fit Mode",
   "convert.aspectStretch": "Stretch",
   "convert.aspectCrop": "Center Crop",
