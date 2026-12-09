@@ -171,6 +171,26 @@ public:
   Q_INVOKABLE QVariantMap convertDocument(const QString &inputPath, const QString &outputPath,
                                           const QVariantMap &opts = {}) const;
 
+  // Multi-input compose pipelines (run on the queue worker thread exactly like
+  // convertDocument()). Option keys are documented in
+  // src/services/document/DocumentCompose.h.
+  // One image per page: rotation, white-border trimming, margins, paper size and
+  // fit mode come from |opts|.
+  Q_INVOKABLE QVariantMap imagesToPdf(const QStringList &inputPaths, const QString &outputPath,
+                                      const QVariantMap &opts = {}) const;
+  // Matrix handout: every input (image, or document rendered page by page) is
+  // placed into a fixed rows x cols grid on standard paper.
+  Q_INVOKABLE QVariantMap exportMatrixHandout(const QStringList &inputPaths, const QString &outputPath,
+                                             const QVariantMap &opts = {}) const;
+  // Async WYSIWYG preview of one composed sheet for the left-pane previewer
+  // (images -> PDF and matrix handout); emits composePreviewReady().
+  Q_INVOKABLE void requestComposePreview(const QString &mode, const QStringList &inputPaths,
+                                         const QVariantMap &opts = {}, int sheetIndex = 0,
+                                         double zoomHint = 1.0, int viewportPx = 0);
+  // Extensions decoded as bitmaps by the compose pipelines (everything else is
+  // converted to PDF pages first).
+  Q_INVOKABLE QStringList composeImageExtensions() const;
+
   // Cancelling a queued conversion cannot interrupt the worker thread, but it
   // must stop the CPU it is burning: the engine child process (LibreOffice,
   // Pandoc, Office COM, WPS) is killed from its wait loop within ~100 ms.
@@ -188,6 +208,7 @@ signals:
   // shows the "preview anyway" affordance instead of the rendering pill.
   void richPreviewSkipped(const QString &filePath);
   void textPreviewReady(const QString &filePath, int pageIndex, const QVariantMap &preview);
+  void composePreviewReady(const QString &mode, const QVariantMap &preview);
   void installingChanged();
   void installLogChanged();
   void installFinished(bool success, const QString &message);
@@ -217,7 +238,9 @@ private:
   bool tryRenderPdfToImages(const QString &pdfPath, const QString &outPath, const QString &imgFormat, int dpi,
                             bool stitchLongImage, QString &errorOut, int stitchCols = 1, int stitchRows = 0,
                             const QString &pageIndexRegex = QString(),
-                            const QString &pageIndexReplace = QString()) const;
+                            const QString &pageIndexReplace = QString(), int stitchMargin = 0,
+                            int stitchGap = 16, const QString &stitchPaper = QStringLiteral("auto"),
+                            const QString &stitchOrientation = QStringLiteral("auto")) const;
   bool tryPandocConvert(const QString &inPath, const QString &outPath, QString &errorOut) const;
   bool tryLibreOfficeConvert(const QString &inPath, const QString &inExt, const QString &outPath, const QString &outExt,
                              QString &errorOut) const;
@@ -259,6 +282,8 @@ private:
   // once in the constructor, read by killEngineTree() from worker threads.
   QString m_engineToken;
   std::atomic<quint64> m_previewReqId{0};
+  std::atomic<quint64> m_composeImagePreviewReqId{0};
+  std::atomic<quint64> m_composeMatrixPreviewReqId{0};
   QStringList m_previewTempPdfs;
   QProcess *m_installProc = nullptr;
   QString m_installLog;

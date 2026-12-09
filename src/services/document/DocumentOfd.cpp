@@ -24,9 +24,11 @@ bool tryOfdToPdf(const QString &ofdPath, const QString &outPdfPath, QString &err
 
 bool tryRenderOfdToImages(const QString &ofdPath, const QString &outPath, const QString &imgFormat, int dpi,
                           bool stitchLongImage, QString &errorOut, int stitchCols, int stitchRows,
-                          const QString &pageIndexRegex, const QString &pageIndexReplace) {
+                          const QString &pageIndexRegex, const QString &pageIndexReplace, int stitchMargin,
+                          int stitchGap, const QString &stitchPaper, const QString &stitchOrientation) {
   return ofd::exportOfdToImages(ofdPath, outPath, imgFormat, dpi, stitchLongImage, errorOut, stitchCols, stitchRows,
-                                pageIndexRegex, pageIndexReplace);
+                                pageIndexRegex, pageIndexReplace, stitchMargin, stitchGap, stitchPaper,
+                                stitchOrientation);
 }
 
 bool renderOfdPreviewPage(const QString &ofdPath, int pageIndex, const QString &outPngPath, int &pageCountOut,

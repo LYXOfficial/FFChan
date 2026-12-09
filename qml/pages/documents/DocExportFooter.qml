@@ -112,6 +112,10 @@ ColumnLayout {
                                stitchLongImage: page.stitchLongImage,
                                stitchCols: page.stitchCols,
                                stitchRows: page.stitchRows,
+                               stitchMargin: page.stitchMargin,
+                               stitchGap: page.stitchGap,
+                               stitchPaper: page.stitchPaper,
+                               stitchOrientation: page.stitchOrientation,
                                // Shared page/sequence naming rule for per-page image export.
                                pageIndexRegex: settings.get("output/index-regex", "(.+)"),
                                pageIndexReplace: settings.get("output/index-replace", "\\1_{n}")

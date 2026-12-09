@@ -20,9 +20,22 @@ QtObject {
         with (page) {
                     const sw = sourceDispW
                     const sh = sourceDispH
+                    const synthPreview = syntheticVideoActive && !bypassVisualFx && studioMode === 0
                     if (!resPresetBox || !customWidthField || !customHeightField)
                         return { w: sw, h: sh, resized: false }
-                    if (bypassVisualFx || studioMode !== 0 || sw <= 0 || sh <= 0 || resPresetBox.currentIndex <= 0) {
+                    if (bypassVisualFx || studioMode !== 0 || (!synthPreview && (sw <= 0 || sh <= 0))) {
+                        return { w: sw, h: sh, resized: false }
+                    }
+                    if (synthPreview) {
+                        const preset = resPresets[resPresetBox.currentIndex]
+                        let tw = (preset && preset.w > 0) ? preset.w : (preset && preset.w < 0 ? (parseInt(customWidthField.text) || 0) : 0)
+                        let th = (preset && preset.h > 0) ? preset.h : (preset && preset.h < 0 ? (parseInt(customHeightField.text) || 0) : 0)
+                        if (tw < 2 || th < 2) { tw = 1280; th = 720 }
+                        tw -= tw % 2
+                        th -= th % 2
+                        return { w: Math.max(2, tw), h: Math.max(2, th), resized: false }
+                    }
+                    if (resPresetBox.currentIndex <= 0) {
                         return { w: sw, h: sh, resized: false }
                     }
                     const preset = resPresets[resPresetBox.currentIndex]

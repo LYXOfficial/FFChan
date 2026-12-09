@@ -73,12 +73,17 @@ set(FFCHAN_CORE_SOURCES
   services/DocumentService.h
   services/document/DocumentConvert.cpp
   services/document/DocumentConvertEngines.cpp
+  services/document/DocumentCompose.h
+  services/document/DocumentComposeCommon.cpp
   services/document/DocumentEngineInstall.cpp
   services/document/DocumentEngineProbe.cpp
   services/document/DocumentEnginesCli.cpp
   services/document/DocumentEnginesWineWps.cpp
   services/document/DocumentFormats.cpp
+  services/document/DocumentImageToPdf.cpp
   services/document/DocumentInternals.h
+  services/document/DocumentMatrixHandout.cpp
+  services/document/DocumentComposePreview.cpp
   services/document/DocumentNative.cpp
   services/document/DocumentMobi.cpp
   services/document/DocumentOdfEpub.cpp
@@ -99,7 +104,10 @@ set(FFCHAN_CORE_SOURCES
   services/document/DocumentOoxml.cpp
   services/document/DocumentOoxmlSheet.cpp
   services/document/DocumentPdf.cpp
+  services/document/DocumentPdfStitch.cpp
   services/document/DocumentPdfExport.cpp
+  services/document/DocumentPdfPageRender.cpp
+  services/document/DocumentPdfPageRender.h
   services/document/DocumentPreview.cpp
   services/document/DocumentRtfLegacy.cpp
   services/document/DocumentServiceCore.cpp

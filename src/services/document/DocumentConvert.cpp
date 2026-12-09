@@ -112,6 +112,11 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     const bool stitch = opts.value("stitchLongImage", true).toBool();
     const int stitchCols = opts.value("stitchCols", 1).toInt();
     const int stitchRows = opts.value("stitchRows", 0).toInt();
+    const int stitchMargin = opts.value("stitchMargin", 0).toInt();
+    const int stitchGap = opts.value("stitchGap", 16).toInt();
+    const QString stitchPaper = opts.value(QStringLiteral("stitchPaper"), QStringLiteral("auto")).toString();
+    const QString stitchOrientation =
+        opts.value(QStringLiteral("stitchOrientation"), QStringLiteral("auto")).toString();
     // Optional indexed page naming shared with batch/code-shot: "output/index-regex" +
     // "output/index-replace" semantics. Empty options keep the legacy "<base>_pNN" names.
     const QString pageIndexRegex = opts.value(QStringLiteral("pageIndexRegex")).toString();
@@ -119,7 +124,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
 
     if (inExt == "pdf") {
       if (tryRenderPdfToImages(inputPath, outputPath, outExt, dpi, stitch, err, stitchCols, stitchRows, pageIndexRegex,
-                               pageIndexReplace)) {
+                               pageIndexReplace, stitchMargin, stitchGap, stitchPaper, stitchOrientation)) {
         res["ok"] = true;
         res["engine"] = QStringLiteral("PDF Render");
         res["message"] = stitch ? localizeText(QStringLiteral("已导出为长图 · PDF Render"))
@@ -132,7 +137,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
 
     if (inExt == "ofd") {
       if (tryRenderOfdToImages(inputPath, outputPath, outExt, dpi, stitch, err, stitchCols, stitchRows, pageIndexRegex,
-                               pageIndexReplace)) {
+                               pageIndexReplace, stitchMargin, stitchGap, stitchPaper, stitchOrientation)) {
         res["ok"] = true;
         res["engine"] = QStringLiteral("OFD Render");
         res["message"] = stitch ? localizeText(QStringLiteral("已导出为长图 · OFD Render"))
@@ -155,7 +160,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
         res["log"] = pdfLog;
       if (pdfRes.value("ok").toBool()) {
         if (tryRenderPdfToImages(pdfPath, outputPath, outExt, dpi, stitch, err, stitchCols, stitchRows, pageIndexRegex,
-                                 pageIndexReplace)) {
+                                 pageIndexReplace, stitchMargin, stitchGap, stitchPaper, stitchOrientation)) {
           const QString eng = pdfRes.value("engine").toString() + QStringLiteral(" + Render");
           res["ok"] = true;
           res["engine"] = eng;
@@ -235,7 +240,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   if (scannedPdfImageExport) {
     PdfImageEmbedOptions embedOpts;
     embedOpts.requestedDpi = opts.value(QStringLiteral("dpi"), 150).toInt();
-    embedOpts.pdftoppmPath = pdftoppmPath;
+    embedOpts.pdftoppmPath = std::move(pdftoppmPath);
     embedOpts.displayOutputPath = outputPath;
     embedOpts.shouldAbort = []() { return isConversionAborted(); };
     QString renderErr;

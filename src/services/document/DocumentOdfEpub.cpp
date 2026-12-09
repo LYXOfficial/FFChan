@@ -96,7 +96,7 @@ bool extractOdfToHtmlAndText(const QString &odfPath, QString &htmlOut, QString &
       "charset=\"utf-8\"><style>body{font-family:sans-serif;line-height:1.6;padding:24px;}</style></head><body>");
   int xmlSteps = 0;
   while (!xml.atEnd()) {
-    if ((++xmlSteps & 0xFF) == 0 && isConversionAborted())
+    if ((++xmlSteps % 256) == 0 && isConversionAborted())
       return false;
     xml.readNext();
     if (xml.isStartElement() && (xml.name().toString() == "p" || xml.name().toString() == "h")) {

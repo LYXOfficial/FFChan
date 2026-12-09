@@ -103,14 +103,35 @@ OfdReadResult extractOfdToHtmlAndText(const QString &ofdPath, QString &htmlOut, 
 bool tryOfdToPdf(const QString &ofdPath, const QString &outPdfPath, QString &errorOut);
 bool tryRenderOfdToImages(const QString &ofdPath, const QString &outPath, const QString &imgFormat, int dpi,
                           bool stitchLongImage, QString &errorOut, int stitchCols = 1, int stitchRows = 0,
-                          const QString &pageIndexRegex = QString(), const QString &pageIndexReplace = QString());
+                          const QString &pageIndexRegex = QString(), const QString &pageIndexReplace = QString(),
+                          int stitchMargin = 0, int stitchGap = 16,
+                          const QString &stitchPaper = QStringLiteral("auto"),
+                          const QString &stitchOrientation = QStringLiteral("auto"));
 bool renderOfdPreviewPage(const QString &ofdPath, int pageIndex, const QString &outPngPath, int &pageCountOut,
                           int &pageIndexOut, QString &pageTextOut, QString &allPlainOut);
 bool writePdfToOfd(const QString &pdfPath, const QString &outOfdPath, QString &errorOut);
 bool writeTextDocToOfd(const QTextDocument &doc, const QString &title, const QString &outOfdPath, QString &errorOut);
 QString indexedPageStem(const QString &baseStem, int index, const QString &pattern, const QString &replacement);
+QString formatIndexedPageOutputPath(const QString &outPath, const QString &imgFormat, int pageIndex,
+                                    const QString &pattern, const QString &replacement);
 bool saveImageWithFormat(const QImage &img, const QString &outPath, const QString &fmt);
-QImage stitchPagesGrid(const QList<QImage> &pages, int cols);
+QImage stitchPagesGrid(const QList<QImage> &pages, int cols, int outerMargin = 0, int innerGap = 16);
+
+struct ImageStitchOptions {
+  int cols = 1;
+  int rows = 0;
+  int margin = 0;
+  int gap = 16;
+  int dpi = 150;
+  QString paperId = QStringLiteral("auto");
+  QString orientation = QStringLiteral("auto");
+};
+
+bool fitPageOnPaper(const QImage &page, int dpi, const QString &paperId, const QString &orientation, int margin,
+                    QImage &outImg, QString &errorOut);
+bool exportStitchedImages(const QList<QImage> &pages, const QString &outPath, const QString &imgFormat,
+                          const ImageStitchOptions &opts, const QString &pageIndexRegex,
+                          const QString &pageIndexReplace, QString &errorOut);
 bool writeMinimalDocx(const QString &outPath, const QString &plainText);
 bool writeTableDocx(const QString &outPath, const QList<QStringList> &rows);
 bool writeTableRtfDoc(const QString &outPath, const QList<QStringList> &rows);

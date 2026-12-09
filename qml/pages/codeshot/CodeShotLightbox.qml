@@ -37,8 +37,13 @@ Popup {
             mipmap: true
             fillMode: Image.PreserveAspectFit
 
+            // Only swallow clicks over the painted card itself so the surrounding
+            // PreserveAspectFit black letterbox/pillarbox still closes the lightbox.
             MouseArea {
-                anchors.fill: parent
+                x: (parent.width - parent.paintedWidth) / 2
+                y: (parent.height - parent.paintedHeight) / 2
+                width: Math.max(0, parent.paintedWidth)
+                height: Math.max(0, parent.paintedHeight)
             }
         }
 

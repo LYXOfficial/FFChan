@@ -123,7 +123,8 @@ bool exportOfdToPdf(const QString &ofdPath, const QString &outPdfPath, QString &
 
 bool exportOfdToImages(const QString &ofdPath, const QString &outPath, const QString &imgFormat, int dpi,
                        bool stitchLongImage, QString &errorOut, int stitchCols, int stitchRows,
-                       const QString &pageIndexRegex, const QString &pageIndexReplace) {
+                       const QString &pageIndexRegex, const QString &pageIndexReplace, int stitchMargin,
+                       int stitchGap, const QString &stitchPaper, const QString &stitchOrientation) {
   const OfdPackageData pkg = loadOfdPackage(ofdPath);
   if (pkg.status != OfdReadResult::Ok) {
     errorOut = errorForPackageStatus(pkg.status);
@@ -162,57 +163,28 @@ bool exportOfdToImages(const QString &ofdPath, const QString &outPath, const QSt
     pages << pageImg;
   }
 
-  const QFileInfo outInfo(outPath);
-  const QDir dir = outInfo.dir();
-  const QString base = outInfo.completeBaseName();
-  const QString ext = imgFormat.toLower();
-  auto pageStem = [&](int pageIndex) -> QString {
-    QString custom = indexedPageStem(base, pageIndex, pageIndexRegex, pageIndexReplace);
-    if (!custom.isEmpty())
-      return custom;
-    return QStringLiteral("%1_p%2").arg(base).arg(pageIndex, 2, 10, QLatin1Char('0'));
-  };
-  auto pageOutputPath = [&](int pageIndex) -> QString {
-    return dir.filePath(pageStem(pageIndex) + QLatin1Char('.') + ext);
-  };
-
+  const int safeMargin = qBound(0, stitchMargin, 400);
   if (stitchLongImage || pages.size() == 1) {
-    const int cols = qBound(1, stitchCols, 10);
-    const int rows = qBound(0, stitchRows, 50);
-    const int perSheet = (rows > 0) ? (cols * rows) : pages.size();
-    if (pages.size() <= perSheet) {
-      QImage finalImg = stitchPagesGrid(pages, cols);
-      if (finalImg.isNull()) {
-        errorOut = localizeText(QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限"));
-        return false;
-      }
-      if (!saveImageWithFormat(finalImg, outPath, imgFormat)) {
-        errorOut = localizeText(QStringLiteral("图片写入失败"));
-        return false;
-      }
-      return true;
-    }
-    bool firstSaved = false;
-    int sheetIdx = 0;
-    for (int start = 0; start < pages.size(); start += perSheet) {
-      const QImage sheetImg = stitchPagesGrid(pages.mid(start, perSheet), cols);
-      if (sheetImg.isNull()) {
-        errorOut = localizeText(QStringLiteral("长图拼接失败：所需画布尺寸超出可分配范围或像素上限"));
-        return false;
-      }
-      if (saveImageWithFormat(sheetImg, pageOutputPath(++sheetIdx), ext))
-        firstSaved = true;
-    }
-    if (!firstSaved) {
-      errorOut = localizeText(QStringLiteral("拼图分页保存失败"));
-      return false;
-    }
-    return true;
+    ImageStitchOptions stitchOpts;
+    stitchOpts.cols = stitchLongImage ? stitchCols : 1;
+    stitchOpts.rows = stitchLongImage ? stitchRows : 1;
+    stitchOpts.margin = stitchMargin;
+    stitchOpts.gap = stitchGap;
+    stitchOpts.dpi = safeDpi;
+    stitchOpts.paperId = stitchPaper;
+    stitchOpts.orientation = stitchOrientation;
+    return exportStitchedImages(pages, outPath, imgFormat, stitchOpts, pageIndexRegex, pageIndexReplace, errorOut);
   }
 
+  const bool applyPaper = !stitchPaper.isEmpty() && stitchPaper.compare(QLatin1String("auto"), Qt::CaseInsensitive) != 0;
   bool firstSaved = false;
   for (int i = 0; i < pages.size(); ++i) {
-    if (saveImageWithFormat(pages.at(i), pageOutputPath(i + 1), ext))
+    QImage outImg = pages.at(i);
+    if (applyPaper && !fitPageOnPaper(outImg, safeDpi, stitchPaper, stitchOrientation, safeMargin, outImg, errorOut))
+      return false;
+    const QString target =
+        formatIndexedPageOutputPath(outPath, imgFormat, i + 1, pageIndexRegex, pageIndexReplace);
+    if (saveImageWithFormat(outImg, target, imgFormat))
       firstSaved = true;
   }
   if (!firstSaved) {

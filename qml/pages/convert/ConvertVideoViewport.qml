@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
+import "../../components/PanClamp.js" as PanClamp
 
 // Preview viewport: empty state, pan/zoom surface, audio placeholder and the
 // overlaid status/zoom bars. Shared geometry source for the page math.
@@ -13,12 +14,33 @@ Rectangle {
     Layout.fillWidth: true
     Layout.fillHeight: true
     radius: 14
-    color: (page.inputPath.length > 0 && page.mediaInfo.hasVideo) ? "#0E1015" : theme.subtleColor
+    color: page.hasVisualPreview ? "#0E1015" : theme.subtleColor
     border.width: 1; border.color: theme.borderColor
     clip: true
 
+    readonly property bool visualActive: page.hasVisualPreview
+    readonly property real stageRawW: stage.rawW
+    readonly property real stageRawH: stage.rawH
+    onVisualActiveChanged: if (visualActive && page.videoAutoFit) page.videoZoom = page.computeVideoFitScale(width, height)
+    onStageRawWChanged: if (visualActive && page.videoAutoFit) page.videoZoom = page.computeVideoFitScale(width, height)
+    onStageRawHChanged: if (visualActive && page.videoAutoFit) page.videoZoom = page.computeVideoFitScale(width, height)
     onWidthChanged: if (page.videoAutoFit) page.videoZoom = page.computeVideoFitScale(width, height)
     onHeightChanged: if (page.videoAutoFit) page.videoZoom = page.computeVideoFitScale(width, height)
+
+    readonly property bool videoRotated90: !page.bypassVisualFx && (Math.abs(page.vRotateDeg) % 180) === 90
+    readonly property real dispW: (videoRotated90 ? stage.rawH : stage.rawW) * page.videoZoom
+    readonly property real dispH: (videoRotated90 ? stage.rawW : stage.rawH) * page.videoZoom
+    readonly property real maxPanX: page.hasVisualPreview ? PanClamp.maxOffset(dispW, width) : 0
+    readonly property real maxPanY: page.hasVisualPreview ? PanClamp.maxOffset(dispH, height) : 0
+
+    function clampVideoPan() {
+        const cx = PanClamp.clamp(page.videoPanX, maxPanX)
+        const cy = PanClamp.clamp(page.videoPanY, maxPanY)
+        if (cx !== page.videoPanX) page.videoPanX = cx
+        if (cy !== page.videoPanY) page.videoPanY = cy
+    }
+    onMaxPanXChanged: clampVideoPan()
+    onMaxPanYChanged: clampVideoPan()
 
     ColumnLayout {
         visible: page.inputPath.length === 0
@@ -38,18 +60,24 @@ Rectangle {
         anchors.fill: parent
         z: 1
         enabled: page.inputPath.length > 0
-        cursorShape: page.mediaInfo.hasVideo ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
+        readonly property bool canPan: videoViewport.maxPanX > 0.5 || videoViewport.maxPanY > 0.5
+        cursorShape: page.hasVisualPreview
+                     ? (canPan ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor)
+                     : Qt.PointingHandCursor
         property real sx: 0; property real sy: 0; property real px0: 0; property real py0: 0; property bool dragged: false
 
         onWheel: (wheel) => {
-            if (!page.mediaInfo.hasVideo) return
+            if (!page.hasVisualPreview) return
             page.setVideoZoom(page.videoZoom * (wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)))
         }
         onPressed: (m) => { sx = m.x; sy = m.y; px0 = page.videoPanX; py0 = page.videoPanY; dragged = false }
         onPositionChanged: (m) => {
-            if (!pressed || !page.mediaInfo.hasVideo) return
+            if (!pressed || !page.hasVisualPreview) return
             if (Math.abs(m.x - sx) > 4 || Math.abs(m.y - sy) > 4) dragged = true
-            if (dragged) { page.videoPanX = px0 + (m.x - sx); page.videoPanY = py0 + (m.y - sy) }
+            if (dragged) {
+                page.videoPanX = PanClamp.clamp(px0 + (m.x - sx), videoViewport.maxPanX)
+                page.videoPanY = PanClamp.clamp(py0 + (m.y - sy), videoViewport.maxPanY)
+            }
         }
         onReleased: { if (!dragged) page.togglePlayback() }
     }
@@ -60,7 +88,7 @@ Rectangle {
     }
 
     ColumnLayout {
-        visible: page.inputPath.length > 0 && !page.mediaInfo.hasVideo
+        visible: page.inputPath.length > 0 && !page.hasVisualPreview
         z: 2
         anchors.centerIn: parent
         spacing: 10

@@ -44,12 +44,12 @@
 预览混音 / 滤镜时也绝不把 source 换成短临时片段——时间轴、总时长、裁剪区和任意定位都依赖它。
 `showOriginalVideo` 可一键临时旁路全部画面特效、旋转翻转、裁剪遮罩与实时混音；它不做分屏对照。
 
-### 3.2 实时 GPU 画面特效
+### 3.2 实时 GPU 画面特效与缩放插值预览
 
-- `VideoOutput` 常驻开启有界离屏层：`layer.enabled` 保持 `true`，长边 `≤ 1920px`，避免 4K / 800% 缩放时爆 FBO 显存。
-- 着色器是预编译的 `qrc:/shaders/video_fx.frag.qsb`，实时渲染亮度 / 对比度 / 饱和度 / 滤镜（含反色）/ 模糊 / 锐化。
-- 缩放与屏幕空间翻转放外层 `videoStage`，旋转放内层 `videoInner`；顺序与 FFmpeg 的 `crop -> transpose -> hflip/vflip` 一致。
-- `layer.enabled` 常开，所以暂停状态下拖滑块也会即时刷新。
+- 音视频的 `videoSourceHolder` 与图片工坊的预览纹理共用有界离屏代理 `ScaledSurface`（`qml/components/ScaledSurface.qml` → `ShaderEffectSource`，视频长边 `≤ 1920px`、图片 `≤ 640px`），避免 4K / 1600% 缩放时爆 FBO 显存。
+- 着色器 `qrc:/shaders/video_fx.frag.qsb` 在单遍片元着色中实现全部缩放插值（`lanczos` / `bicubic` / `spline` / `bilinear` / `neighbor` / `single_pixel` / `box_average` / `area`，采样次数硬封顶 `4×4`）以及视频特效（亮度 / 对比度 / 饱和度 / 滤镜 / 模糊 / 锐化）。
+- 视频缩放尺寸由外层 `videoStage`（`width`/`height`）与 `ScaledSurface` 直接呈现，屏幕空间翻转放在外层 `Scale` 变换，旋转放在内层 `videoInner`；顺序与 FFmpeg 的 `crop -> transpose -> scale -> eq -> filter` 一致。
+- `ShaderEffectSource.live` 在视图可见期间常开，暂停状态切算法或拖滑块也会即时刷新。
 
 ### 3.3 实时混音试听
 

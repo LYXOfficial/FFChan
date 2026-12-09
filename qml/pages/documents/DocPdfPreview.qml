@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
+import "../../components/PanClamp.js" as PanClamp
 
 Item {
     property var page: null
@@ -20,39 +21,46 @@ Item {
         clip: true
 
         Item {
+            id: pdfCanvasArea
             visible: !page.pdfTextOverlay
             anchors.fill: parent
             anchors.margins: 12
             anchors.bottomMargin: 46
             clip: true
 
+            readonly property real maxPanX: PanClamp.maxOffset(pdfImg.paintedWidth, width)
+            readonly property real maxPanY: PanClamp.maxOffset(pdfImg.paintedHeight, height)
+
+            function clampPdfPan() {
+                const cx = PanClamp.clamp(page.pdfPanX, maxPanX)
+                const cy = PanClamp.clamp(page.pdfPanY, maxPanY)
+                if (cx !== page.pdfPanX)
+                    page.pdfPanX = cx
+                if (cy !== page.pdfPanY)
+                    page.pdfPanY = cy
+            }
+
+            onMaxPanXChanged: clampPdfPan()
+            onMaxPanYChanged: clampPdfPan()
+
             Image {
                 id: pdfImg
-                anchors.fill: parent
+                width: pdfCanvasArea.width * page.pdfZoom
+                height: pdfCanvasArea.height * page.pdfZoom
+                x: (pdfCanvasArea.width - width) / 2 + page.pdfPanX
+                y: (pdfCanvasArea.height - height) / 2 + page.pdfPanY
                 source: pdfViewport.parent.visible ? page.previewImageUrl : ""
                 fillMode: Image.PreserveAspectFit
                 smooth: true
-                mipmap: true
                 cache: false
-                transform: [
-                    Scale {
-                        xScale: page.pdfZoom
-                        yScale: page.pdfZoom
-                        origin.x: pdfImg.width / 2
-                        origin.y: pdfImg.height / 2
-                    },
-                    Translate {
-                        x: page.pdfPanX
-                        y: page.pdfPanY
-                    }
-                ]
             }
 
             MouseArea {
                 anchors.fill: parent
                 property real lastX: 0
                 property real lastY: 0
-                cursorShape: pressed ? Qt.ClosedHandCursor : (page.pdfZoom > 1.01 ? Qt.OpenHandCursor : Qt.ArrowCursor)
+                readonly property bool canPan: pdfCanvasArea.maxPanX > 0.5 || pdfCanvasArea.maxPanY > 0.5
+                cursorShape: !canPan ? Qt.ArrowCursor : (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
                 onPressed: (mouse) => {
                     lastX = mouse.x
                     lastY = mouse.y
@@ -61,6 +69,7 @@ Item {
                     if (!pressed) return
                     page.pdfPanX += mouse.x - lastX
                     page.pdfPanY += mouse.y - lastY
+                    pdfCanvasArea.clampPdfPan()
                     lastX = mouse.x
                     lastY = mouse.y
                 }
@@ -136,15 +145,18 @@ Item {
         }
 
         RowLayout {
+            id: pdfToolbar
+            readonly property bool compact: pdfViewport.width < 560
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 8
-            spacing: 6
+            spacing: compact ? 4 : 6
 
             PillButton {
                 visible: page.previewPageCount > 1
                 iconName: "chevron-left"
-                horizontalPadding: 9; verticalPadding: 4
+                horizontalPadding: pdfToolbar.compact ? 7 : 9
+                verticalPadding: 4
                 enabled: page.previewPageIndex > 0
                 onClicked: page.refreshPreview(page.previewPageIndex - 1)
             }
@@ -158,7 +170,8 @@ Item {
             PillButton {
                 visible: page.previewPageCount > 1
                 iconName: "chevron-right"
-                horizontalPadding: 9; verticalPadding: 4
+                horizontalPadding: pdfToolbar.compact ? 7 : 9
+                verticalPadding: 4
                 enabled: page.previewPageIndex + 1 < page.previewPageCount
                 onClicked: page.refreshPreview(page.previewPageIndex + 1)
             }
@@ -173,7 +186,8 @@ Item {
             PillButton {
                 visible: !page.pdfTextOverlay
                 iconName: "search-minus"
-                horizontalPadding: 8; verticalPadding: 4
+                horizontalPadding: pdfToolbar.compact ? 7 : 8
+                verticalPadding: 4
                 enabled: page.pdfZoom > 0.51
                 onClicked: {
                     page.pdfZoom = Math.max(0.5, page.pdfZoom / 1.25)
@@ -183,13 +197,15 @@ Item {
             PillButton {
                 visible: !page.pdfTextOverlay
                 text: Math.round(page.pdfZoom * 100) + "%"
-                horizontalPadding: 8; verticalPadding: 4
+                horizontalPadding: pdfToolbar.compact ? 7 : 8
+                verticalPadding: 4
                 onClicked: page.resetPdfView()
             }
             PillButton {
                 visible: !page.pdfTextOverlay
                 iconName: "search-plus"
-                horizontalPadding: 8; verticalPadding: 4
+                horizontalPadding: pdfToolbar.compact ? 7 : 8
+                verticalPadding: 4
                 enabled: page.pdfZoom < 4.99
                 onClicked: page.pdfZoom = Math.min(5.0, page.pdfZoom * 1.25)
             }
@@ -202,29 +218,41 @@ Item {
             }
 
             PillButton {
+                id: pdfTextModeBtn
+                readonly property string fullLabel: page.pdfTextOverlay
+                                                  ? (i18n.locale, i18n.tr("docs.pdfPageMode"))
+                                                  : (i18n.locale, i18n.tr("docs.pdfTextMode"))
                 visible: page.previewPageText.length > 0
                 active: page.pdfTextOverlay
                 iconName: page.pdfTextOverlay ? "image" : "file-alt"
-                text: page.pdfTextOverlay
-                      ? (i18n.locale, i18n.tr("docs.pdfPageMode"))
-                      : (i18n.locale, i18n.tr("docs.pdfTextMode"))
-                horizontalPadding: 9; verticalPadding: 4
+                text: pdfToolbar.compact ? "" : fullLabel
+                Accessible.name: fullLabel
+                horizontalPadding: pdfToolbar.compact ? 8 : 9
+                verticalPadding: 4
                 onClicked: page.pdfTextOverlay = !page.pdfTextOverlay
+                HoverHandler { id: textModeHover }
+                HelpToolTip { visible: pdfToolbar.compact && textModeHover.hovered; text: pdfTextModeBtn.fullLabel }
             }
 
             PillButton {
+                id: pdfCopyBtn
+                readonly property string fullLabel: page.previewCopied
+                                                  ? (i18n.locale, i18n.tr("docs.wizardCopied"))
+                                                  : (i18n.locale, i18n.tr("docs.copyPreview"))
                 visible: page.previewPageText.length > 0
                 iconName: page.previewCopied ? "check" : "copy"
-                text: page.previewCopied
-                      ? (i18n.locale, i18n.tr("docs.wizardCopied"))
-                      : (i18n.locale, i18n.tr("docs.copyPreview"))
-                horizontalPadding: 9; verticalPadding: 4
+                text: pdfToolbar.compact ? "" : fullLabel
+                Accessible.name: fullLabel
+                horizontalPadding: pdfToolbar.compact ? 8 : 9
+                verticalPadding: 4
                 onClicked: {
                     const sel = page.pdfTextOverlay ? pdfPageTextEdit.selectedText : ""
                     docService.copyToClipboard(sel.length > 0 ? sel : page.previewPageText)
                     page.previewCopied = true
                     page.restartPreviewCopyTimer()
                 }
+                HoverHandler { id: copyPreviewHover }
+                HelpToolTip { visible: pdfToolbar.compact && copyPreviewHover.hovered; text: pdfCopyBtn.fullLabel }
             }
         }
     }

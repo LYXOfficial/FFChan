@@ -129,6 +129,11 @@ public:
                                          const QStringList &arguments);
   Q_INVOKABLE int enqueueDocumentTask(const QString &title, const QString &inputPath, const QString &outputPath,
                                       const QVariantMap &docOpts = {});
+  // Multi-input document compose (image -> PDF, matrix handout): the inputs and
+  // the pipeline are carried in |docOpts| ("mode" + "inputs"), so history,
+  // rerun and conflict handling keep working unchanged.
+  Q_INVOKABLE int enqueueDocumentComposeTask(const QString &title, const QStringList &inputPaths,
+                                             const QString &outputPath, const QVariantMap &docOpts = {});
 
   Q_INVOKABLE void pauseTask(int id);
   Q_INVOKABLE void resumeTask(int id);

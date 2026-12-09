@@ -2,15 +2,18 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
+import "../../components/PanClamp.js" as PanClamp
 
 // Mouse Wheel Zoom + Pan (Left-drag when no tool active; Right/Middle-drag always pans!)
 MouseArea {
     id: panZoomMouseArea
     required property var page
+    required property var viewport
     anchors.fill: parent
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+    readonly property bool canPan: viewport.maxPanX > 0.5 || viewport.maxPanY > 0.5
     cursorShape: page.canvasTool !== "none" ? Qt.CrossCursor
-                 : (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
+                 : (!canPan ? Qt.ArrowCursor : (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor))
 
     property real dragStartX: 0
     property real dragStartY: 0
@@ -34,8 +37,8 @@ MouseArea {
 
     onPositionChanged: (mouse) => {
         if (pressed && panning) {
-            page.panX = initPanX + (mouse.x - dragStartX)
-            page.panY = initPanY + (mouse.y - dragStartY)
+            page.panX = PanClamp.clamp(initPanX + (mouse.x - dragStartX), viewport.maxPanX)
+            page.panY = PanClamp.clamp(initPanY + (mouse.y - dragStartY), viewport.maxPanY)
         }
     }
 

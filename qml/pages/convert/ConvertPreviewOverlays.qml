@@ -9,9 +9,10 @@ Item {
     required property var page
 
 Rectangle {
+    readonly property bool syntheticPreviewActive: !page.mediaInfo.hasVideo && page.hasVisualPreview
     visible: ffmpeg.compatProxyBusy || page.compatProxyPath.length > 0 ||
              page.showingReversePreview || ffmpeg.previewBusy ||
-             (page.audioMixActive && ffmpeg.liveMixActive)
+             (page.audioMixActive && ffmpeg.liveMixActive) || syntheticPreviewActive
     z: 30
     anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 10
     height: 34; width: fxBannerRow.implicitWidth + 18; radius: 17
@@ -24,7 +25,8 @@ Rectangle {
         FaIcon {
             name: (ffmpeg.compatProxyBusy || ffmpeg.previewBusy) ? "sync"
                   : page.showingReversePreview ? "history"
-                  : (page.audioMixActive && ffmpeg.liveMixActive) ? "sliders-h" : "check-circle"
+                  : (page.audioMixActive && ffmpeg.liveMixActive) ? "sliders-h"
+                  : (!page.mediaInfo.hasVideo && page.hasVisualPreview) ? "music" : "check-circle"
             size: 12; color: theme.accentTextColor
         }
         Label {
@@ -38,7 +40,9 @@ Rectangle {
                          : (i18n.locale, i18n.tr("convert.speedPreviewActive")))
                       : (page.audioMixActive && ffmpeg.liveMixActive)
                         ? (i18n.locale, i18n.tr("convert.liveMixBadge"))
-                        : (i18n.locale, i18n.tr("convert.compatProxyActive"))
+                        : (!page.mediaInfo.hasVideo && page.hasVisualPreview)
+                          ? (i18n.locale, i18n.tr("convert.syntheticVideoHint"))
+                          : (i18n.locale, i18n.tr("convert.compatProxyActive"))
             color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold
         }
         PillButton {
@@ -73,27 +77,51 @@ Rectangle {
             }
         }
         Rectangle {
-            visible: page.mediaInfo.hasVideo === true
+            visible: page.hasVisualPreview
             Layout.preferredWidth: 1
             Layout.preferredHeight: 16
             Layout.leftMargin: 2; Layout.rightMargin: 2
             color: theme.borderColor
         }
-        PillButton { visible: page.mediaInfo.hasVideo === true; iconName: "search-minus"; verticalPadding: 4; horizontalPadding: 8; onClicked: page.setVideoZoom(page.videoZoom / 1.25) }
+        PillButton { visible: page.hasVisualPreview; iconName: "search-minus"; verticalPadding: 4; horizontalPadding: 8; onClicked: page.setVideoZoom(page.videoZoom / 1.25) }
         PillButton {
-            visible: page.mediaInfo.hasVideo === true
+            visible: page.hasVisualPreview
             text: Math.round(page.videoZoom * 100) + "%"
             active: Math.abs(page.videoZoom - 1.0) < 0.01
             verticalPadding: 4; horizontalPadding: 8
             onClicked: { page.setVideoZoom(1.0); page.videoPanX = 0; page.videoPanY = 0 }
         }
-        PillButton { visible: page.mediaInfo.hasVideo === true; iconName: "search-plus"; verticalPadding: 4; horizontalPadding: 8; onClicked: page.setVideoZoom(page.videoZoom * 1.25) }
+        PillButton { visible: page.hasVisualPreview; iconName: "search-plus"; verticalPadding: 4; horizontalPadding: 8; onClicked: page.setVideoZoom(page.videoZoom * 1.25) }
         PillButton {
-            visible: page.mediaInfo.hasVideo === true
+            visible: page.hasVisualPreview
             iconName: "compress"
             active: page.videoAutoFit && page.videoPanX === 0 && page.videoPanY === 0
             verticalPadding: 4; horizontalPadding: 8
             onClicked: page.resetVideoView()
+        }
+    }
+}
+
+// Live Playback FPS Pill (hidden when paused/stopped)
+Rectangle {
+    visible: page.mediaInfo.hasVideo === true
+             && page.mediaPlayer !== null
+             && page.mediaPlayer.playbackState === MediaPlayer.PlayingState
+             && !page.pendingFirstFrame
+             && page.livePlaybackFps > 0
+    z: 30
+    anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.margins: 10
+    height: 28; width: fpsRow.implicitWidth + 16; radius: 14
+    color: theme.surfaceColor
+    border.width: 1; border.color: theme.borderColor
+
+    RowLayout {
+        id: fpsRow
+        anchors.centerIn: parent; spacing: 6
+        Rectangle { width: 6; height: 6; radius: 3; color: theme.accentTextColor }
+        Label {
+            text: page.livePlaybackFps.toFixed(1) + " fps"
+            color: theme.textColor; font.family: "monospace"; font.pixelSize: 11; font.weight: Font.DemiBold
         }
     }
 }

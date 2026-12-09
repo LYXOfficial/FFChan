@@ -45,10 +45,40 @@ RowLayout {
         border.width: 1; border.color: theme.accentBorderColor
         clip: true
 
-        Image {
+        Item {
+            id: editedBox
             anchors.fill: parent; anchors.margins: 12; anchors.topMargin: 32
-            fillMode: Image.PreserveAspectFit; smooth: true; cache: false
-            source: page.inputPath.length > 0 ? ("image://imgpreview/processed?rev=" + imageService.previewRevision) : ""
+            readonly property real aspectW: Math.max(1, page.previewSizeInfo.w || 1)
+            readonly property real aspectH: Math.max(1, page.previewSizeInfo.h || 1)
+            readonly property real fitScale: (width > 0 && height > 0) ? Math.min(width / aspectW, height / aspectH) : 1.0
+
+            Item {
+                id: compareSourceHolder
+                width: Math.max(1, compareProcImg.implicitWidth)
+                height: Math.max(1, compareProcImg.implicitHeight)
+                visible: page.inputPath.length > 0 && page.compareSideBySide
+
+                Image {
+                    id: compareProcImg
+                    anchors.fill: parent
+                    smooth: false
+                    cache: false
+                    source: page.inputPath.length > 0 ? ("image://imgpreview/processed?rev=" + imageService.previewRevision) : ""
+                }
+            }
+
+            ScaledSurface {
+                anchors.centerIn: parent
+                width: Math.max(1, Math.round(editedBox.aspectW * editedBox.fitScale))
+                height: Math.max(1, Math.round(editedBox.aspectH * editedBox.fitScale))
+                visible: page.inputPath.length > 0 && page.compareSideBySide
+                sourceItem: compareSourceHolder
+                srcTexSize: Qt.size(compareProcImg.implicitWidth, compareProcImg.implicitHeight)
+                targetSize: Qt.size(page.previewSizeInfo.w, page.previewSizeInfo.h)
+                resized: page.previewSizeInfo.resized
+                scaleAlgo: page.currentScaleAlgoId
+                fxEnabled: false
+            }
         }
         Rectangle {
             anchors.top: parent.top; anchors.left: parent.left; anchors.margins: 8

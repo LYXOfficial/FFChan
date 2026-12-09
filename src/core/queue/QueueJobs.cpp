@@ -80,21 +80,34 @@ void TaskQueueManager::dispatchTask(Job *job, QueueTask &task) {
     const QString inPath = task.inputPath;
     const QString outPath = task.outputPath;
     const QVariantMap opts = task.payloadOpts;
+    // Multi-input compose pipelines (image -> PDF, matrix handout) carry their
+    // pipeline and input list in the payload; everything else is a plain
+    // single-file conversion.
+    const QString mode = opts.value(QStringLiteral("mode")).toString();
+    const QStringList inputs = opts.value(QStringLiteral("inputs")).toStringList();
+    const bool compose = !mode.isEmpty() && !inputs.isEmpty();
     DocumentService *docSvc = m_doc;
     job->timer.start();
     job->placebo = true;
     // The placebo bar cannot say how long a big document really needs, so say
     // it in words on the task row instead.
-    if (docSvc->isLargeInput(inPath))
+    if (!compose && docSvc->isLargeInput(inPath))
       job->stats = localizeText(QStringLiteral("文件较大，转换可能需要较久"));
     if (!m_placeboTimer->isActive())
       m_placeboTimer->start();
     // A cancel from the previous run must not abort this fresh conversion.
     docSvc->resetConversionAbort();
-    m_workerPool.start([this, taskId, docSvc, inPath, outPath, opts]() {
+    m_workerPool.start([this, taskId, docSvc, inPath, outPath, opts, mode, inputs, compose]() {
       if (m_shuttingDown.load())
         return;
-      const QVariantMap res = docSvc->convertDocument(inPath, outPath, opts);
+      QVariantMap res;
+      if (!compose) {
+        res = docSvc->convertDocument(inPath, outPath, opts);
+      } else if (mode == QLatin1String("matrix-handout")) {
+        res = docSvc->exportMatrixHandout(inputs, outPath, opts);
+      } else {
+        res = docSvc->imagesToPdf(inputs, outPath, opts);
+      }
       if (m_shuttingDown.load())
         return;
       const bool ok = res.value(QStringLiteral("ok"), false).toBool();

@@ -8,11 +8,16 @@ import "documents/DocFiles.js" as DocFiles
 
 // lint:allow-long-file: document wizard page glue; split tracked with the documents page refactor
 
-RowLayout {
+ColumnLayout {
     id: docsPage
     spacing: 0
 
     signal openSettings()
+
+    // Special tabs next to the regular conversion wizard: "convert" (default),
+    // "images-to-pdf" (one image per page) and "matrix-handout" (rows x cols
+    // grid on standard paper).
+    property string specialTab: "convert"
 
     property var confirmDialog: null
     // Context singletons cannot be resolved inside imported .js modules; bind them
@@ -114,6 +119,10 @@ RowLayout {
     property bool stitchLongImage: true
     property int stitchCols: 1
     property int stitchRows: 0
+    property int stitchMargin: 0
+    property int stitchGap: 16
+    property string stitchPaper: "auto"
+    property string stitchOrientation: "auto"
 
     function currentTargetExt() {
         if (targetFormats.length === 0) return "pdf"
@@ -254,7 +263,90 @@ RowLayout {
         }
     }
 
+    // Drops routed from the window-wide drop handler while a special tab is
+    // active go straight into that tab's input list.
+    function addToCompose(paths) {
+        if (specialTab === "images-to-pdf") imagesToPdfPanel.addFiles(paths, true)
+        else if (specialTab === "matrix-handout") matrixHandoutPanel.addFiles(paths, true)
+    }
+
+    // Mode bar styled like the media page: bold title + mode pills, with the
+    // right margin kept clear for the floating queue button.
+    Rectangle {
+        id: docsModeBar
+        // M-9: narrow windows hide the title before anything reaches the queue button.
+        readonly property bool compact: width < 860
+
+        Layout.fillWidth: true
+        Layout.preferredHeight: 62
+        color: theme.surfaceColor
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 22
+            anchors.rightMargin: 156
+            spacing: 10
+
+            Label {
+                visible: !docsModeBar.compact
+                text: (i18n.locale, i18n.tr("docs.title"))
+                color: theme.textColor
+                font.pixelSize: 16
+                font.weight: Font.Bold
+            }
+            Item { Layout.preferredWidth: 8; visible: !docsModeBar.compact }
+
+            PillButton {
+                iconName: "exchange-alt"
+                text: (i18n.locale, i18n.tr("docs.tab.convert"))
+                active: docsPage.specialTab === "convert"
+                verticalPadding: 6
+                onClicked: docsPage.specialTab = "convert"
+            }
+            PillButton {
+                iconName: "file-pdf"
+                text: (i18n.locale, i18n.tr("docs.tab.imagesToPdf"))
+                active: docsPage.specialTab === "images-to-pdf"
+                verticalPadding: 6
+                onClicked: docsPage.specialTab = "images-to-pdf"
+            }
+            PillButton {
+                iconName: "th"
+                text: (i18n.locale, i18n.tr("docs.tab.matrix"))
+                active: docsPage.specialTab === "matrix-handout"
+                verticalPadding: 6
+                onClicked: docsPage.specialTab = "matrix-handout"
+            }
+
+            Item { Layout.fillWidth: true }
+        }
+    }
+
+    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
+
+    DocComposePanel {
+        id: imagesToPdfPanel
+        mode: "images-to-pdf"
+        visible: docsPage.specialTab === "images-to-pdf"
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+    }
+
+    DocComposePanel {
+        id: matrixHandoutPanel
+        mode: "matrix-handout"
+        visible: docsPage.specialTab === "matrix-handout"
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+    }
+
     // Left: Document Drop & Live Text Preview
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: 0
+        visible: docsPage.specialTab === "convert"
+
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -380,16 +472,11 @@ RowLayout {
                     width: parent.width
                     spacing: 16
 
-                    Item { Layout.preferredHeight: 66 }
-
-                    Label {
-                        Layout.leftMargin: 18
-                        Layout.rightMargin: 18
-                        text: (i18n.locale, i18n.tr("docs.title"))
-                        color: theme.textColor
-                        font.pixelSize: 17
-                        font.weight: Font.Bold
-                    }
+                    // The mode bar already carries the page title and the active
+                    // mode, so the inspector starts right with the options (the
+                    // old 66 px band only existed to clear the floating queue
+                    // button, which now sits in the mode bar).
+                    Item { Layout.preferredHeight: 4 }
 
                     // Target Format Selection (primary formats visible; Office 97-2003 & sub-formats collapsed by default)
                     DocTargetFormatCard {
@@ -424,4 +511,5 @@ RowLayout {
             }
         }
     }
+    } // convert tab
 }

@@ -48,6 +48,13 @@ QtObject {
             confirmThenLoad("codeshot", function() { mainWindow.openInCodeShot(localPath) })
             return
         }
+        if (mainWindow.currentTab === 4 && docsPage.specialTab !== "convert" && (isImage || isDoc)) {
+            // A special compose tab (images -> PDF / matrix handout) is open:
+            // feed its input list instead of the single-file conversion wizard.
+            appShell.recordRecentFiles([localPath])
+            docsPage.addToCompose([localPath])
+            return
+        }
         if (mainWindow.currentTab === 4 && isDoc) {
             appShell.recordRecentFiles([localPath])
             if (append && docsPage.inputPath.length > 0) docsPage.loadInputFiles([localPath], true)
@@ -111,6 +118,28 @@ QtObject {
         if (paths.length === 1) {
             routeDroppedFile(paths[0])
             return
+        }
+        if (mainWindow.currentTab === 4 && docsPage.specialTab !== "convert") {
+            // A special compose tab (images -> PDF / matrix handout) is open:
+            // feed the whole batch into its input list instead of re-routing it
+            // to another page. The tab itself skips what it cannot use (and says
+            // so), so a mixed drop keeps the usable files.
+            const accepted = []
+            for (let i = 0; i < paths.length; i++) {
+                const p = paths[i]
+                if (!p || p.length === 0) continue
+                if (ffmpeg.isImageFile(p) || ffmpeg.isDocumentFile(p)) accepted.push(p)
+            }
+            if (accepted.length > 0) {
+                appShell.recordRecentFiles(accepted)
+                docsPage.addToCompose(accepted)
+                if (accepted.length < paths.length) {
+                    mainWindow.showDropToast((i18n.locale, i18n.tr("drop.mixedIgnored"))
+                                             .replace("%1", accepted.length)
+                                             .replace("%2", paths.length - accepted.length))
+                }
+                return
+            }
         }
         let mediaFiles = []
         let imageFiles = []

@@ -177,6 +177,11 @@ RowLayout {
     readonly property var heightField: inspector.heightFieldItem
     readonly property var qualitySlider: inspector.qualitySliderItem
     readonly property var scaleAlgoBox: inspector.scaleAlgoBoxItem
+    readonly property string currentScaleAlgoId: {
+        const idx = scaleAlgoBox ? scaleAlgoBox.currentIndex : -1
+        const opt = (idx >= 0 && idx < scaleAlgoOptions.length) ? scaleAlgoOptions[idx] : null
+        return opt ? opt.id : "lanczos"
+    }
 
     // Export format helpers / option assembly / file loading all live in the
     // .js modules now; these one-line forwarders keep the exact same QML API
@@ -246,12 +251,9 @@ RowLayout {
         || ((rotateDeg % 90) !== 0)
         || (cropEnabled && !batchMode && (cropAngle % 360) !== 0)
 
-    readonly property int stageImgW: (cropFrameEditing || imageService.sourceWidth <= 0)
-                                     ? imageService.sourceWidth
-                                     : effectiveBaseWidth()
-    readonly property int stageImgH: (cropFrameEditing || imageService.sourceHeight <= 0)
-                                     ? imageService.sourceHeight
-                                     : effectiveBaseHeight()
+    readonly property var previewSizeInfo: PicturesViewMath.computePreviewSizeInfo(picturesPage)
+    readonly property int stageImgW: previewSizeInfo.w
+    readonly property int stageImgH: previewSizeInfo.h
 
     onStageImgWChanged: if (autoFit && singleViewport.width > 40 && singleViewport.height > 40) zoomScale = computeFitScale(singleViewport.width, singleViewport.height)
     onStageImgHChanged: if (autoFit && singleViewport.width > 40 && singleViewport.height > 40) zoomScale = computeFitScale(singleViewport.width, singleViewport.height)

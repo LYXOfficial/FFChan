@@ -52,5 +52,13 @@ ColumnLayout {
             HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("common.help.scaleAlgo")) }
         }
         AppComboBox { id: scaleAlgoBox; Layout.fillWidth: true; model: page.scaleAlgoOptions; textRole: "label" }
+        Label {
+            visible: page.inputPath.length > 0 && !page.previewSizeInfo.resized && page.currentFormat() !== "ico"
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.pixelSize: 11
+            color: theme.mutedTextColor
+            text: (i18n.locale, i18n.tr("common.scaleAlgoPreviewOnlyHint"))
+        }
     }
 }

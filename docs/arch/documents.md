@@ -30,12 +30,13 @@
 | 门面、引擎状态属性 | `src/services/DocumentService.h`、`src/services/document/DocumentServiceCore.cpp` |
 | 转换主流程与引擎顺序 | `src/services/document/DocumentConvert.cpp`（校验/图片导出/引擎 lambda）、`src/services/document/DocumentConvertEngines.cpp`（引擎链、OFD/XPS/标记桥接、PDF/OFD/XPS 兜底） |
 | 引擎探测、安装与外部 CLI | `DocumentEngineProbe.cpp`、`DocumentEngineInstall.cpp`、`DocumentEnginesCli.cpp`、`DocumentEnginesWineWps.cpp` |
-| 原生解析（OOXML/ODF/EPUB/RTF/XPS）与 PDF 渲染/文本层/扫描页嵌图 | `DocumentNative.cpp`、`DocumentOoxml*.cpp`、`DocumentOdfEpub.cpp`、`DocumentPdf.cpp`、`DocumentPdfExport.cpp`、`DocumentPreview.cpp` |
+| 原生解析（OOXML/ODF/EPUB/RTF/XPS）与 PDF 渲染/文本层/扫描页嵌图 | `DocumentNative.cpp`、`DocumentOoxml*.cpp`、`DocumentOdfEpub.cpp`、`DocumentPdf.cpp`、`DocumentPdfStitch.cpp`（分页/纸张拼版）、`DocumentPdfExport.cpp`、`DocumentPdfPageRender.cpp`（逐页光栅化）、`DocumentPreview.cpp` |
 | Kindle 电子书（MOBI/AZW/AZW3） | `DocumentMobi.cpp`（包装 vendored `third_party/libmobi`，见该目录 README） |
 | OFD 解析 / 渲染 / 导出 | `src/services/document/ofd/`（`OfdPackage*` / `OfdTextExtractor` / `OfdRenderer` / `OfdExport` / `OfdWriter`） |
 | 大小判定与超时 | `DocumentServiceCore.cpp`（`isLargeInput` / `isPreviewTooLarge`）、`DocumentEnginesCli.cpp`（`engineTimeoutMs`） |
 | 进程树清理与错误归一化 | `DocumentEnginesCli.cpp`（`killEngineTree`、`engineEnvironment`）、`src/core/ToolOutputCleanup.h`（`cleanEngineOutput`） |
 | ZIP 容器与预算 | `src/core/ZipMini.h`、`third_party/miniz` |
+| 图片转 PDF / 矩阵讲义（多文件合成） | `src/services/document/DocumentCompose.h`、`DocumentComposeCommon.cpp`、`DocumentImageToPdf.cpp`、`DocumentMatrixHandout.cpp`；页面 `qml/pages/documents/DocCompose*.qml` + `DocComposeLogic.js` |
 
 ## 3. 关键设计
 
@@ -149,12 +150,23 @@
 - 已知取舍：图片型漫画（如 azw3 漫画）纯文本为空，预览与 `epub` 行为一致；导出 `txt` 会得到空文件。Print Replica（azw4）等没有 HTML 正文的容器返回「没有可提取正文」。
 
 ### 3.8 ZIP / OOXML 容器（ZipMini + miniz）
-
 - `src/core/ZipMini.h` 只保留业务逻辑与 IO：
   - 读取：`QFile` 读字节 → `mz_zip_reader_init_mem` → 预算校验 → `mz_zip_reader_extract_to_heap`（miniz 负责中央目录/本地头校验、zip64、CRC32、UTF-8 名）→ `mz_zip_end`。
   - 写入：`ZipMini::StreamWriter`（`mz_zip_writer_init` 自定义 `m_pWrite` 直接流式写入 `QSaveFile` 并支持 `MZ_NO_COMPRESSION` 首项写入），单页/流式导出无需把全包驻留内存；`writeAllEntries()` 亦复用同一路径。
 - 硬性预算：条目 ≤10000、归档 ≤1 GiB、单条目解压 ≤128 MiB、总解压 ≤512 MiB、deflate 压缩比 ≤1000:1（+64 KiB 余量）。任何越界一律 fail closed（输出 map 保持空）。
 - **不要**恢复自研 inflate/deflate、直接 zlib 调用，或改用 miniz 的 `*_file` API：源文件编译时带 `MINIZ_NO_STDIO`，Windows 非 ASCII 路径必须走 `QFile` + 内存 API。
+
+### 3.9 多文件合成：图片转 PDF 与矩阵讲义
+
+- 代码入口：`DocumentCompose.h`（选项结构与共享工具声明）、`DocumentComposeCommon.cpp`（选项解析、纸张、解码、旋转、裁白边、适配矩形、PDF 写入器、PDF 页面源）、`DocumentImageToPdf.cpp`（`DocumentService::imagesToPdf`）、`DocumentMatrixHandout.cpp`（`DocumentService::exportMatrixHandout`）。
+- 页面与队列：`qml/pages/documents/DocCompose*.qml` + `DocComposeLogic.js`；队列入口 `TaskQueueManager::enqueueDocumentComposeTask()`，仍走 `category == "doc"`，管线与输入列表放在 `payloadOpts["mode"]` / `payloadOpts["inputs"]`（这样历史记录、重跑、输出冲突处理全部复用）。
+- 选项键一律在 `parseComposeOptions()` 里夹取，QML 传什么都不会产生 0 mm 页面或越界旋转；新增选项必须同时加到 `ComposeOptions`、`parseComposeOptions()` 与 QML 卡片三处。
+- 写入统一走 `ComposePdfWriter`：`setResolution(72)` + 0 页边距，画布单位就是 pt。**页面尺寸/方向必须在创建页之前设置**：第一页在 `startPage()` 里连同 writer 一起创建，之后每页 `setPageSize()` / `setPageOrientation()` + `newPage()`（QPdfWriter 支持逐页换纸张，已实测 A4 纵向 → A4 横向 → 自定义 100×200 mm）。
+- 图片解码：`QImageReader` + `setAutoTransform(true)`（EXIF），失败回退 FFmpeg；解码后统一 `composeFlattenOnWhite()`，透明像素变纸白，避免 PDF 阅读器把透明区域显示成黑块。
+- 落版分辨率：`composePlacedPixels()` 按 `maxDpi` 与 2400 万像素预算算出该放多少像素，再 `composeDownscale()`。**不要**把原图直接 `drawImage` 到页面：5000 万像素的照片会让单页 PDF 体积失控。
+- 矩阵讲义的文档输入：PDF 直接读；其它文档先 `convertDocument(in, tmp.pdf)`，再用 `ComposePdfSource` 逐页渲染（内置 Qt PDF；缺失时回退 `pdftoppm` + `pdfinfo`）。文档页按「落版尺寸 × 渲染 DPI」渲染，旋转在渲染之后做一次，避免多留一份全尺寸副本。
+- 取消与关闭：`ScopedConversionAbort`（`m_abortConversion` / `m_shuttingDown`），每个输入与每一页都检查；失败或取消时 `StagingGuard` 删掉暂存文件，绝不留下半截 PDF。
+- 已知取舍：统一比例模式只用图片头信息（不解码）求最大尺寸，裁白边只会让图片更小，所以系数永远不会溢出页面；「原始大小」超出页面时按裁切处理而不是缩放。
 
 ## 4. 硬性规则（违反会坏）
 

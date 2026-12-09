@@ -75,6 +75,56 @@ function selectedScaleAlgoId(page) {
     }
 }
 
+function computePreviewSizeInfo(page) {
+    with (page) {
+        const sw = imageServiceRef.sourceWidth
+        const sh = imageServiceRef.sourceHeight
+        if (sw <= 0 || sh <= 0)
+            return { w: 0, h: 0, resized: false }
+        if (cropFrameEditing)
+            return { w: sw, h: sh, resized: false }
+        const bw = Math.max(1, effectiveBaseWidth())
+        const bh = Math.max(1, effectiveBaseHeight())
+        if (currentFormat() === "ico")
+            return { w: bw, h: bh, resized: false }
+        if (batchMode) {
+            if (batchScaleMode === "percent") {
+                const pct = Math.max(1, Math.min(800, batchScalePercent))
+                if (pct !== 100) {
+                    return {
+                        w: Math.max(1, Math.round(bw * pct / 100.0)),
+                        h: Math.max(1, Math.round(bh * pct / 100.0)),
+                        resized: true
+                    }
+                }
+            } else if (batchScaleMode === "maxLongEdge") {
+                const maxEdge = batchMaxLongEdge
+                const curLong = Math.max(bw, bh)
+                if (maxEdge > 0 && curLong > maxEdge) {
+                    const ratio = maxEdge / curLong
+                    return {
+                        w: Math.max(1, Math.round(bw * ratio)),
+                        h: Math.max(1, Math.round(bh * ratio)),
+                        resized: true
+                    }
+                }
+            }
+            return { w: bw, h: bh, resized: false }
+        }
+        if (userEditedExportSize && widthField && heightField) {
+            let tw = parseInt(widthField.text) || 0
+            let th = parseInt(heightField.text) || 0
+            if (tw > 0 && th <= 0)
+                th = Math.max(1, Math.round(bh * tw / bw))
+            else if (th > 0 && tw <= 0)
+                tw = Math.max(1, Math.round(bw * th / bh))
+            if (tw > 0 && th > 0)
+                return { w: tw, h: th, resized: (tw !== bw || th !== bh) }
+        }
+        return { w: bw, h: bh, resized: false }
+    }
+}
+
 function addIcoSize(page, sz) {
     with (page) {
         const val = parseInt(sz)

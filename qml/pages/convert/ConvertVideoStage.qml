@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import QtMultimedia
 import "../../components"
 
-// Bounded-FBO 60 FPS GPU video stage: zoom/flip outer, rotate/FX/crop inner.
+// Bounded-FBO 60 FPS GPU video stage: flip outer, rotate/ScaledSurface/crop inner.
 Item {
     id: videoStage
     required property var page
@@ -12,43 +12,92 @@ Item {
     readonly property alias surface: videoSurface
 
     z: 2
-    visible: page.inputPath.length > 0 && page.mediaInfo.hasVideo
+    visible: page.hasVisualPreview
+    readonly property bool syntheticBlack: !page.mediaInfo.hasVideo && page.hasVisualPreview
+    readonly property bool isActivelyPlaying: page.mediaInfo.hasVideo === true
+                                              && page.mediaPlayer !== null
+                                              && page.mediaPlayer.playbackState === MediaPlayer.PlayingState
+                                              && !page.pendingFirstFrame
+    property double fpsWindowStartMs: 0
+    property int fpsFrameCount: 0
+
+    function resetFpsMeter() {
+        fpsWindowStartMs = 0
+        fpsFrameCount = 0
+        page.livePlaybackFps = 0.0
+    }
+
+    onIsActivelyPlayingChanged: if (!isActivelyPlaying) resetFpsMeter()
+
+    Connections {
+        target: page
+        function onActivePlaybackPathChanged() { videoStage.resetFpsMeter() }
+    }
+
+    Connections {
+        target: videoSurface.videoSink
+        enabled: videoStage.isActivelyPlaying
+        function onVideoFrameChanged() {
+            const now = Date.now()
+            if (videoStage.fpsWindowStartMs <= 0) {
+                videoStage.fpsWindowStartMs = now
+                videoStage.fpsFrameCount = 0
+                return
+            }
+            videoStage.fpsFrameCount += 1
+            const elapsed = now - videoStage.fpsWindowStartMs
+            if (elapsed >= 500) {
+                page.livePlaybackFps = (videoStage.fpsFrameCount * 1000.0) / elapsed
+                videoStage.fpsWindowStartMs = now
+                videoStage.fpsFrameCount = 0
+            }
+        }
+    }
+
     readonly property real rawW: Math.max(1, page.previewSizeInfo.w || parent.width)
     readonly property real rawH: Math.max(1, page.previewSizeInfo.h || parent.height)
-    // Cap internal VideoOutput FBO at <= 1920px so zooming 4K to 800% NEVER reallocates or explodes GPU memory!
-    readonly property real baseScale: Math.min(1.0, 1920.0 / Math.max(1, rawW, rawH))
-    readonly property real baseW: Math.max(1, Math.round(rawW * baseScale))
-    readonly property real baseH: Math.max(1, Math.round(rawH * baseScale))
-    readonly property real zoomRatio: page.videoZoom / baseScale
+    readonly property real srcRefW: Math.max(1, page.sourceDispW || rawW)
+    readonly property real srcRefH: Math.max(1, page.sourceDispH || rawH)
+    // Cap internal VideoOutput FBO at <= 1920px (and avoid pre-blurring smaller sources on upscale)
+    // so zooming to 800% NEVER reallocates or explodes GPU memory!
+    readonly property real bufScale: syntheticBlack
+                                     ? Math.min(1.0, 256.0 / Math.max(1, rawW, rawH))
+                                     : Math.min(1920.0 / Math.max(1, rawW, rawH),
+                                                Math.max(srcRefW / rawW, srcRefH / rawH))
+    readonly property int baseW: Math.max(1, Math.round(rawW * bufScale))
+    readonly property int baseH: Math.max(1, Math.round(rawH * bufScale))
+    readonly property real dispRawW: Math.max(1, rawW * page.videoZoom)
+    readonly property real dispRawH: Math.max(1, rawH * page.videoZoom)
 
-    width: baseW
-    height: baseH
+    width: dispRawW
+    height: dispRawH
     x: (parent.width - width) / 2 + page.videoPanX
     y: (parent.height - height) / 2 + page.videoPanY
 
-    // Outer screen-space Flip + Zoom (applied AFTER inner rotation to match FFmpeg transpose -> hflip/vflip!)
+    // Outer screen-space Flip (applied AFTER inner rotation to match FFmpeg transpose -> hflip/vflip!)
     transform: Scale {
         origin.x: videoStage.width / 2
         origin.y: videoStage.height / 2
-        xScale: videoStage.zoomRatio * ((!page.bypassVisualFx && page.vFlipH) ? -1 : 1)
-        yScale: videoStage.zoomRatio * ((!page.bypassVisualFx && page.vFlipV) ? -1 : 1)
+        xScale: (!page.bypassVisualFx && page.vFlipH) ? -1 : 1
+        yScale: (!page.bypassVisualFx && page.vFlipV) ? -1 : 1
     }
 
+    // Offscreen-captured bounded source texture (VideoOutput + optional pad fill + poster fallback).
     Item {
-        id: videoInner
-        anchors.fill: parent
-        clip: true
-        rotation: page.bypassVisualFx ? 0 : page.vRotateDeg
+        id: videoSourceHolder
+        width: videoStage.baseW
+        height: videoStage.baseH
+        visible: videoStage.visible
 
         Rectangle {
-            visible: page.previewSizeInfo.resized && !page.bypassVisualFx && page.aspectMode === "pad"
+            visible: videoStage.syntheticBlack || (page.previewSizeInfo.resized && !page.bypassVisualFx && page.aspectMode === "pad")
             anchors.fill: parent
-            color: page.padColor
+            color: videoStage.syntheticBlack ? "#000000" : page.padColor
         }
 
-        // Unified 60 FPS GPU Shader Video FX directly on VideoOutput (always-on bounded layer = instant updates even when paused!)
         VideoOutput {
             id: videoSurface
+            visible: page.mediaInfo.hasVideo === true
             anchors.fill: parent
             fillMode: (page.previewSizeInfo.resized && !page.bypassVisualFx)
                       ? (page.aspectMode === "pad"
@@ -67,42 +116,48 @@ Item {
                     }
                 }
             }
-            layer.enabled: true
-            layer.smooth: true
-            layer.effect: ShaderEffect {
-                fragmentShader: "qrc:/shaders/video_fx.frag.qsb"
-                property real uBrightness: page.bypassVisualFx ? 0.0 : (page.vBrightness / 100.0)
-                property real uContrast: page.bypassVisualFx ? 1.0 : Math.max(0.1, 1.0 + page.vContrast / 100.0)
-                property real uSaturation: page.bypassVisualFx ? 1.0 : Math.max(0.0, 1.0 + page.vSaturation / 100.0)
-                property real uFilterMode: page.bypassVisualFx ? 0 : page.vFilterModeInt
-                property real uBlur: page.bypassVisualFx ? 0.0 : page.vBlurRadius
-                property real uBlurMode: page.vBlurAlgo === "gaussian" ? 0.0 : (page.vBlurAlgo === "box" ? 1.0 : 2.0)
-                property real uSharpen: page.bypassVisualFx ? 0.0 : (page.vSharpen / 100.0)
-                property size uTexelSize: Qt.size(1.0 / Math.max(1, videoStage.baseW), 1.0 / Math.max(1, videoStage.baseH))
-            }
         }
 
         // Instant Poster Frame shown immediately while a niche format compat proxy is building
         Image {
-            visible: !page.videoFrameReady && page.posterImagePath.length > 0
+            visible: !videoStage.syntheticBlack && !page.videoFrameReady && page.posterImagePath.length > 0
             anchors.fill: parent
             source: page.posterImagePath.length > 0 ? sysfetch.localPathToUrl(page.posterImagePath) : ""
-            fillMode: Image.Stretch
+            fillMode: (page.previewSizeInfo.resized && !page.bypassVisualFx)
+                      ? (page.aspectMode === "pad"
+                         ? Image.PreserveAspectFit
+                         : (page.aspectMode === "crop"
+                            ? Image.PreserveAspectCrop
+                            : Image.Stretch))
+                      : Image.Stretch
             smooth: true
             cache: false
-            layer.enabled: visible
-            layer.smooth: true
-            layer.effect: ShaderEffect {
-                fragmentShader: "qrc:/shaders/video_fx.frag.qsb"
-                property real uBrightness: page.bypassVisualFx ? 0.0 : (page.vBrightness / 100.0)
-                property real uContrast: page.bypassVisualFx ? 1.0 : Math.max(0.1, 1.0 + page.vContrast / 100.0)
-                property real uSaturation: page.bypassVisualFx ? 1.0 : Math.max(0.0, 1.0 + page.vSaturation / 100.0)
-                property real uFilterMode: page.bypassVisualFx ? 0 : page.vFilterModeInt
-                property real uBlur: page.bypassVisualFx ? 0.0 : page.vBlurRadius
-                property real uBlurMode: page.vBlurAlgo === "gaussian" ? 0.0 : (page.vBlurAlgo === "box" ? 1.0 : 2.0)
-                property real uSharpen: page.bypassVisualFx ? 0.0 : (page.vSharpen / 100.0)
-                property size uTexelSize: Qt.size(1.0 / Math.max(1, videoStage.baseW), 1.0 / Math.max(1, videoStage.baseH))
-            }
+        }
+    }
+
+    Item {
+        id: videoInner
+        anchors.fill: parent
+        clip: true
+        rotation: page.bypassVisualFx ? 0 : page.vRotateDeg
+
+        // Unified 60 FPS GPU Shader Video FX + Scaling Interpolation directly on bounded source!
+        ScaledSurface {
+            anchors.fill: parent
+            visible: videoStage.visible
+            sourceItem: videoSourceHolder
+            srcTexSize: Qt.size(videoStage.baseW, videoStage.baseH)
+            targetSize: Qt.size(videoStage.rawW, videoStage.rawH)
+            resized: page.previewSizeInfo.resized && !page.bypassVisualFx
+            scaleAlgo: page.bypassVisualFx ? "bilinear" : page.currentScaleAlgoId
+            fxEnabled: !page.bypassVisualFx
+            brightness: page.vBrightness / 100.0
+            contrast: Math.max(0.1, 1.0 + page.vContrast / 100.0)
+            saturation: Math.max(0.0, 1.0 + page.vSaturation / 100.0)
+            filterMode: page.vFilterModeInt
+            blur: page.vBlurRadius
+            blurMode: page.vBlurAlgo === "gaussian" ? 0.0 : (page.vBlurAlgo === "box" ? 1.0 : 2.0)
+            sharpen: page.vSharpen / 100.0
         }
 
         // Interactive Real-Time Video Crop Box Overlay (dimmed mask + drag + 4 aspect-lockable handles!)
@@ -122,7 +177,7 @@ Item {
             readonly property real ry: Math.max(0, Math.min(height, (cy / sh) * height))
             readonly property real rw: Math.max(4, Math.min(width - rx, (cw / sw) * width))
             readonly property real rh: Math.max(4, Math.min(height - ry, (ch / sh) * height))
-            readonly property real invScale: 1.0 / Math.max(0.15, videoStage.zoomRatio)
+            readonly property real invScale: 1.0
 
             function applyCropPx(nx, ny, nw, nh) {
                 const maxW = Math.round(sw)
@@ -253,7 +308,7 @@ Item {
         z: 3
         text: page.subtitlePreviewText
         style: page.subtitlePreviewStyle
-        scaleFactor: Math.max(0.35, Math.min(4.0, height / 288.0))
+        scaleFactor: Math.max(0.35, Math.min(16.0, height / 288.0))
         visible: page.subtitleBurnMode && text.length > 0
                  && page.inputPath.length > 0
     }

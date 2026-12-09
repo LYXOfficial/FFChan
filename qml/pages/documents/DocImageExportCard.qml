@@ -25,6 +25,33 @@ ColumnLayout {
         { c: 2, r: 2, label: "2×2" },
         { c: 3, r: 3, label: "3×3" }
     ]
+    readonly property var paperPresets: [
+        { id: "auto", key: "docs.stitchPaperAuto", wMm: 0, hMm: 0 },
+        { id: "a4", label: "A4", wMm: 210.0, hMm: 297.0 },
+        { id: "a3", label: "A3", wMm: 297.0, hMm: 420.0 },
+        { id: "a5", label: "A5", wMm: 148.0, hMm: 210.0 },
+        { id: "b5", label: "B5", wMm: 176.0, hMm: 250.0 },
+        { id: "letter", label: "Letter", wMm: 215.9, hMm: 279.4 }
+    ]
+    readonly property string selectedPaperDimText: {
+        for (let i = 0; i < paperPresets.length; i++) {
+            const p = paperPresets[i]
+            if (p.id === page.stitchPaper && p.wMm > 0) {
+                const land = page.stitchOrientation === "landscape"
+                const wMm = land ? p.hMm : p.wMm
+                const hMm = land ? p.wMm : p.hMm
+                const wPx = Math.max(1, Math.round(wMm / 25.4 * page.renderDpi))
+                const hPx = Math.max(1, Math.round(hMm / 25.4 * page.renderDpi))
+                return wMm + "×" + hMm + " mm · " + wPx + "×" + hPx + " px"
+            }
+        }
+        return ""
+    }
+    readonly property var orientPresets: [
+        { id: "auto", key: "docs.stitchOrientAuto" },
+        { id: "portrait", key: "docs.stitchOrientPortrait" },
+        { id: "landscape", key: "docs.stitchOrientLandscape" }
+    ]
     spacing: 12
 
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
@@ -129,6 +156,124 @@ ColumnLayout {
                         page.stitchRows = modelData.r
                     }
                 }
+            }
+        }
+    }
+
+    // Standard Paper Alignment + Orientation Auto-Fit
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 6
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                text: (i18n.locale, i18n.tr("docs.stitchPaper"))
+                color: theme.mutedTextColor
+                font.pixelSize: 12
+            }
+            HelpTip {
+                Layout.alignment: Qt.AlignVCenter
+                text: (i18n.locale, i18n.tr("docs.help.stitchPaper"))
+            }
+            Item { Layout.fillWidth: true }
+            Label {
+                visible: cardRoot.selectedPaperDimText.length > 0
+                text: cardRoot.selectedPaperDimText
+                color: theme.mutedTextColor
+                font.pixelSize: 11
+            }
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: paperPresets
+                delegate: PillButton {
+                    text: modelData.key ? (i18n.locale, i18n.tr(modelData.key)) : modelData.label
+                    active: page.stitchPaper === modelData.id
+                    horizontalPadding: 9
+                    verticalPadding: 4
+                    onClicked: page.stitchPaper = modelData.id
+                    HoverHandler { id: paperPillHover }
+                    HelpToolTip {
+                        visible: modelData.wMm > 0 && paperPillHover.hovered
+                        text: modelData.label + " · " + modelData.wMm + "×" + modelData.hMm + " mm"
+                    }
+                }
+            }
+        }
+        RowLayout {
+            visible: page.stitchPaper !== "auto"
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                text: (i18n.locale, i18n.tr("docs.stitchOrientation"))
+                color: theme.mutedTextColor
+                font.pixelSize: 12
+            }
+            Item { Layout.fillWidth: true }
+            Repeater {
+                model: orientPresets
+                delegate: PillButton {
+                    text: (i18n.locale, i18n.tr(modelData.key))
+                    active: page.stitchOrientation === modelData.id
+                    horizontalPadding: 9
+                    verticalPadding: 4
+                    onClicked: page.stitchOrientation = modelData.id
+                }
+            }
+        }
+    }
+
+    // Outer Margin & Inner Gap (SpinBoxes)
+    RowLayout {
+        visible: page.stitchLongImage || page.stitchPaper !== "auto"
+        Layout.fillWidth: true
+        spacing: 10
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.minimumWidth: 0
+            spacing: 4
+            Label {
+                text: (i18n.locale, i18n.tr("docs.stitchMargin"))
+                color: theme.mutedTextColor
+                font.pixelSize: 12
+            }
+            AppSpinBox {
+                compact: true
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                from: 0
+                to: 400
+                stepSize: 1
+                suffix: "px"
+                value: page.stitchMargin
+                onValueModified: (v) => page.stitchMargin = v
+            }
+        }
+        ColumnLayout {
+            visible: page.stitchLongImage
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.minimumWidth: 0
+            spacing: 4
+            Label {
+                text: (i18n.locale, i18n.tr("docs.stitchGap"))
+                color: theme.mutedTextColor
+                font.pixelSize: 12
+            }
+            AppSpinBox {
+                compact: true
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                from: 0
+                to: 400
+                stepSize: 1
+                suffix: "px"
+                value: page.stitchGap
+                onValueModified: (v) => page.stitchGap = v
             }
         }
     }

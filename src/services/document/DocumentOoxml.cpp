@@ -140,7 +140,7 @@ bool extractDocxToHtmlAndText(const QString &docxPath, QString &htmlOut, QString
 
   int xmlSteps = 0;
   while (!xml.atEnd()) {
-    if ((++xmlSteps & 0xFF) == 0 && isConversionAborted())
+    if ((++xmlSteps % 256) == 0 && isConversionAborted())
       return false;
     xml.readNext();
     if (xml.isStartElement()) {

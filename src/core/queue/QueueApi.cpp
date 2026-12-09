@@ -349,4 +349,22 @@ int TaskQueueManager::enqueueDocumentTask(const QString &title, const QString &i
   return scheduleNewTask(t);
 }
 
+int TaskQueueManager::enqueueDocumentComposeTask(const QString &title, const QStringList &inputPaths,
+                                                 const QString &outputPath, const QVariantMap &docOpts) {
+  if (inputPaths.isEmpty())
+    return -1;
+  QueueTask t;
+  t.id = m_nextId++;
+  t.title = title;
+  t.category = QStringLiteral("doc");
+  // The first input keeps the queue's single-file bookkeeping (existence check
+  // on rerun, "large input" hint) meaningful; the full list lives in the
+  // payload so it survives history save/load.
+  t.inputPath = inputPaths.first();
+  t.outputPath = outputPath;
+  t.payloadOpts = docOpts;
+  t.payloadOpts[QStringLiteral("inputs")] = inputPaths;
+  return scheduleNewTask(t);
+}
+
 } // namespace FFChan

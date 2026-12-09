@@ -26,7 +26,10 @@ bool exportOfdToPdf(const QString &ofdPath, const QString &outPdfPath, QString &
 // Exports all pages of an OFD file to PNG/JPG/WebP (single stitched long/grid image or per-page files).
 bool exportOfdToImages(const QString &ofdPath, const QString &outPath, const QString &imgFormat, int dpi,
                        bool stitchLongImage, QString &errorOut, int stitchCols = 1, int stitchRows = 0,
-                       const QString &pageIndexRegex = QString(), const QString &pageIndexReplace = QString());
+                       const QString &pageIndexRegex = QString(), const QString &pageIndexReplace = QString(),
+                       int stitchMargin = 0, int stitchGap = 16,
+                       const QString &stitchPaper = QStringLiteral("auto"),
+                       const QString &stitchOrientation = QStringLiteral("auto"));
 
 } // namespace ofd
 } // namespace document

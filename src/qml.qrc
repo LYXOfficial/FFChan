@@ -36,6 +36,7 @@
     <file alias="qml/components/UncommonReason.js">../qml/components/UncommonReason.js</file>
     <file alias="qml/components/HwAccelLabels.js">../qml/components/HwAccelLabels.js</file>
     <file alias="qml/components/ScaleAlgoLabels.js">../qml/components/ScaleAlgoLabels.js</file>
+    <file alias="qml/components/ScaledSurface.qml">../qml/components/ScaledSurface.qml</file>
     <file alias="qml/components/QueueFlyout.qml">../qml/components/QueueFlyout.qml</file>
     <file alias="qml/components/TextContextMenuArea.qml">../qml/components/TextContextMenuArea.qml</file>
     <file alias="qml/pages/HomePage.qml">../qml/pages/HomePage.qml</file>
@@ -125,6 +126,7 @@
     <file alias="qml/components/QueueTriggerButton.qml">../qml/components/QueueTriggerButton.qml</file>
     <file alias="qml/components/DropToast.qml">../qml/components/DropToast.qml</file>
     <file alias="qml/components/DropHintOverlay.qml">../qml/components/DropHintOverlay.qml</file>
+    <file alias="qml/components/PanClamp.js">../qml/components/PanClamp.js</file>
     <file alias="qml/components/queue/QueueTaskRow.qml">../qml/components/queue/QueueTaskRow.qml</file>
     <file alias="qml/wizard/WizardStepDocs.qml">../qml/wizard/WizardStepDocs.qml</file>
     <file alias="qml/wizard/WizardStepFfmpeg.qml">../qml/wizard/WizardStepFfmpeg.qml</file>
@@ -138,6 +140,14 @@
     <file alias="qml/components/ffmpegdl/FFmpegDownloadBody.qml">../qml/components/ffmpegdl/FFmpegDownloadBody.qml</file>
     <file alias="qml/components/ffmpegdl/FFmpegSourceRow.qml">../qml/components/ffmpegdl/FFmpegSourceRow.qml</file>
     <file alias="qml/pages/documents/DocBinaryCard.qml">../qml/pages/documents/DocBinaryCard.qml</file>
+    <file alias="qml/pages/documents/DocComposeFiles.qml">../qml/pages/documents/DocComposeFiles.qml</file>
+    <file alias="qml/pages/documents/DocComposeFooter.qml">../qml/pages/documents/DocComposeFooter.qml</file>
+    <file alias="qml/pages/documents/DocComposeImageOptions.qml">../qml/pages/documents/DocComposeImageOptions.qml</file>
+    <file alias="qml/pages/documents/DocComposeLogic.js">../qml/pages/documents/DocComposeLogic.js</file>
+    <file alias="qml/pages/documents/DocComposeMatrixOptions.qml">../qml/pages/documents/DocComposeMatrixOptions.qml</file>
+    <file alias="qml/pages/documents/DocComposePanel.qml">../qml/pages/documents/DocComposePanel.qml</file>
+    <file alias="qml/pages/documents/DocComposePaperCard.qml">../qml/pages/documents/DocComposePaperCard.qml</file>
+    <file alias="qml/pages/documents/DocComposePreview.qml">../qml/pages/documents/DocComposePreview.qml</file>
     <file alias="qml/pages/documents/DocEmptyState.qml">../qml/pages/documents/DocEmptyState.qml</file>
     <file alias="qml/pages/documents/DocExportFooter.qml">../qml/pages/documents/DocExportFooter.qml</file>
     <file alias="qml/pages/documents/DocFiles.js">../qml/pages/documents/DocFiles.js</file>

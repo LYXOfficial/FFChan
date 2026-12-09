@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
+import "../../components/PanClamp.js" as PanClamp
 
 // -------- SINGLE INTERACTIVE VIEWPORT (Zoom + Pan + Seamless Checker Behind Image Only!) --------
 // Owns the 1:1 viewport Item, the checkerboard, the pan/zoom MouseArea, the image
@@ -18,6 +19,17 @@ Item {
 
     readonly property real dispW: Math.max(1, page.stageImgW * page.zoomScale)
     readonly property real dispH: Math.max(1, page.stageImgH * page.zoomScale)
+    readonly property real maxPanX: PanClamp.maxOffset(dispW, width)
+    readonly property real maxPanY: PanClamp.maxOffset(dispH, height)
+
+    function clampPan() {
+        const cx = PanClamp.clamp(page.panX, maxPanX)
+        const cy = PanClamp.clamp(page.panY, maxPanY)
+        if (cx !== page.panX) page.panX = cx
+        if (cy !== page.panY) page.panY = cy
+    }
+    onMaxPanXChanged: clampPan()
+    onMaxPanYChanged: clampPan()
 
     PicturesCheckerboard {
         page: singleViewport.page
@@ -30,6 +42,7 @@ Item {
     PicturesPanZoomArea {
         id: panZoomMouseArea
         page: singleViewport.page
+        viewport: singleViewport
     }
 
     // Image Container (centered + panX/panY, exact true-pixel scale!)

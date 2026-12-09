@@ -20,15 +20,34 @@ Item {
     // Paint requests used to be direct `imgStage.strokePaintRequested()` calls.
     signal strokePaintRequested()
 
-    Image {
-        id: previewImg
+    // Capture the bounded backend preview (<= 640px) once, then sample it
+    // through ScaledSurface so both target resolution and viewport zoom reflect scaleAlgo.
+    Item {
+        id: previewSourceHolder
+        width: Math.max(1, previewImg.implicitWidth)
+        height: Math.max(1, previewImg.implicitHeight)
+        visible: page.inputPath.length > 0 && !page.compareSideBySide
+
+        Image {
+            id: previewImg
+            anchors.fill: parent
+            smooth: false
+            cache: false
+            source: page.inputPath.length > 0
+                    ? ("image://imgpreview/processed?rev=" + imageService.previewRevision)
+                    : ""
+        }
+    }
+
+    ScaledSurface {
         anchors.fill: parent
-        fillMode: Image.PreserveAspectFit
-        smooth: page.zoomScale < 2.5
-        cache: false
-        source: page.inputPath.length > 0
-                ? ("image://imgpreview/processed?rev=" + imageService.previewRevision)
-                : ""
+        visible: page.inputPath.length > 0 && !page.compareSideBySide
+        sourceItem: previewSourceHolder
+        srcTexSize: Qt.size(previewImg.implicitWidth, previewImg.implicitHeight)
+        targetSize: Qt.size(page.previewSizeInfo.w, page.previewSizeInfo.h)
+        resized: page.previewSizeInfo.resized
+        scaleAlgo: page.currentScaleAlgoId
+        fxEnabled: false
     }
 
     // Brush & Eyedropper interaction directly on the image coordinates

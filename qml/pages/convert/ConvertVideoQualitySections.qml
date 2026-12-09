@@ -94,13 +94,21 @@ ColumnLayout {
     }
 
     ColumnLayout {
-        visible: encodingVideo && resPresetBox.currentIndex > 0; Layout.fillWidth: true; spacing: 5
+        visible: encodingVideo; Layout.fillWidth: true; spacing: 5
         RowLayout {
             spacing: 4
             Label { text: (i18n.locale, i18n.tr("common.scaleAlgo")); color: theme.mutedTextColor; font.pixelSize: 12 }
             HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("common.help.scaleAlgo")) }
         }
         AppComboBox { id: scaleAlgoBox; Layout.fillWidth: true; model: page.scaleAlgoOptions; textRole: "label" }
+        Label {
+            visible: resPresetBox.currentIndex <= 0 || (!page.previewSizeInfo.resized && !page.bypassVisualFx)
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            font.pixelSize: 11
+            color: theme.mutedTextColor
+            text: (i18n.locale, i18n.tr("common.scaleAlgoPreviewOnlyHint"))
+        }
     }
 
     RowLayout {

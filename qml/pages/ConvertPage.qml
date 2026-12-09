@@ -105,6 +105,7 @@ ColumnLayout {
     property bool mixPreviewEnabled: true; property bool showOriginalVideo: false
     property string compatProxyPath: ""; property string posterImagePath: ""
     property bool compatFallbackTried: false; property bool videoFrameReady: false
+    property real livePlaybackFps: 0.0
     property bool showingReversePreview: false; property string reversePreviewPath: ""
     property int savedPosBeforeReverse: 0; property int pendingSeekMs: -1
     // Playhead position to restore once the first frame of a freshly loaded
@@ -138,6 +139,11 @@ ColumnLayout {
     property string selectedContainer: "mp4"; readonly property var videoContainers: optionLists.videoContainers
     readonly property var audioContainers: optionLists.audioContainers; property var videoCodecOptions: []
     property var audioCodecOptions: []; readonly property var scaleAlgoOptions: optionLists.scaleAlgoOptions
+    readonly property string currentScaleAlgoId: {
+        const idx = scaleAlgoBox ? scaleAlgoBox.currentIndex : -1
+        const opt = (idx >= 0 && idx < scaleAlgoOptions.length) ? scaleAlgoOptions[idx] : null
+        return opt ? opt.id : "lanczos"
+    }
     property bool syncingCodecs: false; readonly property bool allowVideoTools: batchMode ? batchHasVideo : (!mediaInfo.valid || mediaInfo.hasVideo === true)
     // An audio-only output container drops the picture stream entirely, so the
     // Video FX panel has nothing to act on and must be greyed out.
@@ -148,6 +154,7 @@ ColumnLayout {
     // Audio-only source wrapped into a video container: FFmpeg synthesizes a
     // black picture track at the selected size/frame rate.
     property bool syntheticVideoActive: false
+    readonly property bool hasVisualPreview: inputPath.length > 0 && (mediaInfo.hasVideo === true || (syntheticVideoActive && !bypassVisualFx && studioMode === 0))
     // The master volume slider's bottom stop is a true mute (-∞ dB).
     readonly property bool masterVolumeMuted: volumeSlider ? volumeSlider.value <= -59.5 : false; readonly property double masterVolumeDb: masterVolumeMuted ? -60 : Math.round((volumeSlider ? volumeSlider.value : 0) * 2) / 2
     readonly property var resPresets: optionLists.resPresets; readonly property var fpsOptions: optionLists.fpsOptions
