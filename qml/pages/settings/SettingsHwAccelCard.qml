@@ -47,7 +47,7 @@ SettingsCard {
             Repeater {
                 model: ffmpeg.hwDecoders
                 delegate: SettingsChip {
-                    text: modelData
+                    text: ffmpeg.hwDecoderLabel(modelData)
                     tone: "accent"
                 }
             }
@@ -106,6 +106,7 @@ SettingsCard {
                 clip: true
 
                 TextArea {
+                    id: hwProbeErrorArea
                     readOnly: true
                     text: ffmpeg.hwEncoderProbeErrors
                     color: theme.textColor
@@ -114,6 +115,15 @@ SettingsCard {
                     wrapMode: TextEdit.WrapAnywhere
                     background: null
                     padding: 2
+
+                    TextContextMenuArea {
+                        editor: hwProbeErrorArea
+                        contextMenu: hwProbeErrorMenu
+                    }
+                    AppContextMenu {
+                        id: hwProbeErrorMenu
+                        editor: hwProbeErrorArea
+                    }
                 }
             }
         }

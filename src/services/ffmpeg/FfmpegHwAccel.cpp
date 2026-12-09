@@ -2,6 +2,7 @@
 #include "app/Settings.h"
 #include "services/ffmpeg/FfmpegUtils.h"
 
+#include <QHash>
 #include <QStringList>
 #include <QVariantList>
 
@@ -29,6 +30,31 @@ QVariantList FFmpegService::hwAccelModes() const {
       list << makeOption("videotoolbox", "Apple VideoToolbox");
   }
   return list;
+}
+
+QString FFmpegService::hwDecoderLabel(const QString &decoderId) const {
+  const qsizetype sep = decoderId.lastIndexOf(QLatin1Char('_'));
+  if (sep <= 0)
+    return decoderId;
+  const QString codec = decoderId.left(sep);
+  const QString api = decoderId.mid(sep + 1);
+  static const QHash<QString, QString> names{
+      {QStringLiteral("h264"), QStringLiteral("H.264")},
+      {QStringLiteral("hevc"), QStringLiteral("H.265 / HEVC")},
+      {QStringLiteral("av1"), QStringLiteral("AV1")},
+      {QStringLiteral("vp8"), QStringLiteral("VP8")},
+      {QStringLiteral("vp9"), QStringLiteral("VP9")},
+      {QStringLiteral("mjpeg"), QStringLiteral("MJPEG")},
+      {QStringLiteral("mpeg1"), QStringLiteral("MPEG-1")},
+      {QStringLiteral("mpeg2"), QStringLiteral("MPEG-2")},
+      {QStringLiteral("mpeg4"), QStringLiteral("MPEG-4")},
+      {QStringLiteral("vc1"), QStringLiteral("VC-1")},
+      {QStringLiteral("wvc1"), QStringLiteral("VC-1 (WVC1)")},
+      {QStringLiteral("wvc"), QStringLiteral("VC-1 (WVC1)")},
+      {QStringLiteral("h263"), QStringLiteral("H.263")},
+  };
+  const QString display = names.value(codec, codec.toUpper());
+  return display + QStringLiteral(" · ") + api;
 }
 
 QString FFmpegService::activeHwApi() const {

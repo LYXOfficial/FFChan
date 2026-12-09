@@ -17,6 +17,7 @@
     <file alias="qml/components/Card.qml">../qml/components/Card.qml</file>
     <file alias="qml/components/ColorPickerPopup.qml">../qml/components/ColorPickerPopup.qml</file>
     <file alias="qml/components/CloseConfirmDialog.qml">../qml/components/CloseConfirmDialog.qml</file>
+    <file alias="qml/components/CommandPreviewField.qml">../qml/components/CommandPreviewField.qml</file>
     <file alias="qml/components/ConfirmDialog.qml">../qml/components/ConfirmDialog.qml</file>
     <file alias="qml/components/DocEngineWizardDialog.qml">../qml/components/DocEngineWizardDialog.qml</file>
     <file alias="qml/components/FaIcon.qml">../qml/components/FaIcon.qml</file>

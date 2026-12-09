@@ -286,6 +286,7 @@ Rectangle {
             clip: true
 
             TextArea {
+                id: errorArea
                 objectName: "queueErrorView"
                 readOnly: true
                 text: taskQueue.taskErrorMessage(taskId)
@@ -297,6 +298,15 @@ Rectangle {
                     radius: 7
                     color: theme.inputColor
                     border.width: 1; border.color: theme.borderColor
+                }
+
+                TextContextMenuArea {
+                    editor: errorArea
+                    contextMenu: errorMenu
+                }
+                AppContextMenu {
+                    id: errorMenu
+                    editor: errorArea
                 }
             }
         }

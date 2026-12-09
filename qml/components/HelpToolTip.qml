@@ -6,6 +6,10 @@ ToolTip {
     id: root
 
     property int maxTextWidth: 250
+    // Command previews are long single lines: monospace + break-anywhere keeps
+    // them readable instead of overflowing the tooltip.
+    property bool monospace: false
+    property bool wrapAnywhere: false
 
     delay: 350
     timeout: 10000
@@ -39,7 +43,8 @@ ToolTip {
             text: root.text
             color: theme.dark ? "#F0F2F5" : "#1F2329"
             font.pixelSize: 12
-            wrapMode: Text.Wrap
+            font.family: root.monospace ? "monospace" : Qt.application.font.family
+            wrapMode: root.wrapAnywhere ? Text.WrapAtWordBoundaryOrAnywhere : Text.Wrap
         }
 
         TextMetrics {

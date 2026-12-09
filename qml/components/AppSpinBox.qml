@@ -162,7 +162,7 @@ Rectangle {
             onActiveFocusChanged: {
                 if (activeFocus) {
                     selectAll()
-                } else {
+                } else if (!spinMenu.visible) {
                     commit()
                 }
             }
@@ -171,6 +171,16 @@ Rectangle {
             Keys.onReturnPressed: (event) => { commit(); event.accepted = true }
             Keys.onEnterPressed: (event) => { commit(); event.accepted = true }
             Keys.onEscapePressed: (event) => { text = String(control.value); event.accepted = true }
+
+            TextContextMenuArea {
+                editor: input
+                contextMenu: spinMenu
+            }
+            AppContextMenu {
+                id: spinMenu
+                editor: input
+                onClosed: if (!input.activeFocus) input.commit()
+            }
         }
 
         Label {

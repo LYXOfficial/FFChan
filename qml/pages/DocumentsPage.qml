@@ -27,6 +27,7 @@ ColumnLayout {
     property string inputPath: ""
     property string outputPath: ""
     property bool userEditedOutputStem: false
+    property bool hasUnsavedChanges: false
     property string lastExportedPath: ""
     property var batchFiles: []
     property int batchActiveIndex: 0
@@ -220,6 +221,7 @@ ColumnLayout {
         onTriggered: docsPage.refreshPreviewNow(docsPage.previewPendingPage)
     }
     // Logic forwarded to DocPreviewApi.js / DocFiles.js (same signatures as before).
+    function markParamsDirty() { if (inputPath.length > 0) hasUnsavedChanges = true }
     function restartPreviewCopyTimer() { previewCopyTimer.restart() }
     function restartPreviewTimer() { previewTimer.restart() }
     function resetPdfView() { DocPreviewApi.resetPdfView(docsPage) }

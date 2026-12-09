@@ -92,11 +92,11 @@ QtObject {
     }
 
     function confirmThenLoad(kind, loadCallback) {
-        const pageHasFile = (kind === "media" && convertPage.inputPath.length > 0)
-                          || (kind === "image" && picturesPage.inputPath.length > 0)
-                          || (kind === "document" && docsPage.inputPath.length > 0)
-                          || (kind === "codeshot" && codeShotPage.openedFileName.length > 0)
-        if (!pageHasFile || !dropClearParams() || !dropConfirmClear()) {
+        const hasPendingEdits = (kind === "media" && convertPage.inputPath.length > 0 && convertPage.hasUnsavedChanges)
+                              || (kind === "image" && picturesPage.inputPath.length > 0 && picturesPage.hasUnsavedChanges)
+                              || (kind === "document" && docsPage.inputPath.length > 0 && docsPage.hasUnsavedChanges)
+                              || (kind === "codeshot" && codeShotPage.openedFileName.length > 0 && codeShotPage.hasUnsavedChanges)
+        if (!hasPendingEdits || !dropClearParams() || !dropConfirmClear()) {
             loadCallback()
             return
         }

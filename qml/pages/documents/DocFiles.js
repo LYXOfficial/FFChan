@@ -44,6 +44,7 @@ function loadInputFile(page, path, preserveParams) {
     page.targetIndex = preserveParams
                    ? Math.max(0, Math.min(previousTarget, page.targetFormats.length - 1))
                    : 0
+    page.hasUnsavedChanges = false
     page.refreshPreview(0)
     updateOutputSuggestion(page)
 }
@@ -69,6 +70,7 @@ function loadInputFiles(page, paths, append) {
     page.batchFiles = next
     if (!append || page.batchActiveIndex >= next.length) page.batchActiveIndex = 0
     page.lastExportedPath = ""
+    page.hasUnsavedChanges = false
     rebuildBatchTargets(page, hadBatch || append)
     previewBatchItem(page, page.batchActiveIndex)
 }
@@ -172,4 +174,5 @@ function clearLoadedFile(page) {
     page.richPreviewForce = false
     page.targetFormats = page.docServiceRef.allTargetFormats()
     page.targetIndex = 0
+    page.hasUnsavedChanges = false
 }

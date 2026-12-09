@@ -68,19 +68,11 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 6
-        Label {
+        CommandPreviewField {
             id: commandLabel
             Layout.fillWidth: true
-            text: page.exportCommand().length > 0
-                  ? page.exportCommand()
-                  : (i18n.locale, i18n.tr("pictures.commandPlaceholder"))
-            color: theme.mutedTextColor
-            font.family: "monospace"
-            font.pixelSize: 11
-            elide: Text.ElideRight
-
-            HoverHandler { id: commandHover }
-            HelpToolTip { visible: commandHover.hovered && commandLabel.truncated; text: commandLabel.text }
+            commandText: page.exportCommand()
+            placeholderText: (i18n.locale, i18n.tr("pictures.commandPlaceholder"))
         }
         PillButton {
             visible: page.exportCommand().length > 0

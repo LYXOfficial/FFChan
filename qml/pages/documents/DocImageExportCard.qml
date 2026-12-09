@@ -14,6 +14,7 @@ ColumnLayout {
         const clamped = Math.max(36, Math.min(1200, v))
         page.renderDpi = clamped
         dpiField.text = String(clamped)
+        page.markParamsDirty()
     }
 
     // Export presets used only by this card (moved out of the page shell).
@@ -77,7 +78,7 @@ ColumnLayout {
                 text: (i18n.locale, i18n.tr("docs.longImage"))
                 active: page.stitchLongImage
                 verticalPadding: 6
-                onClicked: page.stitchLongImage = true
+                onClicked: { page.stitchLongImage = true; page.markParamsDirty() }
             }
             PillButton {
                 Layout.fillWidth: true
@@ -85,7 +86,7 @@ ColumnLayout {
                 text: (i18n.locale, i18n.tr("docs.perPage"))
                 active: !page.stitchLongImage
                 verticalPadding: 6
-                onClicked: page.stitchLongImage = false
+                onClicked: { page.stitchLongImage = false; page.markParamsDirty() }
             }
         }
     }
@@ -115,7 +116,7 @@ ColumnLayout {
                 validator: IntValidator { bottom: 1; top: 10 }
                 onEditingFinished: {
                     const v = parseInt(text)
-                    if (!isNaN(v)) page.stitchCols = Math.max(1, Math.min(10, v))
+                    if (!isNaN(v)) { page.stitchCols = Math.max(1, Math.min(10, v)); page.markParamsDirty() }
                     else text = String(page.stitchCols)
                 }
             }
@@ -133,10 +134,11 @@ ColumnLayout {
                 onEditingFinished: {
                     if (text.trim().length === 0) {
                         page.stitchRows = 0
+                        page.markParamsDirty()
                         return
                     }
                     const v = parseInt(text)
-                    if (!isNaN(v)) page.stitchRows = Math.max(0, Math.min(50, v))
+                    if (!isNaN(v)) { page.stitchRows = Math.max(0, Math.min(50, v)); page.markParamsDirty() }
                     else text = page.stitchRows > 0 ? String(page.stitchRows) : ""
                 }
             }
@@ -154,6 +156,7 @@ ColumnLayout {
                     onClicked: {
                         page.stitchCols = modelData.c
                         page.stitchRows = modelData.r
+                        page.markParamsDirty()
                     }
                 }
             }
@@ -194,7 +197,7 @@ ColumnLayout {
                     active: page.stitchPaper === modelData.id
                     horizontalPadding: 9
                     verticalPadding: 4
-                    onClicked: page.stitchPaper = modelData.id
+                    onClicked: { page.stitchPaper = modelData.id; page.markParamsDirty() }
                     HoverHandler { id: paperPillHover }
                     HelpToolTip {
                         visible: modelData.wMm > 0 && paperPillHover.hovered
@@ -220,7 +223,7 @@ ColumnLayout {
                     active: page.stitchOrientation === modelData.id
                     horizontalPadding: 9
                     verticalPadding: 4
-                    onClicked: page.stitchOrientation = modelData.id
+                    onClicked: { page.stitchOrientation = modelData.id; page.markParamsDirty() }
                 }
             }
         }
@@ -250,7 +253,7 @@ ColumnLayout {
                 stepSize: 1
                 suffix: "px"
                 value: page.stitchMargin
-                onValueModified: (v) => page.stitchMargin = v
+                onValueModified: (v) => { page.stitchMargin = v; page.markParamsDirty() }
             }
         }
         ColumnLayout {
@@ -273,7 +276,7 @@ ColumnLayout {
                 stepSize: 1
                 suffix: "px"
                 value: page.stitchGap
-                onValueModified: (v) => page.stitchGap = v
+                onValueModified: (v) => { page.stitchGap = v; page.markParamsDirty() }
             }
         }
     }
@@ -307,8 +310,10 @@ ColumnLayout {
                 onTextChanged: {
                     if (!activeFocus) return
                     const v = parseInt(text)
-                    if (!isNaN(v) && v >= 36 && v <= 1200)
+                    if (!isNaN(v) && v >= 36 && v <= 1200) {
                         page.renderDpi = v
+                        page.markParamsDirty()
+                    }
                 }
                 onEditingFinished: {
                     const v = parseInt(text)

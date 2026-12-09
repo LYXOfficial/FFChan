@@ -78,6 +78,9 @@ public:
   Q_INVOKABLE QString ffprobePath() const;
   Q_INVOKABLE void refreshVersion();
   Q_INVOKABLE QVariantList hwAccelModes() const;
+  // "H.264 · qsv" for hwDecoders chips: codec name first, raw FFmpeg id after,
+  // so a decoder list reads like the encoder list instead of bare ids.
+  Q_INVOKABLE QString hwDecoderLabel(const QString &decoderId) const;
   Q_INVOKABLE QString activeHwApi() const;
   Q_INVOKABLE QString resolveHwEncoder(const QString &videoCodec, const QString &api = QString()) const;
   Q_INVOKABLE void applyPlaybackHwDecode(bool enable);

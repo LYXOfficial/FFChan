@@ -82,8 +82,11 @@ Item {
                 verticalPadding: 6
                 horizontalPadding: 11
                 onClicked: {
+                    page.loadingCodeFile = true
                     editor.text = codeShotEditorPane.sampleCode
                     page.openedFileName = ""
+                    page.hasUnsavedChanges = false
+                    page.loadingCodeFile = false
                     page.requestPreview()
                 }
             }
@@ -197,6 +200,8 @@ Item {
                                          * page.currentTabSize()
                         background: null
                         onTextChanged: {
+                            if (page.openedFileName.length > 0 && !page.loadingCodeFile)
+                                page.hasUnsavedChanges = true
                             page.requestPreview()
                             // Debounce the full-document lexer pass: running it
                             // synchronously per keystroke made large files stutter.

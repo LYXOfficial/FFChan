@@ -314,8 +314,9 @@ QtObject {
                 let label = String(item.label || id)
                 // Hardware/copy/lossless suffixes come from FFmpegService as language-neutral
                 // tokens; localise the tail while keeping the codec names intact.
-                if (label === "MPEG-2 Broadcast")
-                    return i18n.tr("convert.codec.broadcast")
+                // "MPEG-2 Broadcast · mpeg2video": localise the name, keep the id.
+                if (label.startsWith("MPEG-2 Broadcast"))
+                    return i18n.tr("convert.codec.broadcast") + label.slice("MPEG-2 Broadcast".length)
                 if (label.endsWith(" · HW"))
                     label = label.slice(0, -5) + " · " + i18n.tr("convert.codec.hwSuffix")
                 else if (label.endsWith(" · Copy"))

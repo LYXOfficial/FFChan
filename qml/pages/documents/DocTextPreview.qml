@@ -45,6 +45,7 @@ Rectangle {
         }
 
         delegate: TextEdit {
+            id: chunkEdit
             required property string modelData
             width: Math.max(40, docTextList.width - 28)
             readOnly: true
@@ -61,6 +62,15 @@ Rectangle {
             wrapMode: TextEdit.Wrap
             onSelectedTextChanged: {
                 if (selectedText.length > 0) page.activeSelectedText = selectedText
+            }
+
+            TextContextMenuArea {
+                editor: chunkEdit
+                contextMenu: chunkMenu
+            }
+            AppContextMenu {
+                id: chunkMenu
+                editor: chunkEdit
             }
         }
     }

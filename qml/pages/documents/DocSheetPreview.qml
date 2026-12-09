@@ -77,6 +77,15 @@ Rectangle {
                         color: "#1F2328"
                         font.pixelSize: 12
                         text: page.selectedCellText()
+
+                        TextContextMenuArea {
+                            editor: formulaEdit
+                            contextMenu: formulaMenu
+                        }
+                        AppContextMenu {
+                            id: formulaMenu
+                            editor: formulaEdit
+                        }
                     }
                 }
 

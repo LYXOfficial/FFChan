@@ -19,6 +19,7 @@ ColumnLayout {
             onTextEdited: {
                 if (page.batchMode) page.batchOutputDir = text
                 else page.applyOutputStem(text)
+                page.markParamsDirty()
             }
         }
         HelpTip {
@@ -51,10 +52,12 @@ ColumnLayout {
                 if (folder && folder.length > 0) {
                     if (page.batchMode) {
                         page.batchOutputDir = folder
+                        page.markParamsDirty()
                     } else if (page.inputPath.length > 0) {
                         const stem = sysfetch.baseName(page.outputPath.length > 0 ? page.outputPath : page.inputPath)
                         page.userEditedOutputStem = true
                         page.outputPath = sysfetch.joinPath(folder, stem + "." + page.currentTargetExt())
+                        page.markParamsDirty()
                     }
                 }
             }
@@ -148,6 +151,7 @@ ColumnLayout {
                     opts
                 )
             }
+            page.hasUnsavedChanges = false
         }
     }
 }

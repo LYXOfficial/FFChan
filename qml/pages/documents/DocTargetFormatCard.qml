@@ -40,6 +40,7 @@ ColumnLayout {
                 onClicked: {
                     page.targetIndex = modelData.idx
                     page.updateOutputSuggestion()
+                    page.markParamsDirty()
                 }
             }
         }
@@ -60,6 +61,7 @@ ColumnLayout {
                 onClicked: {
                     page.targetIndex = modelData.idx
                     page.updateOutputSuggestion()
+                    page.markParamsDirty()
                 }
             }
         }

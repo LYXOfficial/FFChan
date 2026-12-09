@@ -141,6 +141,15 @@ Item {
                 font.family: Qt.application.font.family
                 font.pixelSize: 14
                 wrapMode: TextEdit.Wrap
+
+                TextContextMenuArea {
+                    editor: pdfPageTextEdit
+                    contextMenu: pdfTextMenu
+                }
+                AppContextMenu {
+                    id: pdfTextMenu
+                    editor: pdfPageTextEdit
+                }
             }
         }
 

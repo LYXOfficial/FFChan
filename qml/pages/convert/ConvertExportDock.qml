@@ -5,7 +5,11 @@ import "../../components"
 
 // Bottom task dock: progress, combination error, command preview and enqueue.
 Rectangle {
+    id: exportDock
     required property var page
+
+    // Full command string, shared by the elided preview and its hover tooltip.
+    readonly property string commandText: page.currentArgs().length > 0 ? ffmpeg.formatCommand(page.currentArgs()) : ""
 
     Timer {
         id: commandCopyTimer
@@ -44,10 +48,12 @@ Rectangle {
 
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 2
-                Label {
+                CommandPreviewField {
+                    id: commandPreviewLabel
                     Layout.fillWidth: true
-                    text: page.currentArgs().length > 0 ? ffmpeg.formatCommand(page.currentArgs()) : (i18n.locale, i18n.tr("convert.commandPlaceholder"))
-                    color: theme.mutedTextColor; font.family: "monospace"; font.pixelSize: 11; elide: Text.ElideMiddle
+                    commandText: exportDock.commandText
+                    placeholderText: (i18n.locale, i18n.tr("convert.commandPlaceholder"))
+                    alwaysShowTooltip: true
                 }
                 Label {
                     visible: taskQueue.running || page.lastExportedPath.length > 0

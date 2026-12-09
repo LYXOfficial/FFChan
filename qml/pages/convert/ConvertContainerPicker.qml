@@ -87,6 +87,23 @@ ColumnLayout {
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
             onAboutToHide: lastHideMs = Date.now()
 
+            // The two lists are taller than the popup: scroll each one to the
+            // selected container so the highlight is fully visible on open
+            // instead of silently staying above/below the viewport.
+            function revealSelected(list, model) {
+                const sel = page.selectedContainer
+                for (let i = 0; i < model.length; ++i) {
+                    if (model[i] === sel) {
+                        list.positionViewAtIndex(i, ListView.Contain)
+                        return
+                    }
+                }
+            }
+            onOpened: Qt.callLater(function() {
+                revealSelected(videoContList, page.videoContainers)
+                revealSelected(audioContList, page.audioContainers)
+            })
+
             enter: Transition {
                 ParallelAnimation {
                     NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }

@@ -124,7 +124,12 @@ ComboBox {
         leftPadding: 13
         rightPadding: 10
         highlighted: control.highlightedIndex === index
-        hoverEnabled: true
+        // Keep ItemDelegate's built-in hover off so QQuickComboBox::itemHovered()
+        // does not auto-scroll partially clipped top/bottom rows under the cursor;
+        // rowHover drives the visual hover highlight instead.
+        hoverEnabled: false
+
+        HoverHandler { id: rowHover }
 
         readonly property bool isSelected: control.currentIndex === del.index
 
@@ -190,7 +195,7 @@ ComboBox {
 
         background: Rectangle {
             radius: 7
-            color: del.hovered
+            color: rowHover.hovered
                    ? theme.surfaceHoverColor
                    : del.isSelected
                      ? theme.accentSoftColor
@@ -258,7 +263,10 @@ ComboBox {
             clip: true
             implicitHeight: contentHeight
             model: control.popup.visible ? control.delegateModel : null
-            currentIndex: control.highlightedIndex
+            // Do not bind currentIndex to control.highlightedIndex: ListView
+            // auto-scrolls whenever currentIndex changes, which makes the list
+            // jump under the cursor when hovering a clipped top/bottom row.
+            currentIndex: -1
             highlightFollowsCurrentItem: false
             interactive: false
             boundsBehavior: Flickable.StopAtBounds

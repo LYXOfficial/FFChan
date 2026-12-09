@@ -32,6 +32,8 @@ RowLayout {
     property string canvasDriver: "auto"
     property string windowTitle: "main.cpp"
     property string openedFileName: ""
+    property bool hasUnsavedChanges: false
+    property bool loadingCodeFile: false
     property string statusText: ""
     property bool statusOk: true
     property string lastExportedPath: ""
@@ -239,12 +241,15 @@ RowLayout {
                              + (i18n.locale, i18n.tr(result.errorKey)))
             return false
         }
+        codeShotPage.loadingCodeFile = true
         editorPane.codeEditor.text = result.text
         const languageId = result.language
         editorPane.languageCombo.currentIndex = codeShotPage.indexOfId(codeShotPage.languageModel, languageId)
         codeShotPage.currentLanguageId = languageId
         codeShotPage.windowTitle = result.fileName
         codeShotPage.openedFileName = result.fileName
+        codeShotPage.hasUnsavedChanges = false
+        codeShotPage.loadingCodeFile = false
         codeShotPage.refreshHighlight()
         codeShotPage.requestPreview()
         showStatus(true, (i18n.locale, i18n.tr("codeShot.opened")) + " " + result.fileName)

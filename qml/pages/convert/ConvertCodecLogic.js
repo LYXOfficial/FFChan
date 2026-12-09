@@ -525,6 +525,11 @@ function syncCodecsForContainer(page, preserveIfValid) {
                 // An audio-only source has no picture to stream-copy, and synthetic
                 // black frames always have to be encoded.
                 if (item.id === "copy" && mediaInfo.valid && !mediaInfo.hasVideo) continue
+                // The target container cannot mux the source codec: never offer
+                // "stream copy" instead of letting the muxer fail at encode time
+                // (e.g. H.264 source -> WebM).
+                if (item.id === "copy" && mediaInfo.valid && mediaInfo.hasVideo
+                        && !ffmpegRef.canStreamCopy(cont, mediaInfo.videoCodec || "", true)) continue
                 const vLabel = localizedCodecLabel(item)
                 if (item.id === "copy" && srcVCodec.length > 0) {
                     vList.push({ id: item.id, label: vLabel + " (" + srcVCodec + ")",
@@ -538,6 +543,9 @@ function syncCodecsForContainer(page, preserveIfValid) {
             let aList = []
             for (let ai = 0; ai < rawAList.length; ai++) {
                 const item = rawAList[ai]
+                // Same rule for audio: no "copy" when the container cannot hold it.
+                if (item.id === "copy" && mediaInfo.valid && mediaInfo.hasAudio
+                        && !ffmpegRef.canStreamCopy(cont, mediaInfo.audioCodec || "", false)) continue
                 const aLabel = localizedCodecLabel(item)
                 if (item.id === "copy" && srcACodec.length > 0) {
                     aList.push({ id: item.id, label: aLabel + " (" + srcACodec + ")",
