@@ -29,6 +29,10 @@ class FFmpegService : public QObject {
   // ...), and hardware encoders that exist but failed the real encode probe.
   Q_PROPERTY(QStringList hwDecoders READ hwDecoders NOTIFY hwEncodersChanged)
   Q_PROPERTY(QStringList hwUnverifiedEncoders READ hwUnverifiedEncoders NOTIFY hwEncodersChanged)
+  // One "encoder · FFmpeg error" line per compiled-but-rejected hardware
+  // encoder, so the settings page can explain *why* the probe failed instead of
+  // only listing the names (see docs/arch/media.md).
+  Q_PROPERTY(QString hwEncoderProbeErrors READ hwEncoderProbeErrors NOTIFY hwEncodersChanged)
   Q_PROPERTY(bool hwAccelAvailable READ hwAccelAvailable NOTIFY hwEncodersChanged)
   Q_PROPERTY(bool previewBusy READ previewBusy NOTIFY previewBusyChanged)
   Q_PROPERTY(bool liveMixActive READ liveMixActive NOTIFY liveMixActiveChanged)
@@ -52,6 +56,7 @@ public:
   QStringList hwEncoders() const { return m_hwEncoders; }
   QStringList hwDecoders() const { return m_hwDecoders; }
   QStringList hwUnverifiedEncoders() const { return m_hwUnverifiedEncoders; }
+  QString hwEncoderProbeErrors() const { return m_hwEncoderProbeErrors; }
   bool hwAccelAvailable() const { return !m_hwEncoders.isEmpty() || !m_availableHwApis.isEmpty(); }
   bool previewBusy() const { return m_previewBusy; }
   bool liveMixActive() const;
@@ -229,6 +234,7 @@ private:
   QStringList m_hwEncoders;
   QStringList m_hwDecoders;
   QStringList m_hwUnverifiedEncoders;
+  QString m_hwEncoderProbeErrors;
   // Cached probe results per binary identity (path|size|mtime). Switching
   // between two FFmpeg builds used to re-run the whole hardware probe (a dozen
   // subprocesses) on the GUI thread every time, which made the settings page
@@ -240,6 +246,7 @@ private:
     QStringList hwEncoders;
     QStringList hwDecoders;
     QStringList hwUnverifiedEncoders;
+    QString hwEncoderProbeErrors;
     QSet<QString> availableEncoders;
     bool apvInputAvailable = false;
     bool apvOutputAvailable = false;

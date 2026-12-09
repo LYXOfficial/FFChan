@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QProcess>
 #include <QStringList>
 
@@ -14,6 +15,55 @@
 #include <windows.h>
 #include <dxgi.h>
 #endif
+
+namespace {
+
+// Condenses the FFmpeg stderr of a failed hardware-encode probe into one short
+// line.  Under `-v error` the first message is the root cause ("No usable
+// encoding entrypoint…", "Error creating a MFX session: -9.", "DLL … failed to
+// open"); everything after it is the generic "Error while opening encoder" /
+// "Nothing was written into output file…" epilogue that every failed encode
+// prints.  The settings card and the first-run wizard print the result verbatim
+// — a missing QSV on Ivy Bridge otherwise looks like "FFmpeg was built without
+// QSV" and sends users off to reinstall the wrong build.
+QString summarizeProbeError(const QByteArray &stderrBytes) {
+  auto shorten = [](QString text) {
+    static constexpr qsizetype kMaxLen = 160;
+    if (text.size() > kMaxLen)
+      text = text.left(kMaxLen - 1) + QChar(0x2026);
+    return text;
+  };
+  const QStringList lines = QString::fromLocal8Bit(stderrBytes).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  QString firstLine;
+  QString genericLine;
+  for (const QString &raw : lines) {
+    QString line = raw.trimmed();
+    // FFmpeg prefixes every message with one or more "[module @ 0x…]" tags.
+    while (line.startsWith(QLatin1Char('['))) {
+      const qsizetype close = line.indexOf(QLatin1String("] "));
+      if (close <= 0 || close > 80)
+        break;
+      line = line.mid(close + 2).trimmed();
+    }
+    if (line.isEmpty())
+      continue;
+    if (firstLine.isEmpty())
+      firstLine = line;
+    if (line.startsWith(QLatin1String("Error while opening encoder"))) {
+      if (genericLine.isEmpty())
+        genericLine = line;
+      continue;
+    }
+    if (line.startsWith(QLatin1String("Nothing was written")))
+      continue;
+    return shorten(line);
+  }
+  if (!genericLine.isEmpty())
+    return shorten(genericLine);
+  return shorten(firstLine);
+}
+
+} // namespace
 
 namespace FFChan {
 
@@ -36,6 +86,10 @@ void FFmpegService::applyCapabilitySnapshot(const CapabilitySnapshot &snapshot) 
   assign(m_hwEncoders, snapshot.hwEncoders);
   assign(m_hwDecoders, snapshot.hwDecoders);
   assign(m_hwUnverifiedEncoders, snapshot.hwUnverifiedEncoders);
+  if (m_hwEncoderProbeErrors != snapshot.hwEncoderProbeErrors) {
+    m_hwEncoderProbeErrors = snapshot.hwEncoderProbeErrors;
+    hwChanged = true;
+  }
   if (m_availableEncoders != snapshot.availableEncoders) {
     m_availableEncoders = snapshot.availableEncoders;
     hwChanged = true;
@@ -57,13 +111,15 @@ void FFmpegService::applyCapabilitySnapshot(const CapabilitySnapshot &snapshot) 
 
 void FFmpegService::clearCapabilityCache() {
   const bool changed = !m_availableEncoders.isEmpty() || !m_hwEncoders.isEmpty() || !m_availableHwApis.isEmpty() ||
-                       !m_hwDecoders.isEmpty() || !m_hwUnverifiedEncoders.isEmpty() || m_apvInputAvailable ||
-                       m_apvOutputAvailable || m_subtitlesFilterAvailable;
+                       !m_hwDecoders.isEmpty() || !m_hwUnverifiedEncoders.isEmpty() ||
+                       !m_hwEncoderProbeErrors.isEmpty() || m_apvInputAvailable || m_apvOutputAvailable ||
+                       m_subtitlesFilterAvailable;
   m_availableEncoders.clear();
   m_hwEncoders.clear();
   m_availableHwApis.clear();
   m_hwDecoders.clear();
   m_hwUnverifiedEncoders.clear();
+  m_hwEncoderProbeErrors.clear();
   m_apvInputAvailable = false;
   m_apvOutputAvailable = false;
   m_subtitlesFilterAvailable = false;
@@ -177,6 +233,9 @@ void FFmpegService::refreshVersion() {
   const QString vaDev = getSetting("ffmpeg/vaapi-device", "/dev/dri/renderD128");
   const QString effectiveVaDev = vaDev.isEmpty() ? QStringLiteral("/dev/dri/renderD128") : vaDev;
 
+  // Candidate -> FFmpeg's own explanation of the failed probe (empty for
+  // candidates this build does not ship at all).
+  QHash<QString, QString> probeErrors;
   auto probeEncoder = [&](const QString &enc) -> bool {
     if (!encodersOut.contains(QStringLiteral(" ") + enc + QStringLiteral(" ")))
       return false;
@@ -192,14 +251,31 @@ void FFmpegService::refreshVersion() {
       args << QStringLiteral("-f") << QStringLiteral("lavfi") << QStringLiteral("-i")
            << QStringLiteral("color=black:s=256x256:d=0.05");
       if (enc.endsWith(QStringLiteral("_amf")) || enc.endsWith(QStringLiteral("_qsv")) ||
-          enc.endsWith(QStringLiteral("_nvenc"))) {
+          enc.endsWith(QStringLiteral("_nvenc")) || enc.endsWith(QStringLiteral("_mf"))) {
         args << QStringLiteral("-pix_fmt") << QStringLiteral("nv12");
       }
     }
-    args << QStringLiteral("-c:v") << enc << QStringLiteral("-f") << QStringLiteral("null") << QStringLiteral("-");
+    args << QStringLiteral("-c:v") << enc;
+    if (enc.endsWith(QStringLiteral("_mf"))) {
+      // MediaFoundation silently falls back to its software MFT; only the
+      // hardware encoder MFT (Intel/AMD driver) is worth advertising, so the
+      // probe must reject the software path outright.
+      args << QStringLiteral("-hw_encoding") << QStringLiteral("1");
+    }
+    args << QStringLiteral("-f") << QStringLiteral("null") << QStringLiteral("-");
     QProcess p;
     p.start(ffmpegPath(), args);
-    return p.waitForFinished(2500) && p.exitCode() == 0;
+    if (p.waitForFinished(2500) && p.exitCode() == 0)
+      return true;
+    if (p.state() != QProcess::NotRunning) {
+      p.kill();
+      p.waitForFinished(500);
+    }
+    QString reason = summarizeProbeError(p.readAllStandardError());
+    if (reason.isEmpty())
+      reason = QStringLiteral("probe timed out or produced no output");
+    probeErrors.insert(enc, reason);
+    return false;
   };
 
   QStringList candidates;
@@ -218,6 +294,11 @@ void FFmpegService::refreshVersion() {
     candidates << QStringLiteral("h264_qsv") << QStringLiteral("hevc_qsv") << QStringLiteral("av1_qsv")
                << QStringLiteral("vp9_qsv");
   }
+  // MediaFoundation: Windows-only, vendor-agnostic, and the last hardware
+  // encode path left for Intel iGPUs too old for oneVPL (Gen7 / HD 4000 and
+  // earlier).  Probed after the vendor encoders so the list order stays
+  // NVENC/AMF/QSV first.
+  candidates << QStringLiteral("h264_mf") << QStringLiteral("hevc_mf");
 #else
   if ((hasAmd || hasIntel || unknownGpu) && hwaccelsOut.contains(QStringLiteral("vaapi")) &&
       QFileInfo::exists(effectiveVaDev)) {
@@ -266,6 +347,8 @@ void FFmpegService::refreshVersion() {
     apis << QStringLiteral("cuda");
   if (hasSuffix(QStringLiteral("_qsv")))
     apis << QStringLiteral("qsv");
+  if (hasSuffix(QStringLiteral("_mf")))
+    apis << QStringLiteral("mf");
   if (hwaccelsOut.contains(QStringLiteral("d3d11va")))
     apis << QStringLiteral("d3d11va");
 #else
@@ -389,6 +472,13 @@ void FFmpegService::refreshVersion() {
   }
   unverified.removeDuplicates();
 
+  QStringList probeErrorLines;
+  for (const QString &enc : unverified) {
+    const QString reason = probeErrors.value(enc);
+    probeErrorLines << (reason.isEmpty() ? enc : enc + QStringLiteral(" · ") + reason);
+  }
+  m_hwEncoderProbeErrors = probeErrorLines.join(QLatin1Char('\n'));
+
   m_availableHwApis = apis;
   m_hwEncoders = detected;
   m_hwDecoders = hwDecoders;
@@ -400,6 +490,7 @@ void FFmpegService::refreshVersion() {
   snapshot.hwEncoders = m_hwEncoders;
   snapshot.hwDecoders = m_hwDecoders;
   snapshot.hwUnverifiedEncoders = m_hwUnverifiedEncoders;
+  snapshot.hwEncoderProbeErrors = m_hwEncoderProbeErrors;
   snapshot.availableEncoders = m_availableEncoders;
   snapshot.apvInputAvailable = m_apvInputAvailable;
   snapshot.apvOutputAvailable = m_apvOutputAvailable;

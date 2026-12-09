@@ -23,6 +23,8 @@ QVariantList FFmpegService::hwAccelModes() const {
       list << makeOption("qsv", "Intel QuickSync · QSV");
     else if (api == "d3d11va")
       list << makeOption("d3d11va", "Direct3D 11 · Windows");
+    else if (api == "mf")
+      list << makeOption("mf", "Media Foundation · Windows");
     else if (api == "videotoolbox")
       list << makeOption("videotoolbox", "Apple VideoToolbox");
   }
@@ -40,8 +42,8 @@ QString FFmpegService::activeHwApi() const {
   }
   // Auto-select best working API on this machine
   static const QStringList priority = {
-      QStringLiteral("vaapi"),        QStringLiteral("amf"),     QStringLiteral("cuda"),  QStringLiteral("qsv"),
-      QStringLiteral("videotoolbox"), QStringLiteral("d3d11va"), QStringLiteral("vulkan")};
+      QStringLiteral("vaapi"),        QStringLiteral("amf"),    QStringLiteral("cuda"),       QStringLiteral("qsv"),
+      QStringLiteral("videotoolbox"), QStringLiteral("d3d11va"), QStringLiteral("mf"),        QStringLiteral("vulkan")};
   for (const QString &api : priority) {
     if (m_availableHwApis.contains(api))
       return api;
@@ -57,7 +59,8 @@ void FFmpegService::applyPlaybackHwDecode(bool enable) {
   }
   const QString api = activeHwApi();
 #if defined(Q_OS_WIN)
-  if (api == QLatin1String("amf")) {
+  if (api == QLatin1String("amf") || api == QLatin1String("mf")) {
+    // MediaFoundation is encode-only for us; decode still goes through D3D11.
     qputenv("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "d3d11va,dxva2");
     return;
   }
@@ -98,6 +101,8 @@ QString FFmpegService::resolveHwEncoder(const QString &videoCodec, const QString
     suffixes << QStringLiteral("_nvenc");
   else if (api == "qsv")
     suffixes << QStringLiteral("_qsv");
+  else if (api == "mf")
+    suffixes << QStringLiteral("_mf");
   else if (api == "videotoolbox")
     suffixes << QStringLiteral("_videotoolbox");
   else if (api == "d3d11va")

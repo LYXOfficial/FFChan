@@ -34,6 +34,12 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
     args << QStringLiteral("-vn");
   } else {
     args << QStringLiteral("-c:v") << videoCodec;
+    if (videoCodec.endsWith(QStringLiteral("_mf"))) {
+      // Without this MediaFoundation encodes with the software MFT while the
+      // UI claims hardware; the encoder is only listed after the hardware
+      // probe passed, so the flag is always valid here.
+      args << QStringLiteral("-hw_encoding") << QStringLiteral("1");
+    }
 
     // Classic encoders need format-specific corrections (RGB pixel formats,
     // macroblock alignment, fixed DV/H.261 geometry) before the user's
@@ -117,7 +123,9 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
       }
 
       const QString rateMode = opts.value("rateMode", "bitrate").toString();
-      const bool retroBitrateOnly = isRetroBitrateOnlyVideo(videoCodec);
+      // MediaFoundation has no CRF knob: always drive it with a target bitrate
+      // even when the caller left rateMode on "crf".
+      const bool retroBitrateOnly = isRetroBitrateOnlyVideo(videoCodec) || videoCodec.endsWith(QStringLiteral("_mf"));
       if (!noRateControl && videoCodec != "dnxhd" && videoCodec != "cfhd" && videoCodec != "prores_ks") {
         if (rateMode == "bitrate" || retroBitrateOnly) {
           // MPEG-4 v2/v3, WMV1, H.263+ and RealVideo only expose target

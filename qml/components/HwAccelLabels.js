@@ -11,6 +11,7 @@ function key(id) {
     case "cuda": return "settings.hwApi.cuda";
     case "qsv": return "settings.hwApi.qsv";
     case "d3d11va": return "settings.hwApi.d3d11va";
+    case "mf": return "settings.hwApi.mf";
     case "videotoolbox": return "settings.hwApi.videotoolbox";
     default: return "";
     }

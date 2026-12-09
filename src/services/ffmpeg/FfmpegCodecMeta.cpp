@@ -113,6 +113,8 @@ QVariantMap FFmpegService::videoCodecCapabilities(const QString &videoCodec) con
        // Cinepak, MS Video 1, RPZA, SVQ1, DV, H.261 and AMV all ignore -b:v
        // and -crf, so the UI must hide both controls instead of pretending.
        c == "cinepak" || c == "msvideo1" || c == "rpza" || c == "svq1" || c == "dvvideo" || c == "h261" || c == "amv" ||
+       // MediaFoundation exposes rate control through the OS MFT only; no CRF.
+       c.endsWith("_mf") ||
        // Lossless retro codecs: QuickTime Animation, ZIP Motion Blocks and
        // Flash Screen Video.
        c == "qtrle" || c == "zmbv" || c == "flashsv");
@@ -166,6 +168,9 @@ QVariantMap FFmpegService::videoCodecCapabilities(const QString &videoCodec) con
   } else if (c == "libx265" || c == "libsvtav1" || c == "libaom-av1" || c == "libvpx-vp9" || c == "librav1e" ||
              c == "libvvenc") {
     pixFmts = {"auto", "yuv420p", "yuv420p10le", "yuv422p10le", "yuv444p", "yuv444p10le"};
+  } else if (c.endsWith("_mf")) {
+    // MediaFoundation MFTs take 8-bit NV12 (or yuv420p); no 10-bit path.
+    pixFmts = {"auto", "nv12"};
   } else if (c.endsWith("_nvenc") || c.endsWith("_qsv") || c.endsWith("_amf") || c.endsWith("_videotoolbox")) {
     pixFmts = {"auto", "nv12", "p010le"};
   } else if (c == "prores_ks") {

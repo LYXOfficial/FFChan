@@ -180,6 +180,7 @@
 | WIN-07 | CodeShot 字体回落 Windows/macOS `NoFontMerging` 行为 | P3 | 仅 Windows 可验证 | `REGRESSION_ROUND6.md` §7 第 8 条；提交 `3269738` | `src/services/codeshot/CodeFonts.cpp` | 依赖 Qt 平台字体合并策略；仍需 Windows 真机看 `中/简/们`。 |
 | WIN-08 | Windows 构建矩阵回归（Qt 6.8.3 CI 兼容修复后） | P3 | 仅 Windows 可验证 | `REGRESSION_ROUND6.md` §0.1（L25-33）、§7 第 9 条 | `src/services/image/ImageService.cpp` `flippedImage()` | `30bd329` 修了 CI 编译；建议 CI 通过后在 Windows 矩阵再回归一次。 |
 | WIN-10 | 桌面快捷方式 / 打开方式（DesktopShortcut 拆分后）的 Windows COM 实现 | P3 | 仅 Windows 可验证 | HEAD `5e46233` | `src/core/shell/DesktopShortcut.cpp`、`OpenWithRegistry.cpp`、`OpenWithRegistryInternal.h` | Linux 隔离路径已实测创建/删除/匹配与含空格、中文的 `Exec` 引号；`IShellLink`/注册表路径仅在 Linux 编译通过，未真机验证。 |
+| WIN-11 | 老 Intel 核显（Gen7 及更早，如 HD 4000 / Ivy Bridge）QSV 硬编不可用；MediaFoundation 兜底已接入候选 | P3 | 仅 Windows 可验证 | 2026-12-10 用户反馈（朋友机：Intel HD 4000 + AMD 独显，FFmpeg gyan 8.1.1 full） | `src/services/ffmpeg/FfmpegCapabilityProbe.cpp`、`FfmpegVideoArgs.cpp` | `h264_qsv` 已在 `-encoders` 里但空编码必失败：现代构建走 oneVPL，其媒体运行时最低第 5 代 Broadwell；AMF 正常（`h264_amf` 通过探测）。探测失败原因已展示；`h264_mf` / `hevc_mf` 已接入 Windows 候选（探测与转码都带 `-hw_encoding 1`，避免软件 MFT 冒充硬编；Wine 下实测参数可解析，报错为 `could not find any MFT`）。待 Windows 真机确认硬件 MFT 能通过空编码；备选是 2022-10 前的 libmfx 构建（gyan 5.1.x full）+ 系统保留 `libmfxhw64.dll`。 |
 
 ### 4b. 其他真机 / 真实桌面无法验证（非 Windows 专项）
 

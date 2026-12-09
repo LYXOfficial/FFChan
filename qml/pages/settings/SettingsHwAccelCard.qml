@@ -78,6 +78,45 @@ SettingsCard {
                 }
             }
         }
+
+        // Why the probe rejected them: without this, a rejected-but-compiled
+        // encoder (e.g. h264_qsv on an Intel iGPU too old for oneVPL) reads as
+        // "FFmpeg has no QSV" and sends people off to reinstall FFmpeg.
+        Label {
+            Layout.fillWidth: true
+            visible: ffmpeg.hwEncoderProbeErrors.length > 0
+            text: (i18n.locale, i18n.tr("settings.hwProbeErrorHint"))
+            color: theme.mutedTextColor
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 108
+            visible: ffmpeg.hwEncoderProbeErrors.length > 0
+            radius: 8
+            color: theme.canvasColor
+            border.width: 1
+            border.color: theme.borderColor
+
+            ScrollView {
+                anchors.fill: parent
+                anchors.margins: 6
+                clip: true
+
+                TextArea {
+                    readOnly: true
+                    text: ffmpeg.hwEncoderProbeErrors
+                    color: theme.textColor
+                    font.family: "monospace"
+                    font.pixelSize: 11
+                    wrapMode: TextEdit.WrapAnywhere
+                    background: null
+                    padding: 2
+                }
+            }
+        }
     }
 
     SettingsRow {

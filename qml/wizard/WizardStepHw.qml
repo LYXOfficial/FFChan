@@ -41,6 +41,50 @@ ColumnLayout {
         }
     }
 
+    // First-run answer to "why is QSV/NVENC missing?": the compatible encoders
+    // are listed above, but without this a compiled-yet-rejected encoder looks
+    // like the FFmpeg build lacks it. Mirrors the settings card, kept muted.
+    ColumnLayout {
+        Layout.fillWidth: true
+        spacing: 4
+        visible: ffmpeg.hwUnverifiedEncoders.length > 0
+
+        Label {
+            Layout.fillWidth: true
+            text: (i18n.locale, i18n.tr("settings.hwUnverifiedTitle")) + " · " + ffmpeg.hwUnverifiedEncoders.join(" · ")
+            color: theme.mutedTextColor
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 72
+            visible: ffmpeg.hwEncoderProbeErrors.length > 0
+            radius: 8
+            color: theme.canvasColor
+            border.width: 1
+            border.color: theme.borderColor
+
+            ScrollView {
+                anchors.fill: parent
+                anchors.margins: 6
+                clip: true
+
+                TextArea {
+                    readOnly: true
+                    text: ffmpeg.hwEncoderProbeErrors
+                    color: theme.mutedTextColor
+                    font.family: "monospace"
+                    font.pixelSize: 11
+                    wrapMode: TextEdit.WrapAnywhere
+                    background: null
+                    padding: 2
+                }
+            }
+        }
+    }
+
     RowLayout {
         Layout.fillWidth: true; spacing: 12
         visible: ffmpeg.hwEncoders.length > 0

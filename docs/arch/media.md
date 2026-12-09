@@ -112,9 +112,11 @@
 - 原生识别本机显卡厂商：Linux 读 `/sys/class/drm/card*/device/vendor`，Windows 调 DXGI `CreateDXGIFactory1` 并过滤软件渲染器，macOS 识别 Apple。
 - 对候选硬编器做真实空编码探测（AMF/QSV/NVENC 传 `-pix_fmt nv12`，VA-API 传 `-vaapi_device` + `format=nv12,hwupload`）；不要在纯 AMD 机器上暴露 NVIDIA CUDA / NVENC。
 - **厂商识别为空**（`unknownGpu`，例如 Optimus / 私有驱动下 `/sys/class/drm` 为空）时仍要探测三家候选，否则能用的 NVENC/QSV/AMF 会被静默漏掉；最终以真实探测结果为准。
+- **Gen7 及更早的 Intel 核显（HD 4000 / Ivy Bridge 等）QSV 必然探测失败，这是预期**：BtbN / gyan 等现代构建都已从 Media SDK（`libmfx`）切到 oneVPL（`libvpl`），而 oneVPL 的 Media SDK 运行时最低支持第 5 代 Broadwell。`h264_qsv` 会出现在 `-encoders` 里但空编码初始化失败；不要为此放宽探测，也不要换成 BtbN/gyan 的新构建——都是 oneVPL，一样失败。理论上 2022-10 之前的 libmfx 构建（gyan 5.1.x full）可能救活 Gen7，但依赖系统保留老 MSDK 运行时（`libmfxhw64.dll`）且 FFmpeg 5.1 已 EOL，不作为推荐路径。这类机器要么走软件 H.264，要么走独显 AMF/NVENC。
 - 设置页列出 `ffmpeg.hwDecoders`：`-decoders` 里带 `_cuvid/_qsv/_vaapi/_d3d11va/_dxva2/_videotoolbox/_vulkan/_v4l2m2m/_mediacodec` 后缀的**已编译**硬件解码器，不做逐编解码器实测。
-- 同时列出 `ffmpeg.hwUnverifiedEncoders`：已编译但空编码探测失败的候选，灰显并解释原因，避免「为什么没显示」。
+- 同时列出 `ffmpeg.hwUnverifiedEncoders`：已编译但空编码探测失败的候选，灰显并解释原因，避免「为什么没显示」。`ffmpeg.hwEncoderProbeErrors` 取每个失败候选 FFmpeg stderr 的第一条真正错误行（去掉 `[enc @ 0x…]` 前缀、跳过 `Error while opening encoder…` / `Nothing was written…` 这类统一套话、截断到 160 字符），拼成一行行 `编码器 · 原因`，设置页与首次向导的硬件加速一步用可滚动的小窗原样展示——否则「已编译但不显示」会被误读成「FFmpeg 没编这个编码器」。
 - Windows AMF：`av1_amf` 用 `-rc qvbr -qvbr_quality_level <crf>`；`h264_amf` / `hevc_amf` 用 `-rc cqp -qp_i <crf> -qp_p <crf>`（`h264_amf` 另加 `-qp_b`）。
+- Windows MediaFoundation：候选 `h264_mf` / `hevc_mf`，**探测与转码都必须带 `-hw_encoding 1`**——不带这个开关，MF 会静默用软件 MFT，界面就会把 CPU 编码谎报成硬编。只有硬件 MFT 空编码通过才把 `mf` 加入 `hwAvailableHwApis`；编译期没有 mediafoundation 的 FFmpeg（Linux、部分精简构建）`-encoders` 里没有这些名字，候选自动落空。MF 没有 CRF，走 `-b:v`；像素格式只到 `nv12`。
 
 ## 4. 硬性规则（违反会坏）
 

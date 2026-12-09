@@ -153,8 +153,8 @@ bool pixFmtNeedsEvenDimensions(const QString &pixFmt) {
 // pipeline lets them align/pad internally (covered by tst_hw_params).
 bool hwEncoderNeedsEvenDimensions(const QString &videoCodec) {
   return videoCodec.endsWith(QStringLiteral("_nvenc")) || videoCodec.endsWith(QStringLiteral("_qsv")) ||
-         videoCodec.endsWith(QStringLiteral("_amf")) || videoCodec.endsWith(QStringLiteral("_videotoolbox")) ||
-         videoCodec.endsWith(QStringLiteral("_vulkan"));
+         videoCodec.endsWith(QStringLiteral("_amf")) || videoCodec.endsWith(QStringLiteral("_mf")) ||
+         videoCodec.endsWith(QStringLiteral("_videotoolbox")) || videoCodec.endsWith(QStringLiteral("_vulkan"));
 }
 
 // Software encoders whose *automatic* pixel format is a subsampled YUV layout

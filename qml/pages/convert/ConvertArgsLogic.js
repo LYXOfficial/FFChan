@@ -181,6 +181,7 @@ function isExplicitHwCodec(page, codec) {
             if (!codec) return false
             return codec.endsWith("_vaapi") || codec.endsWith("_nvenc") ||
                    codec.endsWith("_qsv") || codec.endsWith("_amf") ||
+                   codec.endsWith("_mf") ||
                    codec.endsWith("_vulkan") || codec.endsWith("_videotoolbox")
 
     }

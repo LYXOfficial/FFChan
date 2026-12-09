@@ -109,11 +109,16 @@
 - **AMD 显卡**：Windows 下为 `h264_amf` / `hevc_amf` / `av1_amf`；Linux 下走 VA-API
 - **Intel 核显 / 独显**：`h264_qsv` / `hevc_qsv` / `av1_qsv` / `vp9_qsv`（Linux 也支持 VA-API）
 - **Linux 通用开源硬编（VA-API）**：`h264_vaapi` / `hevc_vaapi` / `av1_vaapi` / `vp9_vaapi`
+- **Windows MediaFoundation**：`h264_mf` / `hevc_mf`——只有驱动提供硬件编码 MFT 且实测通过才出现，作为老 Intel 核显（第 4 代及更早）跑不了 QSV 时的兜底。
 - **macOS**：`h264_videotoolbox` / `hevc_videotoolbox`
 - **APV（Vulkan 硬件编码，`apv_vulkan`）**：仅当显卡驱动和 FFmpeg 实测可用时出现
 
 > **为什么有时候选了硬编，实际却跑了 CPU？**
 > 硬件编码器对画面尺寸有最低要求（比如 Linux VA-API 要求宽高至少 **128×128**）。如果你的视频特别小，或者裁剪完不足 128×128，FFChan 会自动退回 CPU 软件编码，保证能顺利导出而不是报错中断。
+
+> **设置里为什么会有「已编译但未通过探测的硬件编码器」？**
+> FFmpeg 里确实带着这个编码器（命令行 `ffmpeg -encoders` 能看到），但 FFChan 启动时会拿一小段黑画面真的空编码一次；实测失败（驱动/设备不可用、参数不被支持）就不放进可用硬编列表，只在这一栏灰显名称，下方还会用一个可滚动的小窗直接列出 FFmpeg 报的错（首次向导的硬件加速一步同样会显示）。
+> 典型例子是**第 4 代之前（含 `HD 4000` / Ivy Bridge）的 Intel 核显**：它们硬件上支持 H.264 编码，但现在各家的 Windows FFmpeg（BtbN、gyan 等）都已改用 Intel oneVPL，而 oneVPL 的媒体运行时最低只支持第 5 代 Broadwell，于是 `h264_qsv` 每次都初始化失败。这不是「FFmpeg 没编 QSV」。现在的常见构建（BtbN、gyan 2022 年 10 月之后）换成哪一份都一样失败；唯一可能的例外是 2022-10 之前编译的 **libmfx（Media SDK）老版本**（如 gyan 5.1.x full），但它还要求系统里留着老的 Intel Media SDK 运行时（`C:\Windows\System32\libmfxhw64.dll`），而且 FFmpeg 5.1 早已 EOL。稳妥做法仍是软件 `H.264 (libx264)`，或者独显的 AMF / NVENC 硬编。
 
 ### 4.3 专业剪辑与无损归档视频编码
 
