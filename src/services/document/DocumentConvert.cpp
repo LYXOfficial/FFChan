@@ -443,7 +443,19 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   phase.runWineOffice = runWineOffice;
   phase.runPandoc = runPandoc;
   phase.runLibre = runLibre;
-  return convertEnginePhase(phase, res, err, traceLog);
+  QVariantMap result = convertEnginePhase(phase, res, err, traceLog);
+  // Engine errors quote the staging file (e.g. "cannot write target: out/.x.ffchan-1.pdf");
+  // redact it from both the message and every log line so queue history/details
+  // never expose the temporary name.
+  if (result.contains(QStringLiteral("log"))) {
+    result[QStringLiteral("log")] =
+        redactStagingPath(result.value(QStringLiteral("log")).toString(), workPath, outputPath);
+  }
+  if (result.contains(QStringLiteral("message"))) {
+    result[QStringLiteral("message")] =
+        redactStagingPath(result.value(QStringLiteral("message")).toString(), workPath, outputPath);
+  }
+  return result;
 }
 
 } // namespace FFChan

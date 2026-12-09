@@ -56,7 +56,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
   const bool declaredValid = declaredSize.isValid() && declaredSize.width() > 0 && declaredSize.height() > 0;
   const qint64 sourcePixelBudget = maxSourcePixels();
   if (declaredValid && static_cast<qint64>(declaredSize.width()) * declaredSize.height() > sourcePixelBudget) {
-    return fail(localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 的处理上限"))
+    return fail(localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3的处理上限"))
                     .arg(declaredSize.width())
                     .arg(declaredSize.height())
                     .arg(formatPixelLabel(sourcePixelBudget)));
@@ -129,7 +129,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
     if (!img.isNull() && outTotalFrameCount)
       *outTotalFrameCount = 1;
     if (!img.isNull() && static_cast<qint64>(img.width()) * img.height() > sourcePixelBudget) {
-      return fail(localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 的处理上限"))
+      return fail(localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3的处理上限"))
                       .arg(img.width())
                       .arg(img.height())
                       .arg(formatPixelLabel(sourcePixelBudget)));

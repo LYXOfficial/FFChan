@@ -91,6 +91,9 @@ QSizeF composePagePt(const QPageSize &size, bool landscape);
 // Decodes the first frame with EXIF orientation applied; formats Qt cannot read
 // (AVIF / HEIC / EXR / QOI / JP2 ...) fall back to FFmpeg.
 bool decodeComposeImage(const QString &path, QImage &out, QString &errorOut);
+// True when |outputPath| resolves to one of |inputPaths|. Both compose pipelines
+// refuse such an output: publishing it would overwrite a source file.
+bool composeOutputCollidesWithInput(const QStringList &inputPaths, const QString &outputPath);
 // Transparent pixels become paper white (PDF viewers render nothing there).
 QImage composeFlattenOnWhite(const QImage &img);
 QImage composeRotate(const QImage &img, int degrees);

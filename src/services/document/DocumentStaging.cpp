@@ -213,6 +213,15 @@ bool validateConvertedOutput(const QString &path, const QString &outExt, QString
   }
   return true;
 }
+
+QString redactStagingPath(const QString &text, const QString &stagingPath, const QString &finalPath) {
+  if (text.isEmpty() || stagingPath.isEmpty() || stagingPath == finalPath)
+    return text;
+  QString redacted = text;
+  redacted.replace(stagingPath, finalPath);
+  return redacted;
+}
+
 bool publishStagedOutput(const QString &stagingPath, const QString &finalPath, const QString &outExt,
                          QString &errorOut) {
   if (!validateConvertedOutput(stagingPath, outExt, errorOut)) {

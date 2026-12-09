@@ -128,7 +128,7 @@ function buildOptions(panel) {
         fit: panel.fit,
         upscale: panel.upscale,
         uniformScale: panel.uniformScale,
-        rotation: panel.rotation,
+        rotation: panel.rotationDeg,
         autoRotate: panel.autoRotate,
         trimWhite: panel.trimWhite,
         trimThreshold: panel.trimThreshold,

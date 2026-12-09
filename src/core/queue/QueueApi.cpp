@@ -68,6 +68,17 @@ void TaskQueueManager::rerunTask(int id) {
   t.log.clear();
   t.engine.clear();
   resetOutputState(t);
+  // A task that was refused at enqueue (output == one of its inputs) must not
+  // run through a rerun either.
+  if (outputCollidesWithInput(t)) {
+    t.status = QStringLiteral("failed");
+    t.message = localizeText(QStringLiteral("输出路径与输入文件相同，已拒绝执行"));
+    t.log = t.message;
+    t.conflictReason.clear();
+    emit tasksChanged();
+    emit taskCompleted(t.id, false, QString(), t.message);
+    return;
+  }
   if (hasFileConflict(t)) {
     t.status = QStringLiteral("conflict");
     t.conflictReason =
@@ -261,9 +272,9 @@ int TaskQueueManager::scheduleNewTask(QueueTask task) {
   }
 
   // Refuse output == input up front: ffmpeg runs with -y and would otherwise
-  // truncate the source file before it can be read.
-  if (!task.inputPath.isEmpty() && !task.outputPath.isEmpty() &&
-      normalizePath(task.inputPath) == normalizePath(task.outputPath)) {
+  // truncate the source file before it can be read. Compose tasks carry more
+  // inputs than inputPath, so compare against all of them.
+  if (outputCollidesWithInput(task)) {
     task.status = QStringLiteral("failed");
     task.message = localizeText(QStringLiteral("输出路径与输入文件相同，已拒绝执行"));
     task.log = task.message;

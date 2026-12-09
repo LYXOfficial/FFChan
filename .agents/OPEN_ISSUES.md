@@ -1,13 +1,70 @@
 # FFChan 未决问题台账（OPEN_ISSUES）
 
 > **定位**：FFChan 唯一「活状态」台账。旧报告与截图已删除（git 历史可查），不要再新建轮次报告。
-> **最后核对**：2026-12-09 04:00（Asia/Shanghai），HEAD `5e46233`，工作树干净。
-> **核对方式**：构建 + 离屏冒烟 + 隔离环境真实服务调用（DocumentService / FFmpegService / TaskQueueManager）+ Xvfb GUI（xdotool）+ 代码复核；Windows / 真机项只做代码核对，**不能算已验证**。
+> **最后核对**：2026-12-09 18:55（Asia/Shanghai），HEAD `47be539` + 工作树（macOS 适配改动为同批另一提交，非本轮范围）。
+> **核对方式**：构建 + 离屏冒烟 + 隔离环境真实服务调用（DocumentService / FFmpegService / TaskQueueManager，headless harness 直连 `ffchan_core`）+ Xvfb GUI（xdotool）+ LibreOffice headless 复开 + 代码复核；Windows / macOS / 真机项只做代码核对，**不能算已验证**。
 > **台账是备忘，不是债务**：不追求清零。
 
 ---
 
-## 0. 本轮核对（2026-12-09 02:55–04:00，HEAD `5e46233`）
+## 0. 本轮修复（2026-12-09 18:35–18:55，HEAD `47be539` + 工作树）
+
+**范围**：§2 的 7 条 R8 欠账逐条修复并复测：合成解码上限与超限文案（R8-COMPOSE-01/03）、合成输出覆盖输入（R8-COMPOSE-02）、矩阵取消粒度（R8-COMPOSE-04）、ODT/OTT 首项本地头（R8-DOC-01）、失败日志暂存名清洗（R8-DOC-02）、`DocComposePanel.rotation` 属性覆盖（R8-QML-01）。方法：`cmake --build build -j4` + 离屏冒烟 + headless harness 直连 `ffchan_core`（`.agents/_work/harness`，隔离 config/TMPDIR）+ 私有 Xvfb/xdotool + LibreOffice 26.8 headless 复开。
+
+| 项目 | 结论 | 证据 |
+|---|---|---|
+| 构建 + 离屏冒烟（首次向导） | 通过 | `cmake --build build -j4` 无告警；`run-isolated.sh --offscreen timeout 2s` → `EXIT=124`，stderr 空 |
+| 主窗口 QML（已有配置） | 通过 | 预置 `ffchan_config.yaml` 启动主窗口，stderr 0 条 QML 告警；Xvfb 下打开「办公文档 → 图片转 PDF」，旋转按钮 0°→90° 高亮切换，面板本身不旋转 |
+| R8-COMPOSE-01 64–160 MP | 通过 | 64 MP（8000²）0.65 s、72 MP（9000×8000）0.70 s（修复前失败）、159.997 MP（12649²）1.31 s 均 `ok=true`，PDF 1 页且 `qpdf --check` 通过；合成路径改为调用 `image_detail::ensureProcessImageAllocationLimit()`（1024 MiB），不再依赖是否先打开图片页 |
+| R8-COMPOSE-03 >160 MP 文案 | 通过 | 13000×13000 → `图片尺寸过大（13000×13000），超过 1.6 亿像素的处理上限`（en 同键为 `%3 limit`，`formatPixelLabel` 输出 `160 MP`）；同时去掉「1.6 亿像素 的」多余空格 |
+| R8-COMPOSE-02 输出覆盖输入 | 通过 | 服务层矩阵 `[a.pdf,b.pdf] → b.pdf` 与图片转 PDF 同场景均 `ok=false`「输出路径不能与输入文件相同，请选择其他文件名」，b.pdf md5 不变；队列 `enqueueDocumentComposeTask` 41 ms 判定失败并补发 `taskCompleted`，b.pdf 不变；reselect/rerun 分支同保护（rerun 实测 78 ms 拒绝） |
+| R8-COMPOSE-04 矩阵取消 | 通过 | 4×4、16 张 12 MP、100 ms 取消 → 120 ms 返回「已取消」，无输出/无 `.ffchan-*` 残留（修复前需等整张 sheet，约 1.5 s）；同素材不取消 1.49 s 正常出 1 页 |
+| R8-DOC-01 ODT/OTT 本地头 | 通过 | 首项 `mimetype` flags=0x0000、csize=usize=39/48、CRC 非零、无 extra（修复前 flags=0x0808、尺寸/CRC=0）；LibreOffice 26.8 复开 ODT/OTT 均成功（1 页 A4），页面中心像素 ≈ 源图 `#2277cc`，非空白 |
+| R8-DOC-02 暂存名清洗 | 通过 | 输出目录只读时 `doc.docx → ro/out.pdf`：message 与 log 均为 `无法写入目标输出路径: ro/out.pdf`，无 `.ffchan-`（修复前 log 泄露 `.out.ffchan-<pid>-N.pdf`）；`convertDocument` 返回前统一 redact message+log |
+| 回归 | 通过 | 矩阵正常出页（2×1 与 4×4）、图片转 PDF A4/跟随图片、DOCX 路径未动；i18n 1147 键 en/zh 相等，`services_en.json` 229 条（删 1 个已无引用的重复键、改 1 个键），QML 引用 0 缺失 |
+| 单元测试 / lint | 未跑 | 按 AGENTS 夜间 / 发版口径 |
+
+**本轮未验证**：Windows / macOS 构建与真机（只在 Linux 全量实测；ODT 首项修复是 Qt `QSaveFile` seek + miniz 回调，跨平台代码路径相同）；队列 reselect 分支（GUI 冲突解决弹窗）只做代码复核，enqueue/rerun 已实测；英文界面运行时输出未逐字截图（复用 `formatPixelLabel`，目录条目已核对）。macOS 适配改动在同批另一提交（`src/CMakeLists.txt`、`Loader`、`TaskbarProgress`、`packaging/macos/**` 等），非本轮范围。
+
+---
+
+## 0.1 上一轮核对（2026-12-09 17:46–18:36，HEAD `47be539`）
+
+**范围**：上次精确核对（`5e46233`，2026-12-09 04:00）之后的两个提交：
+- `64243df` fix：§2 欠账（P2-6、R7-DOC-01…10、R7-MEDIA-01/02、R7-IMG-01/02、R7-SHELL-01/02、R7-QML-01、R7-DROP-01）。
+- `47be539` feat：文档「图片转 PDF / 矩阵讲义」多输入合成 + 实时预览；预览 80 px 平移夹紧、`ScaledSurface`/着色器缩放插值；转换/代码截图实时 FPS 徽标、音频源黑屏占位、CodeShot 灯箱黑边点击关闭；队列合成任务。
+
+**环境**：Linux x86_64（16 核 / 23 GB）；Qt 6.12.1、FFmpeg 8.1、LibreOffice 26.8.3.1、Pandoc。方法按 [`TEST_METHODOLOGY.md`](TEST_METHODOLOGY.md)：构建 + 离屏冒烟；隔离配置/TMPDIR 下真实服务调用；私有 Xvfb（xcb/llvmpipe）+ xdotool。未跑 ctest / lint（夜间手动口径）。
+
+| 项目 | 结论 | 证据 |
+|---|---|---|
+| 构建 + 离屏冒烟 | 通过（另有启动告警 R8-QML-01） | `cmake --build build -j4` 通过；`run-isolated.sh --offscreen timeout 2s` → `EXIT=124`、stderr 为空（首次向导）；**已有配置加载主窗口时**多一条 `DocComposePanel rotation` 告警（R8-QML-01） |
+| 图片转 PDF（新） | 功能通过；边界缺陷 R8-COMPOSE-01/03 | 150 个产物 `qpdf --check` 全过；纸张（含跟随图片）/方向逐页 auto/边距 0–120/fit 4 种/统一比例/旋转与逐图旋转/裁白边/透明压白/页眉页码/DPI 与 maxDpi/EXIF6/AVIF·SVG/FFmpeg 回退/2000 页与 2001 拒绝/失败保留原文件；64 MP 成功、72–160 MP 解码失败，>160 MP 文案单位错 |
+| 矩阵讲义（新） | 功能通过；数据安全 R8-COMPOSE-02、取消 R8-COMPOSE-04 | 预设与自定义行列（rows=0 自动）、row/column 颜色位置、gap 0/4/60、边框、序号/文件名标注、docx/pptx/pdf 逐页、5001 页上限、错误文案；预览与导出同页 meanAbsDiff 0.08–0.49；sheetIndex/zoom/viewport 钳制 |
+| 合成 GUI（Xvfb） | 通过 | 「图片转 PDF / 矩阵讲义」标签渲染；添加文件后实时预览 A4 纵版 100%、缩放/翻页控件；自动输出名；入队后队列浮层「已完成 · Image → PDF」；产物 A4 1 页且内容正确 |
+| 队列合成集成 | 通过 | enqueue→完成→历史含 `inputs`→重跑→输出冲突→运行中取消（273 ms，补发 taskCompleted、无输出/无残留）→排队取消（补发 taskCompleted） |
+| R7-DOC-01/08 流式 ZIP / ODF | **失败（P1）** | DOCX 正常；扫描 PDF→ODT/OTT 的包 LibreOffice 打不开（R8-DOC-01） |
+| R7-DOC-06 暂存名清洗 | **部分失败（P3）** | message 已干净；任务 log 仍泄露 `.ffchan-*`（R8-DOC-02） |
+| R7-DOC-03/04/09/10 + P2-6 | 通过 | DPI 36/150/300/600 → 298/1240/2479/4958 px，夹取与 16 MP 降采样文案与实际一致；文本只在第 10 页也识别为文本层，扫描件 txt/md 87–91 ms 拒绝；0 字节/伪扩展名 9 类 0.34–0.60 s 明确报错无输出；Rusticl 单行/跨行横幅剥离、真实错误保留；200 ms 中止 220 ms 返回「已取消」、无输出、无 `soffice.bin`/`oosplash` 残留 |
+| R7-DOC-02 空页 | 仅代码审查 | 已从 `continue` 改为报错返回；本机构造不出 `QImage::isNull` |
+| 文档回归 | 通过 | md/html/docx/pdf/txt/csv/xlsx/OFD 互转 12 条内容断言、非 ASCII+空格路径、扫描 PDF 嵌图 docx；扫描 PDF→OFD/XPS、OFD→PNG 长图通过 |
+| R7-MEDIA-01/02 + R7-IMG-01/02 | 通过 | 101→100、127→126、128→128、129→128、crop 1×1→2×2、1 px 源→100×100；start≥end 与 start≥duration 均拒绝；末端 start=1.999/end=2.0 产出 262 B 无流 mp4 → 队列标失败「输出为空…」且不提交；GIF 5 帧导出精确 5 帧（每帧 0.200 s），非均匀 0.1–0.5 s 输入总时长保持；像素单位 zh 显示 亿/万像素、en 显示 MP |
+| 媒体回归 | 通过 | `-c copy`（mp4→mkv/mp4）、mp4→webm（vp9+opus）、mp4→avi（mpeg4+mp3）、音频→mp4 合成 1280×720 黑帧视频；逐项 ffprobe + 完整解码；reverse+trim（0.5–1.5 s 裁后反转）首帧 luma=0、zcr=0.0183 与源段一致 |
+| 预览缩放/平移/着色器/FPS/灯箱 | 通过（真机 GPU 语义未验证） | PanClamp 越界余量 Pictures 75 px（横）/80 px（纵）、Convert 79/79 px，继续拖拽逐像素差 0；604% 缩放视口 900×830 无棋盘空洞（棋盘色仅 36 px、unique colors 13009），Lanczos↔Bilinear 差异 438901 px（59%）证算法生效；播放显示「● 30.0 fps」、暂停隐藏；音频→MP4 显示「纯音频源 · 生成黑场画面」纯黑 1280×720/60 fps；CodeShot 灯箱点黑边关闭、点图片不关闭、Esc 关闭 |
+| R7-QML-01 退出 | 通过 | WM_DELETE 关闭 → `EXIT=0`，stderr 无 `appShell` null 告警 |
+| R7-SHELL-02 / 单实例 | 通过 | 第二次无参启动弹窗、确认后退出 0；带文件转发到已有实例并切到图片页，第二进程退出 0，无挂起 |
+| R7-SHELL-01 托盘批处理 | 队列侧通过；托盘仅真机 | 取消/排队取消/冲突跳过均补发 `taskCompleted`；真实托盘宿主本环境不可验证 |
+| R7-DROP-01 | 代码审查通过 | `replace("%1", () => name)` 已生效；新增「合成标签页接收拖放」分支无法注入 XDND，未实测 |
+| GUI / i18n | 通过 | 6 页切换、明暗主题、960×620 窄窗、设置页；i18n **1147** 键 en/zh 键集相等、QML 引用 0 缺失；`src/qml.qrc` 含 8/8 新合成文件 |
+| 单元测试 / lint | 未跑 | 按 AGENTS 夜间手动口径；发版前另行执行 |
+
+**未验证（本环境）**：Windows 注册表/COM/CLI、真实托盘通知与关闭到托盘、Wayland 置顶/最小化唤醒、真实 GPU 硬编与着色器、XDND 拖放、Windows/WPS 下的 ODT 复开、无 Qt PDF 的 `pdftoppm` 回退分支、HEIC 真解码。
+
+**存疑（待复测 / 待产品决定）**：视频检查器的「视频编码器 / 视频尺寸」下拉在无 WM 的 Xvfb 下 xdotool 点击不弹出（同次运行音频检查器下拉正常，疑环境，需真机复核）；`endTime` 超过源时长时未被拒绝而是自然截短（2 s 源 start=0/end=99 → 输出 2.000 s 完整可解码，行为可接受，是否补显式校验待定）；提升 64–160 MP 上限后的 160 MP 全量通过未测（仅证 72 MP 在 mini 程序提升上限后可解）。
+
+---
+
+## 0.2 更早核对（2026-12-09 02:55–04:00，HEAD `5e46233`）
 
 **范围**：本轮改动 = 托盘完成通知与隐藏提示、扫描件 PDF 直接嵌图导出（DOCX/HTML/ODT/RTF 等）、MIDI 拖放拦截、DesktopShortcut 拆分、文档与翻译更新。按 [`TEST_METHODOLOGY.md`](TEST_METHODOLOGY.md) 夜间手动慢测执行：真实服务调用 + 隔离 Xvfb GUI，不跑全量 ctest / lint。
 
@@ -60,7 +117,7 @@
 
 ---
 
-## 0.1 历史核对（2026-12-05 22:00）
+## 0.3 历史核对（2026-12-05 22:00）
 
 **原则：关闭靠代码审查或用户决定即可；测试不阻塞关闭，也不追求清零。**
 
@@ -104,7 +161,7 @@
 |---|---|---|---|---|---|---|
 | R7-SHELL-01 | 托盘通知批处理计数在取消/入队拒绝时错位 | P3 | 未验证（仅真机） | 2026-12-09 代码复核 + 队列实测 | `src/app/AppShell.cpp`、`src/core/TaskQueueManager.cpp`、`src/core/queue/QueueOutput.cpp` | 已修复代码：运行中取消末项时先冲刷前序汇总、排队/冲突取消与批量跳过补发 `taskCompleted`、并绑定 `tasksChanged`（QueuedConnection）兜底。队列事件已实测通过；真实托盘弹窗输出仍需真机宿主验证。 |
 
-> 其余 §2 历史条目（`P2-6`、`R7-DOC-01`…`10`、`R7-QML-01`、`R7-DROP-01`、`R7-MEDIA-01/02`、`R7-IMG-01/02`、`R7-SHELL-02`）已于 2026-12-09 全部修复并移入 §6。
+> `R8-COMPOSE-01/02/03/04`、`R8-DOC-01/02`、`R8-QML-01` 已于 2026-12-09 修复并移入 §6；`R7-DOC-01/08` 的 ODT/OTT 回退已随 `R8-DOC-01` 修复。§2 现仅余 Windows / 真机类未验证项（见 §4、§4b）与本条托盘真机验证。
 
 ## 3. 待用户拍板 / 权衡
 
@@ -141,25 +198,32 @@
 
 | 项 | 最近一次数字 | 时间 / 出处 | 备注 |
 |---|---|---|---|
-| 离屏冒烟 | `EXIT=124`、stderr 为空 | 2026-12-09 02:40 本轮验证 | 已过 |
+| 离屏冒烟 | `EXIT=124`；stderr 空（首次向导）；主窗口仅有环境类音频告警 | 2026-12-09 18:50 本轮修复验证 | R8-QML-01 告警已消失 |
 | 全量 ctest | 未跑（夜间手动测试按方法论不跑；只做真实服务调用） | — | 发版前按需跑 |
-| 严格 lint | 未跑（本轮只对 2 个改动 QML 跑 `qmllint`，无输出；i18n 1061 键通过） | — | 发版前跑 `run_lint` |
-| 当前工作树 | 构建通过（无增量）；保留的 5 个纯逻辑单测未跑 | 2026-12-09 02:55 | 测试瘦身后只留 5 个纯逻辑用例 |
-| i18n 键 | **1062**（`en.json` 与 `zh_CN.json` 键集相等，QML 引用 0 缺失） | 2026-12-09 实测 | `translations/services_en.json` 201 条 |
-| 构建产物 | 4,125,776 B（约 3.93 MiB，MinSizeRel + LTO，`build/src/FFChan`） | 2026-12-09 02:30 | 以实际打包为准 |
-| 手动夜间覆盖 | 文档嵌图导出 / 文本层回归 / MIDI 探测 / 设置键 / Linux 快捷方式 / 队列事件 / GUI 设置页；补充回归：媒体 21 组矩阵、图片 14 格式、文档 39 组矩阵、队列冲突/暂停/历史、单实例/GUI 窄窗与 CodeShot 分页 | 2026-12-09 | 明细见 §0、§0a；未验证项见 §4、§4b |
+| 严格 lint | 未跑（本轮只做 i18n 键集静态检查） | — | 发版前跑 `run_lint` |
+| 当前工作树 | 构建通过；R8 七项回归通过（服务 / 队列 / ODT / QML）；保留的 5 个纯逻辑单测未跑 | 2026-12-09 18:50 | 测试瘦身后只留 5 个纯逻辑用例 |
+| i18n 键 | **1147**（`en.json` 与 `zh_CN.json` 键集相等，QML 引用 0 缺失） | 2026-12-09 18:50 实测 | `translations/services_en.json` 229 条 |
+| 构建产物 | 4,310,296 B（约 4.11 MiB，MinSizeRel + LTO，`build/src/FFChan`） | 2026-12-09 18:46 | 以实际打包为准 |
+| 手动夜间覆盖 | **本轮修复回归**：合成解码 64/72/160 MP 与超限文案、输出同路径保护（服务/队列/reselect/rerun）、矩阵逐格取消、ODT/OTT 本地头与 LO 复开、失败日志暂存名清洗、QML rotation 属性；**历史回归**：媒体容器×编码与音频合成视频、文档 12 条矩阵与 OFD/XPS、单实例/GUI 6 页/窄窗/i18n | 2026-12-09 | 明细见 §0；未验证项见 §4、§4b |
 
 ## 6. 已修 / 已关闭索引
 
 | 编号 | 一句话 | 轮次 / 提交 |
 |---|---|---|
+| R8-COMPOSE-01 | 合成解码前提升进程级 Qt 图像分配上限到 1024 MiB（复用 `ensureProcessImageAllocationLimit`），64 / 72 / 160 MP 实测通过 | 2026-12-09 工作树 |
+| R8-COMPOSE-02 | 服务层与队列对全部 `inputs` 做输出同路径保护（enqueue / reselect / rerun），命中即拒绝并补发 `taskCompleted` | 2026-12-09 工作树 |
+| R8-COMPOSE-03 | 超限文案改用 `formatPixelLabel`（`1.6 亿像素` / `160 MP`），并去掉单位与「的」之间多余空格 | 2026-12-09 工作树 |
+| R8-COMPOSE-04 | 矩阵 sheet 内逐格检查 `isConversionAborted()`，16 格 100 ms 取消 120 ms 响应、无残留 | 2026-12-09 工作树 |
+| R8-DOC-01 | `ZipMini::StreamWriter::addStoredEntryWithKnownSize()`：ODF `mimetype` 首项本地头回填真实尺寸/CRC 并清 bit3，LO 复开 ODT/OTT 通过 | 2026-12-09 工作树 |
+| R8-DOC-02 | `redactStagingPath()` 统一替换 `convertDocument` 返回的 message / log 中的 `.ffchan-*` 暂存路径 | 2026-12-09 工作树 |
+| R8-QML-01 | `DocComposePanel` 属性改名 `rotationDeg`（同步 `DocComposeLogic.js` / `DocComposeImageOptions.qml`），主窗口与图片转 PDF 页零 QML 告警 | 2026-12-09 工作树 |
 | P2-6 | `ScopedConversionAbort` 协作中止 + 固定超时截止，引擎链中止后不再回退 native/catch-all，native 解析与排版循环按片检查中止 | 2026-12-09 工作树 |
-| R7-DOC-01 | `ZipMini::StreamWriter` 首项无压缩写 `mimetype`（`MZ_NO_COMPRESSION`）并给 `manifest.xml` `/` 补 `manifest:version="1.2"`，实测 `file --mime-type` 为 `application/vnd.oasis.opendocument.text` | 2026-12-09 工作树 |
+| R7-DOC-01 | `ZipMini::StreamWriter` 首项无压缩写 `mimetype`（`MZ_NO_COMPRESSION`）并给 `manifest.xml` `/` 补 `manifest:version="1.2"`，实测 `file --mime-type` 为 `application/vnd.oasis.opendocument.text`；**2026-12-09 复测：扫描 PDF→ODT/OTT 的 LO 复开失败 → 已由 R8-DOC-01 修复（首项本地头写真实尺寸/CRC）** | 2026-12-09 工作树 |
 | R7-DOC-02 | 代码审查确认：Qt PDF / pdftoppm 单页渲染失败时立即报错中止，不再 `continue` 静默丢页 | 2026-12-09 工作树 |
 | R7-DOC-03 | 图片/嵌图 DPI 下限对齐 36、`DocExportFooter` 不再把图片 DPI 传给非图片目标、夹取/16 MP 降采样时在完成文案明确提示实际 DPI | 2026-12-09 工作树 |
 | R7-DOC-04 | `probePdfTextLayer()` 扫描全部页（>500 页步长抽样含末页）且 `pdftotext` 全文复核，4 页后置文本样本实测识别为 `HasText` | 2026-12-09 工作树 |
 | R7-DOC-05 | HTML 扫描件导出媒体上限按 base64 膨胀率折减为 `kMaxTextEncodedMediaBytes * 3 / 4`（72 MiB 原图 ≈ 96 MiB 输出） | 2026-12-09 工作树 |
-| R7-DOC-06 | `PdfImageEmbedOptions::displayOutputPath` + 报错替换 `workPath → outputPath`，不再暴露 `.ffchan-*` 暂存文件名 | 2026-12-09 工作树 |
+| R7-DOC-06 | `PdfImageEmbedOptions::displayOutputPath` + 报错替换 `workPath → outputPath`，不再暴露 `.ffchan-*` 暂存文件名；**2026-12-09 复测：message 已清洗，log 仍泄露（R8-DOC-02）** | 2026-12-09 工作树 |
 | R7-DOC-07 | 同步修正 `DOCUMENTS.md` 与 `docs/arch/documents.md` 中 `probePdfTextLayer` 目标清单、全页探测及扫描件 PDF→OFD/XPS 走 200 DPI 封包路径的描述 | 2026-12-09 工作树 |
 | R7-DOC-08 | `ZipMini::StreamWriter` 直接通过 `mz_zip_writer_init` 自定义写回调流式写入 `QSaveFile`，DOCX/ODT 嵌图不再整包驻留 `QMap` + miniz 堆 | 2026-12-09 工作树 |
 | R7-QML-01 | `Loader.cpp` 调整 `AppShell` 早于 `QQmlApplicationEngine` 声明并加 `ShellUiGuard::shutdown()`，销毁 QML 窗口后再销毁引擎，实测退出零 `appShell` null 告警 | 2026-12-09 工作树 |

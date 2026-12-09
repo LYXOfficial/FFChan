@@ -34,11 +34,13 @@ RowLayout {
     property bool pageNumbers: false
     property string headerText: ""
 
-    // Image placement
+    // Image placement. Named rotationDeg on purpose: a plain `rotation`
+    // property would shadow Item.rotation (Qt logs "overrides a member of the
+    // base object" on startup and silently rotates the whole panel).
     property string fit: "contain"
     property bool upscale: true
     property bool uniformScale: false
-    property int rotation: 0
+    property int rotationDeg: 0
     property bool autoRotate: false
     property bool trimWhite: false
     property int trimThreshold: 245

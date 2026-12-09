@@ -213,6 +213,38 @@ public:
       return true;
     }
 
+    // Adds a STORED entry whose *local* header is written with the real sizes
+    // and CRC up front (no data descriptor / general-purpose bit 3). ODF
+    // requires this for the leading `mimetype` entry: readers such as
+    // LibreOffice read that first local header directly and reject a streamed
+    // header whose compressed/uncompressed sizes are zero.
+    bool addStoredEntryWithKnownSize(const QString &name, const QByteArray &data) {
+      if (!m_active)
+        return false;
+      const QByteArray nameBytes = name.toUtf8();
+      if (nameBytes.isEmpty() || nameBytes.size() > 65535 || m_entryCount >= kMaxEntryCount ||
+          static_cast<qint64>(data.size()) > kMaxEntryUncompressed) {
+        return false;
+      }
+      m_totalUncompressed += data.size();
+      if (m_totalUncompressed > kMaxTotalUncompressed)
+        return false;
+      // ASCII filename flag keeps the header flag word at 0 for the ASCII
+      // package metadata names (no UTF-8 bit, matching what ODF producers emit).
+      const mz_uint flags = static_cast<mz_uint>(MZ_NO_COMPRESSION) |
+                            static_cast<mz_uint>(MZ_ZIP_FLAG_WRITE_HEADER_SET_SIZE) |
+                            static_cast<mz_uint>(MZ_ZIP_FLAG_ASCII_FILENAME);
+      // The callback only reads |data| for the duration of the synchronous call.
+      auto *opaque = const_cast<QByteArray *>(&data);
+      if (!mz_zip_writer_add_read_buf_callback(&m_zip, nameBytes.constData(), &readCallback, opaque,
+                                               static_cast<mz_uint64>(data.size()), nullptr, nullptr, 0, flags, nullptr,
+                                               0, nullptr, 0)) {
+        return false;
+      }
+      ++m_entryCount;
+      return true;
+    }
+
     bool commit() {
       if (!m_active || !m_saveFile)
         return false;
@@ -247,6 +279,19 @@ public:
     }
 
   private:
+    static size_t readCallback(void *opaque, mz_uint64 fileOfs, void *buf, size_t n) {
+      const auto *bytes = static_cast<const QByteArray *>(opaque);
+      if (!bytes || !buf)
+        return 0;
+      const auto size = static_cast<mz_uint64>(bytes->size());
+      if (fileOfs >= size)
+        return 0;
+      const size_t available = static_cast<size_t>(size - fileOfs);
+      const size_t take = n < available ? n : available;
+      std::memcpy(buf, bytes->constData() + static_cast<qint64>(fileOfs), take);
+      return take;
+    }
+
     static size_t writeCallback(void *opaque, mz_uint64 fileOfs, const void *buf, size_t n) {
       auto *file = static_cast<QSaveFile *>(opaque);
       if (!file)

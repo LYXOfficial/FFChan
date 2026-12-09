@@ -172,6 +172,9 @@ bool validateInputDocument(const QString &inputPath, const QString &inExt, QStri
 bool validateConvertedOutput(const QString &path, const QString &outExt, QString &errorOut);
 bool publishStagedOutput(const QString &stagingPath, const QString &finalPath, const QString &outExt,
                          QString &errorOut);
+// Replaces the internal staging path with the final target in user-facing text
+// (messages and queue logs), so `.ffchan-<pid>-N` names never escape.
+QString redactStagingPath(const QString &text, const QString &stagingPath, const QString &finalPath);
 
 // Thread-local cooperative abort & deadline guard for native CPU conversion loops (P2-6).
 class ScopedConversionAbort {

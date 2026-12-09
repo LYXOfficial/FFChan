@@ -230,7 +230,7 @@ bool writePdfImagesToOdt(const QString &pdfPath, const QString &outPath, const Q
   const QString rootMime = (outExt == QLatin1String("ott"))
                                ? QStringLiteral("application/vnd.oasis.opendocument.text-template")
                                : QStringLiteral("application/vnd.oasis.opendocument.text");
-  if (!zip.addEntry(QStringLiteral("mimetype"), rootMime.toUtf8(), true)) {
+  if (!zip.addStoredEntryWithKnownSize(QStringLiteral("mimetype"), rootMime.toUtf8())) {
     zip.cancel();
     errorOut = localizeText(QStringLiteral("无法写入目标文件: %1")).arg(msgPath);
     return false;

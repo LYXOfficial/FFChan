@@ -52,6 +52,13 @@ QVariantMap DocumentService::imagesToPdf(const QStringList &inputPaths, const QS
     res["message"] = localizeText(QStringLiteral("输出路径不能为空"));
     return res;
   }
+  // The staging file is renamed over |outputPath|: if that names one of the
+  // inputs, the publish step would destroy the user's source file. The queue
+  // rejects this too, but the service must be safe when called directly.
+  if (composeOutputCollidesWithInput(inputPaths, outputPath)) {
+    res["message"] = localizeText(QStringLiteral("输出路径不能与输入文件相同，请选择其他文件名"));
+    return res;
+  }
 
   const ComposeOptions options = parseComposeOptions(opts);
   QString err;

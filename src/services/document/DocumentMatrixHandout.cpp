@@ -63,6 +63,13 @@ QVariantMap DocumentService::exportMatrixHandout(const QStringList &inputPaths, 
     res["message"] = localizeText(QStringLiteral("输出路径不能为空"));
     return res;
   }
+  // A grid can be written over any of its inputs (for example [a.pdf, b.pdf] ->
+  // b.pdf). The publish step would replace that source with the handout, so
+  // refuse before doing any work; the queue applies the same check.
+  if (composeOutputCollidesWithInput(inputPaths, outputPath)) {
+    res["message"] = localizeText(QStringLiteral("输出路径不能与输入文件相同，请选择其他文件名"));
+    return res;
+  }
 
   const ComposeOptions options = parseComposeOptions(opts);
   QString err;
@@ -235,6 +242,11 @@ QVariantMap DocumentService::exportMatrixHandout(const QStringList &inputPaths, 
       const int index = sheet * perSheet + k;
       if (index >= cells.size())
         break;
+      // Cancelling a one-sheet handout used to wait for the whole sheet (up to
+      // cols x rows full-size decodes). Check between cells so abort lands
+      // within roughly one cell instead of after ~1.5 s of CPU burn.
+      if (isConversionAborted())
+        return cancelled();
       const HandoutCell &cell = cells.at(index);
       const int col = (options.order == QLatin1String("column")) ? (k / rows) : (k % cols);
       const int row = (options.order == QLatin1String("column")) ? (k % rows) : (k / cols);

@@ -118,11 +118,11 @@ ColumnLayout {
                 model: [0, 90, 180, 270]
                 delegate: PillButton {
                     text: modelData + "°"
-                    active: cardRoot.panel.rotation === modelData
+                    active: cardRoot.panel.rotationDeg === modelData
                     boldWhenActive: false
                     horizontalPadding: 10
                     verticalPadding: 4
-                    onClicked: cardRoot.panel.rotation = modelData
+                    onClicked: cardRoot.panel.rotationDeg = modelData
                 }
             }
         }

@@ -169,6 +169,27 @@ bool TaskQueueManager::hasFileConflict(const QueueTask &task) const {
   return fi.exists() && fi.isFile();
 }
 
+bool TaskQueueManager::outputCollidesWithInput(const QueueTask &task) const {
+  if (task.outputPath.isEmpty())
+    return false;
+  const QString output = normalizePath(task.outputPath);
+  if (output.isEmpty())
+    return false;
+  const auto matches = [this, &output](const QString &input) {
+    return !input.isEmpty() && normalizePath(input) == output;
+  };
+  if (matches(task.inputPath))
+    return true;
+  // Multi-input compose tasks only keep the first path in inputPath; the rest
+  // live in the payload. Writing over any of them is data loss.
+  const QVariantList inputs = task.payloadOpts.value(QStringLiteral("inputs")).toList();
+  for (const QVariant &input : inputs) {
+    if (matches(input.toString()))
+      return true;
+  }
+  return false;
+}
+
 QString TaskQueueManager::makeUniqueOutputPath(const QString &outputPath) const {
   const QFileInfo fi(outputPath);
   const QDir dir = fi.dir();
@@ -225,6 +246,17 @@ void TaskQueueManager::resolveConflict(int id, const QString &action, const QStr
       return;
     releaseOutputPath(t);
     updateTaskOutputPath(t, newPath);
+    // A reselected output can still point at one of the task's sources.
+    if (outputCollidesWithInput(t)) {
+      t.status = QStringLiteral("failed");
+      t.message = localizeText(QStringLiteral("输出路径与输入文件相同，已拒绝执行"));
+      t.log = t.message;
+      t.conflictReason.clear();
+      emit tasksChanged();
+      emit taskCompleted(t.id, false, QString(), t.message);
+      processNext();
+      return;
+    }
     // Check before reserving the new path so our own reservation is not
     // mistaken for a conflict.
     if (hasFileConflict(t)) {

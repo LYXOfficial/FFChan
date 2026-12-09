@@ -215,6 +215,9 @@ private:
   bool commitOutput(QueueTask &task, QString *error);
   void cleanupRunArtifacts(QueueTask &task);
   bool hasFileConflict(const QueueTask &task) const;
+  // True when |task.outputPath| is one of the task's inputs: the single
+  // |inputPath| or any entry of the multi-input compose list in payloadOpts.
+  bool outputCollidesWithInput(const QueueTask &task) const;
   QString makeUniqueOutputPath(const QString &outputPath) const;
   void updateTaskOutputPath(QueueTask &task, const QString &newPath);
   int scheduleNewTask(QueueTask task);

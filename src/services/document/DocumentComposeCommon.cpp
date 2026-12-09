@@ -1,6 +1,7 @@
 #include "core/Localization.h"
 #include "services/document/DocumentCompose.h"
 #include "services/document/DocumentInternals.h"
+#include "services/image/ImageInternal.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -189,15 +190,21 @@ bool decodeComposeImage(const QString &path, QImage &out, QString &errorOut) {
     return false;
   }
 
+  // Qt's default 256 MiB allocation limit rejects valid 72-160 MP inputs even
+  // though they are inside kComposeMaxSourcePixels. The image page raises the
+  // same process-wide limit on load; compose has to do it too, otherwise the
+  // accepted size drifts with whether the user opened the Pictures page first.
+  image_detail::ensureProcessImageAllocationLimit();
+
   QImageReader reader(path);
   reader.setAutoTransform(true); // EXIF orientation
   const QSize declared = reader.size();
   const bool declaredValid = declared.isValid() && declared.width() > 0 && declared.height() > 0;
   if (declaredValid && static_cast<qint64>(declared.width()) * declared.height() > kComposeMaxSourcePixels) {
-    errorOut = localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 像素的处理上限"))
+    errorOut = localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3的处理上限"))
                    .arg(declared.width())
                    .arg(declared.height())
-                   .arg(kComposeMaxSourcePixels / 1000000);
+                   .arg(image_detail::formatPixelLabel(kComposeMaxSourcePixels));
     return false;
   }
 
@@ -221,14 +228,41 @@ bool decodeComposeImage(const QString &path, QImage &out, QString &errorOut) {
     return false;
   }
   if (static_cast<qint64>(img.width()) * img.height() > kComposeMaxSourcePixels) {
-    errorOut = localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3 像素的处理上限"))
+    errorOut = localizeText(QStringLiteral("图片尺寸过大（%1×%2），超过 %3的处理上限"))
                    .arg(img.width())
                    .arg(img.height())
-                   .arg(kComposeMaxSourcePixels / 1000000);
+                   .arg(image_detail::formatPixelLabel(kComposeMaxSourcePixels));
     return false;
   }
   out = composeFlattenOnWhite(img);
   return !out.isNull();
+}
+
+bool composeOutputCollidesWithInput(const QStringList &inputPaths, const QString &outputPath) {
+  if (outputPath.isEmpty())
+    return false;
+  const auto normalized = [](const QString &path) {
+    if (path.isEmpty())
+      return QString();
+    const QFileInfo info(path);
+    QString resolved = info.exists() ? info.canonicalFilePath() : QString();
+    if (resolved.isEmpty())
+      resolved = QDir::cleanPath(info.absoluteFilePath());
+    if (resolved.isEmpty())
+      resolved = QDir::cleanPath(path);
+#if defined(Q_OS_WIN)
+    resolved = resolved.toLower();
+#endif
+    return resolved;
+  };
+  const QString out = normalized(outputPath);
+  if (out.isEmpty())
+    return false;
+  for (const QString &input : inputPaths) {
+    if (normalized(input) == out)
+      return true;
+  }
+  return false;
 }
 
 QImage composeRotate(const QImage &img, int degrees) {
