@@ -6,6 +6,8 @@
 
 Successor to Alckan — a cross-platform local media, image, code-screenshot, and document utility built with C++23 / Qt 6 / Qt Quick.
 
+Special thanks to Gemini 4 Neon & Hydrogen / DeepSeek V4.1 Flash 1017.
+
 [中文](./README.md) | English
 
 </div>
