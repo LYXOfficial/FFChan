@@ -24,12 +24,12 @@
 4. `Loader::initializeAndRunEngine()` 先 `prepareSettings(AppPaths::configFilePath())`，再按顺序构造 Translator / Sysfetch / SettingsBridge / ThemeManager / 各服务 / `TaskQueueManager`，最后才构造 `QQmlApplicationEngine`（服务先声明、后析构）。
 5. `Loader.cpp` 注册 context property 与图像提供器，接上 `SettingsBridge::settingChanged` 的分发，然后 `appShell.start(engine, &settingsBridge, &taskQueue)`。
 6. 有配置文件 → 加载 `qrc:/qml/MainWindow.qml`；没有 → 加载 `qrc:/qml/Wizard.qml`，向导结束时自己 `Qt.createComponent` 出主窗口并交给 `appShell.attachMainWindow()`。
-7. `MainWindow.qml` = 左侧 `SidebarRail` + 右侧 6 个 `AnimatedTabContainer`：Home(0) / Convert(1) / Pictures(2) / CodeShot(3) / Documents(4) / Settings(5)，外加全局 `DropArea`、右上角 `QueueFlyout` 和共享确认框。
+7. `MainWindow.qml` = 左侧 `SidebarRail` + 右侧 7 个 `AnimatedTabContainer`：Home(0) / Convert(1) / Pictures(2) / Documents(3) / CodeShot(4) / TextCodec(5) / Settings(6)，外加全局 `DropArea`、右上角 `QueueFlyout` 和共享确认框。
 8. 页面入口都收在 `MainWindow.qml`：`openInConvert()` / `openInPictures()` / `openInDocuments()` / `openInCodeShot()`；拖放与外部打开的请求统一先经过 `MainWindowDropRouter`。
 
 ## 3. QML 可见的 C++ 对象
 
-`Loader.cpp` 用 `engine.rootContext()->setContextProperty()` 注册 12 个对象，没有注册成 QML 单例：
+`Loader.cpp` 用 `engine.rootContext()->setContextProperty()` 注册 13 个对象，没有注册成 QML 单例：
 
 | 名字 | C++ 类型 | 负责 |
 |---|---|---|
@@ -41,6 +41,7 @@
 | `ffmpeg` | `FFmpegService` | 媒体门面：能力探测、参数、预览、播放 |
 | `imageService` | `ImageService` | 图片门面：解码、变换、抠图、导出 |
 | `codeShot` | `CodeShotService` | 代码截图：高亮、字体、分页、渲染 |
+| `textCodec` | `TextCodecService` | 文字编码：字符 / Base / 字符集转换、自动识别、文件读写、摘要 |
 | `docService` | `DocumentService` | 文档转换、预览、引擎探测 |
 | `linuxFFmpegSetup` | `LinuxFFmpegSetup` | Linux 下 FFmpeg 安装 |
 | `taskQueue` | `TaskQueueManager` | 任务队列与历史 |
@@ -59,6 +60,7 @@
 | `src/services/FFmpegService.cpp` | `src/services/ffmpeg/` | 路径解析、能力探测、编解码矩阵、硬编、参数构建、字幕、预览 |
 | `src/services/ImageService.cpp` | `src/services/image/` | 解码、变换、缩放、抠图、导出计划与编码、ICO |
 | `src/services/CodeShotService.cpp` | `src/services/codeshot/` | 语言表、词法、高亮、字体回落、布局、分页、渲染 |
+| `src/services/TextCodecService.cpp` | `src/services/textcodec/` | 字符表示、转义、Base、字符集、自动识别、摘要、文件探测 |
 | `src/services/DocumentService.cpp` | `src/services/document/`（含 `ofd/`） | 引擎探测、格式矩阵、OOXML / ODF / PDF、OFD、暂存 |
 | `src/services/LinuxFFmpegSetup.cpp` | `src/services/linuxsetup/` | 检测、发行版、下载源、winget、安装 |
 | `src/core/TaskQueueManager.cpp` | `src/core/queue/` | `QueueApi`（入队 / 查询）、`QueueJobs`（执行）、`QueueOutput`（输出安全）、`QueueHistory` |
@@ -67,7 +69,7 @@
 | `src/app/AppShell.cpp` | `src/app/AppShellWidget.cpp`、`src/app/AppShellLayerWidget.cpp`（同目录拆出） | 悬浮控件窗口、LayerShell 几何 |
 
 - 子目录共享的内部结构放 `*Internal.h`，只由门面或同目录实现包含，不从别的模块 include。
-- QML 页面同一约定：`qml/pages/ConvertPage.qml` 是外壳，正文在 `qml/pages/convert/`；Pictures / CodeShot / Documents / Settings 同理。
+- QML 页面同一约定：`qml/pages/ConvertPage.qml` 是外壳，正文在 `qml/pages/convert/`；Pictures / CodeShot / Documents / TextCodec / Settings 同理。
 
 ## 5. 一条任务从拖入到执行
 
@@ -107,6 +109,7 @@
 | 图片工坊 | `qml/pages/pictures/`、`src/services/image/` | [arch/pictures.md](arch/pictures.md) |
 | 代码截图 | `qml/pages/codeshot/`、`src/services/codeshot/` | [arch/codeshot.md](arch/codeshot.md) |
 | 办公文档 / OFD / OOXML | `src/services/document/`（含 `ofd/`） | [arch/documents.md](arch/documents.md) |
+| 文字编码 / Base / 字符集 / 摘要 | `qml/pages/textcodec/`、`src/services/textcodec/` | [arch/textcodec.md](arch/textcodec.md) |
 | 任务队列 / 单实例 | `src/core/queue/`、`TaskQueueManager` | [arch/queue.md](arch/queue.md) |
 | 常驻 / 托盘 / 悬浮控件 / 右键菜单 | `src/app/AppShell.*`、`src/core/shell/`、`src/shell/` | [arch/shell.md](arch/shell.md) |
 | 设置 / 主题 / 配置真源 | `qml/pages/settings/`、`src/app/settings/`、`AppPaths` | [arch/settings.md](arch/settings.md) |

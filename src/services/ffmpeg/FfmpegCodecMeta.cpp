@@ -169,8 +169,9 @@ QVariantMap FFmpegService::videoCodecCapabilities(const QString &videoCodec) con
              c == "libvvenc") {
     pixFmts = {"auto", "yuv420p", "yuv420p10le", "yuv422p10le", "yuv444p", "yuv444p10le"};
   } else if (c.endsWith("_mf")) {
-    // MediaFoundation MFTs take 8-bit NV12 (or yuv420p); no 10-bit path.
-    pixFmts = {"auto", "nv12"};
+    // Depends on the driver's MFT: AMD/Intel H.264 MFTs usually take NV12 only,
+    // some accept yuv420p. "auto" reuses whatever the hardware probe accepted.
+    pixFmts = {"auto", "nv12", "yuv420p"};
   } else if (c.endsWith("_nvenc") || c.endsWith("_qsv") || c.endsWith("_amf") || c.endsWith("_videotoolbox")) {
     pixFmts = {"auto", "nv12", "p010le"};
   } else if (c == "prores_ks") {

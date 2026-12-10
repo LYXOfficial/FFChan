@@ -22,6 +22,7 @@
 | 图片工坊 | `qml/pages/pictures/`、`src/services/image/` | [pictures.md](pictures.md) | 动裁剪 / 抠图 / 动图 / 大图 / ICO / 导出参数 |
 | 代码截图 | `qml/pages/codeshot/`、`src/services/codeshot/` | [codeshot.md](codeshot.md) | 动高亮、字体回落、分页、画布缩放 |
 | 办公文档与容器 | `src/services/document/`（含 `ofd/`）、`ZipMini.h` | [documents.md](documents.md) | 动格式矩阵、引擎回退、PDF / OFD、OOXML |
+| 文字编码、字符集与摘要 | `qml/pages/textcodec/`、`src/services/textcodec/` | [textcodec.md](textcodec.md) | 动编码格式、自动识别、Base 字母表、摘要 / HMAC、文件读取限制 |
 | 任务队列与单实例 | `src/core/queue/`、`TaskQueueManager`、`QueueFlyout.qml` | [queue.md](queue.md) | 动并发 / 取消 / 历史 / 输出安全 / 单实例锁 |
 | 常驻 / 托盘 / 悬浮控件 / 右键菜单 | `src/app/AppShell.*`、`src/core/shell/`、`src/shell/` | [shell.md](shell.md) | 动系统集成、Linux 原生菜单、Windows 注册表 |
 | 设置页 / 主题 / 配置 | `qml/pages/settings/`、`src/app/settings/`、`AppPaths` | [settings.md](settings.md) | 加设置项、改主题取色、改配置键 |

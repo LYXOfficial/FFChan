@@ -11,6 +11,9 @@ ComboBox {
     rightPadding: 32
     font.pixelSize: 13
     hoverEnabled: true
+    // Format pickers with section headers need more room than the default
+    // 280 px; callers can raise the popup cap without affecting other combos.
+    property int popupMaxHeight: 280
 
     // Highlight border only when hovering or popup is open (never stays stuck lit after mouse leaves)
     readonly property bool visualHighlight: control.popup.visible || control.hovered
@@ -47,9 +50,6 @@ ComboBox {
 
     // Optional full text for the hover tooltip; falls back to the displayed value.
     property string toolTipText: ""
-    // Some fields (e.g. subtitle language codes) explain their value on hover
-    // even when it is not visually truncated.
-    property bool toolTipWhenNotElided: false
 
     contentItem: RowLayout {
         spacing: 6
@@ -119,11 +119,13 @@ ComboBox {
         required property int index
 
         width: ListView.view ? ListView.view.width : control.width - 10
-        height: 34
+        height: del.isHeader ? 26 : 34
+        enabled: !del.isHeader
         padding: 0
-        leftPadding: 13
+        leftPadding: del.isHeader ? 10 : 13
         rightPadding: 10
         highlighted: control.highlightedIndex === index
+        readonly property bool isHeader: !!(modelData && modelData.header === true)
         // Keep ItemDelegate's built-in hover off so QQuickComboBox::itemHovered()
         // does not auto-scroll partially clipped top/bottom rows under the cursor;
         // rowHover drives the visual hover highlight instead.
@@ -142,7 +144,7 @@ ComboBox {
                 anchors.left: parent.left
                 anchors.leftMargin: -10
                 anchors.verticalCenter: parent.verticalCenter
-                opacity: del.isSelected ? 1 : 0
+                opacity: del.isSelected && !del.isHeader ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 120 } }
             }
 
@@ -150,14 +152,22 @@ ComboBox {
                 anchors.fill: parent
                 spacing: 6
                 Text {
+                    id: itemText
                     Layout.fillWidth: true
                     text: control.textRole ? (del.modelData[control.textRole] ?? "") : del.modelData
-                    color: del.isSelected ? theme.accentTextColor : theme.textColor
-                    font.pixelSize: 13
-                    font.weight: del.isSelected ? Font.DemiBold : Font.Normal
+                    color: del.isHeader
+                           ? theme.mutedTextColor
+                           : del.isSelected ? theme.accentTextColor : theme.textColor
+                    font.pixelSize: del.isHeader ? 10 : 13
+                    font.weight: del.isHeader || del.isSelected ? Font.DemiBold : Font.Normal
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
                 }
+                HelpToolTip {
+                    visible: rowHover.hovered && itemText.truncated
+                    text: itemText.text
+                }
+
                 Rectangle {
                     id: notRecDelegateBadge
                     visible: !!(del.modelData && del.modelData.uncommon)
@@ -195,11 +205,13 @@ ComboBox {
 
         background: Rectangle {
             radius: 7
-            color: rowHover.hovered
-                   ? theme.surfaceHoverColor
-                   : del.isSelected
-                     ? theme.accentSoftColor
-                     : Qt.rgba(theme.surfaceHoverColor.r, theme.surfaceHoverColor.g, theme.surfaceHoverColor.b, 0.0)
+            color: del.isHeader
+                   ? Qt.rgba(theme.surfaceHoverColor.r, theme.surfaceHoverColor.g, theme.surfaceHoverColor.b, 0.0)
+                   : rowHover.hovered
+                     ? theme.surfaceHoverColor
+                     : del.isSelected
+                       ? theme.accentSoftColor
+                       : Qt.rgba(theme.surfaceHoverColor.r, theme.surfaceHoverColor.g, theme.surfaceHoverColor.b, 0.0)
             Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
         }
     }
@@ -221,7 +233,8 @@ ComboBox {
                 return -h - 5
             return below
         }
-        implicitHeight: Math.min(Math.max(popupList.contentHeight, control.count * 36) + 10, 280)
+        implicitHeight: Math.min(Math.max(popupList.contentHeight, control.count * 36) + 10,
+                                 control.popupMaxHeight)
         topMargin: 8
         bottomMargin: 8
         padding: 5
@@ -294,10 +307,10 @@ ComboBox {
         }
     }
 
-    // Long option labels are elided in the closed field; show the full value on
-    // hover so a truncated label is still readable.
+    // Show the full current value on hover (the closed field may elide it, and
+    // some fields carry a longer explanation in toolTipText).
     HelpToolTip {
-        visible: control.hovered && (contentText.truncated || control.toolTipWhenNotElided)
+        visible: control.hovered
         text: control.toolTipText.length > 0 ? control.toolTipText : control.displayText
     }
 }

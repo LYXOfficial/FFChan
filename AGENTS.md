@@ -15,7 +15,7 @@
 
 ## 1. 项目
 
-FFChan（「媒体小工坊！」，Alckan 的继任者）：**C++23 + Qt 6**（Quick / QuickControls2 / Widgets / Multimedia / ShaderTools，可选 Pdf）+ **FFmpeg / FFprobe**，跨平台本地媒体、图片、代码截图与办公文档处理桌面软件。主产物 `FFChan`（Windows 为 `FFChan.exe`；MinSizeRel + LTO + strip 后约 1.8 MB，以实际打包为准）。
+FFChan（「媒体小工坊！」，Alckan 的继任者）：**C++23 + Qt 6**（Quick / QuickControls2 / Widgets / Multimedia / ShaderTools，可选 Pdf）+ **FFmpeg / FFprobe**，跨平台本地媒体、图片、代码截图、文字编码与办公文档处理桌面软件。主产物 `FFChan`（Windows 为 `FFChan.exe`；MinSizeRel + LTO + strip 后约 1.8 MB，以实际打包为准）。
 
 Windows 便携包另带可选的 `FFChanShell.dll`、`FFChanShell.msix` 与 `FFChanShell.cer`（Win11 新菜单 COM 处理器与 Sparse 包）；缺失时只有 Win11 新菜单不可用。Linux 右键菜单是用户级原生配置（KDE ServiceMenu / Nemo action / Thunar UCA / Nautilus·Caja 脚本），安装版、便携版、AppImage 共用。
 
@@ -24,7 +24,7 @@ Windows 便携包另带可选的 `FFChanShell.dll`、`FFChanShell.msix` 与 `FFC
 | 目录 | 内容 |
 |---|---|
 | 根目录 `*.md` | **用户文档**：`README.md` / `README.en.md` / `MANUAL.md` / `CODECS.md` / `DOCUMENTS.md` / `CONFIG.md` / `BUILDING.md`；`AGENTS.md` 是本文件 |
-| `src/` | `app/`（引擎与常驻）、`core/`（队列/配置/系统集成）、`services/`（媒体/图片/截图/文档）、`shell/`（Win11 右键菜单 DLL） |
+| `src/` | `app/`（引擎与常驻）、`core/`（队列/配置/系统集成）、`services/`（媒体/图片/截图/文字编码/文档）、`shell/`（Win11 右键菜单 DLL） |
 | `qml/` | `pages/<模块>/`、`components/`、`wizard/` |
 | `tests/` | `unit/`（仅保留 5 个纯逻辑测试）、`support/`、`fixtures/` |
 | `docs/` | **开发文档**：`README.md`（入口）、`ARCHITECTURE.md`（总览）、`arch/`（模块避坑）、`BUILD_AND_CI.md`、`STRUCTURE.md` |
@@ -71,6 +71,7 @@ print("i18n OK:", len(zh), "keys")
 | 图片工坊 | `qml/pages/pictures/`、`src/services/image/` | [`docs/arch/pictures.md`](docs/arch/pictures.md) |
 | 代码截图 | `qml/pages/codeshot/`、`src/services/codeshot/` | [`docs/arch/codeshot.md`](docs/arch/codeshot.md) |
 | 办公文档 / OFD / OOXML | `src/services/document/`（含 `ofd/`）、`ZipMini.h` | [`docs/arch/documents.md`](docs/arch/documents.md) |
+| 文字编码 / Base / 字符集 / 摘要 | `qml/pages/textcodec/`、`src/services/textcodec/` | [`docs/arch/textcodec.md`](docs/arch/textcodec.md) |
 | 任务队列 / 单实例 | `src/core/queue/`、`TaskQueueManager`、`QueueFlyout.qml` | [`docs/arch/queue.md`](docs/arch/queue.md) |
 | 常驻 / 托盘 / 悬浮控件 / 右键菜单 | `src/app/AppShell.*`、`src/core/shell/`、`src/shell/` | [`docs/arch/shell.md`](docs/arch/shell.md) |
 | 设置 / 主题 / 配置真源 | `qml/pages/settings/`、`src/app/settings/`、`AppPaths` | [`docs/arch/settings.md`](docs/arch/settings.md) |

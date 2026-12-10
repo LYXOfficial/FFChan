@@ -51,6 +51,7 @@
 | 改图片工坊 | [arch/pictures.md](arch/pictures.md) | `src/services/image/`、`qml/pages/pictures/` |
 | 改代码截图 | [arch/codeshot.md](arch/codeshot.md) | `src/services/codeshot/`、`qml/pages/codeshot/` |
 | 改办公文档 / OFD / OOXML | [arch/documents.md](arch/documents.md) | [DOCUMENTS.md](../DOCUMENTS.md)、`src/services/document/` |
+| 改文字编码 / Base / 字符集 / 摘要 | [arch/textcodec.md](arch/textcodec.md) | `src/services/textcodec/`、`qml/pages/textcodec/` |
 | 改任务队列 / 单实例 | [arch/queue.md](arch/queue.md) | `src/core/queue/`、`qml/components/QueueFlyout.qml` |
 | 改托盘 / 悬浮控件 / 右键菜单 | [arch/shell.md](arch/shell.md) | `src/app/AppShell.*`、`src/core/shell/` |
 | 加设置项 / 改主题 / 改配置键 | [arch/settings.md](arch/settings.md) | [CONFIG.md](../CONFIG.md)、`src/app/settings/` |

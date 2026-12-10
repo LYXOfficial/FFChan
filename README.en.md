@@ -4,7 +4,7 @@
 
 # FFChan
 
-Successor to Alckan — a cross-platform local media, image, code-screenshot, and document utility built with C++23 / Qt 6 / Qt Quick.
+Successor to Alckan — a cross-platform local media, image, code-screenshot, text-encoding, and document utility built with C++23 / Qt 6 / Qt Quick.
 
 Special thanks to Gemini 4 Neon & Hydrogen / DeepSeek V4.1 Flash 1017.
 
@@ -22,6 +22,7 @@ Special thanks to Gemini 4 Neon & Hydrogen / DeepSeek V4.1 Flash 1017.
 - **Image Studio**: 14 static and professional output formats, multi-frame GIF/WebP frame picker and animated/static export, scaling algorithms, free-angle crop/rotation/rounded corners, region matting (smart background removal / edge wand / global chroma key + manual refinement brushes), filters & color adjustments, side-by-side compare, multi-size ICO export, and a safe conversion-only mode for ultra-large images above 144 MP.
 - **Code Screenshots**: Browser-free native rendering with syntax highlighting for 28 languages, 10 color themes, 3 frame styles, CJK fallback font support, word wrap, and multi-page splitting for long files, with lightbox preview, clipboard copy, or PNG / JPG / WebP export.
 - **Documents**: Zero-dependency built-in engine for common office formats, text/Markdown/data conversions, and image export, plus native OFD text extraction, rendering, and PDF/image export. Scanned image-only PDFs are detected up front with an OCR hint; local Office / WPS / LibreOffice / Pandoc can also be used as high-fidelity backends.
+- **Text Codec**: Convert between hex (optional byte spacing) / 0x / decimal / octal / binary / C and Unicode escapes / URL / form / `%uXXXX` / HTML entities / Quoted-Printable / UTF-16·32 code units, with manual format selection and whitespace-tolerant parsing; convert charsets between UTF-8 (with optional BOM) / UTF-16 / UTF-32 / GB18030 / GBK / GB2312 / Big5 / Shift_JIS / EUC-KR / Windows-1252 / ISO-8859-1; encode and decode the Base16 / 32 / 36 / 45 / 58 / 62 / 64 / 85 / 91 family (URL-safe, Crockford, Bitcoin / Ripple / Flickr alphabets); compute MD4 / MD5 / SHA / SHA3 / BLAKE2 / CRC32 / CRC32C / Adler-32 digests and keyed HMAC; open or drop text and binary files directly, and save text results in the selected output charset.
 - **Queue & Desktop Integration**: Concurrent video/audio queue with progress/ETA, taskbar progress, pause/resume/cancel, and command logs; plus a 6-step first-run wizard, global drag-and-drop, system tray residency, always-on-top floating drop widget, native Windows (including Windows 11 top-level menu) and Linux context menus, "Open With" registration, and `--tray` / `--action` CLI shortcuts.
 
 ## Documentation

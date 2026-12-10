@@ -157,6 +157,20 @@ set(FFCHAN_CORE_SOURCES
   services/image/ImageTransform.cpp
   services/LinuxFFmpegSetup.cpp
   services/LinuxFFmpegSetup.h
+  services/TextCodecService.cpp
+  services/TextCodecService.h
+  services/textcodec/TextCodecBase.cpp
+  services/textcodec/TextCodecBase85.cpp
+  services/textcodec/TextCodecCharset.cpp
+  services/textcodec/TextCodecCharset.h
+  services/textcodec/TextCodecDetect.cpp
+  services/textcodec/TextCodecEscapes.cpp
+  services/textcodec/TextCodecHash.cpp
+  services/textcodec/TextCodecHelpers.h
+  services/textcodec/TextCodecExtra.cpp
+  services/textcodec/TextCodecInternal.h
+  services/textcodec/TextCodecRepresentations.cpp
+  services/textcodec/TextCodecText.cpp
   services/linuxsetup/SetupDetect.cpp
   services/linuxsetup/SetupDistro.cpp
   services/linuxsetup/SetupDownloadLinux.cpp
@@ -272,6 +286,11 @@ endif()
 if(WIN32)
   # ole32/uuid: ITaskbarList3 (taskbar progress) COM class and GUIDs; shell32: SHOpenFolderAndSelectItems.
   target_link_libraries(ffchan_core PUBLIC dxgi ole32 shell32 uuid)
+endif()
+
+if(Iconv_FOUND)
+  target_link_libraries(ffchan_core PUBLIC Iconv::Iconv)
+  target_compile_definitions(ffchan_core PUBLIC FFCHAN_HAVE_ICONV=1)
 endif()
 
 if(TARGET Qt6::DBus)

@@ -116,7 +116,9 @@
 - 设置页列出 `ffmpeg.hwDecoders`：`-decoders` 里带 `_cuvid/_qsv/_vaapi/_d3d11va/_dxva2/_videotoolbox/_vulkan/_v4l2m2m/_mediacodec` 后缀的**已编译**硬件解码器，不做逐编解码器实测。
 - 同时列出 `ffmpeg.hwUnverifiedEncoders`：已编译但空编码探测失败的候选，灰显并解释原因，避免「为什么没显示」。`ffmpeg.hwEncoderProbeErrors` 取每个失败候选 FFmpeg stderr 的第一条真正错误行（去掉 `[enc @ 0x…]` 前缀、跳过 `Error while opening encoder…` / `Nothing was written…` 这类统一套话、截断到 160 字符），拼成一行行 `编码器 · 原因`，设置页与首次向导的硬件加速一步用可滚动的小窗原样展示——否则「已编译但不显示」会被误读成「FFmpeg 没编这个编码器」。
 - Windows AMF：`av1_amf` 用 `-rc qvbr -qvbr_quality_level <crf>`；`h264_amf` / `hevc_amf` 用 `-rc cqp -qp_i <crf> -qp_p <crf>`（`h264_amf` 另加 `-qp_b`）。
-- Windows MediaFoundation：候选 `h264_mf` / `hevc_mf`，**探测与转码都必须带 `-hw_encoding 1`**——不带这个开关，MF 会静默用软件 MFT，界面就会把 CPU 编码谎报成硬编。只有硬件 MFT 空编码通过才把 `mf` 加入 `hwAvailableHwApis`；编译期没有 mediafoundation 的 FFmpeg（Linux、部分精简构建）`-encoders` 里没有这些名字，候选自动落空。MF 没有 CRF，走 `-b:v`；像素格式只到 `nv12`。
+- Windows MediaFoundation：候选 `h264_mf` / `hevc_mf` / `av1_mf`，**探测与转码都必须带 `-hw_encoding 1`**——不带这个开关，MF 会静默用软件 MFT，界面就会把 CPU 编码谎报成硬编。只有硬件 MFT 空编码通过才把 `mf` 加入 `hwAvailableHwApis`；编译期没有 mediafoundation 的 FFmpeg（Linux、部分精简构建）`-encoders` 里没有这些名字，候选自动落空。MF 没有 CRF，走 `-b:v`。
+- **哪个 MFT 被选中由驱动枚举决定**：Intel 核显 + AMD 独显的实机（HD 4000 + 独显）上，`h264_mf` 选中的是 `AMDh264Encoder`（独显），并不会因为想用核显就换实现；排查时用 `-v verbose` 看 `MFT name`。
+- MF 的**输入像素格式随驱动 MFT 而变**（有的只吃 `nv12`，有的吃 `yuv420p`，10-bit HEVC MFT 可能要 `p010le`）：探测按 `nv12 → yuv420p`（hevc 再试 `p010le`）逐个空编码，把成功的那个记进 `m_hwEncoderPixFmts`，转码时 `auto` 复用同一格式；不要在任何一处写死 `nv12`，否则会出现「探测通过、实际转码 format negotiation failed」。
 
 ## 4. 硬性规则（违反会坏）
 

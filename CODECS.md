@@ -109,7 +109,7 @@
 - **AMD 显卡**：Windows 下为 `h264_amf` / `hevc_amf` / `av1_amf`；Linux 下走 VA-API
 - **Intel 核显 / 独显**：`h264_qsv` / `hevc_qsv` / `av1_qsv` / `vp9_qsv`（Linux 也支持 VA-API）
 - **Linux 通用开源硬编（VA-API）**：`h264_vaapi` / `hevc_vaapi` / `av1_vaapi` / `vp9_vaapi`
-- **Windows MediaFoundation**：`h264_mf` / `hevc_mf`——只有驱动提供硬件编码 MFT 且实测通过才出现，作为老 Intel 核显（第 4 代及更早）跑不了 QSV 时的兜底。
+- **Windows MediaFoundation**：`h264_mf` / `hevc_mf` / `av1_mf`——只有驱动提供硬件编码 MFT 且实测通过才出现。MFT 由显卡驱动注册，**不保证落在核显上**（实测有机器选中 AMD 独显的 `AMDh264Encoder`）；输入像素格式也由该 MFT 决定（`auto` 会复用探测成功的那个）。
 - **macOS**：`h264_videotoolbox` / `hevc_videotoolbox`
 - **APV（Vulkan 硬件编码，`apv_vulkan`）**：仅当显卡驱动和 FFmpeg 实测可用时出现
 

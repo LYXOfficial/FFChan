@@ -10,7 +10,7 @@ ApplicationWindow {
     property int currentTab: 0
 
     function selectTab(index) {
-        if (index >= 0 && index < 6) {
+        if (index >= 0 && index < 7) {
             currentTab = index
         }
     }
@@ -38,12 +38,12 @@ ApplicationWindow {
     }
 
     function openInDocuments(filePath, preserveParams) {
-        currentTab = 4
+        currentTab = 3
         if (filePath && filePath.length > 0) docsPage.loadInputFile(filePath, preserveParams === true)
     }
 
     function openInCodeShot(filePath) {
-        currentTab = 3
+        currentTab = 4
         if (!filePath || filePath.length === 0) return
         codeShotPage.openCodePath(filePath)
     }
@@ -63,6 +63,7 @@ ApplicationWindow {
         picturesPage: picturesPage
         codeShotPage: codeShotPage
         docsPage: docsPage
+        textCodecPage: textCodecPage
         globalConfirm: globalConfirm
     }
 
@@ -111,7 +112,7 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        // Sleek Left Navigation Rail (5 clean sections; Queue moved to top-right floating flyout!)
+        // Sleek Left Navigation Rail (7 clean sections; Queue moved to top-right floating flyout!)
         SidebarRail {
             Layout.preferredWidth: 188
             Layout.fillHeight: true
@@ -137,7 +138,8 @@ ApplicationWindow {
                     onOpenImage: (path, targetExt) => mainWindow.openInPictures(path, targetExt)
                     onOpenDocument: (path) => mainWindow.openInDocuments(path)
                     onOpenFiles: (paths) => mainWindow.routeDroppedFiles(paths)
-                    onOpenSettings: mainWindow.selectTab(5)
+                    onOpenTextCodec: mainWindow.selectTab(5)
+                    onOpenSettings: mainWindow.selectTab(6)
                 }
             }
 
@@ -166,6 +168,17 @@ ApplicationWindow {
             AnimatedTabContainer {
                 anchors.fill: parent
                 active: mainWindow.currentTab === 3
+                DocumentsPage {
+                    id: docsPage
+                    anchors.fill: parent
+                    confirmDialog: globalConfirm
+                    onOpenSettings: mainWindow.selectTab(6)
+                }
+            }
+
+            AnimatedTabContainer {
+                anchors.fill: parent
+                active: mainWindow.currentTab === 4
                 CodeShotPage {
                     id: codeShotPage
                     anchors.fill: parent
@@ -174,18 +187,16 @@ ApplicationWindow {
 
             AnimatedTabContainer {
                 anchors.fill: parent
-                active: mainWindow.currentTab === 4
-                DocumentsPage {
-                    id: docsPage
+                active: mainWindow.currentTab === 5
+                TextCodecPage {
+                    id: textCodecPage
                     anchors.fill: parent
-                    confirmDialog: globalConfirm
-                    onOpenSettings: mainWindow.selectTab(5)
                 }
             }
 
             AnimatedTabContainer {
                 anchors.fill: parent
-                active: mainWindow.currentTab === 5
+                active: mainWindow.currentTab === 6
                 SettingsPage {
                     id: settingsPage
                     anchors.fill: parent

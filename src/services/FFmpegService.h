@@ -57,6 +57,9 @@ public:
   QStringList hwDecoders() const { return m_hwDecoders; }
   QStringList hwUnverifiedEncoders() const { return m_hwUnverifiedEncoders; }
   QString hwEncoderProbeErrors() const { return m_hwEncoderProbeErrors; }
+  // Input pixel format the hardware probe found working for this encoder
+  // (MediaFoundation MFTs differ per driver: NV12, yuv420p, P010, ...).
+  QString hwEncoderPixFmt(const QString &encoderId) const { return m_hwEncoderPixFmts.value(encoderId); }
   bool hwAccelAvailable() const { return !m_hwEncoders.isEmpty() || !m_availableHwApis.isEmpty(); }
   bool previewBusy() const { return m_previewBusy; }
   bool liveMixActive() const;
@@ -238,6 +241,7 @@ private:
   QStringList m_hwDecoders;
   QStringList m_hwUnverifiedEncoders;
   QString m_hwEncoderProbeErrors;
+  QHash<QString, QString> m_hwEncoderPixFmts;
   // Cached probe results per binary identity (path|size|mtime). Switching
   // between two FFmpeg builds used to re-run the whole hardware probe (a dozen
   // subprocesses) on the GUI thread every time, which made the settings page
@@ -250,6 +254,7 @@ private:
     QStringList hwDecoders;
     QStringList hwUnverifiedEncoders;
     QString hwEncoderProbeErrors;
+    QHash<QString, QString> hwEncoderPixFmts;
     QSet<QString> availableEncoders;
     bool apvInputAvailable = false;
     bool apvOutputAvailable = false;

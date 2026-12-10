@@ -74,8 +74,9 @@ Rectangle {
                 { titleKey: "app.tab.home", icon: "home" },
                 { titleKey: "app.tab.convert", icon: "film" },
                 { titleKey: "app.tab.pictures", icon: "image" },
-                { titleKey: "app.tab.codeShot", icon: "code" },
                 { titleKey: "app.tab.documents", icon: "file-alt" },
+                { titleKey: "app.tab.codeShot", icon: "code" },
+                { titleKey: "app.tab.textCodec", icon: "exchange-alt" },
                 { titleKey: "app.tab.settings", icon: "cog" }
             ]
 
@@ -214,7 +215,7 @@ Rectangle {
             }
 
             HoverHandler { id: footerHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.tabSelected(5) }
+            TapHandler { onTapped: root.tabSelected(6) }
         }
     }
 }

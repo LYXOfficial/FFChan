@@ -10,6 +10,7 @@ QtObject {
     required property var picturesPage
     required property var codeShotPage
     required property var docsPage
+    required property var textCodecPage
     required property var globalConfirm
 
     function dropBehavior() { return settings.get("open/behavior", "replace") }
@@ -18,6 +19,12 @@ QtObject {
 
     function routeDroppedFile(localPath) {
         if (!localPath || localPath.length === 0) return
+        // The text-codec page accepts any file type straight into its input;
+        // current-page priority wins over the usual media/document routing.
+        if (mainWindow.currentTab === 5) {
+            textCodecPage.loadFile(localPath)
+            return
+        }
         const isMedia = ffmpeg.isMediaFile(localPath)
         const isImage = ffmpeg.isImageFile(localPath)
         const isDoc = ffmpeg.isDocumentFile(localPath)
@@ -43,19 +50,19 @@ QtObject {
             else confirmThenLoad("media", function() { mainWindow.openInConvert(localPath, "", keepParams, true) })
             return
         }
-        if (mainWindow.currentTab === 3 && isCode) {
+        if (mainWindow.currentTab === 4 && isCode) {
             appShell.recordRecentFiles([localPath])
             confirmThenLoad("codeshot", function() { mainWindow.openInCodeShot(localPath) })
             return
         }
-        if (mainWindow.currentTab === 4 && docsPage.specialTab !== "convert" && (isImage || isDoc)) {
+        if (mainWindow.currentTab === 3 && docsPage.specialTab !== "convert" && (isImage || isDoc)) {
             // A special compose tab (images -> PDF / matrix handout) is open:
             // feed its input list instead of the single-file conversion wizard.
             appShell.recordRecentFiles([localPath])
             docsPage.addToCompose([localPath])
             return
         }
-        if (mainWindow.currentTab === 4 && isDoc) {
+        if (mainWindow.currentTab === 3 && isDoc) {
             appShell.recordRecentFiles([localPath])
             if (append && docsPage.inputPath.length > 0) docsPage.loadInputFiles([localPath], true)
             else confirmThenLoad("document", function() { mainWindow.openInDocuments(localPath, keepParams) })
@@ -75,7 +82,7 @@ QtObject {
             confirmThenLoad("codeshot", function() { mainWindow.openInCodeShot(localPath) })
         } else if (isDoc) {
             appShell.recordRecentFiles([localPath])
-            if (mainWindow.currentTab === 4 && append && docsPage.inputPath.length > 0)
+            if (mainWindow.currentTab === 3 && append && docsPage.inputPath.length > 0)
                 docsPage.loadInputFiles([localPath], true)
             else
                 confirmThenLoad("document", function() { mainWindow.openInDocuments(localPath, keepParams) })
@@ -119,7 +126,13 @@ QtObject {
             routeDroppedFile(paths[0])
             return
         }
-        if (mainWindow.currentTab === 4 && docsPage.specialTab !== "convert") {
+        if (mainWindow.currentTab === 5) {
+            textCodecPage.loadFile(paths[0])
+            mainWindow.showDropToast(
+                (i18n.locale, i18n.tr("textCodec.dropSingle")).replace("%1", paths.length - 1))
+            return
+        }
+        if (mainWindow.currentTab === 3 && docsPage.specialTab !== "convert") {
             // A special compose tab (images -> PDF / matrix handout) is open:
             // feed the whole batch into its input list instead of re-routing it
             // to another page. The tab itself skips what it cannot use (and says
@@ -180,11 +193,11 @@ QtObject {
             target = "image"
             appShell.recordRecentFiles(imageFiles)
             load = () => picturesPage.loadInputFiles(imageFiles, append)
-        } else if (mainWindow.currentTab === 3 && codeFiles.length > 0) {
+        } else if (mainWindow.currentTab === 4 && codeFiles.length > 0) {
             target = "codeshot"
             appShell.recordRecentFiles(codeFiles)
-            load = () => { mainWindow.currentTab = 3; codeShotPage.openCodePath(codeFiles[0]) }
-        } else if (mainWindow.currentTab === 4 && docFiles.length > 0) {
+            load = () => { mainWindow.currentTab = 4; codeShotPage.openCodePath(codeFiles[0]) }
+        } else if (mainWindow.currentTab === 3 && docFiles.length > 0) {
             target = "document"
             appShell.recordRecentFiles(docFiles)
             load = () => docsPage.loadInputFiles(docFiles, append)
@@ -200,11 +213,11 @@ QtObject {
         } else if (codeFiles.length > 0) {
             target = "codeshot"
             appShell.recordRecentFiles(codeFiles)
-            load = () => { mainWindow.currentTab = 3; codeShotPage.openCodePath(codeFiles[0]) }
+            load = () => { mainWindow.currentTab = 4; codeShotPage.openCodePath(codeFiles[0]) }
         } else if (docFiles.length > 0) {
             target = "document"
             appShell.recordRecentFiles(docFiles)
-            load = () => { mainWindow.currentTab = 4; docsPage.loadInputFiles(docFiles, append) }
+            load = () => { mainWindow.currentTab = 3; docsPage.loadInputFiles(docFiles, append) }
         }
         if (!load) {
             if (paths.length > 0) {

@@ -408,6 +408,13 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
         args << QStringLiteral("-pix_fmt") << chosen;
       } else if (!pixFmt.isEmpty() && pixFmt != "auto" && !usingVaapiEnc && !usingVulkanEnc) {
         args << QStringLiteral("-pix_fmt") << pixFmt;
+      } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc &&
+                 videoCodec.endsWith(QStringLiteral("_mf"))) {
+        // Feed the format the capability probe actually got through this
+        // machine's MFT (NV12 / yuv420p / P010 differ per driver); a hardcoded
+        // NV12 made MFTs that reject it fail with "format negotiation failed".
+        const QString probedFmt = ctx.service->hwEncoderPixFmt(videoCodec);
+        args << QStringLiteral("-pix_fmt") << (probedFmt.isEmpty() ? QStringLiteral("nv12") : probedFmt);
       } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc && videoCodec == "dnxhd") {
         args << QStringLiteral("-pix_fmt") << QStringLiteral("yuv422p");
       } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc &&

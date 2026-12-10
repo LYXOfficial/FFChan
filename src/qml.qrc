@@ -12,6 +12,7 @@
     <file alias="qml/components/FontPicker.qml">../qml/components/FontPicker.qml</file>
     <file alias="qml/components/AppSwitch.qml">../qml/components/AppSwitch.qml</file>
     <file alias="qml/components/AppTextField.qml">../qml/components/AppTextField.qml</file>
+    <file alias="qml/components/SubMenuComboBox.qml">../qml/components/SubMenuComboBox.qml</file>
     <file alias="qml/components/SubtitleCueOverlay.qml">../qml/components/SubtitleCueOverlay.qml</file>
     <file alias="qml/components/BatchFileStrip.qml">../qml/components/BatchFileStrip.qml</file>
     <file alias="qml/components/Card.qml">../qml/components/Card.qml</file>
@@ -91,6 +92,13 @@
     <file alias="qml/pages/PicturesPage.qml">../qml/pages/PicturesPage.qml</file>
     <file alias="qml/pages/CodeShotPage.qml">../qml/pages/CodeShotPage.qml</file>
     <file alias="qml/pages/DocumentsPage.qml">../qml/pages/DocumentsPage.qml</file>
+    <file alias="qml/pages/TextCodecPage.qml">../qml/pages/TextCodecPage.qml</file>
+    <file alias="qml/pages/textcodec/CharsetMenu.qml">../qml/pages/textcodec/CharsetMenu.qml</file>
+    <file alias="qml/pages/textcodec/TextCodecFormats.qml">../qml/pages/textcodec/TextCodecFormats.qml</file>
+    <file alias="qml/pages/textcodec/TextCodecHashPanel.qml">../qml/pages/textcodec/TextCodecHashPanel.qml</file>
+    <file alias="qml/pages/textcodec/TextCodecHeader.qml">../qml/pages/textcodec/TextCodecHeader.qml</file>
+    <file alias="qml/pages/textcodec/TextCodecInputPanel.qml">../qml/pages/textcodec/TextCodecInputPanel.qml</file>
+    <file alias="qml/pages/textcodec/TextCodecOutputPanel.qml">../qml/pages/textcodec/TextCodecOutputPanel.qml</file>
     <file alias="qml/pages/SettingsPage.qml">../qml/pages/SettingsPage.qml</file>
     <file alias="qml/pages/pictures/PicturesAlphaFillCard.qml">../qml/pages/pictures/PicturesAlphaFillCard.qml</file>
     <file alias="qml/pages/pictures/PicturesBatchResize.qml">../qml/pages/pictures/PicturesBatchResize.qml</file>

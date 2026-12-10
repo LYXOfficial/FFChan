@@ -133,7 +133,6 @@ Rectangle {
                 Layout.preferredWidth: 126
                 textRole: "label"
                 toolTipText: page.subtitleLanguageAliases(language)
-                toolTipWhenNotElided: true
                 model: trackCard.languageOptions
                 onModelChanged: currentIndex = page.subtitleLanguageIndex(language, trackCard.languageOptions)
                 onActivated: {

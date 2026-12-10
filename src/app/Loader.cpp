@@ -8,6 +8,7 @@
 #include "core/AppPaths.h"
 #include "core/Translator.h"
 #include "services/CodeShotService.h"
+#include "services/TextCodecService.h"
 #include "services/DocumentService.h"
 #include "services/FFmpegService.h"
 #include "services/ImageService.h"
@@ -297,6 +298,7 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
 
     ImageService imageService;
     CodeShotService codeShotService;
+    TextCodecService textCodecService;
     DocumentService docService;
     LinuxFFmpegSetup linuxFFmpegSetup;
 
@@ -320,6 +322,7 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
     engine.rootContext()->setContextProperty("imageService", &imageService);
     engine.addImageProvider("imgpreview", new ImagePreviewProvider(&imageService));
     engine.rootContext()->setContextProperty("codeShot", &codeShotService);
+    engine.rootContext()->setContextProperty("textCodec", &textCodecService);
     engine.addImageProvider("codeshot", new CodeShotPreviewProvider(&codeShotService));
     engine.rootContext()->setContextProperty("docService", &docService);
     engine.rootContext()->setContextProperty("linuxFFmpegSetup", &linuxFFmpegSetup);

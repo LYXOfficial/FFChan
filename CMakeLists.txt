@@ -71,6 +71,11 @@ endif()
 find_package(Qt6 COMPONENTS Quick QuickControls2 Widgets Qml Multimedia ShaderTools REQUIRED)
 find_package(Qt6 COMPONENTS Pdf QUIET)
 find_package(Qt6 COMPONENTS Test QUIET)
+if(UNIX)
+  # Legacy text encodings (GB18030/GBK/Big5/Shift_JIS/...) go through iconv.
+  # Windows builds use the Win32 code-page API instead.
+  find_package(Iconv QUIET)
+endif()
 if(UNIX AND NOT APPLE)
   find_package(KF6WindowSystem QUIET)
   find_package(LayerShellQt QUIET)

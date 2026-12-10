@@ -45,7 +45,7 @@ FFChan/
 │   ├── ARCHITECTURE.md           # 架构总览（先读这篇）
 │   ├── STRUCTURE.md              # 本文：目录结构
 │   ├── BUILD_AND_CI.md           # 构建、测试、lint、CI 与发布
-│   └── arch/                     # 模块级避坑：media / pictures / codeshot / documents / queue / shell / settings / wizard / qml-pitfalls / packaging
+│   └── arch/                     # 模块级避坑：media / pictures / codeshot / documents / textcodec / queue / shell / settings / wizard / qml-pitfalls / packaging
 ├── .agents/                      # OPEN_ISSUES.md、TEST_METHODOLOGY.md；_work/ 为本地临时目录（gitignore）
 ├── .github/workflows/
 │   ├── ci.yml                    # push/PR：Linux 构建 + 全量 ctest + lint；Windows 构建 + 核心单测 + 安装器冒烟
@@ -63,7 +63,7 @@ FFChan/
 ├── third_party/
 │   ├── miniz/                    # vendored MIT ZIP/deflate（ZipMini 后端）
 │   └── qsourcehighlite/          # vendored MIT 语法高亮（CodeShot 主要 token 源）
-├── qml/                          # 当前约 157 个 .qml + 15 个 .js
+├── qml/                          # 当前 174 个 .qml + 18 个 .js
 │   ├── MainWindow.qml            # 主壳装配（页面栈 / 拖放路由 / 队列按钮）
 │   ├── SingleInstanceDialog.qml  # 「FFChan 已在运行」提示（带文件投递成功时不弹）
 │   ├── Wizard.qml                # 首次启动向导外壳，6 步正文在 wizard/
@@ -79,12 +79,13 @@ FFChan/
 │       ├── HomePage.qml          # 欢迎页与拖放区
 │       ├── ConvertPage.qml       # 媒体工作台外壳，实现见 convert/（41 .qml）
 │       ├── PicturesPage.qml      # 图片工坊外壳，实现见 pictures/（28 .qml）
-│       ├── CodeShotPage.qml      # 代码截图外壳，实现见 codeshot/（7 .qml）
 │       ├── DocumentsPage.qml     # 文档页外壳，实现见 documents/（10 .qml）
+│       ├── CodeShotPage.qml      # 代码截图外壳，实现见 codeshot/（7 .qml）
+│       ├── TextCodecPage.qml     # 文字编码页外壳，实现见 textcodec/（6 .qml）
 │       └── SettingsPage.qml      # 设置页外壳，实现见 settings/（16 .qml）
 ├── src/
 │   ├── CMakeLists.txt            # ffchan_core 静态库 + FFChan + ffchan_shell(.dll) + shaders/LTO/strip/dxgi
-│   ├── qml.qrc                   # 176 条：QML/JS、icon.png、三份翻译 JSON
+│   ├── qml.qrc                   # 196 条：QML/JS、icon.png、三份翻译 JSON
 │   ├── icon.rc / main.cpp        # Windows 图标；入口（单实例锁 + ShellCli 解析 + 启动引擎）
 │   ├── app/
 │   │   ├── Loader.cpp/.h         # QML 引擎初始化、context property 注册、单实例激活服务
@@ -112,6 +113,7 @@ FFChan/
 │       ├── AudioPreviewEngine.cpp/.h # 实时 FFmpeg PCM 管道直连 QAudioSink
 │       ├── ImageService.cpp/.h   # 图片门面（`imageService`）；实现在 image/（12 个）
 │       ├── CodeShotService.cpp/.h # 代码截图门面（`codeShot`）；实现在 codeshot/（11 个）
+│       ├── TextCodecService.cpp/.h # 文字编码门面（`textCodec`）；实现在 textcodec/（12 个）
 │       ├── DocumentService.cpp/.h # 文档门面（`docService`）；实现在 document/（21 个，含 ofd/ 13 个）
 │       ├── LinuxFFmpegSetup.cpp/.h # Linux FFmpeg 安装门面（`linuxFFmpegSetup`）
 │       └── linuxsetup/           # 8 个：SetupDetect / Distro / Sources / Download{Linux,Windows} / Winget / Install
@@ -138,6 +140,7 @@ FFChan/
 | 改图片编辑 / 导出 / 抠图 | `qml/pages/pictures/`、`src/services/image/`、[`arch/pictures.md`](arch/pictures.md) |
 | 改代码高亮 / 分页 / 字体 | `qml/pages/codeshot/`、`src/services/codeshot/`、[`arch/codeshot.md`](arch/codeshot.md) |
 | 改办公文档 / PDF / OFD / 引擎 | `src/services/document/`、[`arch/documents.md`](arch/documents.md) |
+| 改文字编码 / Base / 字符集 / 摘要 | `qml/pages/textcodec/`、`src/services/textcodec/`、[`arch/textcodec.md`](arch/textcodec.md) |
 | 改队列 / 并发 / 历史 / 单实例 | `src/core/queue/`、`TaskQueueManager`、[`arch/queue.md`](arch/queue.md) |
 | 改托盘 / 悬浮控件 / 右键菜单 | `src/app/AppShell.*`、`src/core/shell/`、`src/shell/`、[`arch/shell.md`](arch/shell.md) |
 | 加设置项 / 改主题 / 改配置键 | `qml/pages/settings/`、`src/app/settings/`、[`arch/settings.md`](arch/settings.md) |

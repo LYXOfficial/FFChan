@@ -26,6 +26,7 @@
 | 参数 tooltip | `qml/components/HelpTip.qml`、`HelpToolTip.qml` |
 | 「不推荐」原因 | `qml/components/UncommonReason.js` |
 | 下拉框边界 | `qml/components/AppComboBox.qml` |
+| hover 高亮颜色动画 | `qml/components/AppComboBox.qml`、`qml/components/SubMenuComboBox.qml` |
 | MP4 faststart | `qml/pages/convert/ConvertFaststartRow.qml`、`src/services/ffmpeg/FfmpegMuxArgs.cpp` |
 | AppImage 硬编 | `packaging/linux/build-appimage.sh` |
 | 图片元数据 | `src/services/image/ImageExport.cpp`、`ImageExportPlan.cpp` |
@@ -74,14 +75,14 @@ onTextEdited: ...
 
 ### 3.6 右上角悬浮队列按钮避让
 
-右侧参数栏顶部（`PicturesPage`、`CodeShotPage`、`DocumentsPage`、`HomePage` 及 `ConvertPage` 顶栏）需保留顶部 / 右侧安全边距，防止选项卡与悬浮「队列」按钮重叠。
+右侧参数栏顶部（`PicturesPage`、`CodeShotPage`、`DocumentsPage`、`TextCodecPage`、`HomePage` 及 `ConvertPage` 顶栏）需保留顶部 / 右侧安全边距，防止选项卡与悬浮「队列」按钮重叠。
 
 ### 3.7 参数说明 tooltip
 
 - 普通用户不理解的参数（码率 / CRF / 预设 / 像素格式 / 线程 / HLS / 调色 / 压缩等）在 label 旁放 `HelpTip { text: i18n.tr("...help.*") }`。
 - 链路：`qml/components/HelpTip.qml` → `HelpToolTip.qml`（主题化圆角卡片，问号图标 + 悬浮说明），文案必须用大白话。
 - 所有 ToolTip 统一用 `HelpToolTip`，不要直接裸 `ToolTip`。
-- `ConvertPage` / `PicturesPage` / `CodeShotPage` / `DocumentsPage` / `SettingsPage` 均已覆盖主要参数；新增参数时同步补 `*.help.*` 键。
+- `ConvertPage` / `PicturesPage` / `CodeShotPage` / `DocumentsPage` / `TextCodecPage` / `SettingsPage` 均已覆盖主要参数；新增参数时同步补 `*.help.*` 键。
 
 ### 3.8 「不推荐」原因
 
@@ -103,7 +104,22 @@ onTextEdited: ...
 - 打包后 VA-API 初始化会报 `unknown libva error`，向导就会显示「未检测到可用硬件编码器」。
 - `build-appimage.sh` 通过 `LINUXDEPLOY_EXCLUDED_LIBRARIES` 排除并在 `prune_appdir` 兜底清理，使用宿主 libva + 驱动。
 
-### 3.12 图片清除元数据
+### 3.12 hover 高亮不要淡出到 `transparent`
+
+- `"transparent"` 在 QML 里是 `#00000000`（黑 + 0 透明度）。`Behavior on color { ColorAnimation {} }` 会对 r/g/b/a 逐通道插值，于是**淡出 / 淡入的中间帧颜色会往黑里走**；鼠标快速扫过一串行时，身后会拖出一串发黑的残影，看起来像「黑了一下」。
+- 正确写法是把同一个颜色改成 0 透明度，让动画只动 alpha（`AppComboBox` 早就是这么写的）：
+
+```qml
+color: row.hovered
+       ? theme.surfaceHoverColor
+       : Qt.rgba(theme.surfaceHoverColor.r, theme.surfaceHoverColor.g,
+                 theme.surfaceHoverColor.b, 0)
+```
+
+- 适用范围：所有带 `Behavior on color` / `ColorAnimation` 的悬浮高亮（列表行、菜单项、按钮底色）。**只有 `opacity` 动画可以直接用 `transparent` 语义**，颜色插值不行。
+- 新写控件时先 grep 一遍 `"transparent"`，别再踩。
+
+### 3.13 图片清除元数据
 
 - 图片导出提供「清除元数据」开关（默认关，用户要保留原始 EXIF 等元数据），经 `stripMetadata` 传入 `ImageService`。
 - 打开后 FFmpeg 编码加 `-map_metadata -1`，jpegtran 用 `-copy none`。
@@ -116,6 +132,7 @@ onTextEdited: ...
 - **不要用 `visible` 做行内显隐动画**：会改变布局行高；用「始终占位 + `opacity`」。
 - **不要用 `tasksChanged()` 驱赶高频进度**：`Repeater` 会重建委托，行闪烁、滚动位置丢失。
 - **`Flow` 里的 `PillButton` 不要开 active 加粗**：文字变宽会重新折行，卡高抖动。
+- **颜色动画不要淡出到 `"transparent"`**：它是 `#00000000`，中间帧会发黑；改用同色 0 透明度（见 §3.12）。
 - **不要裸用 `ToolTip`**：主题、延迟、圆角都不统一；统一走 `HelpToolTip`。
 - **「不推荐」必须带具体原因**：只说「非主流」用户无法判断该不该选。
 - **AppImage 不要打包 libva**：VA-API 会直接初始化失败，且症状只在打包后出现。

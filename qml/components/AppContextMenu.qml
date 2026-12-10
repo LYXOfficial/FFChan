@@ -89,7 +89,13 @@ Menu {
 
         background: Rectangle {
             radius: 8
-            color: (entry.highlighted || entry.down) ? theme.surfaceHoverColor : "transparent"
+            // Never fade to "transparent": it is #00000000, so ColorAnimation
+            // drags the RGB channels towards black and sweeping the pointer
+            // leaves dark smears. Fade to the same colour with alpha 0.
+            color: (entry.highlighted || entry.down)
+                   ? theme.surfaceHoverColor
+                   : Qt.rgba(theme.surfaceHoverColor.r, theme.surfaceHoverColor.g,
+                             theme.surfaceHoverColor.b, 0)
             border.width: entry.highlighted ? 1 : 0
             border.color: theme.accentBorderColor
 

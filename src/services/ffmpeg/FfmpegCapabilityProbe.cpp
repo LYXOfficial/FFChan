@@ -90,6 +90,10 @@ void FFmpegService::applyCapabilitySnapshot(const CapabilitySnapshot &snapshot) 
     m_hwEncoderProbeErrors = snapshot.hwEncoderProbeErrors;
     hwChanged = true;
   }
+  if (m_hwEncoderPixFmts != snapshot.hwEncoderPixFmts) {
+    m_hwEncoderPixFmts = snapshot.hwEncoderPixFmts;
+    hwChanged = true;
+  }
   if (m_availableEncoders != snapshot.availableEncoders) {
     m_availableEncoders = snapshot.availableEncoders;
     hwChanged = true;
@@ -120,6 +124,7 @@ void FFmpegService::clearCapabilityCache() {
   m_hwDecoders.clear();
   m_hwUnverifiedEncoders.clear();
   m_hwEncoderProbeErrors.clear();
+  m_hwEncoderPixFmts.clear();
   m_apvInputAvailable = false;
   m_apvOutputAvailable = false;
   m_subtitlesFilterAvailable = false;
@@ -236,7 +241,7 @@ void FFmpegService::refreshVersion() {
   // Candidate -> FFmpeg's own explanation of the failed probe (empty for
   // candidates this build does not ship at all).
   QHash<QString, QString> probeErrors;
-  auto probeEncoder = [&](const QString &enc) -> bool {
+  auto probeEncoder = [&](const QString &enc, const QString &pixFmtOverride = QString()) -> bool {
     if (!encodersOut.contains(QStringLiteral(" ") + enc + QStringLiteral(" ")))
       return false;
     QStringList args;
@@ -250,10 +255,14 @@ void FFmpegService::refreshVersion() {
     } else {
       args << QStringLiteral("-f") << QStringLiteral("lavfi") << QStringLiteral("-i")
            << QStringLiteral("color=black:s=256x256:d=0.05");
-      if (enc.endsWith(QStringLiteral("_amf")) || enc.endsWith(QStringLiteral("_qsv")) ||
-          enc.endsWith(QStringLiteral("_nvenc")) || enc.endsWith(QStringLiteral("_mf"))) {
-        args << QStringLiteral("-pix_fmt") << QStringLiteral("nv12");
-      }
+      const QString probePixFmt =
+          pixFmtOverride.isEmpty() &&
+                  (enc.endsWith(QStringLiteral("_amf")) || enc.endsWith(QStringLiteral("_qsv")) ||
+                   enc.endsWith(QStringLiteral("_nvenc")))
+              ? QStringLiteral("nv12")
+              : pixFmtOverride;
+      if (!probePixFmt.isEmpty())
+        args << QStringLiteral("-pix_fmt") << probePixFmt;
     }
     args << QStringLiteral("-c:v") << enc;
     if (enc.endsWith(QStringLiteral("_mf"))) {
@@ -274,7 +283,25 @@ void FFmpegService::refreshVersion() {
     QString reason = summarizeProbeError(p.readAllStandardError());
     if (reason.isEmpty())
       reason = QStringLiteral("probe timed out or produced no output");
-    probeErrors.insert(enc, reason);
+    if (!probeErrors.contains(enc))
+      probeErrors.insert(enc, reason);
+    return false;
+  };
+
+  // MediaFoundation MFTs differ per driver: some only take NV12, others take
+  // yuv420p (and a 10-bit HEVC MFT may want P010).  Probe the formats in order
+  // and remember the one that worked so the encode path feeds exactly that.
+  auto probeMfEncoder = [&](const QString &enc) -> bool {
+    QStringList formats{QStringLiteral("nv12"), QStringLiteral("yuv420p")};
+    if (enc.startsWith(QStringLiteral("hevc_")))
+      formats << QStringLiteral("p010le");
+    for (const QString &fmt : formats) {
+      if (probeEncoder(enc, fmt)) {
+        m_hwEncoderPixFmts.insert(enc, fmt);
+        return true;
+      }
+    }
+    m_hwEncoderPixFmts.remove(enc);
     return false;
   };
 
@@ -298,7 +325,7 @@ void FFmpegService::refreshVersion() {
   // encode path left for Intel iGPUs too old for oneVPL (Gen7 / HD 4000 and
   // earlier).  Probed after the vendor encoders so the list order stays
   // NVENC/AMF/QSV first.
-  candidates << QStringLiteral("h264_mf") << QStringLiteral("hevc_mf");
+  candidates << QStringLiteral("h264_mf") << QStringLiteral("hevc_mf") << QStringLiteral("av1_mf");
 #else
   if ((hasAmd || hasIntel || unknownGpu) && hwaccelsOut.contains(QStringLiteral("vaapi")) &&
       QFileInfo::exists(effectiveVaDev)) {
@@ -328,9 +355,9 @@ void FFmpegService::refreshVersion() {
 
   QStringList detected;
   for (const QString &enc : candidates) {
-    if (probeEncoder(enc)) {
+    const bool ok = enc.endsWith(QStringLiteral("_mf")) ? probeMfEncoder(enc) : probeEncoder(enc);
+    if (ok)
       detected << enc;
-    }
   }
 
   // Expose ONLY APIs verified to have working hardware encoders (or D3D11VA decode on Windows)
@@ -491,6 +518,7 @@ void FFmpegService::refreshVersion() {
   snapshot.hwDecoders = m_hwDecoders;
   snapshot.hwUnverifiedEncoders = m_hwUnverifiedEncoders;
   snapshot.hwEncoderProbeErrors = m_hwEncoderProbeErrors;
+  snapshot.hwEncoderPixFmts = m_hwEncoderPixFmts;
   snapshot.availableEncoders = m_availableEncoders;
   snapshot.apvInputAvailable = m_apvInputAvailable;
   snapshot.apvOutputAvailable = m_apvOutputAvailable;
