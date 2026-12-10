@@ -7,10 +7,11 @@ import "textcodec"
 Item {
     id: page
 
-    // Shared state for the input / output panels. The C++ service owns the
-    // actual bytes; this page only routes user intent and displays results.
+    // Shared state for the input / bridge / output panels. The C++ service
+    // owns the actual bytes; this page only routes user intent and displays
+    // results.
     property string mode: "convert" // convert | hash
-    property bool rawInput: false
+    readonly property bool rawInput: sourceFormat === "raw"
     property string sourceFormat: "text"
     property string targetFormat: "text"
     property bool optUppercase: true
@@ -18,12 +19,13 @@ Item {
     property bool optWrap: false
     property int optWrapWidth: 76
     property bool optSpaced: true
-    property string sourceCharset: "auto"
-    property string targetCharset: "source"
-    property bool suppressCharsetReload: false
-    property bool optReinterpret: false
-    property string detectedCharset: ""
-    property string resolvedTargetCharset: ""
+
+    // The bridge between input and output (see TextCodecBridge.qml).
+    property string readCharset: "auto"
+    property string writeCharset: "utf-8"
+    property string saveCharset: "utf-8"
+    property bool viaBytes: false
+    property string resolvedReadCharset: ""
 
     property string inputText: ""
     property string outputText: ""
@@ -33,6 +35,7 @@ Item {
     property int inputByteCount: 0
     property int outputCharCount: 0
     property int outputByteCount: 0
+    property int saveByteCount: 0
     property bool hasResult: false
 
     property string statusText: ""
@@ -42,10 +45,13 @@ Item {
     property bool hasFile: false
     property string loadedPath: ""
     property string loadedName: ""
+    property string fileCharset: "auto"
     property string loadedEncoding: ""
+    property string loadedText: ""
+    property string loadedHexPreview: ""
     property int loadedSize: 0
-    property string loadedKind: ""
     property string loadedWarning: ""
+    property bool suppressFileReload: false
 
     property string hashKey: ""
     property bool hashBase64: false
@@ -53,28 +59,29 @@ Item {
     property string hashStatus: ""
     property bool hashError: false
 
-    readonly property bool showUppercase: ["hex", "hex0x", "base16"].indexOf(targetFormat) >= 0
-    readonly property bool showSpaced: {
-        if (targetFormat === "hex" || targetFormat === "base16")
-            return true
-        if (targetFormat.indexOf("base32") === 0)
-            return true
-        return ["base36", "base58btc", "base58xrp", "base58flickr", "base62",
-                "base64", "base64url", "base85", "z85", "base91"].indexOf(targetFormat) >= 0
-    }
-    readonly property bool showPadding: (targetFormat.indexOf("base32") === 0
-                                          && targetFormat !== "base32crockford")
-                                          || targetFormat === "base64" || targetFormat === "base64url"
-    readonly property var wrapFormats: [
-        "hex", "hex0x", "hexraw", "dec", "oct", "bin", "unicode", "utf16", "utf32",
-        "base16", "base32", "base32hex", "base32crockford", "base36", "base45",
-        "base58btc", "base58xrp", "base58flickr", "base62",
-        "base64", "base64url", "base85", "z85", "base91"
-    ]
-    readonly property bool showWrap: wrapFormats.indexOf(targetFormat) >= 0
-
     TextCodecFormats { id: formats }
     readonly property var formatCatalog: formats
+
+    readonly property bool inputIsBytes: rawInput || formats.isBytes(sourceFormat)
+    readonly property bool outputIsBytes: formats.isBytes(targetFormat)
+    // 0 = direct, 1 = one charset step, 2 = explicit round trip through bytes.
+    readonly property int bridgeSteps: mode === "hash"
+                                       ? (inputIsBytes ? 0 : 1)
+                                       : (inputIsBytes === outputIsBytes ? (viaBytes ? 2 : 0) : 1)
+    readonly property string activeTextCharset: {
+        if ((inputIsBytes && !outputIsBytes) || viaBytes)
+            return readCharset === "auto" ? resolvedReadCharset : readCharset
+        if (hasFile)
+            return fileCharset === "auto" ? loadedEncoding : fileCharset
+        return "utf-8"
+    }
+    readonly property bool allowUnicodeNotations: activeTextCharset.length === 0
+                                                  || formats.isUnicodeCharset(activeTextCharset)
+
+    readonly property bool showUppercase: formats.supportsUppercase(targetFormat)
+    readonly property bool showSpaced: formats.supportsSpacing(targetFormat)
+    readonly property bool showPadding: formats.supportsPadding(targetFormat)
+    readonly property bool showWrap: formats.supportsWrap(targetFormat)
 
     function formatOptions() {
         return {
@@ -83,9 +90,9 @@ Item {
             wrap: optWrap,
             wrapWidth: optWrapWidth,
             spaced: optSpaced,
-            sourceCharset: sourceCharset,
-            targetCharset: targetCharset,
-            reinterpret: optReinterpret
+            readCharset: readCharset,
+            writeCharset: writeCharset,
+            viaBytes: viaBytes
         }
     }
 
@@ -124,6 +131,9 @@ Item {
         outputPreview = ""
         outputBinary = false
         outputTruncated = false
+        outputCharCount = 0
+        outputByteCount = 0
+        saveByteCount = 0
         hasResult = false
         warningText = ""
     }
@@ -133,9 +143,7 @@ Item {
         if (!rawInput && inputText.length === 0) {
             clearOutput()
             inputByteCount = 0
-            outputCharCount = 0
-            outputByteCount = 0
-                setStatus((i18n.locale, i18n.tr("textCodec.status.ready")), false)
+            setStatus((i18n.locale, i18n.tr("textCodec.status.ready")), false)
             return
         }
         const res = textCodec.convert(inputText, serviceSourceFormat(), targetFormat, formatOptions())
@@ -152,23 +160,10 @@ Item {
         outputTruncated = res.truncated === true
         outputCharCount = res.outputChars
         outputByteCount = res.outputBytes
-        detectedCharset = res.charset ? res.charset : ""
-        resolvedTargetCharset = res.targetCharset ? res.targetCharset : ""
+        saveByteCount = res.saveBytes
+        resolvedReadCharset = res.readCharset ? res.readCharset : ""
         warningText = res.warningCode ? warningFor(res.warningCode) : ""
-
-        if (outputBinary) {
-            setStatus(i18n.tr("textCodec.status.binary")
-                      .replace("%1", formats.formatBytes(inputByteCount))
-                      .replace("%2", formats.formatBytes(outputByteCount)), false)
-        } else if (targetFormat === "text") {
-            setStatus(i18n.tr("textCodec.status.convertText")
-                      .replace("%1", formats.formatBytes(inputByteCount))
-                      .replace("%2", outputCharCount), false)
-        } else {
-            setStatus(i18n.tr("textCodec.status.convert")
-                      .replace("%1", formats.formatBytes(inputByteCount))
-                      .replace("%2", outputCharCount), false)
-        }
+        setStatus("", false)
     }
 
     function runHashes() {
@@ -184,8 +179,6 @@ Item {
         hashRows = res.rows
         hashError = false
         inputByteCount = res.inputBytes
-        detectedCharset = res.charset ? res.charset : ""
-        resolvedTargetCharset = res.charset ? res.charset : ""
         hashStatus = res.keyed
                 ? i18n.tr("textCodec.hash.inputKeyed").replace("%1", formats.formatBytes(inputByteCount))
                 : i18n.tr("textCodec.hash.input").replace("%1", formats.formatBytes(inputByteCount))
@@ -205,8 +198,25 @@ Item {
         loadFile(path)
     }
 
+    function applyLoaded(res) {
+        loadedEncoding = res.charset ? res.charset : ""
+        loadedWarning = res.warningCode ? warningFor(res.warningCode) : ""
+        loadedHexPreview = res.hexPreview ? res.hexPreview : ""
+        if (res.kind === "raw") {
+            loadedText = ""
+            sourceFormat = "raw"
+            setInputText(loadedHexPreview)
+        } else {
+            loadedText = res.text ? res.text : ""
+            if (sourceFormat !== "raw")
+                setInputText(loadedText)
+            // Writing the text back out should give the file's own bytes.
+            writeCharset = loadedEncoding.length > 0 ? loadedEncoding : "utf-8"
+        }
+    }
+
     function loadFile(path) {
-        // A new file starts on Auto; a charset picked afterwards forces that choice.
+        // A new file starts on Auto; picking an encoding afterwards forces it.
         const res = textCodec.loadFile(path, "auto")
         if (!res.ok) {
             setStatus(errorText(res), true)
@@ -215,32 +225,30 @@ Item {
         hasFile = true
         loadedPath = res.path
         loadedName = res.fileName
-        loadedEncoding = res.encoding ? res.encoding : ""
         loadedSize = res.size
-        loadedKind = res.kind
-        loadedWarning = res.warningCode ? warningFor(res.warningCode) : ""
-        detectedCharset = res.charset ? res.charset : ""
-        if (sourceCharset !== "auto") {
-            suppressCharsetReload = true
-            sourceCharset = "auto"
-            suppressCharsetReload = false
+        if (fileCharset !== "auto") {
+            suppressFileReload = true
+            fileCharset = "auto"
+            suppressFileReload = false
         }
-
-        if (res.kind === "raw") {
-            rawInput = true
+        viaBytes = false
+        if (res.kind !== "raw")
             sourceFormat = "text"
+        applyLoaded(res)
+        if (rawInput && !outputIsBytes)
             targetFormat = "base64"
-            setInputText(res.hexPreview ? res.hexPreview : "")
-            setStatus(i18n.tr("textCodec.status.loadedRaw").replace("%1", loadedName), false)
-        } else {
-            rawInput = false
-            setInputText(res.text ? res.text : "")
-            sourceFormat = "text"
-            setStatus(i18n.tr("textCodec.status.loadedWithCharset")
-                      .replace("%1", loadedName)
-                      .replace("%2", formatCatalog.charsetName(loadedEncoding)), false)
-        }
+        setStatus(i18n.tr("textCodec.status.loaded").replace("%1", loadedName), false)
         if (appShell && appShell.recordRecentFiles) appShell.recordRecentFiles([path])
+        refresh()
+    }
+
+    function reloadFile() {
+        const res = textCodec.loadFile(loadedPath, fileCharset)
+        if (!res.ok) {
+            setStatus(errorText(res), true)
+            return
+        }
+        applyLoaded(res)
         refresh()
     }
 
@@ -250,19 +258,16 @@ Item {
         loadedPath = ""
         loadedName = ""
         loadedEncoding = ""
+        loadedText = ""
+        loadedHexPreview = ""
         loadedSize = 0
-        loadedKind = ""
         loadedWarning = ""
-        rawInput = false
-        detectedCharset = ""
-        resolvedTargetCharset = ""
-        sourceCharset = "auto"
-        targetCharset = "source"
+        suppressFileReload = true
+        fileCharset = "auto"
+        suppressFileReload = false
         setInputText("")
         clearOutput()
         inputByteCount = 0
-        outputCharCount = 0
-        outputByteCount = 0
         sourceFormat = "text"
         setStatus((i18n.locale, i18n.tr("textCodec.status.ready")), false)
     }
@@ -273,8 +278,6 @@ Item {
             return
         }
         setInputText("")
-        clearOutput()
-        setStatus((i18n.locale, i18n.tr("textCodec.status.ready")), false)
     }
 
     function saveOutput() {
@@ -285,11 +288,13 @@ Item {
         const path = sysfetch.saveFile(filter, (i18n.locale, i18n.tr("textCodec.saveTitle")),
                                        textCodec.suggestedPath(targetFormat))
         if (!path || path.length === 0) return
-        const res = textCodec.saveResult(path)
-        if (res.ok)
-            setStatus(i18n.tr("textCodec.status.saved").replace("%1", sysfetch.fileName(path)), false)
-        else
+        const res = textCodec.saveResult(path, saveCharset)
+        if (res.ok) {
+            const key = res.lossy ? "textCodec.status.savedLossy" : "textCodec.status.saved"
+            setStatus(i18n.tr(key).replace("%1", sysfetch.fileName(path)), false)
+        } else {
             setStatus(errorText(res), true)
+        }
     }
 
     function copyOutput() {
@@ -298,18 +303,31 @@ Item {
             setStatus((i18n.locale, i18n.tr("textCodec.status.copied")), false)
     }
 
+    readonly property bool canSwap: mode === "convert" && hasResult && !rawInput && !outputBinary
+                                    && !outputTruncated && outputText.length > 0
+
+    // Output becomes the input, both formats trade places and the bridge runs
+    // backwards: what was written with X is now read with X.
     function swapFormats() {
-        if (!hasResult || outputBinary || outputTruncated || outputText.length === 0) return
-        const previousSource = serviceSourceFormat()
-        const previousTarget = targetFormat
-        const resolvedSource = previousSource
-        if (previousTarget === "raw" || previousTarget === "auto" || !resolvedSource || resolvedSource === "raw")
-            return
+        if (!canSwap) return
+        const previousSource = sourceFormat
+        const previousRead = readCharset === "auto"
+                ? (resolvedReadCharset.length > 0 ? resolvedReadCharset : "utf-8")
+                : readCharset
         setInputText(outputText)
-        rawInput = false
-        sourceFormat = previousTarget
-        targetFormat = resolvedSource
-        refresh()
+        sourceFormat = targetFormat
+        targetFormat = previousSource
+        readCharset = writeCharset
+        writeCharset = previousRead
+    }
+
+    function swapBridgeCharsets() {
+        const nextWrite = readCharset === "auto"
+                ? (resolvedReadCharset.length > 0 ? resolvedReadCharset : "utf-8")
+                : readCharset
+        const nextRead = writeCharset
+        writeCharset = nextWrite
+        readCharset = nextRead
     }
 
     function copyHashRow(row) {
@@ -332,7 +350,15 @@ Item {
     }
 
     onInputTextChanged: refresh()
-    onSourceFormatChanged: refresh()
+    onSourceFormatChanged: {
+        if (hasFile) {
+            if (sourceFormat === "raw")
+                setInputText(loadedHexPreview)
+            else if (inputText === loadedHexPreview && loadedText.length > 0)
+                setInputText(loadedText)
+        }
+        refresh()
+    }
     onTargetFormatChanged: {
         optSpaced = formats.defaultSpacing(targetFormat)
         refresh()
@@ -342,8 +368,14 @@ Item {
     onOptWrapChanged: refresh()
     onOptSpacedChanged: refresh()
     onOptWrapWidthChanged: refresh()
-    onOptReinterpretChanged: refresh()
-    onTargetCharsetChanged: refresh()
+    onReadCharsetChanged: refresh()
+    onWriteCharsetChanged: refresh()
+    onViaBytesChanged: refresh()
+    onFileCharsetChanged: if (!suppressFileReload && hasFile) reloadFile()
+    onAllowUnicodeNotationsChanged: {
+        if (!allowUnicodeNotations && formats.isUnicodeOnly(targetFormat))
+            targetFormat = "text"
+    }
     onHashKeyChanged: if (mode === "hash") hashTimer.restart()
     onModeChanged: refresh()
 

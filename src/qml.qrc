@@ -94,6 +94,7 @@
     <file alias="qml/pages/DocumentsPage.qml">../qml/pages/DocumentsPage.qml</file>
     <file alias="qml/pages/TextCodecPage.qml">../qml/pages/TextCodecPage.qml</file>
     <file alias="qml/pages/textcodec/CharsetMenu.qml">../qml/pages/textcodec/CharsetMenu.qml</file>
+    <file alias="qml/pages/textcodec/TextCodecBridge.qml">../qml/pages/textcodec/TextCodecBridge.qml</file>
     <file alias="qml/pages/textcodec/TextCodecFormats.qml">../qml/pages/textcodec/TextCodecFormats.qml</file>
     <file alias="qml/pages/textcodec/TextCodecHashPanel.qml">../qml/pages/textcodec/TextCodecHashPanel.qml</file>
     <file alias="qml/pages/textcodec/TextCodecHeader.qml">../qml/pages/textcodec/TextCodecHeader.qml</file>

@@ -76,7 +76,7 @@ Rectangle {
                 { titleKey: "app.tab.pictures", icon: "image" },
                 { titleKey: "app.tab.documents", icon: "file-alt" },
                 { titleKey: "app.tab.codeShot", icon: "code" },
-                { titleKey: "app.tab.textCodec", icon: "exchange-alt" },
+                { titleKey: "app.tab.textCodec", icon: "square-binary" },
                 { titleKey: "app.tab.settings", icon: "cog" }
             ]
 

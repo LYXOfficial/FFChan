@@ -60,6 +60,9 @@ QString normalizedCharset(const QString &id) {
     value = QStringLiteral("shift_jis");
   else if (value == QLatin1String("euc-kr") || value == QLatin1String("euckr") || value == QLatin1String("cp949"))
     value = QStringLiteral("euc-kr");
+  else if (value == QLatin1String("ascii") || value == QLatin1String("us-ascii") ||
+           value == QLatin1String("usascii"))
+    value = QStringLiteral("ascii");
   else if (value == QLatin1String("windows-1252") || value == QLatin1String("cp1252"))
     value = QStringLiteral("windows-1252");
   else if (value == QLatin1String("iso-8859-1") || value == QLatin1String("latin1") ||
@@ -314,7 +317,7 @@ const char *iconvName(const QString &id) {
   return nullptr;
 }
 
-bool iconvConvert(const QByteArray &input, const char *from, const char *to, QByteArray *out) {
+bool iconvConvert(const QByteArray &input, const char *from, const char *to, QByteArray *out, bool *lossy = nullptr) {
   const iconv_t cd = iconv_open(to, from);
   // iconv_open() reports failure with (iconv_t)-1. Compare through
   // std::intptr_t: the sentinel is a pointer here, so this stays a
@@ -335,6 +338,17 @@ bool iconvConvert(const QByteArray &input, const char *from, const char *to, QBy
         buffer.resize(buffer.size() * 2);
         outputPtr = buffer.data() + used;
         outputLeft = static_cast<size_t>(buffer.size() - used);
+        continue;
+      }
+      if (lossy && (errno == EILSEQ || errno == EINVAL)) {
+        result.append(buffer.constData(), static_cast<qsizetype>(outputPtr - buffer.constData()));
+        result.append("\xEF\xBF\xBD", 3);
+        *lossy = true;
+        ++inputPtr;
+        --inputLeft;
+        outputPtr = buffer.data();
+        outputLeft = static_cast<size_t>(buffer.size());
+        iconv(cd, nullptr, nullptr, nullptr, nullptr);
         continue;
       }
       iconv_close(cd);
@@ -364,6 +378,23 @@ CharsetDecodeResult decodeExplicit(const QByteArray &bytes, const QString &reque
     result.lossy = lossy;
     return result;
   }
+  if (id == QLatin1String("ascii")) {
+    QString out;
+    out.reserve(bytes.size());
+    for (const char raw : bytes) {
+      const auto b = static_cast<uchar>(raw);
+      if (b <= 0x7F) {
+        out += QChar(b);
+      } else {
+        out += QChar::ReplacementCharacter;
+        lossy = true;
+      }
+    }
+    result.ok = true;
+    result.text = out;
+    result.lossy = lossy;
+    return result;
+  }
   if (id == QLatin1String("iso-8859-1") || id == QLatin1String("raw")) {
     result.ok = true;
     result.text = decodeLatin1(bytes, &lossy);
@@ -389,11 +420,11 @@ CharsetDecodeResult decodeExplicit(const QByteArray &bytes, const QString &reque
 #elif defined(FFCHAN_HAVE_ICONV)
   if (const char *name = iconvName(id)) {
     QByteArray utf8;
-    if (!iconvConvert(bytes, name, "UTF-8", &utf8))
+    if (!iconvConvert(bytes, name, "UTF-8", &utf8, &lossy))
       return failure(QStringLiteral("charsetDecodeFailed"));
     QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
     result.text = decoder.decode(utf8);
-    result.lossy = decoder.hasError();
+    result.lossy = lossy || decoder.hasError();
     result.ok = true;
     return result;
   }
@@ -526,7 +557,7 @@ QStringList availableCharsets() {
           QStringLiteral("utf-32le"), QStringLiteral("utf-32be"),   QStringLiteral("gb18030"),
           QStringLiteral("gbk"),      QStringLiteral("gb2312"),     QStringLiteral("big5"),
           QStringLiteral("shift_jis"),
-          QStringLiteral("euc-kr"),   QStringLiteral("windows-1252"), QStringLiteral("iso-8859-1")};
+          QStringLiteral("euc-kr"),   QStringLiteral("ascii"),      QStringLiteral("windows-1252"), QStringLiteral("iso-8859-1")};
 }
 
 bool isKnownCharset(const QString &charsetId) {
@@ -540,10 +571,7 @@ CharsetDecodeResult decodeBytesWithCharset(const QByteArray &bytes, const QStrin
   return decodeExplicit(bytes, id);
 }
 
-CharsetEncodeResult encodeTextWithCharset(const QString &text, const QString &requestedId) {
-  QString id = normalizedCharset(requestedId);
-  if (id == QLatin1String("auto") || id == QLatin1String("source"))
-    id = QStringLiteral("utf-8");
+CharsetEncodeResult encodeTextStrict(const QString &text, const QString &id) {
   CharsetEncodeResult result;
   if (isUtfCharset(id)) {
     QStringEncoder::Encoding encoding = QStringEncoder::Utf8;
@@ -579,6 +607,18 @@ CharsetEncodeResult encodeTextWithCharset(const QString &text, const QString &re
     result.bytes = bom + encoded;
     return result;
   }
+  if (id == QLatin1String("ascii")) {
+    QByteArray out;
+    out.reserve(text.size());
+    for (const QChar c : text) {
+      if (c.unicode() > 0x7F)
+        return encodeFailure(QStringLiteral("charsetEncodeFailed"));
+      out.append(static_cast<char>(c.unicode()));
+    }
+    result.ok = true;
+    result.bytes = out;
+    return result;
+  }
   if (id == QLatin1String("iso-8859-1") || id == QLatin1String("raw")) {
     if (!encodeLatin1(text, &result.bytes))
       return encodeFailure(QStringLiteral("charsetEncodeFailed"));
@@ -609,6 +649,35 @@ CharsetEncodeResult encodeTextWithCharset(const QString &text, const QString &re
   }
 #endif
   return encodeFailure(QStringLiteral("charsetUnsupported"), id);
+}
+
+CharsetEncodeResult encodeTextWithCharset(const QString &text, const QString &requestedId, bool replaceUnsupported) {
+  QString id = normalizedCharset(requestedId);
+  if (id == QLatin1String("auto") || id == QLatin1String("source"))
+    id = QStringLiteral("utf-8");
+  const CharsetEncodeResult strict = encodeTextStrict(text, id);
+  if (strict.ok || !replaceUnsupported || strict.errorCode == QLatin1String("charsetUnsupported"))
+    return strict;
+
+  const CharsetEncodeResult fallback = encodeTextStrict(QStringLiteral("?"), id);
+  const QByteArray replacement = fallback.ok ? fallback.bytes : QByteArrayLiteral("?");
+  CharsetEncodeResult out;
+  out.ok = true;
+  out.lossy = true;
+  out.bytes.reserve(text.size());
+  for (qsizetype i = 0; i < text.size(); ++i) {
+    qsizetype len = 1;
+    if (text.at(i).isHighSurrogate() && i + 1 < text.size() && text.at(i + 1).isLowSurrogate())
+      len = 2;
+    const CharsetEncodeResult piece = encodeTextStrict(text.mid(i, len), id);
+    if (piece.ok)
+      out.bytes += piece.bytes;
+    else
+      out.bytes += replacement;
+    if (len == 2)
+      ++i;
+  }
+  return out;
 }
 
 } // namespace FFChan::textcodec

@@ -163,7 +163,6 @@ set(FFCHAN_CORE_SOURCES
   services/textcodec/TextCodecBase85.cpp
   services/textcodec/TextCodecCharset.cpp
   services/textcodec/TextCodecCharset.h
-  services/textcodec/TextCodecDetect.cpp
   services/textcodec/TextCodecEscapes.cpp
   services/textcodec/TextCodecHash.cpp
   services/textcodec/TextCodecHelpers.h

@@ -203,7 +203,7 @@ Item {
                     PillButton { iconName: "image"; text: (i18n.locale, i18n.tr("preset.webp")); onClicked: homePage.openImage("", "webp") }
                     PillButton { iconName: "icons"; text: (i18n.locale, i18n.tr("preset.ico")); onClicked: homePage.openImage("", "ico") }
                     PillButton { iconName: "file-alt"; text: (i18n.locale, i18n.tr("preset.docs")); onClicked: homePage.openDocument("") }
-                    PillButton { iconName: "exchange-alt"; text: (i18n.locale, i18n.tr("app.tab.textCodec")); onClicked: homePage.openTextCodec() }
+                    PillButton { iconName: "square-binary"; text: (i18n.locale, i18n.tr("app.tab.textCodec")); onClicked: homePage.openTextCodec() }
                 }
             }
 

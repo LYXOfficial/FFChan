@@ -14,28 +14,6 @@ Rectangle {
     border.color: theme.borderColor
     clip: true
 
-    function reloadForCharset() {
-        const res = textCodec.loadFile(root.page.loadedPath, root.page.sourceCharset)
-        if (!res.ok) {
-            root.page.setStatus(root.page.errorText(res), true)
-            return
-        }
-        root.page.loadedKind = res.kind
-        root.page.loadedEncoding = res.charset ? res.charset : ""
-        root.page.loadedWarning = res.warningCode ? root.page.warningFor(res.warningCode) : ""
-        root.page.detectedCharset = res.charset ? res.charset : ""
-        if (res.kind === "raw") {
-            root.page.rawInput = true
-            root.page.setInputText(res.hexPreview ? res.hexPreview : "")
-            root.page.setStatus((i18n.locale, i18n.tr("textCodec.status.reloadedRaw")), false)
-        } else {
-            root.page.rawInput = false
-            root.page.setInputText(res.text ? res.text : "")
-            root.page.setStatus(i18n.tr("textCodec.status.reloaded")
-                                .replace("%1", root.page.formatCatalog.charsetName(res.charset)), false)
-        }
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 12
@@ -43,7 +21,7 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
+            spacing: 6
 
             Label {
                 text: (i18n.locale, i18n.tr("textCodec.input"))
@@ -54,35 +32,59 @@ Rectangle {
 
             SubMenuComboBox {
                 id: sourceBox
-                visible: !root.page.rawInput
+                Layout.fillWidth: true
+                Layout.minimumWidth: 96
                 Layout.preferredWidth: 158
+                Layout.maximumWidth: 158
                 leftWidth: 190
                 rightWidth: 210
                 currentId: root.page.sourceFormat
                 currentLabel: root.page.formatCatalog.nameFor(root.page.sourceFormat)
-                groups: root.page.formatCatalog.sourceGroups
+                groups: root.page.hasFile ? root.page.formatCatalog.sourceFileGroups
+                                          : root.page.formatCatalog.sourceGroups
                 onSelected: (id) => root.page.sourceFormat = id
             }
 
             Rectangle {
-                visible: root.page.rawInput
                 Layout.preferredHeight: 22
-                Layout.preferredWidth: rawLabel.implicitWidth + 14
+                Layout.preferredWidth: kindLabel.implicitWidth + 12
                 radius: 6
                 color: theme.subtleColor
                 border.width: 1
                 border.color: theme.borderColor
 
                 Label {
-                    id: rawLabel
+                    id: kindLabel
                     anchors.centerIn: parent
-                    text: (i18n.locale, i18n.tr("textCodec.rawInputChip"))
+                    text: root.page.inputIsBytes
+                          ? (i18n.locale, i18n.tr("textCodec.kind.bytes"))
+                          : (i18n.locale, i18n.tr("textCodec.kind.text"))
                     color: theme.mutedTextColor
                     font.pixelSize: 10
                 }
             }
 
             Item { Layout.fillWidth: true }
+
+            Label {
+                visible: root.page.hasFile
+                text: (i18n.locale, i18n.tr("textCodec.fileEncoding"))
+                color: theme.mutedTextColor
+                font.pixelSize: 11
+            }
+
+            CharsetMenu {
+                visible: root.page.hasFile
+                Layout.fillWidth: true
+                Layout.minimumWidth: 104
+                Layout.preferredWidth: 146
+                Layout.maximumWidth: 168
+                catalog: root.page.formatCatalog
+                allowAuto: true
+                currentId: root.page.fileCharset
+                detectedId: root.page.loadedEncoding
+                onSelected: (id) => root.page.fileCharset = id
+            }
 
             PillButton {
                 visible: root.page.hasFile
@@ -222,17 +224,6 @@ Rectangle {
             // back explicitly.
             if (editor.text !== root.page.inputText)
                 editor.text = root.page.inputText
-        }
-
-        function onSourceCharsetChanged() {
-            if (root.page.suppressCharsetReload)
-                return
-            // Reload even when the previous attempt fell back to the binary
-            // preview: switching back to Auto/GBK must be able to recover.
-            if (root.page.hasFile && root.page.loadedPath.length > 0)
-                root.reloadForCharset()
-            else
-                root.page.refresh()
         }
     }
 }

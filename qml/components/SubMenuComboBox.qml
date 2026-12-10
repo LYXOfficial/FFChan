@@ -94,7 +94,7 @@ Rectangle {
         Math.max(12 + mainHeight, activeGroup.length > 0 ? flyoutY + flyoutHeight : 0))
 
     readonly property real popupX: {
-        const win = control.Window
+        const win = control.Window.window
         if (!win || win.width <= 0)
             return 0
         const full = control.leftWidth + control.gap + control.rightWidth
@@ -104,7 +104,7 @@ Rectangle {
     }
 
     readonly property bool flipUp: {
-        const win = control.Window
+        const win = control.Window.window
         if (!win || win.height <= 0)
             return false
         const bottom = control.mapToItem(null, 0, control.height + 4).y + control.desiredHeight

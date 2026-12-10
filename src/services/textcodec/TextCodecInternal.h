@@ -16,9 +16,6 @@ struct Options {
   bool padding = true;
   bool wrap = false;
   int wrapWidth = 76;
-  // Text -> text only: reinterpret the input's bytes using the source charset
-  // and decode them with the target charset (mojibake repair).
-  bool reinterpret = false;
   // Byte-list separators for the output side. Input decoding always accepts
   // whitespace/separators regardless of this flag.
   bool spaced = true;
@@ -37,13 +34,6 @@ struct EncodeOutcome {
   QString text;
   QString errorCode;
   QVariant errorArg;
-};
-
-struct DetectOutcome {
-  QString formatId = QStringLiteral("text");
-  double confidence = 0.0;
-  QByteArray bytes;
-  QStringList candidates;
 };
 
 struct TextDecodeOutcome {
@@ -65,7 +55,6 @@ struct TextEncodeOutcome {
 // encodeTextFormat instead.
 DecodeOutcome decodeTextRepresentation(const QString &input, const QString &formatId, const Options &options);
 EncodeOutcome encodeTextRepresentation(const QByteArray &bytes, const QString &formatId, const Options &options);
-DetectOutcome detectTextRepresentation(const QString &input);
 
 bool isTextBasedFormat(const QString &formatId);
 TextDecodeOutcome decodeTextFormat(const QString &input, const QString &formatId);

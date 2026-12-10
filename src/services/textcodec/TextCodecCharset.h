@@ -34,6 +34,7 @@ QStringList availableCharsets();
 bool isKnownCharset(const QString &charsetId);
 
 CharsetDecodeResult decodeBytesWithCharset(const QByteArray &bytes, const QString &charsetId);
-CharsetEncodeResult encodeTextWithCharset(const QString &text, const QString &charsetId);
+CharsetEncodeResult encodeTextWithCharset(const QString &text, const QString &charsetId,
+                                          bool replaceUnsupported = false);
 
 } // namespace FFChan::textcodec

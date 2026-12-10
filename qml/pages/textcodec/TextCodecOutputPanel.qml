@@ -14,13 +14,6 @@ Rectangle {
     border.color: theme.borderColor
     clip: true
 
-    function outputCharsetName() {
-        const textBased = ["text", "uescape", "ubraces", "html", "unicode",
-                           "urlunicode", "utf16", "utf32"].indexOf(root.page.targetFormat) >= 0
-        const id = textBased ? root.page.detectedCharset : root.page.resolvedTargetCharset
-        return id.length > 0 ? root.page.formatCatalog.charsetName(id) : ""
-    }
-
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 12
@@ -42,20 +35,56 @@ Rectangle {
             SubMenuComboBox {
                 id: targetBox
                 visible: root.page.mode === "convert"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 96
                 Layout.preferredWidth: 158
+                Layout.maximumWidth: 158
                 leftWidth: 190
                 rightWidth: 210
                 currentId: root.page.targetFormat
                 currentLabel: root.page.formatCatalog.nameFor(root.page.targetFormat)
-                groups: root.page.formatCatalog.targetGroups
+                groups: root.page.allowUnicodeNotations
+                        ? root.page.formatCatalog.targetGroups
+                        : root.page.formatCatalog.targetNonUnicodeGroups
                 onSelected: (id) => root.page.targetFormat = id
+            }
+
+            Rectangle {
+                visible: root.page.mode === "convert"
+                Layout.preferredHeight: 22
+                Layout.preferredWidth: outKindLabel.implicitWidth + 12
+                radius: 6
+                color: theme.subtleColor
+                border.width: 1
+                border.color: theme.borderColor
+
+                Label {
+                    id: outKindLabel
+                    anchors.centerIn: parent
+                    text: root.page.outputIsBytes
+                          ? (i18n.locale, i18n.tr("textCodec.kind.bytes"))
+                          : (i18n.locale, i18n.tr("textCodec.kind.text"))
+                    color: theme.mutedTextColor
+                    font.pixelSize: 10
+                }
             }
 
             Item { Layout.fillWidth: true }
 
             PillButton {
                 visible: root.page.mode === "convert"
-                enabled: root.page.hasResult && !root.page.outputBinary && !root.page.outputTruncated
+                enabled: root.page.hasResult && !root.page.outputBinary
+                iconName: "copy"
+                text: (i18n.locale, i18n.tr("textCodec.copy"))
+                boldWhenActive: false
+                verticalPadding: 4
+                horizontalPadding: 9
+                onClicked: root.page.copyOutput()
+            }
+
+            PillButton {
+                visible: root.page.mode === "convert"
+                enabled: root.page.canSwap
                 iconName: "exchange-alt"
                 text: (i18n.locale, i18n.tr("textCodec.swap"))
                 boldWhenActive: false
@@ -84,6 +113,28 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 6
             visible: root.page.mode === "convert"
+
+            CharsetMenu {
+                visible: !root.page.outputBinary
+                Layout.preferredWidth: 118
+                Layout.preferredHeight: 30
+                catalog: root.page.formatCatalog
+                allowAuto: false
+                currentId: root.page.saveCharset
+                onSelected: (id) => root.page.saveCharset = id
+            }
+
+            PillButton {
+                enabled: root.page.hasResult
+                iconName: "save"
+                text: (i18n.locale, i18n.tr("textCodec.save"))
+                boldWhenActive: false
+                verticalPadding: 4
+                horizontalPadding: 9
+                onClicked: root.page.saveOutput()
+            }
+
+            Item { Layout.fillWidth: true }
 
             PillButton {
                 visible: root.page.showUppercase
@@ -130,28 +181,6 @@ Rectangle {
                          || root.page.showPadding || root.page.showWrap
                 text: (i18n.locale, i18n.tr("textCodec.options.help"))
             }
-
-            Item { Layout.fillWidth: true }
-
-            PillButton {
-                enabled: root.page.hasResult && !root.page.outputBinary
-                iconName: "copy"
-                text: (i18n.locale, i18n.tr("textCodec.copy"))
-                boldWhenActive: false
-                verticalPadding: 4
-                horizontalPadding: 9
-                onClicked: root.page.copyOutput()
-            }
-
-            PillButton {
-                enabled: root.page.hasResult
-                iconName: "save"
-                text: (i18n.locale, i18n.tr("textCodec.save"))
-                boldWhenActive: false
-                verticalPadding: 4
-                horizontalPadding: 9
-                onClicked: root.page.saveOutput()
-            }
         }
 
         RowLayout {
@@ -182,6 +211,41 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
             color: theme.borderColor
+        }
+
+        Rectangle {
+            visible: root.page.mode === "convert" && root.page.statusIsError && root.page.statusText.length > 0
+            Layout.fillWidth: true
+            implicitHeight: errorBannerRow.implicitHeight + 16
+            radius: 8
+            color: Qt.rgba(0.85, 0.32, 0.31, 0.12)
+            border.width: 1
+            border.color: "#D9534F"
+
+            RowLayout {
+                id: errorBannerRow
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                anchors.topMargin: 8
+                anchors.bottomMargin: 8
+                spacing: 8
+
+                FaIcon {
+                    name: "info-circle"
+                    size: 13
+                    color: "#D9534F"
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: root.page.statusText
+                    color: "#D9534F"
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    wrapMode: Text.Wrap
+                }
+            }
         }
 
         StackLayout {
@@ -243,14 +307,21 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
-                    text: root.page.outputBinary
-                          ? (i18n.locale, i18n.tr("textCodec.binaryOutputHint")
-                                    .replace("%1", root.page.formatCatalog.formatBytes(root.page.outputByteCount)))
-                          : root.page.formatCatalog.nameFor(root.page.targetFormat)
-                            + (root.outputCharsetName().length > 0
-                               ? " · " + root.outputCharsetName() : "")
-                            + (root.page.hasResult ? " · " + root.page.outputCharCount + " "
-                                                     + (i18n.locale, i18n.tr("textCodec.chars")) : "")
+                    text: {
+                        if (root.page.outputBinary) {
+                            return (i18n.locale, i18n.tr("textCodec.binaryOutputHint"))
+                                    .replace("%1", root.page.formatCatalog.formatBytes(root.page.outputByteCount))
+                        }
+                        const name = root.page.formatCatalog.nameFor(root.page.targetFormat)
+                        if (!root.page.hasResult)
+                            return name
+                        return name + " · " + root.page.outputCharCount + " "
+                                + (i18n.locale, i18n.tr("textCodec.chars"))
+                                + (root.page.outputByteCount > 0
+                                   ? " · " + root.page.formatCatalog.formatBytes(root.page.outputByteCount) : "")
+                                + " · " + (i18n.locale, i18n.tr("textCodec.saveWillWriteText"))
+                                    .replace("%1", root.page.formatCatalog.charsetName(root.page.saveCharset))
+                    }
                     color: theme.mutedTextColor
                     font.pixelSize: 10
                     elide: Text.ElideRight
