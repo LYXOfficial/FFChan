@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../components"
 import "codeshot"
+import "codeshot/CodeShotCanvasGeometry.js" as CanvasGeometry
 
 RowLayout {
     id: codeShotPage
@@ -120,8 +121,7 @@ RowLayout {
     // Canvas sides are hard-clamped to 5120 px; a clamped value must be written
     // back into the field so the UI never shows a size that is not used.
     function clampCanvasSide(value) {
-        const parsed = intOrZero(value)
-        return Math.max(0, Math.min(5120, parsed))
+        return CanvasGeometry.clampSide(value)
     }
 
     function setCanvasSize(width, height) {
@@ -154,73 +154,31 @@ RowLayout {
     }
 
     // Keep width/height proportional to the natural rendered card. Returns true
-    // when a field was actually rewritten (so the caller can schedule a render).
+    // when the dependent field was actually rewritten (so the caller can
+    // schedule a render).
     function syncCanvasFrom(driver) {
         if (!codeShotPage.aspectLocked) return false
+        if (driver !== "width" && driver !== "height") return false
         const naturalWidth = codeShot.naturalWidth
         const naturalHeight = codeShot.naturalHeight
         if (naturalWidth <= 0 || naturalHeight <= 0) return false
+        const edited = intOrZero(driver === "width" ? codeShotPage.widthText : codeShotPage.heightText)
+        if (edited <= 0) return false
+        const fitted = CanvasGeometry.fitSide(edited, driver, naturalWidth, naturalHeight)
+        if (!fitted) return false
 
-        if (driver === "width") {
-            let width = intOrZero(codeShotPage.widthText)
-            if (width <= 0) return false
-            if (width > 5120) {
-                width = 5120
-                const clampedString = String(width)
-                if (codeShotPage.widthText !== clampedString) {
-                    codeShotPage.widthText = clampedString
-                    canvasSection.canvasWidthField.text = clampedString
-                }
-            }
-            let height = Math.max(1, Math.round(width * naturalHeight / naturalWidth))
-            if (height > 5120) {
-                height = 5120
-                width = Math.max(1, Math.round(5120 * naturalWidth / naturalHeight))
-                const widthString = String(width)
-                if (codeShotPage.widthText !== widthString) {
-                    codeShotPage.widthText = widthString
-                    canvasSection.canvasWidthField.text = widthString
-                }
-            }
-            const heightString = String(height)
-            if (codeShotPage.heightText !== heightString) {
-                codeShotPage.heightText = heightString
-                canvasSection.canvasHeightField.text = heightString
-                return true
-            }
-            return false
+        const widthString = String(fitted.width)
+        const heightString = String(fitted.height)
+        const dependentBefore = driver === "width" ? codeShotPage.heightText : codeShotPage.widthText
+        if (codeShotPage.widthText !== widthString) {
+            codeShotPage.widthText = widthString
+            canvasSection.canvasWidthField.text = widthString
         }
-
-        if (driver === "height") {
-            let height = intOrZero(codeShotPage.heightText)
-            if (height <= 0) return false
-            if (height > 5120) {
-                height = 5120
-                const clampedString = String(height)
-                if (codeShotPage.heightText !== clampedString) {
-                    codeShotPage.heightText = clampedString
-                    canvasSection.canvasHeightField.text = clampedString
-                }
-            }
-            let width = Math.max(1, Math.round(height * naturalWidth / naturalHeight))
-            if (width > 5120) {
-                width = 5120
-                height = Math.max(1, Math.round(5120 * naturalHeight / naturalWidth))
-                const heightString = String(height)
-                if (codeShotPage.heightText !== heightString) {
-                    codeShotPage.heightText = heightString
-                    canvasSection.canvasHeightField.text = heightString
-                }
-            }
-            const widthString = String(width)
-            if (codeShotPage.widthText !== widthString) {
-                codeShotPage.widthText = widthString
-                canvasSection.canvasWidthField.text = widthString
-                return true
-            }
-            return false
+        if (codeShotPage.heightText !== heightString) {
+            codeShotPage.heightText = heightString
+            canvasSection.canvasHeightField.text = heightString
         }
-        return false
+        return dependentBefore !== (driver === "width" ? heightString : widthString)
     }
 
     function refreshCanvasRatio() {

@@ -202,23 +202,6 @@ QtObject {
         }
     }
 
-    function requestClearLoadedFile() {
-        with (page) {
-                if (inputPath.length === 0) return
-                if (confirmDialog) {
-                    confirmDialog.ask(
-                        (i18n.locale, i18n.tr("confirm.clearTitle")),
-                        (i18n.locale, i18n.tr("confirm.clearBody")),
-                        (i18n.locale, i18n.tr("confirm.clearAction")),
-                        function() { clearLoadedFile() }
-                    )
-                } else {
-                    clearLoadedFile()
-                }
-
-        }
-    }
-
     function retroSpecHint() {
         with (page) {
                 const _locale = i18n.locale
@@ -330,40 +313,6 @@ QtObject {
                 else if (label.endsWith(" Float"))
                     label = label.slice(0, -6) + " " + i18n.tr("convert.codec.float")
                 return label
-
-        }
-    }
-
-    function requestLoadInputFile(path, preserveParams, skipConfirm) {
-        with (page) {
-                if (!path || path.length === 0) return
-                if (inputPath.length > 0 && hasUnsavedChanges && confirmDialog
-                        && !preserveParams && !skipConfirm) {
-                    confirmDialog.ask(
-                        (i18n.locale, i18n.tr("confirm.discardTitle")),
-                        (i18n.locale, i18n.tr("confirm.discardMediaBody")),
-                        (i18n.locale, i18n.tr("confirm.discardAction")),
-                        function() { loadInputFile(path, preserveParams === true) }
-                    )
-                } else {
-                    loadInputFile(path, preserveParams === true)
-                }
-
-        }
-    }
-
-    function browseInput(append) {
-        with (page) {
-                const chosen = sysfetch.openFiles(
-                    "Media Files (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.f4v *.ts *.m2ts *.mts *.m4v *.3gp *.3g2 *.ogv *.wmv *.asf *.mpg *.mpeg *.vob *.mxf *.rmvb *.rm *.divx *.nut *.y4m *.wtv *.gif *.mp3 *.mp2 *.wav *.flac *.aac *.m4a *.m4b *.ogg *.oga *.opus *.ac3 *.eac3 *.aiff *.aif *.wma *.wv *.ape *.mka *.amr *.caf *.au *.dts *.mpc *.tak *.tta *.dsf *.dff *.m3u *.m3u8 *.spx *.m1v *.m2v);;All Files (*)",
-                    (i18n.locale, i18n.tr("convert.selectInput"))
-                )
-                if (!chosen || chosen.length === 0) return
-                if (append === true || chosen.length >= 2) {
-                    loadInputFiles(chosen, append === true)
-                } else {
-                    requestLoadInputFile(chosen[0])
-                }
 
         }
     }

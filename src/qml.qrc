@@ -177,6 +177,7 @@
     <file alias="qml/pages/settings/SettingsRow.qml">../qml/pages/settings/SettingsRow.qml</file>
     <file alias="qml/pages/settings/SettingsSection.qml">../qml/pages/settings/SettingsSection.qml</file>
     <file alias="qml/pages/settings/SettingsStack.qml">../qml/pages/settings/SettingsStack.qml</file>
+    <file alias="qml/pages/codeshot/CodeShotCanvasGeometry.js">../qml/pages/codeshot/CodeShotCanvasGeometry.js</file>
     <file alias="qml/pages/codeshot/CodeShotCanvasSection.qml">../qml/pages/codeshot/CodeShotCanvasSection.qml</file>
     <file alias="qml/pages/codeshot/CodeShotEditorOptions.qml">../qml/pages/codeshot/CodeShotEditorOptions.qml</file>
     <file alias="qml/pages/codeshot/CodeShotEditorPane.qml">../qml/pages/codeshot/CodeShotEditorPane.qml</file>
