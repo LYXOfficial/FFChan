@@ -214,9 +214,9 @@ QVariantMap TextCodecService::convert(const QString &input, const QString &sourc
     if (!decodeForText(in.bytes, sourceRequested, &text, &sourceCharset, &warningCode, &code, &arg))
       return failure(code, arg);
   }
-  if (in.isText) {
-    targetCharset = targetRequested == QLatin1String("source") ? sourceCharset : targetRequested;
-  } else if (needsText) {
+  if (in.isText || needsText) {
+    // Text in hand already carries a resolved source charset; the decoded
+    // byte input filled sourceCharset in decodeForText().
     targetCharset = targetRequested == QLatin1String("source") ? sourceCharset : targetRequested;
   } else {
     sourceCharset = sourceRequested == QLatin1String("auto") ? QString() : sourceRequested;

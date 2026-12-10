@@ -491,15 +491,14 @@ bool encodeBase(const QByteArray &bytes, const QString &formatId, const Options 
     if (formatId == QLatin1String("base16"))
       groupSize = 2;
     else if (formatId == QLatin1String("base32") || formatId == QLatin1String("base32hex") ||
-             formatId == QLatin1String("base32crockford"))
+             formatId == QLatin1String("base32crockford") ||
+             formatId == QLatin1String("base36") || formatId.startsWith(QLatin1String("base58")) ||
+             formatId == QLatin1String("base62") || formatId == QLatin1String("base91"))
       groupSize = 8;
     else if (formatId == QLatin1String("base64") || formatId == QLatin1String("base64url"))
       groupSize = 4;
     else if (formatId == QLatin1String("base85") || formatId == QLatin1String("z85"))
       groupSize = 5;
-    else if (formatId == QLatin1String("base36") || formatId.startsWith(QLatin1String("base58")) ||
-             formatId == QLatin1String("base62") || formatId == QLatin1String("base91"))
-      groupSize = 8;
     if (groupSize > 0)
       text = detail::groupWithSpaces(text, groupSize);
   }

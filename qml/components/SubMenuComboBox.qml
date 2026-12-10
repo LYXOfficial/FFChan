@@ -2,6 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+// lint:allow-long-file: the hover-intent timers, the flyout reveal animation
+// and both panels are one state machine; splitting them hides the step order.
+//
 // Combo box whose popup is a two-panel flyout: the left panel lists optional
 // top-level entries plus one row per group, and hovering a group reveals its
 // entries in the right panel. The flyout is drawn by this themed Popup instead
@@ -492,9 +495,9 @@ Rectangle {
                             return
                         // The pointer made it into the flyout: cancel a pending
                         // switch or close and bring the panel back to full.
-                        control.groupTimer.stop()
+                        groupTimer.stop()
                         control.cancelHide()
-                        control.revealAnim.restart()
+                        revealAnim.restart()
                     }
                 }
 

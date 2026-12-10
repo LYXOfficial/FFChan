@@ -268,12 +268,11 @@ DecodeOutcome decodeTextRepresentation(const QString &input, const QString &form
 EncodeOutcome encodeTextRepresentation(const QByteArray &bytes, const QString &formatId, const Options &options) {
   EncodeOutcome result;
   result.ok = true;
-  if (formatId == QLatin1String("hex"))
+  // "hex" and "base16" are the same plain hex dump under two ids.
+  if (formatId == QLatin1String("hex") || formatId == QLatin1String("base16"))
     result.text = encodeHex(bytes, options.uppercase, false, options.spaced);
   else if (formatId == QLatin1String("hexraw"))
     result.text = encodeHex(bytes, options.uppercase, false, false);
-  else if (formatId == QLatin1String("base16"))
-    result.text = encodeHex(bytes, options.uppercase, false, options.spaced);
   else if (formatId == QLatin1String("hex0x"))
     result.text = encodeHex(bytes, options.uppercase, true, true);
   else if (formatId == QLatin1String("dec"))

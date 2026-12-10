@@ -1,3 +1,6 @@
+// lint:allow-long-file: charset normalisation, the three platform backends
+// (Qt / Win32 / iconv) and the encode+decode entry points share one anonymous
+// namespace and one include set; splitting them duplicates that setup.
 #include "services/textcodec/TextCodecCharset.h"
 
 #include <QChar>
@@ -5,6 +8,7 @@
 #include <QVector>
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 
 #if defined(Q_OS_WIN)
@@ -311,8 +315,11 @@ const char *iconvName(const QString &id) {
 }
 
 bool iconvConvert(const QByteArray &input, const char *from, const char *to, QByteArray *out) {
-  iconv_t cd = iconv_open(to, from);
-  if (cd == reinterpret_cast<iconv_t>(-1))
+  const iconv_t cd = iconv_open(to, from);
+  // iconv_open() reports failure with (iconv_t)-1. Compare through
+  // std::intptr_t: the sentinel is a pointer here, so this stays a
+  // pointer-to-integer cast instead of an integer-to-pointer one.
+  if (reinterpret_cast<std::intptr_t>(cd) == -1)
     return false;
   QByteArray result;
   QByteArray buffer(input.size() * 3 + 32, '\0');
