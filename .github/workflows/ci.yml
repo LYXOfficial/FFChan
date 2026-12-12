@@ -73,6 +73,59 @@ jobs:
           QT_QML_IMPORT_PATH: ${{ env.QT_ROOT_DIR }}/qml
         run: python3 tools/lint/run_lint.py --all --jobs 4
 
+  lint-macos:
+    name: macOS · lint
+    # macOS-only code (#ifdef Q_OS_MAC, AppKit / LaunchServices paths) is invisible
+    # to the Linux lint. Run the same checks on a macOS runner; a configured
+    # build is enough because the C++ checks read compile_commands.json.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtmultimedia qtpdf qtshadertools qtimageformats
+          cache: true
+
+      - name: Install lint tools
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null 2>&1 || brew install ninja
+          if command -v clang-tidy >/dev/null 2>&1; then
+            tidy="$(command -v clang-tidy)"
+          else
+            # Match the Ubuntu lint's clang-tidy 18 profile when the versioned
+            # formula is available; fall back to whatever brew provides.
+            brew install llvm@18 || brew install llvm
+            tidy="$(brew --prefix llvm@18 2>/dev/null || true)/bin/clang-tidy"
+            [ -x "$tidy" ] || tidy="$(brew --prefix llvm)/bin/clang-tidy"
+          fi
+          echo "CLANG_TIDY=$tidy" >> "$GITHUB_ENV"
+          echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+          echo "$(dirname "$tidy")" >> "$GITHUB_PATH"
+
+      - name: Configure (compile_commands for lint)
+        run: |
+          cmake -B build-tests -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DFFCHAN_BUILD_TESTS=ON \
+            -DFFCHAN_ENABLE_LTO=OFF \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+
+      - name: Lint (QML / i18n / qrc / shell / C++)
+        env:
+          FFCHAN_TEST_BUILD: build-tests
+          QT_QML_IMPORT_PATH: ${{ env.QT_ROOT_DIR }}/qml
+        run: python3 tools/lint/run_lint.py --all --jobs 3
+
   build-windows:
     name: Windows · build + unit tests
     runs-on: windows-latest
