@@ -416,8 +416,14 @@ void startDetachedSweep() {
 
 bool macBundleRegistered() {
   CFURLRef appUrl = nullptr;
+  // LSFindApplicationForInfo is deprecated since 10.10 but is still the only
+  // API that answers "is this bundle registered right now"; the replacement
+  // returns URLs rather than the registration status of a running app.
+  QT_WARNING_PUSH
+  QT_WARNING_DISABLE_DEPRECATED
   const OSStatus status =
       LSFindApplicationForInfo(kLSUnknownCreator, CFSTR("com.ffchan.FFChan"), nullptr, nullptr, &appUrl);
+  QT_WARNING_POP
   if (appUrl)
     CFRelease(appUrl);
   return status == noErr;
@@ -609,6 +615,7 @@ bool registerOpenWith(const QString &exePath, QString *error) {
 }
 
 bool unregisterOpenWith(const QString &exePath, QString *error) {
+  Q_UNUSED(error);
 #ifdef Q_OS_WIN
   QSettings classes(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes"), QSettings::NativeFormat);
   classes.remove(QLatin1String(kProgId));

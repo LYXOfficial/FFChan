@@ -69,6 +69,7 @@ bool isExecutableFile(const QString &path) {
 } // namespace document
 
 void DocumentService::detectEnginesInternal(bool heavyProbe) {
+  Q_UNUSED(heavyProbe);
   const QString portableRoot = AppPaths::dataDirectory();
   const QString appDir = QCoreApplication::applicationDirPath();
   const QStringList searchRoots = {portableRoot, appDir};

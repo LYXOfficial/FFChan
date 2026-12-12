@@ -23,7 +23,7 @@ void setError(QString *error, const QString &message) {
     *error = message;
 }
 
-QString statusText(QSettings::Status status) {
+[[maybe_unused]] QString statusText(QSettings::Status status) {
   switch (status) {
   case QSettings::NoError:
     return QStringLiteral("ok");

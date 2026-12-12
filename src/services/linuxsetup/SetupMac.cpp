@@ -155,8 +155,7 @@ QVariantMap LinuxFFmpegSetup::macEnvironment() const {
   // package manager would run and where the unpacked bundle lands, so the macOS
   // card is not a blank "install" button by comparison.
   const QString dataDir = AppPaths::dataDirectory();
-  info[QStringLiteral("ffmpegCommand")] =
-      brew.isEmpty() ? QStringLiteral("brew install ffmpeg") : QStringLiteral("brew install ffmpeg");
+  info[QStringLiteral("ffmpegCommand")] = QStringLiteral("brew install ffmpeg");
   info[QStringLiteral("pandocCommand")] = QStringLiteral("brew install pandoc");
   info[QStringLiteral("libreOfficeCommand")] = QStringLiteral("brew install --cask libreoffice");
   info[QStringLiteral("ffmpegBundlePath")] = QDir(dataDir).filePath(QStringLiteral("ffmpeg/ffmpeg"));

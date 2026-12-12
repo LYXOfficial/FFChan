@@ -274,7 +274,6 @@ void renderPathObject(RenderContext &ctx, const OfdObject &obj, const OfdDrawPar
 
   if (obj.pathFill) {
     const OfdColor fc = obj.fillColor.valid ? obj.fillColor : dp.fillColor;
-    QColor fallbackBlack;
     if (!fc.valid) {
       OfdColor defColor;
       defColor.valid = true;

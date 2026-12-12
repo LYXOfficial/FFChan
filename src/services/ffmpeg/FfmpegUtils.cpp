@@ -108,7 +108,7 @@ QString shellQuotePosix(const QString &arg) {
 // even inside double quotes; there is no portable escape, so this is the best
 // interactive-command text available (the actual encode never goes through a
 // shell at all).
-QString shellQuoteWindows(const QString &arg) {
+[[maybe_unused]] QString shellQuoteWindows(const QString &arg) {
   if (arg.isEmpty())
     return QStringLiteral("\"\"");
   static const QString safe = QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_@+=:,./-");

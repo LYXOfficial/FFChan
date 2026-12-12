@@ -59,7 +59,7 @@ QString probeBinaryVersion(const QString &binaryPath, const QString &expectedTok
 
 namespace {
 
-QString resolveCompanionFFprobe(const QString &ffmpegPath) {
+[[maybe_unused]] QString resolveCompanionFFprobe(const QString &ffmpegPath) {
   if (!ffmpegPath.isEmpty()) {
     const QFileInfo fi(ffmpegPath);
 #if defined(Q_OS_WIN)

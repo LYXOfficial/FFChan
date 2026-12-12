@@ -19,12 +19,12 @@ namespace ShellRegistry {
 
 namespace {
 
-void setError(QString *error, const QString &message) {
+[[maybe_unused]] void setError(QString *error, const QString &message) {
   if (error)
     *error = message;
 }
 
-void appendLog(QString *logOut, const QString &line) {
+[[maybe_unused]] void appendLog(QString *logOut, const QString &line) {
   if (!logOut || line.isEmpty())
     return;
   if (!logOut->isEmpty() && !logOut->endsWith(QLatin1Char('\n')))

@@ -308,6 +308,10 @@ void FFmpegService::refreshVersion() {
   QStringList candidates;
   QStringList apis;
 #if defined(Q_OS_MAC)
+  Q_UNUSED(hasAmd);
+  Q_UNUSED(hasNvidia);
+  Q_UNUSED(hasIntel);
+  Q_UNUSED(unknownGpu);
   apis << QStringLiteral("videotoolbox");
   candidates << QStringLiteral("h264_videotoolbox") << QStringLiteral("hevc_videotoolbox");
 #elif defined(Q_OS_WIN)

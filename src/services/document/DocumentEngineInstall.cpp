@@ -198,6 +198,7 @@ QVariantMap DocumentService::inspectInstallOptions() const {
   return info;
 }
 void DocumentService::installEngine(const QString &engineId, bool useChinaMirror) {
+  Q_UNUSED(useChinaMirror);
   if (m_installProc)
     return;
   const QVariantMap opts = inspectInstallOptions();
@@ -382,8 +383,10 @@ void DocumentService::installBinaryEngine(const QString &engineId, bool useChina
   if (engineId != QLatin1String("pandoc"))
     return;
 
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
   const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
   const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
+#endif
   const QString targetDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("pandoc"));
   QString program;
   QStringList args;

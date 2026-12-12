@@ -175,7 +175,7 @@ bool TaskQueueManager::outputCollidesWithInput(const QueueTask &task) const {
   const QString output = normalizePath(task.outputPath);
   if (output.isEmpty())
     return false;
-  const auto matches = [this, &output](const QString &input) {
+  const auto matches = [&output](const QString &input) {
     return !input.isEmpty() && normalizePath(input) == output;
   };
   if (matches(task.inputPath))

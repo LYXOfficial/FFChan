@@ -655,7 +655,7 @@ CharsetEncodeResult encodeTextWithCharset(const QString &text, const QString &re
   QString id = normalizedCharset(requestedId);
   if (id == QLatin1String("auto") || id == QLatin1String("source"))
     id = QStringLiteral("utf-8");
-  const CharsetEncodeResult strict = encodeTextStrict(text, id);
+  CharsetEncodeResult strict = encodeTextStrict(text, id);
   if (strict.ok || !replaceUnsupported || strict.errorCode == QLatin1String("charsetUnsupported"))
     return strict;
 
