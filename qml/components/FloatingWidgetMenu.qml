@@ -9,7 +9,10 @@ Menu {
 
     required property var ownerWindow
     readonly property bool windowsHost: Qt.platform.os === "windows"
-    readonly property bool useQmlShadow: windowsHost || !appShell.compositorShadowSupported
+    readonly property bool macHost: Qt.platform.os === "osx"
+    // Same reason as the panel: the QML shadow is what leaves a plate behind the
+    // rounded menu on macOS.
+    readonly property bool useQmlShadow: windowsHost || (!appShell.compositorShadowSupported && !macHost)
 
     width: useQmlShadow ? 210 : 190
     padding: useQmlShadow ? 16 : 6

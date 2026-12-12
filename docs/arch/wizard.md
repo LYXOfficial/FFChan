@@ -1,6 +1,6 @@
 # 首次启动向导（wizard）
 
-> **职责**：首次启动时的六步引导：语言、主题、FFmpeg、文档引擎、硬件加速、完成；并承载 FFmpeg 与文档引擎的图形化安装入口。
+> **职责**：首次启动时的六步引导：语言、主题、FFmpeg、文档引擎、硬件加速、完成；并承载 FFmpeg 与文档引擎的图形化安装入口（macOS 的 Homebrew / 静态包 / LibreOffice 分支做在这两个复用弹窗里，不另加步骤）。
 > **什么时候读**：加/改向导步骤、动 FFmpeg 下载源与安装脚本、改文档引擎安装、调步骤条与主窗口创建时。
 > **代码入口**：外壳 `qml/Wizard.qml`，六步正文在 `qml/wizard/`；FFmpeg 安装后端在 `src/services/linuxsetup/`，文档引擎安装后端在 `src/services/document/DocumentEngineInstall.cpp`。
 > **权威说明**：用户操作见 [MANUAL.md](../../MANUAL.md)，FFmpeg 与文档引擎的行为说明见 [DOCUMENTS.md](../../DOCUMENTS.md)。
@@ -24,6 +24,7 @@
 |---|---|
 | 步骤编排、步骤条、主窗口创建 | `qml/Wizard.qml`、`qml/wizard/WizardStepIndicator.qml` |
 | 各步正文 | `qml/wizard/WizardStep{Welcome,Theme,Ffmpeg,Docs,Hw,Ready}.qml` |
+| macOS 环境准备（并进安装弹窗） | `qml/components/MacInstallCard.qml`、`src/services/linuxsetup/SetupMac.cpp` |
 | FFmpeg 下载/安装对话框 | `qml/components/FFmpegDownloadDialog.qml`、`qml/components/ffmpegdl/` |
 | FFmpeg 安装后端 | `src/services/linuxsetup/`（`SetupDetect` / `SetupDistro` / `SetupSources` / `SetupDownload{Linux,Windows}` / `SetupWinget` / `SetupInstall`） |
 | 文档引擎安装 | `src/services/document/DocumentEngineInstall.cpp`、`qml/components/DocEngineWizardDialog.qml`、`qml/components/docengine/` |
@@ -36,6 +37,10 @@
 - 六步固定顺序：欢迎与语言 → 主题（明暗模式 + 主题色）→ FFmpeg 路径 → 文档转换引擎 → 硬件加速 → 完成。
 - 顶部是编号圆形步骤条：连接进度线、已完成打勾、当前步骤显示标题、右侧 `n / 6`；窄窗口自动省略标题（`elide`）。
 - 文档引擎单独占一步（从 FFmpeg 步骤拆出来的）：两者安装方式、失败原因、检测时机都不同，混在一步会让「FFmpeg 装好了但文档引擎没装」看不出来。
+- **macOS 没有独立步骤**：环境准备并进已有的两个安装弹窗——`FFmpegDownloadDialog`（与设置页复用）里用 `MacInstallCard` 顶替 Linux 的包管理器轨道与便携包轨道；`DocEngineWizardDialog` 里用同一个卡片（`showMedia: false`）顶替 Linux / Windows 的引擎卡片。每次打开都会重新探测，已装的只显示状态。
+  - Homebrew：检测不到 `brew` 才给按钮，经 `osascript` 打开 Terminal 跑官方脚本（GUI 进程无法应答 sudo 密码）；
+  - FFmpeg / Pandoc：`macInstallBinary()` 用 `curl` + `gunzip` / `ditto -x -k` 解包到 `AppPaths::dataDirectory()/ffmpeg|pandoc`，成功后写 `ffmpeg-path` / `doc/pandoc-path`，进度复用 `installing` / `installStatus` / `installLog`；
+  - LibreOffice：有 brew 时「用 brew 安装」走 `brew install --cask libreoffice`；「下载 DMG」打开官方下载页；「App Store」跳 `macappstore://`（LibreOffice Vanilla，付费版）。
 
 ### 3.2 FFmpeg 下载向导：双轨制
 

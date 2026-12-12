@@ -26,6 +26,13 @@ if(WIN32)
   enable_language(RC)
 endif()
 
+# The macOS floating widget needs AppKit (transparent NSWindow + native window
+# level); that lives in src/app/MacWindowTweaks.mm. Only enabled on Apple hosts
+# so a Linux/Windows build never needs an Objective-C++ compiler.
+if(APPLE)
+  enable_language(OBJCXX)
+endif()
+
 # Vendored third-party C code (third_party/miniz) is compiled as plain C, not C++.
 enable_language(C)
 

@@ -90,6 +90,21 @@ public:
   Q_INVOKABLE void copyToClipboard(const QString &text) const;
   Q_INVOKABLE void clearLog();
 
+  // --- macOS environment track (see services/linuxsetup/SetupMac.cpp) ------
+  //  macEnvironment(): brew / ffmpeg / pandoc / LibreOffice status for the
+  //  first-run step. macInstallBinary("ffmpeg"|"pandoc") unpacks a static
+  //  bundle into the data directory and records the path in the settings.
+  //  Homebrew and the LibreOffice cask run inside Terminal (a GUI process
+  //  cannot answer sudo), the App Store build is a paid alternative.
+  Q_INVOKABLE QVariantMap macEnvironment() const;
+  Q_INVOKABLE bool macInstallHomebrew();
+  Q_INVOKABLE bool macInstallBinary(const QString &kind);
+  Q_INVOKABLE bool macInstallLibreOffice();
+  Q_INVOKABLE void macOpenLibreOfficeDownloadPage();
+  Q_INVOKABLE bool macRunCommand(const QString &command);
+  Q_INVOKABLE void macOpenLibreOfficeStore();
+  Q_INVOKABLE QString macDataDirectory() const;
+
 signals:
   void installingChanged();
   void installStatusChanged();

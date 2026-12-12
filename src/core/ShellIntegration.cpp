@@ -20,6 +20,18 @@ constexpr auto kContextMenuSetting = "shell/context-menu";
 constexpr auto kOpenWithSetting = "shell/open-with";
 constexpr auto kAutostartSetting = "tray/autostart";
 
+// macOS registers any launched bundle with LaunchServices on its own, so an
+// app that ships a "register me" switch looks broken while it is off (the entry
+// appears on every launch and has to be cleaned up afterwards). Default it to
+// on there; the switch then only exists to remove the entry.
+constexpr bool openWithDefaultEnabled() {
+#if defined(Q_OS_MAC)
+  return true;
+#else
+  return false;
+#endif
+}
+
 } // namespace
 
 ShellIntegration::ShellIntegration(Translator *translator, QObject *parent)
@@ -86,7 +98,14 @@ bool ShellIntegration::openWithLocked() const {
 }
 
 bool ShellIntegration::openWithRegistered() const {
+#if defined(Q_OS_MAC)
+  // While the app runs it is itself registered with LaunchServices, so asking
+  // the system would always answer "registered". The toggle state is the saved
+  // choice; the actual register/unregister happens in setOpenWithEnabled().
+  return getSettingBool(QLatin1String(kOpenWithSetting), openWithDefaultEnabled());
+#else
   return OpenWithRegistry::openWithRegisteredFor(executablePath());
+#endif
 }
 
 bool ShellIntegration::desktopShortcutSupported() const { return OpenWithRegistry::desktopShortcutSupported(); }
@@ -202,7 +221,12 @@ bool ShellIntegration::setOpenWithEnabled(bool enabled) {
   const QString exe = executablePath();
   const bool ok = enabled ? OpenWithRegistry::registerOpenWith(exe, &m_openWithError)
                           : OpenWithRegistry::unregisterOpenWith(exe, &m_openWithError);
+#if defined(Q_OS_MAC)
+  if (ok)
+    setSetting(QLatin1String(kOpenWithSetting), enabled);
+#else
   setSetting(QLatin1String(kOpenWithSetting), openWithRegistered() && !openWithSystemProvided());
+#endif
   emit stateChanged();
   return ok;
 }
@@ -264,12 +288,27 @@ void ShellIntegration::syncWithSettings() {
     }
   }
 #endif
+#if defined(Q_OS_MAC)
+  // The saved switch is the single source of truth: ON keeps the bundle
+  // registered, OFF removes it again — macOS re-adds any bundle to
+  // LaunchServices whenever it is launched, so doing nothing on start would
+  // silently flip the state in either direction. Detached, so startup never
+  // waits for LaunchServices.
+  // The default is expressed by the read itself (macOS: true when the key is
+  // absent), so an explicit "off" is never overwritten on the next start. A
+  // separate migration marker was the bug: it was not persisted, so every
+  // launch re-applied the default and switched the feature back on.
+  OpenWithRegistry::applyRegistrationOnLaunch(
+      getSettingBool(QLatin1String(kOpenWithSetting), openWithDefaultEnabled()));
+#else
   if (getSettingBool(QLatin1String(kOpenWithSetting), false)) {
     if (!OpenWithRegistry::openWithRegisteredFor(exe))
       OpenWithRegistry::registerOpenWith(exe, &m_openWithError);
-  } else if (!OpenWithRegistry::openWithSystemProvided(exe) && OpenWithRegistry::hasUserOpenWithRegistration()) {
+  } else if (!OpenWithRegistry::openWithSystemProvided(exe) &&
+             OpenWithRegistry::hasUserOpenWithRegistration()) {
     OpenWithRegistry::unregisterOpenWith(QString(), &m_openWithError);
   }
+#endif
   if (OpenWithRegistry::hasUserDesktopShortcut() && !OpenWithRegistry::desktopShortcutMatches(exe)) {
     OpenWithRegistry::createDesktopShortcut(exe, &m_desktopShortcutError);
   }

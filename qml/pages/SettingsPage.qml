@@ -29,8 +29,14 @@ ScrollView {
         let out = []
         for (let i = 0; i < modes.length; i++) {
             const item = modes[i]
-            const key = HwAccelLabels.key(item.id)
-            out.push({ id: item.id, label: key.length > 0 ? (i18n.locale, i18n.tr(key)) : item.label })
+            const key = item.labelKey || HwAccelLabels.key(item.id)
+            let label = item.label
+            if (key) {
+                const translated = i18n.tr(key)
+                if (translated && translated !== key)
+                    label = translated
+            }
+            out.push({ id: item.id, label: label })
         }
         return out
     }

@@ -200,9 +200,9 @@ pwsh -File packaging/windows/build-installer.ps1 `
 
 ---
 
-## macOS（尽力而为 / 社区自建）
+## macOS（尽力而为）
 
-macOS 支持是**尽力而为**：仓库不跑 macOS CI、不发布 `.app`、不做签名与公证，也没有人保证实测覆盖。能编译、核心功能（转码 / 预览 / 图片 / 文档 / 队列）可用；系统集成只保留能纯 Qt 实现的部分，清单见 [`packaging/macos/README.md`](packaging/macos/README.md)。
+macOS 支持是**尽力而为**：仓库的 macOS CI（`.github/workflows/macos.yml`）会构建通用包并发布 `.dmg`，但它不在 PR 门禁里，也没有人保证实测覆盖。默认产物是 ad-hoc 签名（未经公证），要过 Gatekeeper 需要用户右键「打开」一次或自己配 Developer ID 密钥。能编译、核心功能（转码 / 预览 / 图片 / 文档 / 队列）可用；系统集成只保留能纯 Qt 实现的部分，清单见 [`packaging/macos/README.md`](packaging/macos/README.md)。
 
 ### 1. 准备环境
 
@@ -216,24 +216,42 @@ macOS 支持是**尽力而为**：仓库不跑 macOS CI、不发布 `.app`、不
 ### 2. 构建
 
 ```bash
-cmake -B build-mac -G Ninja \
-  -DCMAKE_BUILD_TYPE=MinSizeRel \
-  -DFFCHAN_ENABLE_LTO=ON \
-  -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
-  -DCMAKE_PREFIX_PATH="$HOME/Qt/6.8.3/macOS"   # Homebrew 改用 /opt/homebrew/opt/qt
+# 一个架构一个构建目录（release 也这样打：两个包分开出，不做 fat 合成）
+for arch in arm64 x86_64; do
+  cmake -S . -B "build-mac-$arch" -G Ninja \
+    -DCMAKE_BUILD_TYPE=MinSizeRel \
+    -DFFCHAN_ENABLE_LTO=ON \
+    -DCMAKE_OSX_ARCHITECTURES="$arch" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+    -DCMAKE_PREFIX_PATH="$HOME/Qt/6.8.3/macOS"   # Homebrew 改用 /opt/homebrew/opt/qt
+done
+cmake --build build-mac-arm64 -j4 && cmake --build build-mac-x86_64 -j4
 
-cmake --build build-mac -j4
-open build-mac/src/FFChan.app
+open build-mac-arm64/src/FFChan.app   # 本机架构那个
 ```
 
-产物是 `build-mac/src/FFChan.app`：图标取自 `packaging/macos/FFChan.icns`，`Info.plist` 由 `packaging/macos/Info.plist.in` 生成。拷进 `/Applications` 之后，Finder 的「打开方式」会列出 FFChan，双击文件经 `QFileOpenEvent` 进入主窗口（macOS 不通过 argv 传文件）。
+产物是 `build-mac-<arch>/src/FFChan.app`：图标取自 `packaging/macos/FFChan.icns`，`Info.plist` 由 `packaging/macos/Info.plist.in` 生成。拷进 `/Applications` 之后，拖文件到 Dock 图标，或在 Finder 的「打开方式 → 其他…」里选中 FFChan，都能经 `QFileOpenEvent` 进入主窗口（macOS 不通过 argv 传文件）。包内**不声明任何文档类型**，所以系统不会自动把 FFChan 加进「打开方式」列表。
 
 ### 3. 注意
 
 - **Gatekeeper**：未签名、未公证的 bundle 从网络拷来时会被拦，右键「打开」一次或用 `xattr -dr com.apple.quarantine FFChan.app` 去掉 quarantine 标记即可；自己构建的产物没有这个标记。
-- **FFmpeg**：优先 `.app/Contents/Resources/ffmpeg/ffmpeg`，其次 Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）与 PATH；向导的「下载 FFmpeg」按钮在 macOS 上不显示，请用 `brew install ffmpeg` 或手动指定路径。
-- **硬件加速**：VideoToolbox（`h264_videotoolbox` / `hevc_videotoolbox`）；设置页的硬解 / 硬编列表会自动列出 Apple 系列。
-- **不提供**：Finder 右键菜单（需 Quick Action / Finder Sync 扩展）、注册为默认打开程序、`.dmg` / 安装器、签名与公证、macOS CI。
+- **FFmpeg**：优先 `.app/Contents/MacOS/ffmpeg/ffmpeg`（打包脚本打进去的位置，不是 `Resources/`），其次 Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）与 PATH；向导的「下载 FFmpeg」按钮在 macOS 上不显示，请用 `brew install ffmpeg` 或手动指定路径。
+- **硬件加速**：VideoToolbox（`h264_videotoolbox` / `hevc_videotoolbox`）；设置页的硬解 / 硬编列表会自动列出 Apple 系列。黑苹果上常见 `h264_videotoolbox` 探测失败（`cannot create compression session: -12903`）而 HEVC 正常：H.264 硬编要求 Intel 核显的 `platform-id` 与 GVA 正常初始化，独显机器一般只能走 `-c:v libx264`；这属于机器限制，FFChan 会把它列进「已编译但未通过探测」而不是隐藏。
+- **macOS 26 SDK 链接 AGL**：Qt 6.8 的 `FindWrapOpenGL.cmake` 仍无条件加 `-framework AGL`，而 macOS 26 的 SDK 已删除该框架。配置时补一条旧 SDK 的框架搜索路径即可（不改代码）：`-DCMAKE_EXE_LINKER_FLAGS="-F/Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk/System/Library/Frameworks"`。
+- **不提供**：Finder 右键菜单（需 Quick Action / Finder Sync 扩展）、注册为默认打开程序、`.pkg` 安装器；签名与公证只在配置了 Apple Developer 密钥的发布构建里做，默认是 ad-hoc 签名。
+
+### 4. 打包 dmg
+
+```bash
+# 冒烟：进程必须活过 8 秒（缺 Qt 插件 / QML 模块的应用会在 1 秒内退出）
+packaging/macos/smoke-launch.sh build-mac-arm64/src/FFChan.app/Contents/MacOS/FFChan
+
+# 每个架构各出一个 dmg：部署 Qt + 剪掉未用组件 + 瘦身到单切片 + 签名
+packaging/macos/build-dmg.sh --app build-mac-arm64/src/FFChan.app  --version v.dev --thin arm64
+packaging/macos/build-dmg.sh --app build-mac-x86_64/src/FFChan.app --version v.dev --thin x86_64
+```
+
+产物 `dist/FFChan-macOS-arm64-<ver>.dmg` / `dist/FFChan-macOS-x86_64-<ver>.dmg`：`arm64` 只能在 Apple Silicon 上跑，`x86_64` 在 Intel 上原生、在 Apple Silicon 上走 Rosetta 2（未安装时首次启动会提示装）。`--thin` 不能省：官方 Qt framework 是 universal2，不瘦身每个包照样带两片。DMG 里不含 FFmpeg：`brew install ffmpeg` 或设置页指定路径；确实要打进去，用静态构建并给 `build-bundle.sh` 传 `--ffmpeg-dir`。打包时还会删掉应用从未 import 的 Qt 组件（七套 Controls2 样式里的五套、QtSql / QML LocalStorage / sqlite 驱动），约省 27 MB。
 
 ---
 

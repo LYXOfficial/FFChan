@@ -43,20 +43,21 @@ ColumnLayout {
             description: (i18n.locale, i18n.tr("settings.concurrencyDesc"))
             controlWidth: 160
 
-            AppComboBox {
+            // Spin box instead of a fixed 1..8 combo: the range is the same,
+            // but typing a value or stepping is faster than opening a popup.
+            AppSpinBox {
                 id: concurrencyBox
-                Layout.fillWidth: true
-                model: ["1", "2", "3", "4", "5", "6", "7", "8"]
-                Component.onCompleted: {
+                value: {
                     const saved = parseInt(settings.get("queue/concurrency", "2"))
-                    const n = isNaN(saved) ? 2 : Math.max(1, Math.min(8, saved))
-                    currentIndex = n - 1
+                    return isNaN(saved) ? 2 : Math.max(1, Math.min(8, saved))
                 }
-                onActivated: (idx) => {
-                    settings.set("queue/concurrency", String(idx + 1))
+                from: 1
+                to: 8
+                onValueModified: (v) => {
+                    settings.set("queue/concurrency", String(v))
                     // Q_INVOKABLE (clamps 1..8) and re-dispatches queued jobs
                     // immediately instead of only updating the stored value.
-                    taskQueue.setMaxConcurrency(idx + 1)
+                    taskQueue.setMaxConcurrency(v)
                 }
             }
         }

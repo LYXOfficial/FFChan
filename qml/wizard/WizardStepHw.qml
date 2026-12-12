@@ -101,15 +101,25 @@ ColumnLayout {
         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("settings.hwApiSelect")); color: theme.textColor; font.pixelSize: 13 }
         AppComboBox {
             Layout.preferredWidth: 260
+            // Build plain objects instead of mutating the QVariantMap wrappers
+            // returned by hwAccelModes(): assigning into those did not always
+            // reach the ComboBox, which left the English fallback on screen.
             model: {
                 void i18n.locale
                 const modes = ffmpeg.hwAccelModes()
+                let out = []
                 for (let i = 0; i < modes.length; i++) {
-                    const key = HwAccelLabels.key(modes[i].id)
-                    if (key.length > 0)
-                        modes[i].label = (i18n.locale, i18n.tr(key))
+                    const item = modes[i]
+                    const key = item.labelKey || HwAccelLabels.key(item.id)
+                    let label = item.label
+                    if (key) {
+                        const translated = i18n.tr(key)
+                        if (translated && translated !== key)
+                            label = translated
+                    }
+                    out.push({ id: item.id, label: label })
                 }
-                return modes
+                return out
             }
             textRole: "label"
             Component.onCompleted: {

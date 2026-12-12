@@ -18,7 +18,11 @@ Window {
     id: widget
 
     readonly property bool windowsHost: Qt.platform.os === "windows"
-    readonly property bool useQmlPanelShadow: windowsHost || !appShell.compositorShadowSupported
+    readonly property bool macHost: Qt.platform.os === "osx"
+    // On macOS the MultiEffect shadow renders as an opaque plate behind the
+    // rounded card (the white corners), and a transparent NSWindow cannot carry
+    // a system shadow either, so the widget is drawn without any shadow there.
+    readonly property bool useQmlPanelShadow: windowsHost || (!appShell.compositorShadowSupported && !macHost)
     // 14 matches the padding the QML orb shadow needs inside the surface.
     readonly property int orbMargin: 14
     readonly property int panelPad: useQmlPanelShadow ? 14 : 0

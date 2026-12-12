@@ -1,6 +1,9 @@
 #include "app/AppShell.h"
 
 #include "app/AppShellWidgetInternal.h"
+#if defined(Q_OS_MAC)
+#include "app/MacWindowTweaks.h"
+#endif
 
 #include "app/Settings.h"
 #include "app/WindowShadow.h"
@@ -16,6 +19,7 @@
 #include <QSaveFile>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QSurfaceFormat>
 #include <QTimer>
 #include <QUrl>
 
@@ -138,8 +142,12 @@ void AppShell::updateWidget() {
     if (show && hadWidget && !m_widget->isVisible() && m_layerShellActive)
       placeWidget();
     m_widget->setVisible(show);
-    if (show)
+    if (show) {
       m_widget->raise();
+#if defined(Q_OS_MAC)
+      mac::keepWindowFloating(m_widget);
+#endif
+    }
   }
   if (m_widgetEnabled && !m_quitting)
     scheduleWindowRules();
@@ -201,6 +209,12 @@ void AppShell::applyWidgetWindowRules() {
 void AppShell::ensureWidget() {
   if (m_widget || !m_engine)
     return;
+#if defined(Q_OS_MAC)
+  // Must be set before the window is created: it makes Qt request an alpha
+  // channel for the floating widget surface, which is what lets the orb and
+  // panel float without a window-coloured plate behind them.
+  QQuickWindow::setDefaultAlphaBuffer(true);
+#endif
   QQmlComponent component(m_engine, QUrl(QLatin1String(kWidgetUrl)));
   if (component.isError()) {
     qWarning() << "AppShell: cannot load the floating widget" << component.errorString();
@@ -217,6 +231,20 @@ void AppShell::ensureWidget() {
   // the widget is destroyed together with the shell, before the QML engine.
   window->QObject::setParent(this);
   window->setTitle(QLatin1String(kWidgetCaption)); // matched by the KWin window rules
+#if defined(Q_OS_MAC)
+  // The QML surface declares color:transparent, but AppKit keeps the window
+  // opaque unless the surface format carries an alpha channel. Without this
+  // the NSWindow background (a light grey rounded plate) shows around the orb
+  // and along the panel shadow padding.
+  QSurfaceFormat widgetFormat = window->format();
+  widgetFormat.setAlphaBufferSize(8);
+  window->setFormat(widgetFormat);
+  window->setColor(Qt::transparent);
+  // Qt has no API for an opaque NSWindow or for a native window level, so the
+  // AppKit bridge does both here (transparent background + float above other
+  // applications on every Space).
+  mac::prepareFloatingWindow(window);
+#endif
   m_widget = window;
 #ifdef FFCHAN_HAVE_LAYERSHELLQT
   if (m_layerShellActive) {
@@ -479,7 +507,13 @@ void AppShell::setWidgetInteractive(bool interactive) {
     return;
   }
 #endif
+#if !defined(Q_OS_MAC)
+  // On macOS every setFlag() on a visible window rebuilds the native window,
+  // which drops the floating level installed for WindowStaysOnTopHint and can
+  // leave the widget behind other applications. QML limits interaction through
+  // interactionEnabled, so keep the flags stable there.
   m_widget->setFlag(Qt::WindowDoesNotAcceptFocus, !interactive);
+#endif
   if (interactive) {
     m_widget->raise();
     m_widget->requestActivate();

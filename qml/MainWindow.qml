@@ -15,6 +15,12 @@ ApplicationWindow {
         }
     }
 
+    // The macOS build takes file drops at the window level in
+    // AppShell::eventFilter (the QML DropArea never saw them), so the overlay
+    // highlight is driven from there through this flag.
+    property bool externalDragActive: false
+    function setExternalDragActive(active) { externalDragActive = active === true }
+
     function routeDroppedFile(localPath) { dropRouter.routeDroppedFile(localPath) }
     function routeDroppedFiles(paths) { dropRouter.routeDroppedFiles(paths) }
 
@@ -260,6 +266,6 @@ ApplicationWindow {
 
     // Translucent Full-Window Drop Hint Overlay
     DropHintOverlay {
-        dragActive: globalDropArea.containsDrag
+        dragActive: globalDropArea.containsDrag || mainWindow.externalDragActive
     }
 }

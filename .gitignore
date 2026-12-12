@@ -3,6 +3,8 @@ build-tests
 build-win
 build-lint
 dist
+build-mac
+build-mac-*
 .playwright-mcp/
 .agents/archive/
 ffchan_config.yaml

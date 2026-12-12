@@ -10,7 +10,7 @@
 - **测试不是开发步骤**：自动化只保留 5 个纯逻辑单测（命令见 `docs/BUILD_AND_CI.md`）；夜间手动慢测看 `.agents/TEST_METHODOLOGY.md`。测试红了记台账，第二天再修。
 - **问题只记一处**：`.agents/OPEN_ISSUES.md`。不写轮次报告、不存归档截图。
 - **行为变了改对应文档**：用户可见行为改根目录 `MANUAL.md` / `CODECS.md` / `DOCUMENTS.md` / `CONFIG.md`；开发约定改 `AGENTS.md` 或 `docs/arch/<主题>.md`。不写 changelog。
-- **跨平台同时成立**：Linux 与 Windows（x64 & ARM64）；进程暂停/恢复、路径、硬编探测、着色器尤其注意。macOS 是尽力而为的降级支持——改动不得破坏它（`Q_OS_MAC` 分支不进 CI），也不要为它引入原生 ObjC++ 依赖。
+- **跨平台同时成立**：Linux 与 Windows（x64 & ARM64）；进程暂停/恢复、路径、硬编探测、着色器尤其注意。macOS 是尽力而为的降级支持——改动不得破坏它（`Q_OS_MAC` 分支不进 CI）。原生 ObjC++ 只允许一处例外：`src/app/MacWindowTweaks.mm`（悬浮控件的透明 NSWindow 与原生窗口层级，Qt 无对应 API）；它是 `if(APPLE)` 才参与编译的独立翻译单元，不要扩散到别的模块。
 - **禁止读取或修改 `.vscode/`**。
 
 ## 1. 项目

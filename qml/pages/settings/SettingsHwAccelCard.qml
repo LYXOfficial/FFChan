@@ -93,7 +93,11 @@ SettingsCard {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 108
+            // One rejected encoder is one line; a fixed 108 px box left a mostly
+            // empty panel. Grow with the line count and cap at the old height,
+            // where the ScrollView takes over.
+            readonly property int probeLines: Math.max(1, ffmpeg.hwEncoderProbeErrors.split("\n").length)
+            Layout.preferredHeight: Math.min(108, 18 + probeLines * 16)
             visible: ffmpeg.hwEncoderProbeErrors.length > 0
             radius: 8
             color: theme.canvasColor

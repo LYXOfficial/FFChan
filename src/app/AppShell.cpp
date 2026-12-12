@@ -16,8 +16,15 @@
 #include <QCursor>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QIcon>
 #include <QMenu>
+#if defined(Q_OS_MAC)
+#include "app/MacTrayIcon.h"
+#include "app/MacWindowTweaks.h"
+#endif
+#include <QMimeData>
 #include <QMetaObject>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -82,6 +89,12 @@ void AppShell::shutdown() {
     delete m_tray;
     m_tray = nullptr;
   }
+#if defined(Q_OS_MAC)
+  if (m_macTrayInstalled) {
+    mac::trayRemove();
+    m_macTrayInstalled = false;
+  }
+#endif
   delete m_trayMenu;
   m_trayMenu = nullptr;
   m_widgetAction = nullptr;
@@ -109,6 +122,30 @@ void AppShell::start(QQmlApplicationEngine &engine, SettingsBridge *settings, Ta
   m_trayAvailable = QSystemTrayIcon::isSystemTrayAvailable();
 
   qApp->installEventFilter(this);
+#if defined(Q_OS_MAC)
+  // QML popups (the floating widget's right-click Menu, dialogs that use
+  // popupType Window) are separate NSWindows. Qt creates them opaque, so the
+  // rounded card sat on a white rectangle. Re-apply the clear background
+  // periodically; the window list is short and the call is idempotent.
+  auto *popupPolish = new QTimer(this);
+  popupPolish->setInterval(400);
+  connect(popupPolish, &QTimer::timeout, this, [] {
+    // winId() is an NSView only on the cocoa platform. Under offscreen / minimal
+    // (headless smoke runs, CI) it is an arbitrary handle, and sending
+    // isKindOfClass: to it segfaults inside objc_opt_isKindOfClass.
+    if (QGuiApplication::platformName() != QLatin1String("cocoa"))
+      return;
+    const QWindowList windows = QGuiApplication::allWindows();
+    for (QWindow *window : windows) {
+      // Popups only. Frameless was included before and that made the whole
+      // main window translucent, because it is frameless as well.
+      if (!window || !window->isVisible() || !(window->flags() & Qt::Popup))
+        return;
+      mac::makeWindowClear(window);
+    }
+  });
+  popupPolish->start();
+#endif
   if (qGuiApp) {
     connect(qGuiApp, &QGuiApplication::screenAdded, this, [this](QScreen *) { emit screensChanged(); });
     connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this](QScreen *) { emit screensChanged(); });
@@ -184,19 +221,72 @@ void AppShell::syncQuitOnLastWindowClosed() {
   QGuiApplication::setQuitOnLastWindowClosed(!(trayUsable() && m_mainWindow && !m_quitting));
 }
 
+void AppShell::handleTrayAction(int id) {
+  switch (id) {
+  case 0:
+    showMainWindow();
+    break;
+  case 1:
+    setWidgetEnabled(!m_widgetEnabled);
+    break;
+  case 2:
+    openSettings();
+    break;
+  case 3:
+    quit();
+    break;
+  default:
+    break;
+  }
+}
+
 void AppShell::updateTray() {
   const bool want = trayUsable() && !m_quitting;
+#if defined(Q_OS_MAC)
+  // QSystemTrayIcon cannot separate left from right click once a menu is
+  // attached, and its popup is a Qt window instead of the system menu. The
+  // status item is AppKit-owned (app/MacTrayIcon.mm): left click opens the
+  // window, right click pops a real NSMenu.
+  if (want && !m_macTrayInstalled) {
+    // rebuildTrayMenu() bails out without a QMenu, and it was only created in
+    // the (skipped) QSystemTrayIcon branch — which left the status item with an
+    // empty NSMenu, so a right click showed nothing at all.
+    if (!m_trayMenu)
+      m_trayMenu = new QMenu();
+    mac::trayInstall(QIcon(QStringLiteral(":/icon.png")), [this] { showMainWindow(); },
+                     [this](int id) { handleTrayAction(id); });
+    m_macTrayInstalled = true;
+  } else if (!want && m_macTrayInstalled) {
+    mac::trayRemove();
+    m_macTrayInstalled = false;
+  }
+  rebuildTrayMenu();
+  syncQuitOnLastWindowClosed();
+  return;
+#endif
   if (want && !m_tray) {
     m_tray = new QSystemTrayIcon(QIcon(QStringLiteral(":/icon.png")), this);
-#ifndef Q_OS_WIN
+#if !defined(Q_OS_WIN)
     m_trayMenu = new QMenu();
+#if !defined(Q_OS_MAC)
     m_tray->setContextMenu(m_trayMenu);
 #endif
+#endif
+    // macOS: attaching the menu to the NSStatusItem makes it open on *any* click
+    // and still reports Trigger, so left click both opened the window and showed
+    // the menu. Keep the QMenu detached and pop it from the Context reason
+    // instead — Qt renders a QMenu through the Cocoa platform menu, so right
+    // click gets the native macOS menu while left click only opens the window.
     connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
       if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
         showMainWindow();
-#ifdef Q_OS_WIN
       } else if (reason == QSystemTrayIcon::Context) {
+#if defined(Q_OS_MAC)
+        if (m_trayMenu)
+          m_trayMenu->popup(QCursor::pos());
+#else
+        // Windows keeps the QML card menu (it matches the app's look); Linux
+        // uses the native context menu attached above.
         showTrayContextMenu(QCursor::pos());
 #endif
       }
@@ -216,19 +306,36 @@ void AppShell::rebuildTrayMenu() {
     return;
   m_trayMenu->clear(); // deletes the previous actions, including m_widgetAction
   QAction *show = m_trayMenu->addAction(translate("tray.show", "Show FFChan"));
+  show->setData(0);
   connect(show, &QAction::triggered, this, &AppShell::showMainWindow);
 
   m_widgetAction = m_trayMenu->addAction(translate("tray.widget", "Floating drop widget"));
+  m_widgetAction->setData(1);
   m_widgetAction->setCheckable(true);
   m_widgetAction->setChecked(m_widgetEnabled);
   connect(m_widgetAction, &QAction::toggled, this, &AppShell::setWidgetEnabled);
 
   m_trayMenu->addSeparator();
   QAction *settingsAction = m_trayMenu->addAction(translate("tray.settings", "Settings"));
+  settingsAction->setData(2);
   connect(settingsAction, &QAction::triggered, this, &AppShell::openSettings);
 
   QAction *quitAction = m_trayMenu->addAction(translate("tray.quit", "Quit FFChan"));
+  quitAction->setData(3);
   connect(quitAction, &QAction::triggered, this, &AppShell::quit);
+
+#if defined(Q_OS_MAC)
+  // Mirror the same rows into the AppKit status-item menu.
+  QVector<mac::TrayEntry> entries;
+  for (QAction *action : m_trayMenu->actions()) {
+    if (action->isSeparator()) {
+      entries.append({QString(), true, false, false, -1});
+      continue;
+    }
+    entries.append({action->text(), false, action->isCheckable(), action->isChecked(), action->data().toInt()});
+  }
+  mac::trayUpdate(entries);
+#endif
 }
 
 void AppShell::setWidgetEnabled(bool enabled) {
@@ -529,6 +636,43 @@ void AppShell::updateTaskbarProgress() {
 }
 
 bool AppShell::eventFilter(QObject *watched, QEvent *event) {
+#if defined(Q_OS_MAC)
+  // macOS drops files onto the window itself; the QML DropArea in MainWindow.qml
+  // did not receive them (the window contents swallow the drag), so a file
+  // dragged from Finder was silently ignored while the floating widget's own
+  // DropArea worked. Handle the drop at the window level and hand the paths to
+  // the same router the QML area uses, so routing stays identical.
+  if (m_mainWindow && watched == m_mainWindow.data() &&
+      (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop ||
+       event->type() == QEvent::DragLeave)) {
+    if (event->type() == QEvent::DragLeave) {
+      QMetaObject::invokeMethod(m_mainWindow, "setExternalDragActive", Qt::DirectConnection, Q_ARG(QVariant, false));
+      return false;
+    }
+    auto *dragEvent = static_cast<QDragMoveEvent *>(event);
+    if (dragEvent->mimeData() && dragEvent->mimeData()->hasUrls()) {
+      if (event->type() == QEvent::Drop) {
+        QMetaObject::invokeMethod(m_mainWindow, "setExternalDragActive", Qt::DirectConnection, Q_ARG(QVariant, false));
+        QStringList paths;
+        const QList<QUrl> urls = dragEvent->mimeData()->urls();
+        for (const QUrl &url : urls) {
+          if (url.isLocalFile())
+            paths << url.toLocalFile();
+        }
+        if (!paths.isEmpty()) {
+          QMetaObject::invokeMethod(m_mainWindow, "routeDroppedFiles", Qt::DirectConnection,
+                                    Q_ARG(QVariant, QVariant(paths)));
+        }
+      } else {
+        QMetaObject::invokeMethod(m_mainWindow, "setExternalDragActive", Qt::DirectConnection, Q_ARG(QVariant, true));
+      }
+      // acceptProposedAction() keeps the system drag cursor; forcing
+      // CopyAction turned it into a cross/plus badge over the window.
+      dragEvent->acceptProposedAction();
+      return true;
+    }
+  }
+#endif
   if (event->type() == QEvent::Close && watched == m_mainWindow && !m_quitting) {
     if (m_closePrompted) {
       if (closeToTray()) {

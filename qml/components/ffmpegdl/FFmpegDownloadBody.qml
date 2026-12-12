@@ -83,9 +83,16 @@ ColumnLayout {
                 font.pixelSize: 12
             }
 
+            // macOS: Homebrew + static bundles replace both tracks below.
+            MacInstallCard {
+                Layout.fillWidth: true
+                visible: Qt.platform.os === "osx"
+            }
+
             // Card 1: Package manager (default)
             Card {
                 Layout.fillWidth: true
+                visible: Qt.platform.os !== "osx"
                 subtle: true
                 contentPadding: 14
                 contentSpacing: 10
@@ -178,6 +185,7 @@ ColumnLayout {
             // Card 2: Portable binary downloads
             Card {
                 Layout.fillWidth: true
+                visible: Qt.platform.os !== "osx"
                 subtle: true
                 contentPadding: 14
                 contentSpacing: 8

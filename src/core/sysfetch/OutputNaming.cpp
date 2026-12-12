@@ -99,12 +99,64 @@ QString Sysfetch::formatOutputStem(const QString &baseName, const QString &patte
   return out.isEmpty() ? (baseName + QStringLiteral("_out")) : out;
 }
 
+QString Sysfetch::defaultOutputDir(const QString &inputPath) const { return resolveOutputLocation(inputPath, true); }
+
+QString Sysfetch::previewOutputDir(const QString &inputPath, const QString &locationOverride) const {
+  return resolveOutputLocation(inputPath, false, locationOverride);
+}
+
+QString Sysfetch::resolveOutputLocation(const QString &inputPath, bool create,
+                                         const QString &locationOverride) const {
+  const QFileInfo fi(inputPath);
+  const QString sourceDir = inputPath.isEmpty() ? QString() : fi.absolutePath();
+  const QString raw = (locationOverride.isNull() ? getSetting(QStringLiteral("output/location"))
+                                                 : locationOverride)
+                          .trimmed();
+  if (raw.isEmpty())
+    return sourceDir;
+
+  QString expanded = raw;
+  if (expanded.startsWith(QLatin1Char('~')))
+    expanded = QDir::homePath() + expanded.mid(1);
+
+  const QString normalized = QDir::fromNativeSeparators(expanded);
+#if defined(Q_OS_WIN)
+  const bool absolute = normalized.startsWith(QLatin1Char('/')) || normalized.contains(QLatin1Char(':')) ||
+                        QFileInfo(normalized).isAbsolute();
+#else
+  const bool absolute = normalized.startsWith(QLatin1Char('/'));
+#endif
+  if (absolute) {
+    const QString dir = QDir::cleanPath(normalized);
+    if (create)
+      QDir().mkpath(dir);
+    return dir;
+  }
+
+  if (sourceDir.isEmpty())
+    return sourceDir;
+  QStringList parts;
+  for (const QString &part : normalized.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+    if (part == QLatin1String("."))
+      continue;
+    if (part == QLatin1String(".."))
+      return sourceDir; // never climb out of the source folder
+    parts << part;
+  }
+  if (parts.isEmpty())
+    return sourceDir;
+  const QString dir = QDir(sourceDir).filePath(parts.join(QLatin1Char('/')));
+  if (create)
+    QDir().mkpath(dir);
+  return QDir::cleanPath(dir);
+}
+
 QString Sysfetch::suggestOutputPath(const QString &inputPath, const QString &extension,
                                     const QString &outputDir) const {
   if (inputPath.isEmpty())
     return QString();
   const QFileInfo fi(inputPath);
-  const QString dir = outputDir.isEmpty() ? fi.absolutePath() : outputDir;
+  const QString dir = outputDir.isEmpty() ? defaultOutputDir(inputPath) : outputDir;
   const QString ext = extension.startsWith(QLatin1Char('.')) ? extension.mid(1).toLower() : extension.toLower();
   QString stem = formatOutputStem(fi.completeBaseName());
   QString candidate =

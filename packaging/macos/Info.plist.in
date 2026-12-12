@@ -5,16 +5,28 @@
   MACOSX_BUNDLE_* target properties set in src/CMakeLists.txt, so keep the
   ${...} placeholders intact.
 
-  CFBundleDocumentTypes only advertises the bundle to LaunchServices: Finder
-  double-click / "Open With" then reaches the app through QFileOpenEvent
-  (src/main.cpp). Making FFChan the *default* handler still needs
-  LSSetDefaultRoleHandlerForContentType, which this project does not ship.
+  CFBundleDocumentTypes is required for the app to appear in "Open With" at
+  all: LaunchServices only offers a bundle for the types its plist declares.
+  Role Viewer + LSHandlerRank Alternate keeps QuickTime / Preview / Pages as
+  the default for formats they already own, while FFChan is offered as an
+  alternative. Showing up there is still opt-in: the app registers itself with
+  LaunchServices only when the shell/open-with switch is on (default off, see
+  src/core/shell/OpenWithRegistry.cpp).
 -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
+    <!-- Native panels (open/save, alerts) follow the app's declared
+         localizations, not the Qt catalogue; without this they fall back to
+         English even on a Chinese system. -->
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh_CN</string>
+        <string>zh-Hans</string>
+        <string>en</string>
+    </array>
     <key>CFBundleExecutable</key>
     <string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
     <key>CFBundleIdentifier</key>
@@ -46,16 +58,13 @@
     <key>NSHumanReadableCopyright</key>
     <string>${MACOSX_BUNDLE_COPYRIGHT}</string>
 
-    <!-- Files offered to the app via Finder double-click / "Open With". The
-         list mirrors what the convert / image / document pages accept; it is
-         only a hint to LaunchServices, FFChan still validates the file. -->
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
             <key>CFBundleTypeName</key>
-            <string>Video</string>
+            <string>FFChan supported file</string>
             <key>CFBundleTypeRole</key>
-            <string>Editor</string>
+            <string>Viewer</string>
             <key>LSHandlerRank</key>
             <string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
@@ -74,17 +83,6 @@
                 <string>m2ts</string>
                 <string>ogv</string>
                 <string>3gp</string>
-            </array>
-        </dict>
-        <dict>
-            <key>CFBundleTypeName</key>
-            <string>Audio</string>
-            <key>CFBundleTypeRole</key>
-            <string>Editor</string>
-            <key>LSHandlerRank</key>
-            <string>Alternate</string>
-            <key>CFBundleTypeExtensions</key>
-            <array>
                 <string>mp3</string>
                 <string>m4a</string>
                 <string>aac</string>
@@ -95,17 +93,6 @@
                 <string>wma</string>
                 <string>aiff</string>
                 <string>amr</string>
-            </array>
-        </dict>
-        <dict>
-            <key>CFBundleTypeName</key>
-            <string>Image</string>
-            <key>CFBundleTypeRole</key>
-            <string>Editor</string>
-            <key>LSHandlerRank</key>
-            <string>Alternate</string>
-            <key>CFBundleTypeExtensions</key>
-            <array>
                 <string>png</string>
                 <string>jpg</string>
                 <string>jpeg</string>
@@ -117,17 +104,6 @@
                 <string>heic</string>
                 <string>avif</string>
                 <string>svg</string>
-            </array>
-        </dict>
-        <dict>
-            <key>CFBundleTypeName</key>
-            <string>Document</string>
-            <key>CFBundleTypeRole</key>
-            <string>Editor</string>
-            <key>LSHandlerRank</key>
-            <string>Alternate</string>
-            <key>CFBundleTypeExtensions</key>
-            <array>
                 <string>pdf</string>
                 <string>ofd</string>
                 <string>docx</string>

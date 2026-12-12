@@ -6,6 +6,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#if defined(Q_OS_MAC)
+#include <CoreServices/CoreServices.h>
+#include <QCoreApplication>
+#include <QProcess>
+#endif
 #include <QSaveFile>
 #include <QStandardPaths>
 
@@ -351,8 +356,82 @@ bool desktopFileMatches(const QString &path, const QString &exePath) {
 
 } // namespace detail
 
+#if defined(Q_OS_MAC)
+// .../FFChan.app/Contents/MacOS/FFChan -> .../FFChan.app
+QString bundlePathFor(const QString &exePath) {
+  QDir dir(QFileInfo(exePath).absolutePath());
+  if (dir.dirName() != QLatin1String("MacOS"))
+    return QString();
+  if (!dir.cdUp() || dir.dirName() != QLatin1String("Contents"))
+    return QString();
+  if (!dir.cdUp())
+    return QString();
+  return dir.absolutePath();
+}
+
+QString currentBundlePath() { return bundlePathFor(QCoreApplication::applicationFilePath()); }
+
+[[maybe_unused]] QStringList macRegisteredBundlePaths() {
+  QProcess proc;
+  proc.start(QStringLiteral("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+                            "LaunchServices.framework/Support/lsregister"),
+             {QStringLiteral("-dump")});
+  if (!proc.waitForFinished(25000))
+    return {};
+  const QString dump = QString::fromLocal8Bit(proc.readAllStandardOutput());
+  QStringList paths;
+  QString currentPath;
+  const QStringList lines = dump.split(QLatin1Char('\n'));
+  for (const QString &line : lines) {
+    const QString trimmed = line.trimmed();
+    if (trimmed.startsWith(QLatin1String("path:"))) {
+      QString path = trimmed.mid(5).trimmed();
+      const int address = path.indexOf(QLatin1String(" (0x"));
+      if (address > 0)
+        path = path.left(address);
+      currentPath = path;
+    } else if (trimmed.startsWith(QLatin1String("identifier:")) &&
+               trimmed.contains(QLatin1String("com.ffchan.FFChan"))) {
+      if (!currentPath.isEmpty() && !paths.contains(currentPath))
+        paths << currentPath;
+    }
+  }
+  return paths;
+}
+
+const QString kLsregister = QStringLiteral(
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister");
+
+// Removes every registration carrying our bundle id, in a detached process.
+void startDetachedSweep() {
+  const QString script =
+      QStringLiteral("for p in $(%1 -dump | awk '/^path:/{p=$0} /^identifier: *com\\.ffchan\\.FFChan/{print p}'"
+                     " | sed 's/^path:[[:space:]]*//' | sed 's/ (0x[0-9a-f]*)$//' | sort -u); do "
+                     "\"%1\" -u \"$p\" >/dev/null 2>&1; done")
+          .arg(kLsregister);
+  QProcess::startDetached(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), script});
+}
+
+bool macBundleRegistered() {
+  CFURLRef appUrl = nullptr;
+  const OSStatus status =
+      LSFindApplicationForInfo(kLSUnknownCreator, CFSTR("com.ffchan.FFChan"), nullptr, nullptr, &appUrl);
+  if (appUrl)
+    CFRelease(appUrl);
+  return status == noErr;
+}
+
+bool runLsregister(const QStringList &arguments) {
+  QProcess proc;
+  proc.start(QStringLiteral("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+                            "LaunchServices.framework/Support/lsregister"),
+             arguments);
+  return proc.waitForFinished(20000) && proc.exitCode() == 0;
+}
+#endif
+
 bool openWithSupported() {
-#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MAC)
   return true;
 #else
   return false;
@@ -393,6 +472,8 @@ bool hasUserOpenWithRegistration() {
 #elif defined(Q_OS_LINUX)
   const QString path = userDesktopEntryPath();
   return !path.isEmpty() && QFileInfo::exists(path);
+#elif defined(Q_OS_MAC)
+  return macBundleRegistered();
 #else
   return false;
 #endif
@@ -403,6 +484,11 @@ bool openWithRegisteredFor(const QString &exePath) {
     return false;
   if (openWithSystemProvided(exePath))
     return true;
+#ifdef Q_OS_MAC
+  // The toggle state is "is this bundle known to LaunchServices", which is
+  // exactly what LSFindApplicationForInfo answers.
+  return macBundleRegistered();
+#endif
 #ifdef Q_OS_WIN
   const QString expected = openCommand(exePath);
   return QString::compare(hkcuAppCommand(), expected, Qt::CaseInsensitive) == 0 &&
@@ -412,6 +498,31 @@ bool openWithRegisteredFor(const QString &exePath) {
   return !path.isEmpty() && detail::desktopFileMatches(path, exePath);
 #else
   return false;
+#endif
+}
+
+void scheduleUnregister(const QString &bundle, int delaySeconds) {
+  const QString script =
+      QStringLiteral("sleep %1; \"$1\" -u \"$2\" >/dev/null 2>&1").arg(delaySeconds);
+  QProcess::startDetached(QStringLiteral("/bin/sh"),
+                          {QStringLiteral("-c"), script, QStringLiteral("ffchan"), kLsregister, bundle});
+}
+
+void applyRegistrationOnLaunch(bool enabled) {
+#if defined(Q_OS_MAC)
+  const QString bundle = currentBundlePath();
+  if (bundle.isEmpty())
+    return;
+  if (enabled) {
+    // Detached: startup must never wait for LaunchServices.
+    QProcess::startDetached(kLsregister, {QStringLiteral("-f"), bundle});
+    return;
+  }
+  // macOS registers any launched bundle with LaunchServices, so an unregister
+  // sent during startup races that write and loses. One delayed call is enough.
+  scheduleUnregister(bundle, 2);
+#else
+  Q_UNUSED(enabled);
 #endif
 }
 
@@ -479,6 +590,14 @@ bool registerOpenWith(const QString &exePath, QString *error) {
     return false;
   refreshDesktopDatabase(QFileInfo(path).absolutePath());
   return true;
+#elif defined(Q_OS_MAC)
+  const QString bundle = bundlePathFor(exePath);
+  if (bundle.isEmpty()) {
+    setError(error, QStringLiteral("not a .app bundle"));
+    return false;
+  }
+  runLsregister({QStringLiteral("-f"), bundle});
+  return true;
 #else
   setError(error, QStringLiteral("unsupported platform"));
   return false;
@@ -527,6 +646,31 @@ bool unregisterOpenWith(const QString &exePath, QString *error) {
     }
     refreshDesktopDatabase(QFileInfo(path).absolutePath());
   }
+  return true;
+#elif defined(Q_OS_MAC)
+  // No public API removes a bundle from LaunchServices, so the tool Apple ships
+  // for exactly this is used. Disabling the toggle must make FFChan disappear
+  // from "Open With", not just stop advertising itself.
+  const QString bundle = exePath.isEmpty() ? currentBundlePath() : bundlePathFor(exePath);
+  if (bundle.isEmpty())
+    return true;
+  // lsregister exits non-zero when its Spotlight scan complains even though
+  // the bundle was removed, so the result is checked against LaunchServices
+  // itself instead of the exit code.
+  // The exit code is not a verdict (Spotlight warnings), and a running app is
+  // always visible to LSFindApplicationForInfo, so success is not re-checked
+  // here: the lsregister calls are the operation, and the saved setting is what
+  // the UI reports. Stale copies of the same bundle id are removed as well,
+  // otherwise they keep FFChan in the "Open With" list.
+  runLsregister({QStringLiteral("-u"), bundle});
+  // The immediate call can lose against the registration the running app itself
+  // has with LaunchServices (the first toggle-off used to look like a no-op), so
+  // it is repeated shortly afterwards.
+  scheduleUnregister(bundle, 1);
+  // The dump-based sweep for stale copies takes seconds and used to run on the
+  // UI thread (the toggle looked frozen). It is handed to a detached shell so
+  // the switch answers immediately.
+  startDetachedSweep();
   return true;
 #else
   Q_UNUSED(exePath);

@@ -16,8 +16,11 @@
 #include "QtAwesome.h"
 #include "QtAwesomeQuickImageProvider.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QEvent>
+#include <QLibraryInfo>
+#include <QTranslator>
 #include <QFile>
 #include <QGuiApplication>
 #include <QLocalServer>
@@ -165,6 +168,43 @@ void startActivationServer(QLocalServer &server, AppShell &shell) {
   });
 }
 
+// Qt's own strings (file chooser, message boxes, standard buttons) come from
+// the qtbase catalogue, which this app never installed — that is why the file
+// picker stayed English while the rest of the UI followed the chosen language.
+// The catalogue follows the app language, not the system locale.
+QTranslator *g_qtTranslator = nullptr;
+
+void installQtTranslation(const QString &locale) {
+  if (g_qtTranslator) {
+    QCoreApplication::removeTranslator(g_qtTranslator);
+    delete g_qtTranslator;
+    g_qtTranslator = nullptr;
+  }
+  if (locale.isEmpty())
+    return;
+  auto *candidate = new QTranslator(QCoreApplication::instance());
+  const QStringList dirs = {QLibraryInfo::path(QLibraryInfo::TranslationsPath),
+                            QCoreApplication::applicationDirPath() + QStringLiteral("/translations"),
+                            QCoreApplication::applicationDirPath() + QStringLiteral("/../Resources/translations")};
+  bool loaded = false;
+  for (const QString &dir : dirs) {
+    if (candidate->load(QStringLiteral("qtbase_") + locale, dir) ||
+        candidate->load(QStringLiteral("qt_") + locale, dir)) {
+      loaded = true;
+      break;
+    }
+  }
+  if (!loaded) {
+    // Missing catalogue is not fatal (Qt falls back to English), but it is
+    // worth seeing when a deployment forgot to ship the translations.
+    qWarning() << "Loader: Qt translation catalogue not found for" << locale;
+    delete candidate;
+    return;
+  }
+  QCoreApplication::installTranslator(candidate);
+  g_qtTranslator = candidate;
+}
+
 QString sanitizeLanguage(const Translator &translator, const QString &language) {
   const QStringList available = translator.availableLocales();
   if (available.contains(language))
@@ -284,7 +324,9 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
     // they point at. Declaring the engine first would leave it alive during
     // service destruction (latent use-after-free).
     Translator translator;
-    translator.setLocale(sanitizeLanguage(translator, getSetting("language", "zh_CN")));
+    const QString initialLanguage = sanitizeLanguage(translator, getSetting("language", "zh_CN"));
+    translator.setLocale(initialLanguage);
+    installQtTranslation(initialLanguage);
 
     Sysfetch sysfetch;
     SettingsBridge settingsBridge;
@@ -293,8 +335,17 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
     applyTheme(themeManager, sysfetch);
 
     FFmpegService ffmpegService;
-    ffmpegService.refreshVersion();
-    ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
+    // refreshVersion() also runs the hardware-capability probe: it spawns
+    // FFmpeg once per compiled hardware encoder and test-encodes a frame to
+    // see whether the session really opens. On macOS a rejected VideoToolbox
+    // session (e.g. -12903 on unsupported GPUs) costs seconds per encoder and
+    // used to hold up the first frame, which made startup feel much slower than
+    // the Linux/Windows builds. Resolve it right after the event loop starts so
+    // the window paints first and the capability lists fill in behind it.
+    QTimer::singleShot(250, &ffmpegService, [&ffmpegService] {
+      ffmpegService.refreshVersion();
+      ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
+    });
 
     ImageService imageService;
     CodeShotService codeShotService;
@@ -338,7 +389,9 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
         &settingsBridge, &SettingsBridge::settingChanged,
         [&translator, &themeManager, &ffmpegService, &taskQueue](const QString &key, const QVariant &value) {
           if (key == "language") {
-            translator.setLocale(sanitizeLanguage(translator, value.toString()));
+            const QString chosen = sanitizeLanguage(translator, value.toString());
+            translator.setLocale(chosen);
+            installQtTranslation(chosen);
           } else if (key == "theme/color") {
             themeManager.setColor(QColor(value.toString()));
           } else if (key == "theme/mode") {
@@ -406,7 +459,9 @@ int runSingleInstanceDialog() {
   int exitCode = 0;
   {
     Translator translator;
-    translator.setLocale(sanitizeLanguage(translator, getSetting("language", "zh_CN")));
+    const QString initialLanguage = sanitizeLanguage(translator, getSetting("language", "zh_CN"));
+    translator.setLocale(initialLanguage);
+    installQtTranslation(initialLanguage);
     Sysfetch sysfetch;
     ThemeManager themeManager;
     applyTheme(themeManager, sysfetch);

@@ -130,6 +130,8 @@ private:
   void applySetting(const QString &key);
   void updateTray();
   void rebuildTrayMenu();
+  // macOS status item: 0 show, 1 widget toggle, 2 settings, 3 quit.
+  void handleTrayAction(int id);
   void syncQuitOnLastWindowClosed();
   void updateWidget();
   void ensureWidget();
@@ -170,6 +172,7 @@ private:
   QAction *m_widgetAction = nullptr;
   bool m_trayAvailable = false;
   bool m_trayEnabled = true;
+  bool m_macTrayInstalled = false;
   bool m_closeToTray = false;
   bool m_closePrompted = false;
   bool m_startMinimized = false;
