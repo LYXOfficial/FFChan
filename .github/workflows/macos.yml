@@ -109,21 +109,33 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/.qt/6.8.3
-          key: qt-macOS-${{ env.QT_VERSION }}-qtpdf-1
+          # Bump when the module set changes: the old -qtpdf-1 cache contains a
+          # base-only Qt tree and would make the presence check below skip the
+          # module install.
+          key: qt-macOS-${{ env.QT_VERSION }}-modules-2
 
       - name: Install Qt (aqtinstall)
         run: |
           set -euo pipefail
-          if [ -x "$QT_DIR/bin/macdeployqt" ]; then
+          # A base-only Qt tree has macdeployqt but no Multimedia/ShaderTools.
+          # Checking the module configs also recovers an incomplete cache.
+          if [ -x "$QT_DIR/bin/macdeployqt" ] \
+             && [ -f "$QT_DIR/lib/cmake/Qt6Multimedia/Qt6MultimediaConfig.cmake" ] \
+             && [ -f "$QT_DIR/lib/cmake/Qt6ShaderTools/Qt6ShaderToolsConfig.cmake" ]; then
             echo "Qt $QT_VERSION restored from cache"
             exit 0
           fi
           python3 -m pip install --quiet --user aqtinstall || python3 -m pip install --quiet --break-system-packages aqtinstall
-          # QtPdf is optional for FFChan (find_package(Qt6 Pdf QUIET)), so a missing
-          # module must not fail the build: retry without it.
-          python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$GITHUB_WORKSPACE/.qt" -m qtpdf \
-            || python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$GITHUB_WORKSPACE/.qt"
+          # Multimedia/ShaderTools are REQUIRED by CMakeLists.txt. QtPdf and
+          # ImageFormats are optional/soft: retry without qtpdf if it is absent
+          # from this Qt release, but never drop the two required modules.
+          python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$GITHUB_WORKSPACE/.qt" \
+            -m qtmultimedia qtshadertools qtimageformats qtpdf \
+            || python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$GITHUB_WORKSPACE/.qt" \
+                 -m qtmultimedia qtshadertools qtimageformats
           test -x "$QT_DIR/bin/macdeployqt"
+          test -f "$QT_DIR/lib/cmake/Qt6Multimedia/Qt6MultimediaConfig.cmake"
+          test -f "$QT_DIR/lib/cmake/Qt6ShaderTools/Qt6ShaderToolsConfig.cmake"
 
       - name: Import Developer ID (optional)
         if: env.SIGN_P12 != ''

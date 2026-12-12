@@ -210,7 +210,7 @@ macOS 支持是**尽力而为**：仓库的 macOS CI（`.github/workflows/macos.
 2. `brew install cmake ninja ffmpeg`。
 3. 安装 Qt 6.8（二选一）：
    - `brew install qt`（Homebrew，通常在 `/opt/homebrew/opt/qt` 或 `/usr/local/opt/qt`）；
-   - `aqt install-qt mac desktop 6.8.3 clang_64 --outputdir ~/Qt`（与官方 Qt 安装器同源，路径形如 `~/Qt/6.8.3/macOS`）。
+   - `aqt install-qt mac desktop 6.8.3 clang_64 --outputdir ~/Qt -m qtmultimedia qtshadertools qtimageformats qtpdf`（与官方 Qt 安装器同源，路径形如 `~/Qt/6.8.3/macOS`）。`qtmultimedia` / `qtshadertools` 是 CMake 的必需组件；`qtpdf` / `qtimageformats` 可选，若该版本仓库没有 `qtpdf` 就去掉它。
    需要 Quick / QuickControls2 / Qml / Widgets / Multimedia / ShaderTools，可选 PDF。
 
 ### 2. 构建
