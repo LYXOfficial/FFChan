@@ -166,8 +166,10 @@ void TaskbarProgress::apply() {
 #elif defined(Q_OS_MAC)
   // The Dock exposes no progress bar; the badge is the only per-app surface
   // reachable without Objective-C++. setBadgeNumber() is an application slot
-  // (not a static), and a negative value removes the badge.
-  const int percent = m_active ? qBound(0, static_cast<int>(std::lround(m_progress * 100.0)), 100) : -1;
+  // (not a static). Clearing the badge needs 0: the Cocoa backend only maps a
+  // *zero* value to an empty badgeLabel, so passing -1 rendered a literal "-1"
+  // in the Dock instead of removing the badge.
+  const int percent = m_active ? qBound(0, static_cast<int>(std::lround(m_progress * 100.0)), 100) : 0;
   if (percent == m_badgePercent)
     return;
   m_badgePercent = percent;

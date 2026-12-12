@@ -28,6 +28,12 @@ bool hasUserOpenWithRegistration();
 bool registerOpenWith(const QString &exePath, QString *error);
 bool unregisterOpenWith(const QString &exePath, QString *error);
 
+// macOS: LaunchServices re-adds a bundle every time it is launched, so an app
+// with the feature switched off reappears in "Open With" after each run. This
+// drops the registration again in a detached process (no UI stall). No-op on
+// other platforms.
+void applyRegistrationOnLaunch(bool enabled);
+
 bool desktopShortcutSupported();
 bool desktopShortcutExists();
 bool hasUserDesktopShortcut();

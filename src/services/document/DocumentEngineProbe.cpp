@@ -117,8 +117,19 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
     lo = findFirstExisting(winCandidates);
   }
 #elif defined(Q_OS_MAC)
-  if (lo.isEmpty() && QFileInfo::exists(QStringLiteral("/Applications/LibreOffice.app/Contents/MacOS/soffice"))) {
-    lo = QStringLiteral("/Applications/LibreOffice.app/Contents/MacOS/soffice");
+  if (lo.isEmpty()) {
+    // Finder installs land in /Applications, but a per-user install (and the
+    // Homebrew cask for a non-admin account) drops the bundle into
+    // ~/Applications; both are invisible to QStandardPaths::findExecutable()
+    // because Contents/MacOS is not on PATH.
+    const QString home = QDir::homePath();
+    const QStringList macCandidates = {
+        QStringLiteral("/Applications/LibreOffice.app/Contents/MacOS/soffice"),
+        QDir(home).filePath(QStringLiteral("Applications/LibreOffice.app/Contents/MacOS/soffice")),
+        QStringLiteral("/opt/homebrew/bin/soffice"),
+        QStringLiteral("/usr/local/bin/soffice"),
+    };
+    lo = findFirstExisting(macCandidates);
   }
 #endif
 
@@ -151,6 +162,14 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
     const QStringList winPandoc = {localApp + QStringLiteral("/Pandoc/pandoc.exe"),
                                    QStringLiteral("C:/Program Files/Pandoc/pandoc.exe")};
     pd = findFirstExisting(winPandoc);
+  }
+#elif defined(Q_OS_MAC)
+  if (pd.isEmpty()) {
+    // Finder-launched apps inherit a minimal PATH, so a Homebrew pandoc in
+    // /usr/local/bin (Intel) or /opt/homebrew/bin (Apple Silicon) is invisible
+    // to findExecutable().
+    pd = findFirstExisting({QStringLiteral("/opt/homebrew/bin/pandoc"),
+                            QStringLiteral("/usr/local/bin/pandoc")});
   }
 #endif
 

@@ -33,7 +33,7 @@ Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地
 | [音视频格式 CODECS.md](./CODECS.md) | 容器 / 编码器 / 硬件加速 / 字幕 / HLS 支持范围 |
 | [办公文档格式 DOCUMENTS.md](./DOCUMENTS.md) | 文档格式、转换引擎、PDF / OFD、超大文档保护 |
 | [配置说明 CONFIG.md](./CONFIG.md) | 配置文件在哪、怎么手动改、损坏后怎么找回 |
-| [构建指南 BUILDING.md](./BUILDING.md) | 在 Linux / Windows 上从源码构建与打包；macOS 自建（尽力而为） |
+| [构建指南 BUILDING.md](./BUILDING.md) | 在 Linux / Windows 上从源码构建与打包；macOS 通用包 / dmg（尽力而为） |
 | [开发文档](./docs/README.md) | 给改代码的人与 agent 的架构、模块说明与 CI 约定 |
 
 ## 获取与构建

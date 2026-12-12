@@ -57,6 +57,21 @@ public:
   Q_INVOKABLE QString previewIndexedStem(const QString &stem, int index = 1) const;
   Q_INVOKABLE QString suggestOutputPath(const QString &inputPath, const QString &extension,
                                         const QString &outputDir = QString()) const;
+  // Default export location (setting `output/location`), resolved for
+  // |inputPath|: empty = the source file's own folder, an absolute path (or one
+  // starting with ~) = that folder, anything else = a sub-folder inside the
+  // source folder (".." is rejected so an export cannot escape by accident).
+  // The folder is created when missing.
+  Q_INVOKABLE QString defaultOutputDir(const QString &inputPath) const;
+  // Same resolution without creating the folder (settings-page preview).
+  Q_INVOKABLE QString previewOutputDir(const QString &inputPath,
+                                       const QString &locationOverride = QString()) const;
+
+private:
+  QString resolveOutputLocation(const QString &inputPath, bool create,
+                                const QString &locationOverride = QString()) const;
+
+public:
   Q_INVOKABLE bool pathExists(const QString &path) const;
   Q_INVOKABLE QString resolveOutputPath(const QString &path) const;
   Q_INVOKABLE bool deleteFile(const QString &path) const;

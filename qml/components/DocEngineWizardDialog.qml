@@ -158,11 +158,23 @@ Popup {
                 width: parent.width
                 spacing: 12
 
+                // macOS: every engine comes from Homebrew / the DMG / the App
+                // Store, so the Linux and Windows engine cards do not apply.
+                MacInstallCard {
+                    Layout.fillWidth: true
+                    visible: Qt.platform.os === "osx"
+                    showMedia: false
+                }
+
                 DocEngineOfficeCards {
+                    Layout.fillWidth: true
+                    visible: Qt.platform.os !== "osx"
                     page: docWizard
                 }
 
                 DocEngineNativeCards {
+                    Layout.fillWidth: true
+                    visible: Qt.platform.os !== "osx"
                     page: docWizard
                 }
             }

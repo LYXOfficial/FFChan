@@ -90,6 +90,9 @@ overrides:
       - qml6-module-qtquick-effects
       - qml6-module-qtmultimedia
       - qt6-image-formats-plugins
+      # qtbase_*.qm for Qt's own dialogs (file chooser, message boxes); the
+      # app ships its UI strings itself but cannot translate Qt's.
+      - qt6-translations-l10n
       - ffmpeg
     recommends:
       - poppler-utils
@@ -111,6 +114,7 @@ overrides:
       - qt6-qtmultimedia
       - qt6-qtpdf
       - qt6-qtimageformats
+      - qt6-qttranslations
       - /usr/bin/ffmpeg
       - /usr/bin/ffprobe
     recommends:
@@ -135,6 +139,7 @@ overrides:
       - qt6-multimedia
       - qt6-multimedia-ffmpeg
       - qt6-imageformats
+      - qt6-translations
       - ffmpeg
       - poppler
     recommends:

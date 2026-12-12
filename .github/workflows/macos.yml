@@ -1,0 +1,223 @@
+name: macOS DMG
+
+# macOS support is best effort (see packaging/macos/README.md). One job per
+# architecture builds a single-arch .app, thins the Qt runtime down to that
+# architecture (the official Qt kit ships universal2 frameworks, so without the
+# thinning step a "single-arch" bundle is still ~160 MB) and ships its own .dmg:
+#
+#   FFChan-macOS-arm64-vYY.MM.DD.N.dmg    Apple Silicon, macOS 11+
+#   FFChan-macOS-x86_64-vYY.MM.DD.N.dmg   Intel, or Apple Silicon with Rosetta 2
+#
+# Signing and notarization are optional secrets; without them both DMGs are
+# ad-hoc signed and Gatekeeper asks once before the first launch.
+#
+# Deliberately NOT part of the PR gate: macOS has no Linux/Windows parity, so a
+# red macOS job must not block an ordinary change.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, e.g. v26.12.12.1 (empty: tools/version.sh)"
+        required: false
+        default: ""
+  schedule:
+    # Weekly rebuild so bit-rot (Qt download, runner image, script drift) shows up
+    # without waiting for the next release.
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-dmg-${ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    name: DMG ${ matrix.arch }}
+    # Both jobs run on an Apple Silicon host: arm64 builds natively, x86_64 is a
+    # plain cross-compile (AppleClang handles it) and the smoke test runs that
+    # build under Rosetta. Swap in `macos-15-intel` for the x86_64 leg if you
+    # prefer a native Intel build over minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      QT_VERSION: "6.8.3"
+      QT_DIR: ${ github.workspace }}/.qt/6.8.3/macOS
+      CCACHE_DIR: ${ github.workspace }}/.ccache
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+      # Optional signing material. Empty secrets = unsigned community build.
+      SIGN_IDENTITY: ${ secrets.FFCHAN_MACOS_SIGN_IDENTITY }}
+      SIGN_P12: ${ secrets.FFCHAN_MACOS_P12 }}
+      SIGN_P12_PASSWORD: ${ secrets.FFCHAN_MACOS_P12_PASSWORD }}
+      FFCHAN_NOTARY_APPLE_ID: ${ secrets.FFCHAN_NOTARY_APPLE_ID }}
+      FFCHAN_NOTARY_TEAM_ID: ${ secrets.FFCHAN_NOTARY_TEAM_ID }}
+      FFCHAN_NOTARY_PASSWORD: ${ secrets.FFCHAN_NOTARY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # tools/version.sh derives the version from HEAD's commit date and the
+          # number of commits that day, so it needs the real history.
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          if [ "${ github.ref_type }}" = "tag" ]; then
+            version="${ github.ref_name }}"
+          else
+            version="${ inputs.version }}"
+            [ -n "$version" ] || version="$(./tools/version.sh)"
+          fi
+          case "$version" in
+            v*) ;;
+            *) version="v$version" ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "building $version for ${ matrix.arch }} on $(uname -m)"
+
+      - name: Cache Qt ${ env.QT_VERSION }}
+        uses: actions/cache@v4
+        with:
+          path: ${ github.workspace }}/.qt/6.8.3
+          key: qt-macOS-${ env.QT_VERSION }}-qtpdf-1
+
+      - name: Install Qt (aqtinstall)
+        run: |
+          set -euo pipefail
+          if [ -x "$QT_DIR/bin/macdeployqt" ]; then
+            echo "Qt $QT_VERSION restored from cache"
+            exit 0
+          fi
+          python3 -m pip install --quiet --user aqtinstall || python3 -m pip install --quiet --break-system-packages aqtinstall
+          # QtPdf is optional for FFChan (find_package(Qt6 Pdf QUIET)), so a missing
+          # module must not fail the build: retry without it.
+          python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$GITHUB_WORKSPACE/.qt" -m qtpdf \
+            || python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$GITHUB_WORKSPACE/.qt"
+          test -x "$QT_DIR/bin/macdeployqt"
+
+      - name: Import Developer ID (optional)
+        if: env.SIGN_P12 != ''
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/ffchan-signing.keychain-db"
+          echo "$SIGN_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p actions "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p actions "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$SIGN_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k actions "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${ github.workspace }}/.ccache
+          key: ccache-macos-${ matrix.arch }}-${ github.sha }}
+          restore-keys: ccache-macos-${ matrix.arch }}-
+
+      - name: Configure (${ matrix.arch }})
+        run: |
+          set -euo pipefail
+          # Qt 6.8's FindWrapOpenGL links -framework AGL unconditionally and the
+          # macOS 26 SDK removed AGL. Only add a fallback framework path when the
+          # active SDK really lacks it, otherwise the build stays plain.
+          sdk="$(xcrun --show-sdk-path)"
+          agl_fallback=""
+          if [ ! -d "$sdk/System/Library/Frameworks/AGL.framework" ]; then
+            for cand in /Library/Developer/CommandLineTools/SDKs/MacOSX*.sdk "$(xcode-select -p)/Platforms/MacOSX.platform/Developer/SDKs/MacOSX"*.sdk; do
+              if [ -d "$cand/System/Library/Frameworks/AGL.framework" ]; then
+                agl_fallback="-DCMAKE_EXE_LINKER_FLAGS=-F$cand/System/Library/Frameworks"
+                echo "AGL missing from $sdk; using $(basename "$cand")"
+                break
+              fi
+            done
+          fi
+          cmake -S . -B build-mac -G Ninja \
+            -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DFFCHAN_ENABLE_LTO=ON \
+            -DCMAKE_OSX_ARCHITECTURES="${ matrix.arch }}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
+            -DCMAKE_PREFIX_PATH="$QT_DIR" \
+            -DFFCHAN_VERSION="${ steps.version.outputs.version }}" \
+            ${agl_fallback:+"$agl_fallback"}
+
+      - name: Build
+        # 3 vCPU on the standard arm64 runner; never parallelise with tests or lint.
+        run: cmake --build build-mac -j3
+
+      - name: Smoke test (built bundle)
+        run: packaging/macos/smoke-launch.sh build-mac/src/FFChan.app/Contents/MacOS/FFChan
+
+      - name: Package DMG
+        run: |
+          set -euo pipefail
+          packaging/macos/build-dmg.sh \
+            --app build-mac/src/FFChan.app \
+            --version "${ steps.version.outputs.version }}" \
+            --thin "${ matrix.arch }}" \
+            --out dist \
+            --sign "${SIGN_IDENTITY:--}"
+
+      - name: Verify DMG
+        run: |
+          set -euo pipefail
+          dmg="$(ls dist/*.dmg)"
+          mountpoint="$RUNNER_TEMP/dmg"
+          hdiutil attach "$dmg" -mountpoint "$mountpoint" -nobrowse -quiet
+          trap 'hdiutil detach "$mountpoint" -quiet || true' EXIT
+          codesign --verify --strict --verbose=2 "$mountpoint/FFChan.app"
+          archs="$(lipo -archs "$mountpoint/FFChan.app/Contents/MacOS/FFChan")"
+          echo "slices: $archs"
+          # A single-arch DMG that still carries the other slice means the
+          # thinning step silently stopped working (and doubled the download).
+          [ "$archs" = "${ matrix.arch }}" ] || { echo "expected exactly ${ matrix.arch }}, got $archs" >&2; exit 1; }
+          # Launching the copy inside the image is the closest we get to "does the
+          # file a user downloads actually start". Skipped loudly when the host
+          # cannot execute this architecture.
+          packaging/macos/smoke-launch.sh "$mountpoint/FFChan.app/Contents/MacOS/FFChan" 6
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFChan-macOS-${ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Attach to release
+    needs: dmg
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download DMGs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: FFChan-macOS-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to the tag's release
+        env:
+          GH_TOKEN: ${ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="${ github.ref_name }}"
+          ls -l dist
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "$tag" \
+              --notes "macOS builds (community, best effort): pick `arm64` for Apple Silicon, `x86_64` for Intel / Rosetta. See README.txt inside the image for the first-launch steps."
+          fi
+          gh release upload "$tag" dist/*.dmg --clobber

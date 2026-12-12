@@ -141,6 +141,7 @@
     <file alias="qml/wizard/WizardStepDocs.qml">../qml/wizard/WizardStepDocs.qml</file>
     <file alias="qml/wizard/WizardStepFfmpeg.qml">../qml/wizard/WizardStepFfmpeg.qml</file>
     <file alias="qml/wizard/WizardStepHw.qml">../qml/wizard/WizardStepHw.qml</file>
+    <file alias="qml/components/MacInstallCard.qml">../qml/components/MacInstallCard.qml</file>
     <file alias="qml/wizard/WizardStepIndicator.qml">../qml/wizard/WizardStepIndicator.qml</file>
     <file alias="qml/wizard/WizardStepReady.qml">../qml/wizard/WizardStepReady.qml</file>
     <file alias="qml/wizard/WizardStepTheme.qml">../qml/wizard/WizardStepTheme.qml</file>

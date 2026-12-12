@@ -12,22 +12,36 @@ using namespace ffmpeg;
 
 QVariantList FFmpegService::hwAccelModes() const {
   QVariantList list;
-  list << makeOption("auto", "Auto · best available hardware API");
+  // Every option carries both the English fallback label and the i18n key the
+  // QML shells translate (settings.hwApi.*). Doing it here keeps a single
+  // source of truth: a UI that forgets the key map still shows a translated
+  // option instead of the raw English fallback.
+  const auto option = [](const QString &id, const QString &label, const QString &key) {
+    QVariantMap m;
+    m[QStringLiteral("id")] = id;
+    m[QStringLiteral("label")] = label;
+    m[QStringLiteral("labelKey")] = key;
+    m[QStringLiteral("uncommon")] = false;
+    return m;
+  };
+  list << option(QStringLiteral("auto"), QStringLiteral("Auto · best available hardware API"),
+                 QStringLiteral("settings.hwApi.auto"));
   for (const QString &api : m_availableHwApis) {
+    const QString key = QStringLiteral("settings.hwApi.") + api;
     if (api == "vaapi")
-      list << makeOption("vaapi", "VA-API · AMD / Intel");
+      list << option(QStringLiteral("vaapi"), QStringLiteral("VA-API · AMD / Intel"), key);
     else if (api == "amf")
-      list << makeOption("amf", "AMD AMF");
+      list << option(QStringLiteral("amf"), QStringLiteral("AMD AMF"), key);
     else if (api == "cuda")
-      list << makeOption("cuda", "NVIDIA CUDA / NVENC");
+      list << option(QStringLiteral("cuda"), QStringLiteral("NVIDIA CUDA / NVENC"), key);
     else if (api == "qsv")
-      list << makeOption("qsv", "Intel QuickSync · QSV");
+      list << option(QStringLiteral("qsv"), QStringLiteral("Intel QuickSync · QSV"), key);
     else if (api == "d3d11va")
-      list << makeOption("d3d11va", "Direct3D 11 · Windows");
+      list << option(QStringLiteral("d3d11va"), QStringLiteral("Direct3D 11 · Windows"), key);
     else if (api == "mf")
-      list << makeOption("mf", "Media Foundation · Windows");
+      list << option(QStringLiteral("mf"), QStringLiteral("Media Foundation · Windows"), key);
     else if (api == "videotoolbox")
-      list << makeOption("videotoolbox", "Apple VideoToolbox");
+      list << option(QStringLiteral("videotoolbox"), QStringLiteral("Apple VideoToolbox"), key);
   }
   return list;
 }

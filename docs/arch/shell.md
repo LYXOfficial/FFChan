@@ -42,6 +42,7 @@
 ### 3.1 AppShell 总控
 
 - 系统托盘图标与菜单、「关闭到托盘」、`--tray` 隐藏启动、开机自启、最近拖入列表。
+- **托盘（macOS）**：`QSystemTrayIcon` 无法区分左右键（attach 菜单后左键也弹菜单），它弹出的 `QMenu` 还是 Qt 自绘窗口而不是系统菜单。因此 macOS 完全走 AppKit：`src/app/MacTrayIcon.mm` 建 `NSStatusItem`，左键回调 `showMainWindow()`，右键 `popUpStatusItemMenu:` 弹真正的 `NSMenu`；菜单项由 `AppShell::rebuildTrayMenu()` 通过 `mac::trayUpdate()` 同步（id 0=显示 1=悬浮控件 2=设置 3=退出）。Windows 仍用 QML `TrayContextMenu`，Linux 仍用 attach 的原生 `QMenu`。
 - 「关闭到托盘」必须走 `QCloseEvent`：过滤器里 `ignore()` 再 `hide()`，不能先 `hide()` 再 `quit()`。
 - 命令行 / 第二实例的「打开文件 + 快捷动作」统一进 `appShell.openFiles(paths, action)`。
 
@@ -150,9 +151,12 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 
 - **文件投递**：macOS 不走 argv。`main.cpp` 的 `FFChanApplication::event()` 收到 `QFileOpenEvent` 后调 `Loader::dispatchFileOpen()`；引擎起来前到达的路径排队，`initializeAndRunEngine()` 把它们并进启动请求，之后由 `setFileOpenHandler()` 直接交给 `appShell.openFiles()`，`FileOpenHandlerGuard` 保证在 `AppShell` 析构前摘掉回调。
 - **开机自启**：`ShellRegistry::setAutostart()` 写 `~/Library/LaunchAgents/com.ffchan.FFChan.plist`（`ProgramArguments` = 可执行文件 + `--tray`，`RunAtLoad`），读回用 `QXmlStreamReader` 解析第一个 `ProgramArguments`，与 `autostartCommandFor()` 的 `路径 --tray` 字面量保持一致，避免每次启动重写。
-- **右键菜单与默认程序**：`contextMenuSupported()` 在 macOS 返回 `false`（Finder 菜单需要 Quick Action / Finder Sync 扩展，是另一个带签名的 bundle）；`OpenWithRegistry` 不提供注册，`.app` 的 `CFBundleDocumentTypes` 只声明「能打开」，默认程序仍由用户在 Finder 里选。
+- **右键菜单与默认程序**：`contextMenuSupported()` 在 macOS 返回 `false`（Finder 菜单需要 Quick Action / Finder Sync 扩展，是另一个带签名的 bundle）；`OpenWithRegistry` 不提供注册。**macOS 不注册「打开方式」**：`Info.plist.in` 里没有 `CFBundleDocumentTypes`——在 macOS 上这条声明本身就是注册，LaunchServices 会把列出扩展名的 bundle 自动塞进对应类型的「打开方式」菜单（历史上还让它成为 mkv / ogv / epub 这类无人认领类型的默认程序）。所以 `openWithSupported()` 在 macOS 返回 `false`，设置里的开关不显示，代码也不再调用 `LSRegisterURL`。文件仍可通过拖拽到主窗口 / 悬浮控件 / Dock 图标，或 Finder 的「打开方式 → 其他…」进入（`QFileOpenEvent` 负责路由）。
 - **窗口阴影**：无边框主窗口在 macOS 上没有系统阴影，属于 Qt 无边框窗口的通用限制，不额外处理。
-- **打包**：`packaging/macos/` 只有 `Info.plist.in` 与 `FFChan.icns`，没有签名 / 公证 / dmg 流程。
+- **悬浮控件**：Qt 没有「不透明 NSWindow」和原生窗口层级的接口，所以 macOS 走 `src/app/MacWindowTweaks.mm`（唯一的 ObjC++ 翻译单元，`if(APPLE)` 才编译）：`prepareFloatingWindow()` 把 NSWindow 设为 `opaque=NO` + 透明背景（否则窗口底色会在 orb 周围和面板阴影留白处显示成灰框）、`hasShadow=NO`（阴影由 QML 自绘），`keepWindowFloating()` 设 `NSFloatingWindowLevel` + `CanJoinAllSpaces`，并在每次重新显示后重新套用。QML 侧仍先 `QQuickWindow::setDefaultAlphaBuffer(true)`、表面加 `alphaBufferSize(8)`。`setWidgetInteractive()` 的 `setFlag()` 在 macOS 跳过：对可见窗口改标志会重建原生窗口，把置顶层丢掉。
+- **主窗口拖放（macOS）**：`MainWindow.qml` 的全窗口 `DropArea` 在 macOS 上收不到 Finder 的文件拖放（窗口内容把 drag 事件吃掉了，悬浮控件自己的 `DropArea` 却正常）。`AppShell::eventFilter` 因此在窗口层截住 `DragEnter` / `DragMove` / `Drop`，把 `file://` URL 转成本地路径后调用 QML 的 `routeDroppedFiles()`，分流逻辑不变。
+- **Dock 徽标**：`TaskbarProgress` 用 `setBadgeNumber(0)` 清除；负数不会被当成「无徽标」，Cocoa 后端会把 `-1` 原样显示在 Dock 上。
+- **打包**：`packaging/macos/` 按架构分别出 `.dmg`（`build-bundle.sh` 部署 Qt、`build-dmg.sh` 造镜像，默认 ad-hoc 签名、无公证）。它和本节这些系统集成能力无关：菜单 / 自启 / 徽标都不参与打包逻辑。
 
 ## 4. 硬性规则（违反会坏）
 
@@ -185,4 +189,4 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 - 悬浮控件：KDE Wayland 下拖拽、展开、收起各一次，重点看左上角闪烁、松手后尺寸、阴影是否铺满屏。
 - 常驻：关窗应隐藏到托盘且任务继续；无托盘环境应给出可理解的提示；开机自启开关重启后仍生效。
 - 任务栏进度：Windows 真机确认运行时按钮显示进度、暂停变黄、结束后消失；KDE Plasma / Unity 确认图标下进度跟随，GNOME 等桌面确认没有额外 D-Bus 流量。
-- macOS：仓库不跑 macOS CI，以上菜单 / 自启 / 徽标行为均以社区实测为准；改动 `QFileOpenEvent` 或 LaunchAgent 代码后至少要保证 Linux / Windows 构建与冒烟不受影响。
+- macOS：`macos.yml` 只做「构建 + 部署后离屏启动冒烟」，不跑任何 GUI 用例，所以以上菜单 / 自启 / 徽标行为仍以社区实测为准；改动 `QFileOpenEvent` 或 LaunchAgent 代码后至少要保证 Linux / Windows 构建与冒烟不受影响。

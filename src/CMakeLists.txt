@@ -176,6 +176,7 @@ set(FFCHAN_CORE_SOURCES
   services/linuxsetup/SetupDownloadWindows.cpp
   services/linuxsetup/SetupInstall.cpp
   services/linuxsetup/SetupInternal.h
+  services/linuxsetup/SetupMac.cpp
   services/linuxsetup/SetupSources.cpp
   services/linuxsetup/SetupWinget.cpp
 )
@@ -249,6 +250,16 @@ endif()
 # byte-for-byte the code that ships.
 add_library(ffchan_core STATIC ${FFCHAN_CORE_SOURCES} ${FFCHAN_MINIZ_SOURCES} ${FFCHAN_QSOURCEHIGHLITE_SOURCES}
   ${FFCHAN_LIBMOBI_SOURCES})
+
+if(APPLE)
+  # AppKit bridge for the floating widget: transparent NSWindow + native window
+  # level (see app/MacWindowTweaks.mm). Objective-C++ is only enabled on Apple
+  # hosts, so this never affects a Linux or Windows build.
+  target_sources(ffchan_core PRIVATE
+    app/MacWindowTweaks.mm app/MacWindowTweaks.h
+    app/MacTrayIcon.mm app/MacTrayIcon.h)
+  target_link_libraries(ffchan_core PUBLIC "-framework Cocoa" "-framework CoreServices")
+endif()
 
 target_include_directories(ffchan_core PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}

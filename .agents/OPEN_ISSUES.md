@@ -1,13 +1,38 @@
 # FFChan 未决问题台账（OPEN_ISSUES）
 
 > **定位**：FFChan 唯一「活状态」台账。旧报告与截图已删除（git 历史可查），不要再新建轮次报告。
-> **最后核对**：2026-12-09 18:55（Asia/Shanghai），HEAD `47be539` + 工作树（macOS 适配改动为同批另一提交，非本轮范围）。
-> **核对方式**：构建 + 离屏冒烟 + 隔离环境真实服务调用（DocumentService / FFmpegService / TaskQueueManager，headless harness 直连 `ffchan_core`）+ Xvfb GUI（xdotool）+ LibreOffice headless 复开 + 代码复核；Windows / macOS / 真机项只做代码核对，**不能算已验证**。
+> **最后核对**：2026-12-11 04:40（Asia/Shanghai），HEAD `7dd07c0`，文字编码专项（工作树另有其他会话未提交的 QML 改动，不在本轮范围）。
+> **核对方式**：构建 + 离屏冒烟 + headless harness 直连 `ffchan_core`（Python `hashlib`/`hmac`/`zlib`/`base64` + 纯 Python 大数 Base + glibc `iconv` 作独立参考逐字节比对）+ 隔离 Xvfb GUI（`tools/test/run-isolated.sh` + xdotool）+ 静态契约 / i18n / 文档复核；Windows / macOS / 真机项只做代码核对，**不能算已验证**。
+> **合并状态**：2026-12-12 已并入 `origin/main` `d2529b0`（合并提交 parents 为 `7dd07c0` + `d2529b0`）；验证结论仍只对应 `7dd07c0`。
 > **台账是备忘，不是债务**：不追求清零。
 
 ---
 
-## 0. 本轮修复（2026-12-09 18:35–18:55，HEAD `47be539` + 工作树）
+## 0. 本轮核对（2026-12-11 04:05–04:40，HEAD `7dd07c0`，文字编码专项；只验证未改码）
+
+**范围**：`76149ea` 新增「文字编码」页与 codec 集、`a0cb399` 分组下拉悬停修复、`7dd07c0` 字符集桥统一 / ASCII / 有损另存；相邻回归面：7 页标签重编号、托盘/悬浮控件「设置」入口、命令行文件路由、共享 `AppComboBox` / `AppContextMenu` / `SubMenuComboBox`、i18n 与文档。
+
+**对象**：提交 `7dd07c0` 的构建产物（验证时 `build/src/FFChan` sha256 `ce72816c…`；冻结副本 `.agents/_work/lead-verify/bin/FFChan-7dd07c0`）。验证期间工作树曾出现另一会话的临时 QML 改动并多次重建 `build/src/FFChan`（该改动已撤回，未提交）；所有结论只对 `7dd07c0`。
+
+**方法**：`cmake --build build -j4`（开局，无工作）+ 离屏冒烟；headless harness 直连 `ffchan_core`（隔离 config/TMPDIR）；隔离 Xvfb GUI 10 次运行（私有 DISPLAY、独立 config、清 DBus/Wayland、静音）；静态 QML↔C++ 契约 / i18n / 文档核对。未跑 ctest / 全量 lint（夜间口径）。
+
+| 项目 | 结论 | 证据 |
+|---|---|---|
+| 构建 + 离屏冒烟（HEAD 主窗口） | 通过 | `cmake --build build -j4` 无工作；预置 config 后 `run-isolated.sh --offscreen timeout 3s` → `EXIT=124`；stderr 仅 FFmpeg/VDPAU/PipeWire/PulseAudio 环境噪声，**0 条 QML 告警** |
+| 摘要 / HMAC（15 + 6） | 通过 | 2169 项断言：MD4/MD5/SHA-1/224/256/384/512/SHA3-256/512/BLAKE2b-256/512/BLAKE2s-256/CRC32/CRC32C/Adler-32 与 HMAC-MD5/SHA-1/224/256/384/512 对空/1B/55/56/63/64/65B/1KiB/1MiB/非 ASCII/GBK/UTF-16 写字符集/raw 文件字节逐字节一致；行序、位数、Base64、keyed 标记正确 |
+| 字符集编解码 | 失败（1 根因，R9-TEXT-01）；其余 798 项通过 | 通过项：19 个字符集 × 空/ASCII/中日韩/西欧/emoji/非 BMP/NUL 样本；编码字节对 Python（UTF/ASCII/Latin-1/CP1252）与 glibc `iconv`（GB18030/GBK/GB2312/Big5/Shift_JIS/EUC-KR）；有损 `?` 回退、BOM、空输入、非法字节 lossy、另存字符集均过；**5 项失败全部是 Windows-1252 编码（R9-TEXT-01）** |
+| 字节 / 文本格式矩阵 | 通过 | 1354 项：24 种字节/Base 格式 × 长度（Z85 对齐、大数 Base）/大小写/空格/填充/折行，编码逐字符对参考实现、解码回环；8 种文本格式编码对参考、解码回环；非法输入错误码稳定；大数 Base 8KB 限 |
+| 桥 / 步骤 / 文件 | 通过 | 71 项：文本↔字节 1 步、同侧 0 步、`viaBytes` 2 步、raw 源/目标、`spellLiterals`、另存与 `suggestedPath`；51 项文件：32MiB / 32MiB+1、1M 字符边界、4M 输入、64K 预览、8K hexdump、只读目录、非 ASCII 路径、显式字符集 |
+| 自动探测（真实文件） | 通过 54 / 失败 8 | BOM(UTF-8/16/32)、ASCII、UTF-8(BMP)、GBK、Big5、无 BOM UTF-16、二进制→raw、空文件、MANUAL 基线 `c4 e3 ba c3`→你好·GB18030 通过；非 BMP UTF-8 与 Shift_JIS/EUC-KR/带变音符 Latin-1/CP1252 误判（R9-TEXT-02/03） |
+| GUI（隔离 Xvfb，10 次运行） | 7 项通过 / 2 缺陷 / 1 存疑；另 1 项按决定保持现状 | 页面渲染、hello→`68 65 6C 6C 6F`、你好+GBK→`C4 E3 BA C3`、hex+Auto→你好·识别 GB18030、摘要 15/21 行与 Base64/复制、GBK 文件对话框载入、7 页切换与输出框选择/滚动/追加；全部运行 **0 QML 告警**；缺陷 R9-SHELL-01、R9-TEXT-14，存疑 R9-TEXT-15；R9-TEXT-07 按用户决定保持现状（§6） |
+| 相邻回归 | 通过 | CLI 打开 `.txt`→办公文档、`.py`→代码截图、`.png`→图片、`.mp4`→音视频均落到正确页并载入；侧栏 7 项顺序与设置最后一项正确；`toolTipWhenNotElided` 无残留引用；`SubMenuComboBox` hover 切组、点击外部关闭正常 |
+| i18n / 注册 / 文档 | 通过（另有漂移） | zh/en **1323** 键相等、QML 引用 0 缺失；`textCodec.*` 173 键；所有 C++ 错误码与格式 id 均有键；`qml.qrc` 8/8、`src/CMakeLists.txt` 11/11、`Loader` 注册齐全；文档/i18n 漂移见 R9-TEXT-16 |
+
+**本轮未验证（环境限制）**：Windows 代码页分支与 macOS iconv 构建（WIN-12）；真实托盘宿主（「设置」入口仅悬浮控件动态复现，托盘同路径只做代码核对）；字段点击单次关闭的时序归类（R9-TEXT-15 存疑）；哈希模式有损警告/文件错误两项只做服务层+代码复核（GUI 未逐屏截图）；GUI「另存为」对话框与「反向」按钮未逐屏验证（服务层另存/桥语义已逐字节验证）；XDND 拖放未注入（路由分支仅代码核对，CLI 路由已实测）。
+
+---
+
+## 0. 历史修复轮（2026-12-09 18:35–18:55，HEAD `47be539` + 工作树）
 
 **范围**：§2 的 7 条 R8 欠账逐条修复并复测：合成解码上限与超限文案（R8-COMPOSE-01/03）、合成输出覆盖输入（R8-COMPOSE-02）、矩阵取消粒度（R8-COMPOSE-04）、ODT/OTT 首项本地头（R8-DOC-01）、失败日志暂存名清洗（R8-DOC-02）、`DocComposePanel.rotation` 属性覆盖（R8-QML-01）。方法：`cmake --build build -j4` + 离屏冒烟 + headless harness 直连 `ffchan_core`（`.agents/_work/harness`，隔离 config/TMPDIR）+ 私有 Xvfb/xdotool + LibreOffice 26.8 headless 复开。
 
@@ -160,8 +185,25 @@
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
 | R7-SHELL-01 | 托盘通知批处理计数在取消/入队拒绝时错位 | P3 | 未验证（仅真机） | 2026-12-09 代码复核 + 队列实测 | `src/app/AppShell.cpp`、`src/core/TaskQueueManager.cpp`、`src/core/queue/QueueOutput.cpp` | 已修复代码：运行中取消末项时先冲刷前序汇总、排队/冲突取消与批量跳过补发 `taskCompleted`、并绑定 `tasksChanged`（QueuedConnection）兜底。队列事件已实测通过；真实托盘弹窗输出仍需真机宿主验证。 |
+| R9-SHELL-01 | 托盘 / 悬浮控件「设置」打开「文字编码」页，不进设置页 | P2 | 未修 | 2026-12-11 GUI + 代码 | `src/app/AppShell.cpp` `AppShell::openSettings()`（`selectTab(5)`）、`settingsAction`；`qml/components/TrayContextMenu.qml`、`FloatingWidgetMenu.qml`、`FloatingDropWidget.qml`；`qml/MainWindow.qml` 标签 5/6 | 7 页重编号后文字编码=5、设置=6。隔离 Xvfb 实测悬浮面板「打开设置」→「文字编码转换」页（RUN-8/10），托盘同路径仅代码确认。改 `selectTab(6)` 后复测。 |
+| R9-TEXT-01 | Windows-1252 编码丢失全部 27 个 CP1252 专用字符 | P2 | 未修 | 2026-12-11 断言 | `src/services/textcodec/TextCodecCharset.cpp` `encodeWindows1252` | 实测 `“—€œ` → 4 个 `?`（正确应为 `93 97 80 9C`）；解码方向正常。根因：`u < 0x80` 或 `u >= 0xA0` 分支对 `u > 0xFF` 直接失败，反查表只在 U+0080–U+009F 区间查找。 |
+| R9-TEXT-02 | 自动探测把含非 BMP 字符的合法 UTF-8 判成 GB18030 或直接失败 | P2 | 未修 | 2026-12-11 断言 / 文件 | `TextCodecCharset.cpp` `detectAndDecode` / `printableRatio` | UTF-8 `emoji 😀🎉🚀 mixed 中文` → `gb18030` 乱码；`𠀀𠀁𠀂` → `charsetDecodeFailed`（`loadFile` 退 raw）。`QChar::isPrint()` 对代理对两半均为 false，可打印率跌破 0.85 后跳过「严格 UTF-8」。 |
+| R9-TEXT-03 | 自动探测对 Shift_JIS / EUC-KR / 带变音符 Latin-1 系统性误判为 GB18030 | P2 | 未修 | 2026-12-11 断言 | 同上 + `scriptCharacters` 评分 | 日文 / 韩文 / 德文样本均被 `gb18030` 解成乱码；CP1252 弯引号文件被 `euc-kr` 解成 C1 控制符（`\x93…`）。Big5、GBK、UTF-8(BMP)、无 BOM UTF-16 探测正常；候选评分同分时固定先取 GB18030。 |
+| R9-TEXT-04 | 哈希模式丢弃 `charsetEncodeLossy`，静默对 `?` 字节算摘要 | P2 | 未修 | 2026-12-11 断言 + 代码 | `TextCodecService::hashes`（返回 `warningCode`）；`qml/pages/TextCodecPage.qml` `runHashes` 未读取 | 写字符集 GBK + 输入 `😀`：`inputBytes=1`，MD5=`d1457b72c3fb323a2671125aef3eab5d` 即 MD5("?")，界面无提示。应在摘要页显示 warning 或在有损时拒算。 |
+| R9-TEXT-05 | 哈希模式下打开文件失败（超限 / 不可读）无任何可见提示 | P2 | 未修 | 2026-12-11 代码复核 | `TextCodecPage.qml` `loadFile`；`TextCodecOutputPanel.qml` 错误条仅 `mode==="convert"`；`TextCodecHeader.qml` 仅成功状态；`TextCodecHashPanel.qml` 仅 `hashError` | 失败时只 `setStatus(..., true)`：转换模式有错误条，哈希模式三处都不显示。复现：摘要模式打开 >32 MB 文件，对话框关闭后界面无变化。 |
+| R9-TEXT-06 | 32 MB 支持上限下同步 `loadFile` 造成 1.1–3.7 s GUI 阻塞与 300–420 MB 瞬时内存 | P2 | 未修 | 2026-12-11 实测 | `TextCodecService::loadFile`（GUI 线程）；`detectAndDecode`；`iconvConvert` 新 lossy 路径 | 32 MiB：ASCII 0.09 s / 峰值 152 MB；GBK 1.10 s / 418 MB；随机二进制 3.72 s / 315 MB（harness `VmHWM`）。不崩溃，但达到「大文件卡顿 / 内存尖峰」判据；>1M 字符改 raw 的判定发生在整段解码之后。 |
+| R9-TEXT-08 | 输入卡读取不存在的 `loadedKind`，二进制文件页脚从不显示「二进制」 | P3 | 未修 | 2026-12-11 代码复核 | `qml/pages/textcodec/TextCodecInputPanel.qml`（`root.page.loadedKind`）；`TextCodecPage.qml` 无该属性 | 该属性在 `7dd07c0` 被删；载入二进制文件后页脚不出现「· 二进制」标记。属显示缺失，不影响转换。 |
+| R9-TEXT-09 | 隐藏的 `readCharset` 泄漏进 0 步字节↔字节转换；`spellLiterals` 静默 `?` 替换 | P3 | 未修 | 2026-12-11 实测 | `TextCodecService::decodeInput` → `spellLiteralsInCharset`；`TextCodecBridge.qml` 0 步不显示字符集 | `escape` 输入 `\xC4\xE3 你` → hex：`readCharset=auto/utf-8` 得 `c4e320e4bda0`，`=gbk` 得 `c4e320c4e3`（选择器此时不可见）。`ascii` 下字面「你」静默变 `3f`，无警告。 |
+| R9-TEXT-10 | 输出大小标签与实际另存文件不一致；`saveBytes` / `saveByteCount` 为死数据 | P3 | 未修 | 2026-12-11 实测 | `TextCodecService::convert`（`outputBytes = wantText ? 0 : bytes.size()`）、`saveResult`（按 `charset` 重编码）；`TextCodecOutputPanel.qml` 信息行 | 「你好」→ Base64 显示「8 字符 · 6 B」，另存文件 8 B；改保存字符集后大小再变。界面没有任何数字等于真实文件大小。 |
+| R9-TEXT-11 | 160 ms 防抖窗口内「另存为」写出上一次转换结果（按新目标建议文件名） | P3 | 未修 | 2026-12-11 代码复核 | `TextCodecPage.qml` `convertTimer` / `hasResult` / `saveOutput`；`TextCodecService::saveResult` 使用上次 `m_lastOutputText` / `m_lastTargetFormat` | 改目标格式后约 150 ms 内点另存：建议路径与扩展名按新目标，内容与二进制标记仍是旧结果。视觉上输出框也还是旧结果，属时序一致性问题。 |
+| R9-TEXT-12 | 孤立代理项链路：`%uD800` 被接受；UTF-16 另存写入非法码元、UTF-32 静默 U+FFFD，均报 `lossy=false` | P3 | 未修 | 2026-12-11 实测 | `TextCodecExtra.cpp` `decodeUrlUnicodeToText`；`TextCodecCharset.cpp` `encodeTextStrict` UTF 分支 | `%uD800A` → 文本含 U+D800；另存 utf-16le 得 `00d84100`，utf-32le 得 `fdff000041000000`（U+FFFD），`lossy=false`、提示「已保存」。入口为非法 / 损坏文本，正常输入不易触发。 |
+| R9-TEXT-13 | 空字节序列在大数 Base 上不幂等：`""` → `"1"` / `"0"`，解回 1 个 `0x00` | P3 | 未修 | 2026-12-11 实测 | `TextCodecBase.cpp` `encodeBigInt` / `decodeBigInt` | base36 / base58btc / base58xrp / base58flickr / base62 空输入编码成单个零数字母；反向解码得到 `00`。标准实现通常保持空串；0 字节文件转 Base 时可见。 |
+| R9-TEXT-14 | `SubMenuComboBox` 弹层按 Esc 不关闭（`CloseOnEscape` 未生效） | P3 | 未修 | 2026-12-11 GUI RUN-4/5 | `qml/components/SubMenuComboBox.qml`（Popup `closePolicy` / 焦点） | 按 Esc 前后截图 md5 相同（`fc5f12d2…`），点击输入框取得焦点再按仍不关；点外部与选中项关闭正常。`CloseOnEscape` 需 popup 获得焦点，当前未设置。 |
+| R9-TEXT-15 | `SubMenuComboBox` 打开时单击控件本体：一次关闭、一次重开 | P3 | 存疑（待复测） | 2026-12-11 GUI RUN-4/5 时序 | 同文件 `fieldArea.onPressed` / `onClicked` 与 `closedAt` 300 ms | 两次运行结果相反（截图 33 == 30 仍打开 vs 43 关闭）。复核条件：同一动作重复 ≥5 次统计关闭 / 重开比例，若重开则确认缺陷。 |
+| R9-TEXT-16 | 文案 / i18n / 文档漂移：MANUAL 说打开文件强制文本预览；页序、函数名、大数 Base 限制、字符集 id 列表过时；16 个死键含过时「另存会失败」 | P3 | 未修（待产品决定） | 2026-12-11 验证 | `MANUAL.md` §7.1 / §7.3；`docs/arch/textcodec.md`；`src/services/textcodec/TextCodecCharset.h`；`translations/zh_CN.json`、`en.json` | MANUAL 称打开文件「即使无法解码也强制文本预览、只有手动选原始字节才显示 hexdump」，实际自动解码失败即 raw（arch 文档与代码一致）。docs 写「第 5 个标签页」「`loadDroppedFile()`」，实际为第 6 个 / `textCodecPage.loadFile()`；MANUAL 大数 Base 与 `kBigIntCharsLimit` 12K 字符不一致；MANUAL §7.2 未说明旧字符集下会隐藏 6 种 Unicode 目标格式（按用户决定属刻意行为，补文档即可）；`textCodec.warning.charsetEncodeFailed` 仍写「另存为会失败」。另有 16 个 `textCodec.*` 键无任何引用（未删，属 i18n 冗余）。 |
+| R10-TEXT-01 | 超大结果下快速切换目标/选项后，转换预览整片空白，点击才恢复（输入/输出两栏都可能） | P2 | 未修（机理未定，需真机 GPU 复测） | 2026-12-11 隔离 Xvfb 复现 | `qml/pages/textcodec/TextCodecOutputPanel.qml`、`TextCodecInputPanel.qml`（`ScrollView` + `TextArea`） | 空白时数据与几何均正常（事件探针 900 ms 后 `implicitHeight == contentHeight`、`contentY=0`、同帧其他控件正常刷新、Qt 无告警），已排除滚动越界（深滚后换短结果正常）、`renderType`（改 `QtRendering` 仍 5/120）、预览上限（4K/8K/64K → 2/4/5 每 120 帧）、视口↔滚动条绑定环（重构为单滚动所有者后仍复现）。复现：载入数百 KB 文本后快速连续切换目标格式/选项，空白持续 >1 s。复跑脚本 `.agents/_work/fuzz6.sh`、`diag.sh`（gitignore）。 |
 
-> `R8-COMPOSE-01/02/03/04`、`R8-DOC-01/02`、`R8-QML-01` 已于 2026-12-09 修复并移入 §6；`R7-DOC-01/08` 的 ODT/OTT 回退已随 `R8-DOC-01` 修复。§2 现仅余 Windows / 真机类未验证项（见 §4、§4b）与本条托盘真机验证。
+> R9-SHELL-01 与 R9-TEXT-01…16 为 2026-12-11 文字编码专项核对所得（HEAD `7dd07c0`）；R9-TEXT-07 已按用户决定保持现状并移入 §6，R9-TEXT-15 为存疑，其余为已复现或代码可判定的缺陷。`R8-COMPOSE-01/02/03/04`、`R8-DOC-01/02`、`R8-QML-01` 已于 2026-12-09 修复并移入 §6；`R7-DOC-01/08` 的 ODT/OTT 回退已随 `R8-DOC-01` 修复。Windows / 真机类未验证项见 §4、§4b。
 
 ## 3. 待用户拍板 / 权衡
 
@@ -181,6 +223,7 @@
 | WIN-08 | Windows 构建矩阵回归（Qt 6.8.3 CI 兼容修复后） | P3 | 仅 Windows 可验证 | `REGRESSION_ROUND6.md` §0.1（L25-33）、§7 第 9 条 | `src/services/image/ImageService.cpp` `flippedImage()` | `30bd329` 修了 CI 编译；建议 CI 通过后在 Windows 矩阵再回归一次。 |
 | WIN-10 | 桌面快捷方式 / 打开方式（DesktopShortcut 拆分后）的 Windows COM 实现 | P3 | 仅 Windows 可验证 | HEAD `5e46233` | `src/core/shell/DesktopShortcut.cpp`、`OpenWithRegistry.cpp`、`OpenWithRegistryInternal.h` | Linux 隔离路径已实测创建/删除/匹配与含空格、中文的 `Exec` 引号；`IShellLink`/注册表路径仅在 Linux 编译通过，未真机验证。 |
 | WIN-11 | 老 Intel 核显（Gen7 及更早，如 HD 4000 / Ivy Bridge）QSV 硬编不可用；MediaFoundation 兜底已接入候选 | P3 | 真机已验证（结论：救不了核显） | 2026-12-10 用户反馈（朋友机：Intel HD 4000 + AMD 独显，FFmpeg gyan 8.1.1 full） | `src/services/ffmpeg/FfmpegCapabilityProbe.cpp`、`FfmpegVideoArgs.cpp` | `h264_qsv` 已在 `-encoders` 里但空编码必失败：现代构建走 oneVPL，媒体运行时最低第 5 代 Broadwell；AMF 正常。`h264_mf` / `hevc_mf` / `av1_mf` 已接入 Windows 候选（探测与转码都带 `-hw_encoding 1`，输入像素格式按 MFT 实测选择）。朋友机实测 `h264_mf -pix_fmt nv12 -hw_encoding 1` 空编码成功，MFT 为 `AMDh264Encoder`（AMD 独显驱动）——mf 落到独显、不是 Intel 核显；核显 QSV 在本机无解，libmfx 老 FFmpeg 是否再试由用户决定。 |
+| WIN-12 | 文字编码 Windows 代码页分支与 macOS iconv 构建 | P2 | 仅 Windows / macOS 可验证 | 2026-12-11 验证 | `src/services/textcodec/TextCodecCharset.cpp`（`windowsCodePage` / `MultiByteToWideChar` / `WideCharToMultiByte` 分支）、`CMakeLists.txt`（`find_package(Iconv)`） | Linux 已实测 glibc iconv 路径；Windows 代码页的严格 / permissive 重试、`WC_NO_BEST_FIT_CHARS` 与代理对，以及 macOS iconv 构建均未编译验证。最低复测：Windows 上 GBK / GB18030 / Big5 / Shift_JIS / EUC-KR 往返 + ASCII 有损另存各一次。 |
 
 ### 4b. 其他真机 / 真实桌面无法验证（非 Windows 专项）
 
@@ -199,18 +242,20 @@
 
 | 项 | 最近一次数字 | 时间 / 出处 | 备注 |
 |---|---|---|---|
-| 离屏冒烟 | `EXIT=124`；stderr 空（首次向导）；主窗口仅有环境类音频告警 | 2026-12-09 18:50 本轮修复验证 | R8-QML-01 告警已消失 |
+| 离屏冒烟 | `EXIT=124`；stderr 空（向导） | 2026-12-12 18:37 合并后 | 预置 config 的主窗口冒烟同样 `EXIT=124`，仅环境类音频 / portal 噪声，0 条 QML 告警 |
 | 全量 ctest | 未跑（夜间手动测试按方法论不跑；只做真实服务调用） | — | 发版前按需跑 |
 | 严格 lint | 未跑（本轮只做 i18n 键集静态检查） | — | 发版前跑 `run_lint` |
-| 当前工作树 | 构建通过；R8 七项回归通过（服务 / 队列 / ODT / QML）；保留的 5 个纯逻辑单测未跑 | 2026-12-09 18:50 | 测试瘦身后只留 5 个纯逻辑用例 |
-| i18n 键 | **1147**（`en.json` 与 `zh_CN.json` 键集相等，QML 引用 0 缺失） | 2026-12-09 18:50 实测 | `translations/services_en.json` 229 条 |
-| 构建产物 | 4,310,296 B（约 4.11 MiB，MinSizeRel + LTO，`build/src/FFChan`） | 2026-12-09 18:46 | 以实际打包为准 |
-| 手动夜间覆盖 | **本轮修复回归**：合成解码 64/72/160 MP 与超限文案、输出同路径保护（服务/队列/reselect/rerun）、矩阵逐格取消、ODT/OTT 本地头与 LO 复开、失败日志暂存名清洗、QML rotation 属性；**历史回归**：媒体容器×编码与音频合成视频、文档 12 条矩阵与 OFD/XPS、单实例/GUI 6 页/窄窗/i18n | 2026-12-09 | 明细见 §0；未验证项见 §4、§4b |
+| 当前工作树 | 合并提交（parents `7dd07c0` + `d2529b0`）；工作树干净；5 个纯逻辑单测未跑 | 2026-12-12 18:40 合并后复核 | 合并时补了 `OpenWithRegistry.cpp` 的 `Q_OS_MAC` 守卫（远端版本在 Linux 上编不过） |
+| i18n 键 | **1350**（`en.json` 与 `zh_CN.json` 键集相等，QML 引用 0 缺失；本地 1323 + 远端 27） | 2026-12-12 18:35 合并后实测 | `translations/services_en.json` 条数未重数 |
+| 构建产物 | 4,515,416 B（约 4.31 MiB，MinSizeRel + LTO，合并后 Linux 构建） | 2026-12-12 18:37 | 以实际打包为准 |
+| 文字编码专项（本轮） | 4510 断言：摘要 2169 / 字符集 803 / 格式 1354 / 桥 71 / 文件 51 / 探测 62；GUI 10 次运行、0 QML 告警 | 2026-12-11 04:40 | 明细见 §0；缺陷 R9-* 见 §2 |
+| 手动夜间覆盖 | **2026-12-11 文字编码专项**：转换 / 桥 / 字符集 / Base / 摘要 / 文件上限 / 自动探测 / 7 页与设置入口 / CLI 路由；**历史**：合成、文档矩阵、媒体、队列、单实例 | 2026-12-11 | 未验证项见 §4、§4b 与 §0 末段 |
 
 ## 6. 已修 / 已关闭索引
 
 | 编号 | 一句话 | 轮次 / 提交 |
 |---|---|---|
+| R9-TEXT-07 | 旧字符集下隐藏 6 种 Unicode 目标格式并重置目标：**按用户决定保持现状（wontfix）**——Unicode 目标格式不经过桥，与字符集选择同屏无意义 | 2026-12-11 用户决定 |
 | R8-COMPOSE-01 | 合成解码前提升进程级 Qt 图像分配上限到 1024 MiB（复用 `ensureProcessImageAllocationLimit`），64 / 72 / 160 MP 实测通过 | 2026-12-09 工作树 |
 | R8-COMPOSE-02 | 服务层与队列对全部 `inputs` 做输出同路径保护（enqueue / reselect / rerun），命中即拒绝并补发 `taskCompleted` | 2026-12-09 工作树 |
 | R8-COMPOSE-03 | 超限文案改用 `formatPixelLabel`（`1.6 亿像素` / `160 MP`），并去掉单位与「的」之间多余空格 | 2026-12-09 工作树 |
@@ -295,3 +340,19 @@
 | Round-1 ISSUES 全部 P1/P2/主要 P3 | 修复后 `make test` 10/10、lint 7/7 | Round-1（`archive/round1-2/FIX_REPORT.md`） |
 
 > **未入册、不再追溯**：Round-2 的 `R2-06`～`R2-11` 后续轮次未见复核记录；Round-3 的 P2/P3 明细大多已被 Round-4 的 review 100 条覆盖。**不再逐条搬进本表**——只有复发或用户再次遇到时才重新入册。
+
+---
+
+## 7. macOS 待修（2026-12-12 合并 `origin/main` `d2529b0` 时并入；原文是远端把本文件覆盖成的「待修问题」清单，内容原样保留）
+
+### macOS：offscreen 平台下 popupPolish 定时器段错误（已兜底，根因待查）
+
+- **现象**：`QT_QPA_PLATFORM=offscreen` 启动约 3 秒后，主线程在 `objc_opt_isKindOfClass` 里 `EXC_BAD_ACCESS / address=0x1e` 崩溃，栈为 `QTimer::timeout → AppShell::start 的 lambda → mac::makeWindowClear → nsWindowFor`。cocoa 平台（真机）未复现。
+- **原因**：非 cocoa 平台下 `QWindow::winId()` 不是 `NSView`，值可能是 0 或内部句柄；`nsWindowFor()` 的 `isKindOfClass:` 对这类指针属于未定义行为。
+- **已做**：`AppShell::start` 的 popup 打磨定时器在非 cocoa 平台直接返回（`src/app/AppShell.cpp`），CI 冒烟不再崩。这层部署前的根因（winId 生命周期）没有深挖。
+- **验证**：`packaging/macos/smoke-launch.sh <app>/Contents/MacOS/FFChan 8` 连续 3 次通过。
+
+### macOS：popupPolish 循环里的 `return` 应该是 `continue`
+
+- `src/app/AppShell.cpp` 的 `for (QWindow *window : windows)` 里，遇到第一个非 Popup 窗口就 `return` 整轮退出。主窗口永远排在最前且不是 Popup，所以「把 QML Popup 的 NSWindow 背景清成透明」这件事实际上几乎不生效——与注释里「Popups only」的意图不符。
+- 没改：改成 `continue` 会让这段 macOS 专有路径真正跑起来，属于未实测的行为变化（macOS 是尽力而为支持），要改先在真机上开一轮 popup 视觉确认。

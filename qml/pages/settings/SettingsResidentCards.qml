@@ -134,10 +134,11 @@ ColumnLayout {
     SettingsCard {
         id: shellCard
         Layout.fillWidth: true
-        visible: Qt.platform.os === "windows" || Qt.platform.os === "linux"
+        visible: Qt.platform.os === "windows" || Qt.platform.os === "linux" || Qt.platform.os === "osx"
 
         readonly property bool windowsHost: Qt.platform.os === "windows"
         readonly property bool linuxHost: Qt.platform.os === "linux"
+        readonly property bool macHost: Qt.platform.os === "osx"
         property bool win11Copied: false
 
         Timer {
@@ -147,12 +148,18 @@ ColumnLayout {
             onTriggered: shellCard.win11Copied = false
         }
 
-        title: (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellTitle" : "settings.shellTitleLinux"))
-        description: root.shell.contextMenuSupported
-                     ? (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellDesc" : "settings.shellDescLinux"))
-                     : (i18n.locale, i18n.tr("settings.shellUnsupported"))
+        title: (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellTitle"
+                                     : (shellCard.macHost ? "settings.shellTitleMac" : "settings.shellTitleLinux")))
+        description: shellCard.macHost
+                     ? (i18n.locale, i18n.tr("settings.shellDescMac"))
+                     : (root.shell.contextMenuSupported
+                        ? (i18n.locale, i18n.tr(shellCard.windowsHost ? "settings.shellDesc" : "settings.shellDescLinux"))
+                        : (i18n.locale, i18n.tr("settings.shellUnsupported")))
 
         SettingsRow {
+            // macOS has no context-menu integration; the row is hidden there
+            // instead of being shown disabled.
+            visible: !shellCard.macHost
             title: (i18n.locale, i18n.tr("settings.shellEnableTitle"))
             description: (i18n.locale, i18n.tr(shellCard.windowsHost
                                                ? "settings.shellEnableDesc"
@@ -352,6 +359,9 @@ ColumnLayout {
 
         SettingsRow {
             visible: root.shell.openWithSupported
+            // macOS-only question mark: the system re-registers a launched
+            // bundle, so "off" can only clean up after the fact.
+            helpText: shellCard.macHost ? (i18n.locale, i18n.tr("settings.help.openWithMac")) : ""
             title: (i18n.locale, i18n.tr("settings.openWithTitle"))
             description: root.shell.openWithError.length > 0
                          ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.openWithError)
