@@ -95,11 +95,11 @@ make lint-report   # 只报告，不因已知基线问题失败
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
 | `.github/workflows/ci.yml` | push / PR / 手动 | Linux：配置 `build-tests` → 构建 → 全量 `ctest` → lint；Windows：构建 → 跑 `tst_core_utils` → 用合成 payload 冒烟 NSIS 安装脚本 |
-| `.github/workflows/nightly.yml` | 定时 / 手动 | 先判断 HEAD 相对上次 release 是否有新提交；`quality` job 跑全量 `ctest`；矩阵构建 Windows（MSVC x64 / arm64）与 Linux（GCC x64 / arm64），打便携包 / AppImage / 安装器；`publish-nightly` 依赖 quality，只有质检通过才发 release |
+| `.github/workflows/nightly.yml` | 定时 / 手动 | 先判断 HEAD 相对上次 release 是否有新提交；`quality` job 跑全量 `ctest`；矩阵构建 Windows（MSVC x64 / arm64）与 Linux（GCC x64 / arm64），打便携包 / AppImage / 安装器；通过 `workflow_call` 复用 `macos.yml` 构建两个 DMG；`publish-nightly` 依赖 quality 与全部构建 job，只有质检通过才发 release（macOS 失败不阻塞 Windows/Linux 资产） |
 | `.github/workflows/packages.yml` | 定时 / 手动 / release | 在 Debian trixie、Fedora、Arch 容器里构建 `.deb` / `.rpm`（各含 x86_64 与 arm64）和 pacman 包（x86_64），可选 GPG 签名，真实安装后离屏启动冒烟 |
-| `.github/workflows/macos.yml` | 打 `v*` tag / 手动 / 每周 | 矩阵 `arch: [arm64, x86_64]` 各一个 job：单架构构建 → `macdeployqt` 部署 Qt → 剪掉未用组件 → `--thin` 瘦到单切片 → 离屏冒烟 → 各自出 `FFChan-macOS-<arch>-*.dmg`；tag 构建由 `publish` job 汇总后 `gh release upload`。无签名密钥时 ad-hoc 签名。**不做 universal 合成** |
+| `.github/workflows/macos.yml` | 打 `v*` tag / 手动 / 每周 / nightly 调用 | 矩阵 `arch: [arm64, x86_64]` 各一个 job：单架构构建 → `macdeployqt` 部署 Qt → 剪掉未用组件 → `--thin` 瘦到单切片 → 离屏冒烟 → 各自出 `FFChan-macOS-<arch>-*.dmg`；tag 构建由 `publish` job 汇总后 `gh release upload`，nightly 调用时由 `publish-nightly` 汇总。无签名密钥时 ad-hoc 签名。**不做 universal 合成** |
 
-- nightly 只有「有代码更新」才发版；Windows 产物提供无 FFmpeg / with-ffmpeg 两种 ZIP 和 NSIS 安装器。
+- nightly 只有「有代码更新」才发版；Windows 产物提供无 FFmpeg / with-ffmpeg 两种 ZIP 和 NSIS 安装器；macOS 由 `macos.yml` 复用构建，DMG 附到同一个 nightly Release。
 - **macOS 不进门禁**：`macos.yml` 不跑 PR、不跑测试，只做「构建 + 部署后冒烟」。它和 Windows 的 with-ffmpeg 包一样不捆 FFmpeg（Homebrew 的二进制动态链接宿主库，拷进 bundle 只在构建机可用），DMG 里放的是 `README.txt` 指引 `brew install ffmpeg`。打包细节与签名 secrets 见 [`packaging/macos/README.md`](../packaging/macos/README.md)。
 - 发行版包**不捆绑** Qt / FFmpeg，必须在目标发行版容器里构建（否则会抬高 glibc / Qt 版本下限）。构建、签名与已知限制见 [`packaging/linux/README.md`](../packaging/linux/README.md)。
 - 发布相关的模块细节（NSIS、AppImage、产物列表）见 [`arch/packaging.md`](arch/packaging.md)。

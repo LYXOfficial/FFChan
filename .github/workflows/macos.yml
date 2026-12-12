@@ -5,8 +5,8 @@ name: macOS DMG
 # architecture (the official Qt kit ships universal2 frameworks, so without the
 # thinning step a "single-arch" bundle is still ~160 MB) and ships its own .dmg:
 #
-#   FFChan-macOS-arm64-vYY.MM.DD.N.dmg    Apple Silicon, macOS 11+
-#   FFChan-macOS-x86_64-vYY.MM.DD.N.dmg   Intel, or Apple Silicon with Rosetta 2
+#   FFChan-macOS-arm64-YY.MM.DD.N.dmg     Apple Silicon, macOS 11+
+#   FFChan-macOS-x86_64-YY.MM.DD.N.dmg    Intel, or Apple Silicon with Rosetta 2
 #
 # Signing and notarization are optional secrets; without them both DMGs are
 # ad-hoc signed and Gatekeeper asks once before the first launch.
@@ -15,6 +15,26 @@ name: macOS DMG
 # red macOS job must not block an ordinary change.
 
 on:
+  # Called by nightly.yml so every rolling nightly also carries the macOS DMGs.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version to build (nightly passes its computed version; empty: tools/version.sh)"
+        required: false
+        type: string
+    secrets:
+      FFCHAN_MACOS_SIGN_IDENTITY:
+        required: false
+      FFCHAN_MACOS_P12:
+        required: false
+      FFCHAN_MACOS_P12_PASSWORD:
+        required: false
+      FFCHAN_NOTARY_APPLE_ID:
+        required: false
+      FFCHAN_NOTARY_TEAM_ID:
+        required: false
+      FFCHAN_NOTARY_PASSWORD:
+        required: false
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -218,6 +238,6 @@ jobs:
           ls -l dist
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --title "$tag" \
-              --notes "macOS builds (community, best effort): pick `arm64` for Apple Silicon, `x86_64` for Intel / Rosetta. See README.txt inside the image for the first-launch steps."
+              --notes 'macOS builds (community, best effort): pick `arm64` for Apple Silicon, `x86_64` for Intel / Rosetta. See README.txt inside the image for the first-launch steps.'
           fi
           gh release upload "$tag" dist/*.dmg --clobber

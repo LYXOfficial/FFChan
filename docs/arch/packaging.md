@@ -11,7 +11,7 @@
 - 下游输出：GitHub Release 资产（ZIP / setup.exe / AppImage / deb / rpm / pacman / macOS dmg）。
 - 相邻模块：`FFChanShell.dll`（Win11 右键菜单 COM 处理器）由 `src/shell/` 构建，并由 `package.ps1` 打包生成带自签名的 Sparse MSIX 包 `FFChanShell.msix` 与公钥证书 `FFChanShell.cer` 拷进便携包与安装器；Linux 右键菜单不打包，由程序运行时写用户级配置。
 - 发布流程：`nightly.yml` 产出夜间包，`packages.yml` 在 Debian/Fedora/Arch 容器里打发行版包并做真实安装冒烟（deb/rpm 覆盖 x86_64 与 arm64，pacman 仅 x86_64）。
-- macOS：`macos.yml` 的矩阵每个架构一个 job，各自产出一个单架构 `.dmg`（不做 universal 合成：`arm64` 只能在 Apple Silicon 跑，`x86_64` 在 Intel 原生、在 Apple Silicon 走 Rosetta 2）。默认 ad-hoc 签名、不公证、不捆 FFmpeg；配置了 Developer ID / 公证 secrets 时才会真签名并 `notarytool` 提交。
+- macOS：`macos.yml` 的矩阵每个架构一个 job，各自产出一个单架构 `.dmg`（不做 universal 合成：`arm64` 只能在 Apple Silicon 跑，`x86_64` 在 Intel 原生、在 Apple Silicon 走 Rosetta 2）。默认 ad-hoc 签名、不公证、不捆 FFmpeg；配置了 Developer ID / 公证 secrets 时才会真签名并 `notarytool` 提交。`nightly.yml` 通过 `workflow_call` 复用同一个 workflow，把 DMG 附到 nightly Release（macOS job 失败不阻塞 Windows/Linux 的 nightly 发布）。
 
 最小数据流（Windows）：
 

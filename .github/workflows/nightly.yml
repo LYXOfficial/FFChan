@@ -348,6 +348,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # macOS is best effort: the two DMG legs run in parallel with the other
+  # builds, and a failure here does not block the Windows/Linux nightly assets.
+  # publish-nightly still downloads any DMG produced by a successful leg.
+  build-macos:
+    name: macOS DMG (arm64 / x86_64)
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/macos.yml
+    with:
+      version: ${{ needs.check-changes.outputs.version }}
+    secrets: inherit
+
   # Reuses the deb/rpm/pacman matrix from packages.yml. Runs only after the
   # quality gate (same checks as ci.yml), so packages are built from a commit
   # that would be allowed to publish, and publish-nightly waits for them.
@@ -362,12 +376,16 @@ jobs:
 
   publish-nightly:
     name: Publish Rolling Nightly Release
-    needs: [check-changes, quality, build-windows, build-linux, build-packages]
+    needs: [check-changes, quality, build-windows, build-linux, build-packages, build-macos]
     # Publishing is gated on the quality job: a failing test/lint run still lets
     # the build matrix upload its artifacts, but no tag/release is created.
     if: always() && needs.check-changes.outputs.should_build == 'true' && needs.quality.result == 'success' && needs.build-packages.result == 'success' && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
     runs-on: ubuntu-latest
     steps:
+      - name: Warn when the macOS DMG build did not succeed
+        if: needs.build-macos.result != 'success'
+        run: echo "::warning::macOS DMG build result=${{ needs.build-macos.result }}; this nightly carries no macOS asset."
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -447,6 +465,7 @@ jobs:
           short="$(git rev-parse --short=8 HEAD)"
           ref="${{ github.ref_name }}"
           repo="${{ github.repository }}"
+          vtag="${version#v}"
           {
             printf '**Version / 版本:** `%s`\n' "$version"
             printf '**Commit / 提交:** [`%s`](https://github.com/%s/commit/%s)\n\n' "$short" "$repo" "$sha"
@@ -477,6 +496,9 @@ jobs:
             if compgen -G "artifacts/*.deb" > /dev/null; then
               printf '**Linux 安装包：** `.deb`（Debian 13 / Ubuntu 25.04+，x86_64/arm64）、`.rpm`（Fedora，x86_64/arm64）、`.pkg.tar.zst`（Arch，x86_64）；均为原生包，依赖发行版 Qt 6 与 FFmpeg。\n\n'
             fi
+            if compgen -G "artifacts/FFChan-macOS-*.dmg" > /dev/null; then
+              printf '**macOS（社区构建，尽力而为）：** `FFChan-macOS-arm64-%s.dmg`（Apple Silicon）与 `FFChan-macOS-x86_64-%s.dmg`（Intel / Rosetta 2）；默认 ad-hoc 签名，首次打开需右键「打开」。本次实际生成的架构见下方产物列表。\n\n' "$vtag" "$vtag"
+            fi
 
             printf '## English\n\n'
             printf 'Nightly build from `%s` at `%s`.\n\n' "$ref" "$sha"
@@ -497,6 +519,9 @@ jobs:
             fi
             if compgen -G "artifacts/*.deb" > /dev/null; then
               printf '**Linux packages:** `.deb` (Debian 13 / Ubuntu 25.04+, x86_64/arm64), `.rpm` (Fedora, x86_64/arm64) and `.pkg.tar.zst` (Arch, x86_64) are native packages that rely on the distribution Qt 6 and FFmpeg.\n\n'
+            fi
+            if compgen -G "artifacts/FFChan-macOS-*.dmg" > /dev/null; then
+              printf '**macOS (community, best effort):** `FFChan-macOS-arm64-%s.dmg` (Apple Silicon) and `FFChan-macOS-x86_64-%s.dmg` (Intel / Rosetta 2); ad-hoc signed by default, so the first launch needs a right-click "Open" in Finder. Only the architectures actually produced are listed below.\n\n' "$vtag" "$vtag"
             fi
 
             printf -- '---\n\n'

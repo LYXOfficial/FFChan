@@ -17,8 +17,8 @@
 **.dmg 按架构分开出，不做 universal 合成**——矩阵里每个架构一个 job，各自构建、瘦身、打包：
 
 ```
-dist/FFChan-macOS-arm64-vYY.MM.DD.N.dmg    Apple Silicon（macOS 11+）
-dist/FFChan-macOS-x86_64-vYY.MM.DD.N.dmg   Intel，或 Apple Silicon 上走 Rosetta 2
+dist/FFChan-macOS-arm64-YY.MM.DD.N.dmg     Apple Silicon（macOS 11+）
+dist/FFChan-macOS-x86_64-YY.MM.DD.N.dmg    Intel，或 Apple Silicon 上走 Rosetta 2
 ```
 
 | 包 | 能在哪跑 | 说明 |
@@ -28,7 +28,7 @@ dist/FFChan-macOS-x86_64-vYY.MM.DD.N.dmg   Intel，或 Apple Silicon 上走 Rose
 
 所以用户得自己认架构（「关于本机 → 芯片」）。要一份不挑机器的安装包，就把两个架构合成 universal（`-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"` 单次构建、不传 `--thin`），代价是体积翻倍。
 
-触发方式：打 `v*` tag（自动挂到对应 release）、手动 `workflow_dispatch`、每周一次防腐烂重建。**不在 PR 门禁里**：macOS 没有 Linux / Windows 的对等覆盖，红了不该挡住普通改动。
+触发方式：打 `v*` tag（自动挂到对应 release）、手动 `workflow_dispatch`、每周一次防腐烂重建；`nightly.yml` 也通过 `workflow_call` 复用本 workflow，并把两个 DMG 附到 nightly Release。**不在 PR 门禁里**：macOS 没有 Linux / Windows 的对等覆盖，红了不该挡住普通改动。
 
 ## 关键实现
 

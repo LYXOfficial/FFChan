@@ -40,10 +40,10 @@ The user manuals are currently written in Chinese:
 
 ## Downloads & Building
 
-- **Automated Releases (Windows / Linux)**: When new commits pass the nightly quality gate, a versioned release is published automatically:
+- **Automated Releases (Windows / Linux / macOS)**: When new commits pass the nightly quality gate, a versioned release is published automatically:
   - **Windows (x64 / ARM64)**: NSIS installer `FFChan-<version>-windows-<arch>-setup.exe` (bundles FFmpeg optionally and handles the Win11 context-menu certificate automatically), plus portable archives `<version>-windows-<arch>_with_ffmpeg.zip` (complete, recommended) and `<version>-windows-<arch>.zip` (slim, no FFmpeg).
   - **Linux (x64 / ARM64)**: `.AppImage` (bundles full Qt runtime + FFmpeg, ready to run) and a minimal `.tar.gz` (relies on system Qt/FFmpeg).
-- **macOS (community, best effort)**: `.github/workflows/macos.yml` produces `FFChan-macOS-arm64-<version>.dmg` (Apple Silicon) and `FFChan-macOS-x86_64-<version>.dmg` (Intel or Apple Silicon with Rosetta 2) on `v*` tags, manual dispatches, or the weekly rebuild; ad-hoc signed by default, so the first launch needs Finder's right-click "Open".
+  - **macOS (community, best effort)**: nightly builds and `.github/workflows/macos.yml` (on `v*` tags, manual dispatches, or the weekly rebuild) produce `FFChan-macOS-arm64-<version>.dmg` (Apple Silicon) and `FFChan-macOS-x86_64-<version>.dmg` (Intel or Apple Silicon with Rosetta 2); ad-hoc signed by default, so the first launch needs Finder's right-click "Open".
 - **Distribution packages**: `.github/workflows/packages.yml` builds `.deb` and `.rpm` packages (x86_64 and arm64) plus x86_64 pacman packages inside Debian / Fedora / Arch containers, relying on the distribution's Qt/FFmpeg runtime. See [packaging/linux/README.md](./packaging/linux/README.md) for details, signing, and limitations.
 - **Build from Source**: See [BUILDING.md](./BUILDING.md) (Chinese). Running from source requires `ffmpeg` and `ffprobe` (in `PATH`, configured in Settings, or installed via the guided setup).
 - **Portable & Installed Config**: FFChan stores `ffchan_config.yaml` and `ffchan_history.json` beside the executable / `.AppImage` when writable, and automatically falls back to the user config directory for read-only system installs (see [CONFIG.md](./CONFIG.md)).

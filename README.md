@@ -38,10 +38,10 @@ Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地
 
 ## 获取与构建
 
-- **自动发布（Windows / Linux）**：有新提交且通过 nightly 质量门后会自动发布带版本号的 Release：
+- **自动发布（Windows / Linux / macOS）**：有新提交且通过 nightly 质量门后会自动发布带版本号的 Release：
   - **Windows（x64 / ARM64）**：提供安装程序 `FFChan-<版本>-windows-<arch>-setup.exe`（内置 FFmpeg，安装时可取消勾选，并自动处理 Win11 右键菜单证书），以及便携包 `<版本>-windows-<arch>_with_ffmpeg.zip`（完整，内置 FFmpeg）与 `<版本>-windows-<arch>.zip`（精简，不含 FFmpeg）。
   - **Linux（x64 / ARM64）**：提供 `.AppImage`（内含完整 Qt 运行时与 FFmpeg，开箱即用）与精简 `.tar.gz`（依赖系统 Qt/FFmpeg）。
-- **macOS（社区构建，尽力而为）**：`.github/workflows/macos.yml` 在 `v*` tag、手动触发或每周重建时生成 `FFChan-macOS-arm64-<版本>.dmg`（Apple Silicon）与 `FFChan-macOS-x86_64-<版本>.dmg`（Intel，或 Apple Silicon + Rosetta 2）；默认 ad-hoc 签名，首次打开需在 Finder 里右键「打开」。
+  - **macOS（社区构建，尽力而为）**：nightly 构建和 `.github/workflows/macos.yml` 的 `v*` tag、手动触发、每周重建都会生成 `FFChan-macOS-arm64-<版本>.dmg`（Apple Silicon）与 `FFChan-macOS-x86_64-<版本>.dmg`（Intel，或 Apple Silicon + Rosetta 2）；默认 ad-hoc 签名，首次打开需在 Finder 里右键「打开」。
 - **发行版安装包**：`.github/workflows/packages.yml` 在 Debian / Fedora / Arch 容器里构建 `.deb`、`.rpm`（x86_64 与 arm64）和 pacman 包（x86_64），依赖发行版 Qt/FFmpeg 运行时；构建方式、签名与已知限制见 [packaging/linux/README.md](./packaging/linux/README.md)。
 - **从源码构建**：见 [BUILDING.md](./BUILDING.md)。从源码运行需本机安装 `ffmpeg` / `ffprobe`（也可在设置页手动指定或使用内置引导安装）。
 - **配置与便携布局**：自身配置文件为 `ffchan_config.yaml` 与 `ffchan_history.json`，在可写目录（如便携包 / `.AppImage` 同目录）下随程序存放，安装到只读系统目录时自动回退至用户配置目录（详见 [CONFIG.md](./CONFIG.md)）。
