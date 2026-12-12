@@ -4,6 +4,9 @@ import QtQuick.Layouts
 import "../components"
 import "textcodec"
 
+// lint:allow-long-file: input / bridge / output state is one machine; splitting
+// the page would scatter the conversion routing.
+
 Item {
     id: page
 

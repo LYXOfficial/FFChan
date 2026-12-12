@@ -1,3 +1,5 @@
+// lint:allow-long-file: the Windows registry, Linux desktop entry and macOS
+// LaunchServices registration paths share one dispatch and one public API.
 #include "core/shell/OpenWithRegistry.h"
 #include "core/shell/OpenWithRegistryInternal.h"
 

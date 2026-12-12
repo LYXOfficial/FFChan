@@ -1,3 +1,5 @@
+// lint:allow-long-file: tray / floating-widget / single-instance / native-window
+// shell glue shares one lifecycle, and the macOS window tweaks stay in this unit.
 #include "app/AppShell.h"
 
 #include "app/Settings.h"

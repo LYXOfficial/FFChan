@@ -108,7 +108,7 @@ QString Sysfetch::previewOutputDir(const QString &inputPath, const QString &loca
 QString Sysfetch::resolveOutputLocation(const QString &inputPath, bool create,
                                          const QString &locationOverride) const {
   const QFileInfo fi(inputPath);
-  const QString sourceDir = inputPath.isEmpty() ? QString() : fi.absolutePath();
+  QString sourceDir = inputPath.isEmpty() ? QString() : fi.absolutePath();
   const QString raw = (locationOverride.isNull() ? getSetting(QStringLiteral("output/location"))
                                                  : locationOverride)
                           .trimmed();

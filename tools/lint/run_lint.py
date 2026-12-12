@@ -232,6 +232,15 @@ def lint_qml(args) -> SectionResult:
 # ---------------------------------------------------------------------------
 TR_CALL_RE = re.compile(r'i18n\.tr\(\s*"([^"]+)"')
 
+# Layout suffixes that are intentionally empty in one language: the Chinese
+# 2-step bridge sentence needs the trailing word after the second picker, while
+# the English sentence already ends at the previous fragment. Keeping them empty
+# avoids visible punctuation between the picker and the end of the row.
+EMPTY_TRANSLATION_ALLOWED = {
+    "textCodec.bridge.mojibakeEnd",
+    "textCodec.bridge.transcodeEnd",
+}
+
 
 def lint_i18n(_args) -> SectionResult:
     res = SectionResult("i18n")
@@ -254,7 +263,8 @@ def lint_i18n(_args) -> SectionResult:
 
     for name, data in (("en.json", en), ("zh_CN.json", zh)):
         for key, value in data.items():
-            if not isinstance(value, str) or value.strip() == "":
+            empty_ok = name == "en.json" and key in EMPTY_TRANSLATION_ALLOWED
+            if not isinstance(value, str) or (value.strip() == "" and not empty_ok):
                 res.add(f"{name}: empty or non-string value for key {key!r}")
 
     only_en = sorted(set(en) - set(zh))
