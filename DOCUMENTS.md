@@ -84,11 +84,13 @@
 | **Pandoc** | 全平台 | 按「设置手动路径 → 便携目录 → 系统 `PATH` / 默认安装路径」探测 `pandoc`。擅长富文本、电子书与学术标记语言互转。 |
 | **内置引擎（Native）** | 全平台 | 随程序编译内置，零外部依赖。负责结构化数据、OFD 原生解析与渲染、XML/ZIP 文本与表格提取、Qt PDF 文本与页面渲染、XPS 写入等。 |
 
+macOS 没有 Office / WPS 的自动化路径：LibreOffice 与 Pandoc 通过首次向导 / 设置里的 **「macOS 环境准备」** 卡片安装（Homebrew、LibreOffice 官方 DMG，或 Mac App Store 的付费版）。FFChan 会自动探测 Homebrew、`/Applications` 与 `PATH` 中的引擎。
+
 ### 4.2 页面渲染与辅助工具
 
 - **PDF 页面渲染（导出图片 / 预览）**：
   - 若当前构建已链接 **`Qt6::Pdf`（PDFium）**，则**内置开箱即用，不需要安装任何外部工具**。
-  - 未内置 Qt PDF 的构建（如部分系统发行版打包）会自动调用 **`pdftoppm`**（来自 `poppler` / `poppler-utils`），并在向导与设置中提供一键安装或命令复制。
+  - 未内置 Qt PDF 的构建（如部分系统发行版打包）会自动调用 **`pdftoppm`**（来自 `poppler` / `poppler-utils`），并在向导与设置中提供一键安装或命令复制；macOS 可用 `brew install poppler`。
 - **PDF 文本提取**：优先使用 `pdftotext`（如果系统有装，可避免部分 PDF 生成器产生逐字断行问题），否则使用内置 `Qt6::Pdf` 提取。
 - **XPS / OXPS 转换**：优先探测并使用 `xpstopdf` / `mutool` / `gxps` 将版式高保真转为 PDF（进而可导出图片、OFD 或 Word）；转 Word 类（`docx` / `doc` / `rtf`）时会先转 PDF 再交给 Word/WPS/LibreOffice 重排，没有这些引擎时才退回提取文字。若系统无这些工具，内置引擎仍可解析 `.fpage` 提取文本与 HTML。
 

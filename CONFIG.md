@@ -26,13 +26,15 @@ FFChan 只有一个可编辑的持久化配置真源：`ffchan_config.yaml`。�
 | `ffmpeg-path` / `ffmpeg` | FFmpeg 路径、`hwaccel`、`vaapi-device`、`user-choice` |
 | `history.enabled` | 是否保存任务历史 |
 | `queue.concurrency` | 音视频并行任务数（1–8） |
-| `output.*` | 输出命名规则等 |
+| `output.*` | 输出命名规则（`name-regex` / `name-replace`）与默认导出位置（`location`） |
 | `doc.*` | 文档引擎与转换参数（见下） |
-| `tray.*` / `widget.*` | 托盘、关闭到托盘、悬浮控件 |
-| `shell.context-menu` | 是否写入系统右键菜单 |
-| `shell.open-with` | 是否注册到系统「打开方式」 |
+| `tray.*` / `widget.*` | 托盘、关闭到托盘、悬浮控件；macOS 的开机自启写入 `~/Library/LaunchAgents/com.ffchan.FFChan.plist` |
+| `shell.context-menu` | 是否写入系统右键菜单（macOS 无此能力，忽略该键） |
+| `shell.open-with` | 是否注册到系统「打开方式」；macOS 默认 `true`，关闭后启动约 2 秒移除 LaunchServices 登记 |
 | `checker.*` | 透明背景棋盘格颜色 |
 | `overwrite.warn` / `open.*` / `font.*` | 覆盖提醒、打开行为、字体 |
+
+`output.location`：默认导出位置。留空 = 与源文件同目录；以 `/` 或 `~` 开头 = 绝对路径；其它值 = 源文件目录下的子目录（自动创建，拒绝 `..` 越界）。Windows 下 `C:\...` 这样的绝对路径也可以。设置页的「输出命名与位置」会把这个规则实时示例出来。
 
 `doc` 段细分：
 
@@ -62,7 +64,7 @@ FFChan 只有一个可编辑的持久化配置真源：`ffchan_config.yaml`。�
 1. `FFCHAN_CONFIG_DIR` 环境变量（最高优先级；目录不存在会自动创建）；
 2. `.AppImage` 所在目录（`APPIMAGE` 环境变量指向的文件旁边）；
 3. `FFChan` 可执行文件所在目录；
-4. 系统用户配置目录（Linux 通常是 `~/.config/FFChan/FFChan`，Windows 通常是 `%LOCALAPPDATA%\FFChan\FFChan`）。
+4. 系统用户配置目录（Linux 通常是 `~/.config/FFChan/FFChan`，Windows 通常是 `%LOCALAPPDATA%\FFChan\FFChan`，macOS 通常是 `~/Library/Preferences/FFChan/FFChan`）。
 
 候选目录内的取舍规则：
 

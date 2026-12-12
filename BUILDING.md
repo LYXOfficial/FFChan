@@ -230,15 +230,15 @@ cmake --build build-mac-arm64 -j4 && cmake --build build-mac-x86_64 -j4
 open build-mac-arm64/src/FFChan.app   # 本机架构那个
 ```
 
-产物是 `build-mac-<arch>/src/FFChan.app`：图标取自 `packaging/macos/FFChan.icns`，`Info.plist` 由 `packaging/macos/Info.plist.in` 生成。拷进 `/Applications` 之后，拖文件到 Dock 图标，或在 Finder 的「打开方式 → 其他…」里选中 FFChan，都能经 `QFileOpenEvent` 进入主窗口（macOS 不通过 argv 传文件）。包内**不声明任何文档类型**，所以系统不会自动把 FFChan 加进「打开方式」列表。
+产物是 `build-mac-<arch>/src/FFChan.app`：图标取自 `packaging/macos/FFChan.icns`，`Info.plist` 由 `packaging/macos/Info.plist.in` 生成。拷进 `/Applications` 之后，拖文件到 Dock 图标，或在 Finder 的「打开方式 → 其他…」里选中 FFChan，都能经 `QFileOpenEvent` 进入主窗口（macOS 不通过 argv 传文件）。包内**不声明任何文档类型**，因此不会成为任何类型的默认处理程序；设置页的「打开方式」开关（默认开启）会另外把 bundle 登记到 LaunchServices 作为备选，关闭后启动约 2 秒清理登记。
 
 ### 3. 注意
 
 - **Gatekeeper**：未签名、未公证的 bundle 从网络拷来时会被拦，右键「打开」一次或用 `xattr -dr com.apple.quarantine FFChan.app` 去掉 quarantine 标记即可；自己构建的产物没有这个标记。
-- **FFmpeg**：优先 `.app/Contents/MacOS/ffmpeg/ffmpeg`（打包脚本打进去的位置，不是 `Resources/`），其次 Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）与 PATH；向导的「下载 FFmpeg」按钮在 macOS 上不显示，请用 `brew install ffmpeg` 或手动指定路径。
+- **FFmpeg**：优先 `.app/Contents/MacOS/ffmpeg/ffmpeg`（打包脚本打进去的位置，不是 `Resources/`），其次 Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）与 PATH。向导 / 设置里的「下载 FFmpeg」在 macOS 上打开「macOS 环境准备」卡片（Homebrew、静态 FFmpeg / Pandoc、LibreOffice），也可以 `brew install ffmpeg` 或手动指定路径。
 - **硬件加速**：VideoToolbox（`h264_videotoolbox` / `hevc_videotoolbox`）；设置页的硬解 / 硬编列表会自动列出 Apple 系列。黑苹果上常见 `h264_videotoolbox` 探测失败（`cannot create compression session: -12903`）而 HEVC 正常：H.264 硬编要求 Intel 核显的 `platform-id` 与 GVA 正常初始化，独显机器一般只能走 `-c:v libx264`；这属于机器限制，FFChan 会把它列进「已编译但未通过探测」而不是隐藏。
 - **macOS 26 SDK 链接 AGL**：Qt 6.8 的 `FindWrapOpenGL.cmake` 仍无条件加 `-framework AGL`，而 macOS 26 的 SDK 已删除该框架。配置时补一条旧 SDK 的框架搜索路径即可（不改代码）：`-DCMAKE_EXE_LINKER_FLAGS="-F/Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk/System/Library/Frameworks"`。
-- **不提供**：Finder 右键菜单（需 Quick Action / Finder Sync 扩展）、注册为默认打开程序、`.pkg` 安装器；签名与公证只在配置了 Apple Developer 密钥的发布构建里做，默认是 ad-hoc 签名。
+- **不提供**：Finder 右键菜单（需 Quick Action / Finder Sync 扩展）、把自己设为默认打开程序、`.pkg` 安装器；设置页只把 FFChan 登记为「打开方式」的备选。签名与公证只在配置了 Apple Developer 密钥的发布构建里做，默认是 ad-hoc 签名。
 
 ### 4. 打包 dmg
 

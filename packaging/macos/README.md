@@ -73,12 +73,13 @@ packaging/macos/build-dmg.sh --app build-mac-x86_64/src/FFChan.app --version v.d
 ## 有意不做的事
 
 - **不注册 Finder 右键菜单**：那需要 Quick Action 或 Finder Sync 扩展（额外 bundle + 签名），属于 Windows/Linux 那套「右键菜单」能力的 macOS 对等物，本项目只保留 `ShellIntegration::contextMenuSupported() == false` 的降级路径。
-- **不注册「打开方式」**：`Info.plist.in` 不声明文档类型。在 macOS 上声明就是注册——LaunchServices 会自动把列出扩展名的 bundle 放进对应类型的「打开方式」菜单，用户无法从应用里关掉。文件靠拖拽或「打开方式 → 其他…」进入即可，因此设置页里也没有这个开关（`openWithSupported()` 在 macOS 返回 false）。
+- **只登记为备选，不抢占默认程序**：`Info.plist.in` 不声明文档类型，因此 FFChan 不会成为任何类型的默认处理程序。设置页的「打开方式」开关（`openWithSupported()` 在 macOS 返回 true，默认开启）通过 `lsregister -f` 把 bundle 登记到 LaunchServices 作为备选，关闭后启动约 2 秒清理；系统已有的处理程序（QuickTime / 预览 / Pages 等）不会被替换。
 - **不做 `.pkg` 安装器**：DMG + 拖拽足够，装 `.pkg` 反而需要真正的签名与安装收据。
-- **不在 macOS 上跑完整测试**：CI 只做「构建 + 部署后离屏启动冒烟」，测试体系仍在 Linux/Windows。
+- **不在 macOS 上跑完整测试**：`macos.yml` 只做「构建 + 部署后离屏启动冒烟」；代码检查由 `ci.yml` 的 `lint-macos` 负责，测试体系仍在 Linux/Windows。
 
 ## 已知降级行为
 
+- 菜单栏图标是 AppKit 的 `NSStatusItem`：左键打开主窗口，右键弹原生菜单；没有 Windows / Linux 式托盘窗口。
 - 无边框窗口没有系统阴影（Qt 无边框窗口的通用限制）。
 - Dock 上没有进度条 API：转码时用 Dock 徽标显示百分比（见 `TaskbarProgress`），暂停状态不可见。
 - 开机自启写 `~/Library/LaunchAgents/com.ffchan.FFChan.plist`（`RunAtLoad` + `--tray`），不进「登录项」图形界面。
