@@ -263,6 +263,8 @@ bool decodeBigInt(const QString &input, const char *alphabet, int base, QByteArr
 }
 
 QString encodeBigInt(const QByteArray &bytes, const char *alphabet, int base, QString *errorCode, QVariant *errorArg) {
+  if (bytes.isEmpty())
+    return QString();
   if (bytes.size() > kBigIntBaseLimit) {
     if (errorCode)
       *errorCode = QStringLiteral("bigBaseTooLarge");
@@ -289,8 +291,6 @@ QString encodeBigInt(const QByteArray &bytes, const char *alphabet, int base, QS
   QString result;
   result.reserve(leadingZeros + digits.size());
   for (int i = 0; i < leadingZeros; ++i)
-    result += QLatin1Char(alphabet[0]);
-  if (digits.isEmpty() && leadingZeros == 0)
     result += QLatin1Char(alphabet[0]);
   for (int i = digits.size() - 1; i >= 0; --i)
     result += QLatin1Char(alphabet[digits.at(i)]);

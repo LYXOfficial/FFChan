@@ -431,7 +431,7 @@ void AppShell::openSettings() {
   showMainWindow();
   if (!m_mainWindow)
     return;
-  QMetaObject::invokeMethod(m_mainWindow, "selectTab", Qt::QueuedConnection, Q_ARG(QVariant, QVariant(5)));
+  QMetaObject::invokeMethod(m_mainWindow, "selectTab", Qt::QueuedConnection, Q_ARG(QVariant, QVariant(6)));
 }
 
 void AppShell::openFiles(const QStringList &paths, const QString &action) {

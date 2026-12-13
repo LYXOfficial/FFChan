@@ -43,7 +43,7 @@ bool isTextTarget(const QString &formatId) {
 // those bytes with an explicit ASCII-compatible charset, re-spell such
 // characters as escaped bytes in that charset first, so "你" next to "\xC4\xE3"
 // stays the same character under "read as GBK".
-QString spellLiteralsInCharset(const QString &input, const QString &formatId, const QString &charset) {
+QString spellLiteralsInCharset(const QString &input, const QString &formatId, const QString &charset, bool *lossyOut) {
   QString prefix;
   if (formatId == QLatin1String("escape"))
     prefix = QStringLiteral("\\x");
@@ -69,6 +69,8 @@ QString spellLiteralsInCharset(const QString &input, const QString &formatId, co
     if (!encoded.ok) {
       out += run;
     } else {
+      if (encoded.lossy && lossyOut)
+        *lossyOut = true;
       for (const char byte : encoded.bytes)
         out += prefix + QStringLiteral("%1").arg(static_cast<uchar>(byte), 2, 16, QLatin1Char('0')).toUpper();
     }
@@ -124,7 +126,8 @@ bool decodeForText(const QByteArray &bytes, const QString &charset, QString *tex
 TextCodecService::TextCodecService(QObject *parent) : QObject(parent) {}
 
 bool TextCodecService::decodeInput(const QString &input, const QString &sourceFormat, const QVariantMap &options,
-                                   InputData *data, QString *errorCode, QVariant *errorArg) const {
+                                   bool applyReadCharsetToLiterals, InputData *data, QString *warningCode,
+                                   QString *errorCode, QVariant *errorArg) const {
   auto fail = [&](const QString &code, const QVariant &arg = QVariant()) {
     *errorCode = code;
     *errorArg = arg;
@@ -159,9 +162,14 @@ bool TextCodecService::decodeInput(const QString &input, const QString &sourceFo
       return fail(code.isEmpty() ? QStringLiteral("unsupportedFormat") : code, arg);
     return true;
   }
-  const QString readCharset = optionString(options, "readCharset", QStringLiteral("auto"));
-  const DecodeOutcome decoded = decodeTextRepresentation(
-      spellLiteralsInCharset(input, sourceFormat, readCharset), sourceFormat, parseOptions(options));
+  const QString readCharset = applyReadCharsetToLiterals
+                                  ? optionString(options, "readCharset", QStringLiteral("auto"))
+                                  : QStringLiteral("utf-8");
+  bool literalLossy = false;
+  const QString spelled = spellLiteralsInCharset(input, sourceFormat, readCharset, &literalLossy);
+  if (literalLossy && warningCode)
+    *warningCode = QStringLiteral("charsetEncodeLossy");
+  const DecodeOutcome decoded = decodeTextRepresentation(spelled, sourceFormat, parseOptions(options));
   if (!decoded.ok)
     return fail(decoded.errorCode.isEmpty() ? QStringLiteral("unsupportedFormat") : decoded.errorCode,
                 decoded.errorArg);
@@ -192,24 +200,27 @@ QVariantMap TextCodecService::convert(const QString &input, const QString &sourc
   const Options parsed = parseOptions(options);
   const QString readCharset = optionString(options, "readCharset", QStringLiteral("auto"));
   const QString writeCharset = optionString(options, "writeCharset", QStringLiteral("utf-8"));
+  const QString saveCharset = optionString(options, "saveCharset", QStringLiteral("utf-8"));
   const bool viaBytes = options.value(QStringLiteral("viaBytes")).toBool();
+  const bool rawTarget = targetFormat == QLatin1String("raw");
+  const bool wantText = !rawTarget && isTextTarget(targetFormat);
+  const bool sourceIsText = sourceFormat != QLatin1String("raw") && isTextTarget(sourceFormat);
+  const bool applyReadCharset = !sourceIsText && (wantText || viaBytes);
 
   InputData in;
   QString code;
   QVariant arg;
-  if (!decodeInput(input, sourceFormat, options, &in, &code, &arg))
+  QString warningCode;
+  if (!decodeInput(input, sourceFormat, options, applyReadCharset, &in, &warningCode, &code, &arg))
     return failure(code.isEmpty() ? QStringLiteral("unsupportedFormat") : code, arg);
 
   // Walk the bridge. Text in hand is written to bytes first, bytes in hand are
   // read to text first; same-kind conversions only cross when asked to.
-  const bool rawTarget = targetFormat == QLatin1String("raw");
-  const bool wantText = !rawTarget && isTextTarget(targetFormat);
   const int steps = in.isText == wantText ? (viaBytes ? 2 : 0) : 1;
   bool holdingText = in.isText;
   QString text = in.text;
   QByteArray bytes = in.bytes;
   QString resolvedRead;
-  QString warningCode;
   for (int step = 0; step < steps; ++step) {
     QString stepWarning;
     if (holdingText) {
@@ -284,7 +295,7 @@ QVariantMap TextCodecService::convert(const QString &input, const QString &sourc
   result.insert(QStringLiteral("truncated"), truncated);
   result.insert(QStringLiteral("outputChars"), static_cast<qlonglong>(output.size()));
   result.insert(QStringLiteral("outputBytes"), static_cast<qlonglong>(wantText ? 0 : bytes.size()));
-  result.insert(QStringLiteral("saveBytes"), static_cast<qlonglong>(m_lastSaveBytes.size()));
+  result.insert(QStringLiteral("saveBytes"), estimateSaveBytes(saveCharset));
   return result;
 }
 
@@ -295,16 +306,19 @@ QVariantMap TextCodecService::hashes(const QString &input, const QString &source
   InputData in;
   QString code;
   QVariant arg;
-  if (!decodeInput(input, sourceFormat, options, &in, &code, &arg))
+  QString warningCode;
+  if (!decodeInput(input, sourceFormat, options, false, &in, &warningCode, &code, &arg))
     return failure(code.isEmpty() ? QStringLiteral("unsupportedFormat") : code, arg);
 
   QByteArray bytes;
   QString charset;
-  QString warningCode;
   if (in.isText) {
     charset = writeCharset;
-    if (!encodeForOutput(in.text, charset, &bytes, &warningCode, &code, &arg))
+    QString stepWarning;
+    if (!encodeForOutput(in.text, charset, &bytes, &stepWarning, &code, &arg))
       return failure(code, arg);
+    if (!stepWarning.isEmpty())
+      warningCode = stepWarning;
   } else {
     bytes = in.bytes;
   }
@@ -348,7 +362,7 @@ QVariantMap TextCodecService::loadFile(const QString &path, const QString &chars
   const QByteArray bytes = file.readAll();
   file.close();
 
-  const CharsetDecodeResult decoded = decodeBytesWithCharset(bytes, charset);
+  const CharsetLoadResult decoded = decodeFileBytesWithCharset(bytes, charset, kMaxTextFileChars);
   const bool autoDetect = charset.trimmed().isEmpty() || charset.trimmed() == QLatin1String("auto");
 
   QVariantMap result;
@@ -369,7 +383,7 @@ QVariantMap TextCodecService::loadFile(const QString &path, const QString &chars
     result.insert(QStringLiteral("charset"), QString());
     return result;
   }
-  if (decoded.text.size() > kMaxTextFileChars) {
+  if (decoded.tooLarge) {
     m_loadedPath = path;
     m_loadedBytes = bytes;
     m_hasLoadedFile = true;
@@ -425,6 +439,18 @@ QVariantMap TextCodecService::saveResult(const QString &path, const QString &cha
   result.insert(QStringLiteral("bytes"), static_cast<qlonglong>(payload.size()));
   result.insert(QStringLiteral("lossy"), lossy);
   return result;
+}
+
+qlonglong TextCodecService::estimateSaveBytes(const QString &charset) const {
+  if (!m_hasResult)
+    return 0;
+  if (m_lastTargetFormat == QLatin1String("raw"))
+    return static_cast<qlonglong>(m_lastSaveBytes.size());
+  const QString id = charset.trimmed().toLower();
+  if (id.isEmpty() || id == QLatin1String("utf-8") || id == QLatin1String("auto"))
+    return static_cast<qlonglong>(m_lastSaveBytes.size());
+  const CharsetEncodeResult encoded = encodeTextWithCharset(m_lastOutputText, id, true);
+  return encoded.ok ? static_cast<qlonglong>(encoded.bytes.size()) : static_cast<qlonglong>(m_lastSaveBytes.size());
 }
 
 QString TextCodecService::suggestedPath(const QString &targetFormat) const {

@@ -226,14 +226,17 @@ Rectangle {
         acceptedButtons: Qt.LeftButton
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        property bool pressedWhileOpen: false
 
         onPressed: {
-            if (popup.visible)
+            pressedWhileOpen = popup.opened || popup.visible
+            if (pressedWhileOpen)
                 popup.close()
         }
 
         onClicked: {
-            if (popup.visible) {
+            if (pressedWhileOpen || popup.opened || popup.visible) {
+                pressedWhileOpen = false
                 popup.close()
                 return
             }
@@ -331,13 +334,19 @@ Rectangle {
                ? control.leftWidth + control.gap + control.rightWidth : control.leftWidth
         height: control.desiredHeight
         padding: 0
+        focus: true
         // Pressing the field itself closes the popup too, so a second click on
         // the box always dismisses it; fieldArea.onPressed keeps that press
         // from reopening it.
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        onAboutToHide: {
+            control.closedAt = Date.now()
+            control.resetFlyout()
+        }
         onClosed: {
             control.closedAt = Date.now()
             control.resetFlyout()
+            control.focus = false
         }
 
         Behavior on width { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }

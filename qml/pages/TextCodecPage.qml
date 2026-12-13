@@ -48,6 +48,7 @@ Item {
     property bool hasFile: false
     property string loadedPath: ""
     property string loadedName: ""
+    property string loadedKind: ""
     property string fileCharset: "auto"
     property string loadedEncoding: ""
     property string loadedText: ""
@@ -55,6 +56,7 @@ Item {
     property int loadedSize: 0
     property string loadedWarning: ""
     property bool suppressFileReload: false
+    signal aboutToUpdateOutput()
 
     property string hashKey: ""
     property bool hashBase64: false
@@ -95,6 +97,7 @@ Item {
             spaced: optSpaced,
             readCharset: readCharset,
             writeCharset: writeCharset,
+            saveCharset: saveCharset,
             viaBytes: viaBytes
         }
     }
@@ -156,6 +159,7 @@ Item {
             return
         }
         hasResult = true
+        aboutToUpdateOutput()
         inputByteCount = res.inputBytes
         outputBinary = res.binary === true
         outputText = res.output
@@ -175,6 +179,7 @@ Item {
         if (!res.ok) {
             hashRows = []
             hashError = true
+            warningText = ""
             hashStatus = errorText(res)
             setStatus(hashStatus, true)
             return
@@ -182,10 +187,18 @@ Item {
         hashRows = res.rows
         hashError = false
         inputByteCount = res.inputBytes
+        warningText = res.warningCode ? warningFor(res.warningCode) : ""
         hashStatus = res.keyed
                 ? i18n.tr("textCodec.hash.inputKeyed").replace("%1", formats.formatBytes(inputByteCount))
                 : i18n.tr("textCodec.hash.input").replace("%1", formats.formatBytes(inputByteCount))
         setStatus(hashStatus, false)
+    }
+
+    function flushPendingConvert() {
+        if (mode === "convert" && convertTimer.running) {
+            convertTimer.stop()
+            runConvert()
+        }
     }
 
     function refresh() {
@@ -202,6 +215,7 @@ Item {
     }
 
     function applyLoaded(res) {
+        loadedKind = res.kind ? res.kind : ""
         loadedEncoding = res.charset ? res.charset : ""
         loadedWarning = res.warningCode ? warningFor(res.warningCode) : ""
         loadedHexPreview = res.hexPreview ? res.hexPreview : ""
@@ -260,6 +274,7 @@ Item {
         hasFile = false
         loadedPath = ""
         loadedName = ""
+        loadedKind = ""
         loadedEncoding = ""
         loadedText = ""
         loadedHexPreview = ""
@@ -284,6 +299,7 @@ Item {
     }
 
     function saveOutput() {
+        flushPendingConvert()
         if (!hasResult) return
         const filter = outputBinary
                 ? (i18n.locale, i18n.tr("textCodec.saveFilterAll"))
@@ -301,6 +317,7 @@ Item {
     }
 
     function copyOutput() {
+        flushPendingConvert()
         if (!hasResult || outputBinary) return
         if (textCodec.copyResult())
             setStatus((i18n.locale, i18n.tr("textCodec.status.copied")), false)
@@ -312,6 +329,7 @@ Item {
     // Output becomes the input, both formats trade places and the bridge runs
     // backwards: what was written with X is now read with X.
     function swapFormats() {
+        flushPendingConvert()
         if (!canSwap) return
         const previousSource = sourceFormat
         const previousRead = readCharset === "auto"
@@ -373,6 +391,10 @@ Item {
     onOptWrapWidthChanged: refresh()
     onReadCharsetChanged: refresh()
     onWriteCharsetChanged: refresh()
+    onSaveCharsetChanged: {
+        if (hasResult)
+            saveByteCount = textCodec.estimateSaveBytes(saveCharset)
+    }
     onViaBytesChanged: refresh()
     onFileCharsetChanged: if (!suppressFileReload && hasFile) reloadFile()
     onAllowUnicodeNotationsChanged: {
@@ -380,7 +402,11 @@ Item {
             targetFormat = "text"
     }
     onHashKeyChanged: if (mode === "hash") hashTimer.restart()
-    onModeChanged: refresh()
+    onModeChanged: {
+        warningText = ""
+        setStatus("", false)
+        refresh()
+    }
 
     Component.onCompleted: runConvert()
 

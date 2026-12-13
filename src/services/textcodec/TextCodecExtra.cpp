@@ -22,9 +22,14 @@ QString unicodeUnitHex(ushort value) {
 
 bool appendLiteral(QByteArray *out, const QString &input, int *index, QString *errorCode, QVariant *errorArg) {
   const QChar c = input.at(*index);
-  if (c.isHighSurrogate() && *index + 1 < input.size() && input.at(*index + 1).isLowSurrogate()) {
-    appendUtf8(*out, QChar::surrogateToUcs4(c, input.at(++(*index))));
-    return true;
+  if (c.isHighSurrogate()) {
+    if (*index + 1 < input.size() && input.at(*index + 1).isLowSurrogate()) {
+      appendUtf8(*out, QChar::surrogateToUcs4(c, input.at(++(*index))));
+      return true;
+    }
+    *errorCode = QStringLiteral("invalidUtf16");
+    *errorArg = *index + 1;
+    return false;
   }
   if (c.isLowSurrogate()) {
     *errorCode = QStringLiteral("invalidUtf16");
@@ -37,10 +42,15 @@ bool appendLiteral(QByteArray *out, const QString &input, int *index, QString *e
 
 bool appendLiteralText(QString *out, const QString &input, int *index, QString *errorCode, QVariant *errorArg) {
   const QChar c = input.at(*index);
-  if (c.isHighSurrogate() && *index + 1 < input.size() && input.at(*index + 1).isLowSurrogate()) {
-    *out += c;
-    *out += input.at(++(*index));
-    return true;
+  if (c.isHighSurrogate()) {
+    if (*index + 1 < input.size() && input.at(*index + 1).isLowSurrogate()) {
+      *out += c;
+      *out += input.at(++(*index));
+      return true;
+    }
+    *errorCode = QStringLiteral("invalidUtf16");
+    *errorArg = *index + 1;
+    return false;
   }
   if (c.isLowSurrogate()) {
     *errorCode = QStringLiteral("invalidUtf16");
@@ -48,6 +58,21 @@ bool appendLiteralText(QString *out, const QString &input, int *index, QString *
     return false;
   }
   *out += c;
+  return true;
+}
+
+bool parseUrlUnicodeUnit(const QString &input, int pos, uint *value) {
+  if (pos + 5 >= input.size() || input.at(pos) != QLatin1Char('%') ||
+      (input.at(pos + 1) != QLatin1Char('u') && input.at(pos + 1) != QLatin1Char('U')))
+    return false;
+  uint parsed = 0;
+  for (int k = 2; k <= 5; ++k) {
+    const int digit = hexDigit(input.at(pos + k));
+    if (digit < 0)
+      return false;
+    parsed = (parsed << 4) | static_cast<uint>(digit);
+  }
+  *value = parsed;
   return true;
 }
 
@@ -185,20 +210,28 @@ bool decodeUrlUnicodeToText(const QString &input, QString *text, QString *errorC
     if (i + 1 < input.size() && (input.at(i + 1) == QLatin1Char('u') || input.at(i + 1) == QLatin1Char('U'))) {
       if (!flush())
         return false;
-      if (i + 5 >= input.size()) {
+      uint value = 0;
+      if (!parseUrlUnicodeUnit(input, i, &value)) {
         *errorCode = QStringLiteral("invalidUrlUnicode");
         *errorArg = i + 1;
         return false;
       }
-      uint value = 0;
-      for (int k = 2; k <= 5; ++k) {
-        const int digit = hexDigit(input.at(i + k));
-        if (digit < 0) {
+      if (value >= 0xD800 && value <= 0xDBFF) {
+        uint low = 0;
+        if (!parseUrlUnicodeUnit(input, i + 6, &low) || low < 0xDC00 || low > 0xDFFF) {
           *errorCode = QStringLiteral("invalidUrlUnicode");
           *errorArg = i + 1;
           return false;
         }
-        value = (value << 4) | static_cast<uint>(digit);
+        result += QChar(static_cast<ushort>(value));
+        result += QChar(static_cast<ushort>(low));
+        i += 11;
+        continue;
+      }
+      if (value >= 0xDC00 && value <= 0xDFFF) {
+        *errorCode = QStringLiteral("invalidUrlUnicode");
+        *errorArg = i + 1;
+        return false;
       }
       result += QChar(static_cast<ushort>(value));
       i += 5;

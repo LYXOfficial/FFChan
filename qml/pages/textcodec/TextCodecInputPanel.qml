@@ -103,18 +103,24 @@ Rectangle {
             color: theme.borderColor
         }
 
-        ScrollView {
+        Flickable {
             id: inputScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            boundsBehavior: Flickable.StopAtBounds
 
-            TextArea {
+            ScrollBar.vertical: ScrollBar {
+                policy: ScrollBar.AsNeeded
+                width: 8
+            }
+            ScrollBar.horizontal: ScrollBar {
+                policy: root.page.rawInput ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                height: 8
+            }
+
+            TextArea.flickable: TextArea {
                 id: editor
-                width: root.page.rawInput
-                       ? Math.max(inputScroll.availableWidth, implicitWidth)
-                       : inputScroll.availableWidth
-                height: Math.max(implicitHeight, inputScroll.availableHeight)
                 text: root.page.inputText
                 readOnly: root.page.rawInput
                 wrapMode: root.page.rawInput ? TextEdit.NoWrap : TextEdit.WrapAtWordBoundaryOrAnywhere
@@ -134,6 +140,32 @@ Rectangle {
                 onTextChanged: {
                     if (root.page.inputText !== text)
                         root.page.inputText = text
+                    if (!activeFocus)
+                        inputRepaintTimer.restart()
+                }
+                onVisibleChanged: if (visible) inputRepaintTimer.restart()
+
+                Timer {
+                    id: inputRepaintTimer
+                    interval: 50
+                    onTriggered: {
+                        if (!editor.visible || editor.activeFocus || editor.length <= 0)
+                            return
+                        const cx = inputScroll.contentX
+                        const cy = inputScroll.contentY
+                        const selStart = editor.selectionStart
+                        const selEnd = editor.selectionEnd
+                        if (selStart !== selEnd) {
+                            editor.select(selStart, selStart)
+                            editor.select(selStart, selEnd)
+                        } else {
+                            const pos = editor.cursorPosition
+                            editor.cursorPosition = pos === 0 ? 1 : 0
+                            editor.cursorPosition = pos
+                        }
+                        inputScroll.contentX = cx
+                        inputScroll.contentY = cy
+                    }
                 }
 
                 TextContextMenuArea {

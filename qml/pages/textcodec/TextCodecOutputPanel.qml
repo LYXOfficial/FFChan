@@ -214,7 +214,7 @@ Rectangle {
         }
 
         Rectangle {
-            visible: root.page.mode === "convert" && root.page.statusIsError && root.page.statusText.length > 0
+            visible: root.page.statusIsError && root.page.statusText.length > 0
             Layout.fillWidth: true
             implicitHeight: errorBannerRow.implicitHeight + 16
             radius: 8
@@ -253,17 +253,50 @@ Rectangle {
             Layout.fillHeight: true
             currentIndex: root.page.mode === "hash" ? 1 : 0
 
-            ScrollView {
+            Flickable {
                 id: outputScroll
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
 
-                TextArea {
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                    width: 8
+                }
+                ScrollBar.horizontal: ScrollBar {
+                    policy: root.page.outputBinary ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                    height: 8
+                }
+
+                TextArea.flickable: TextArea {
                     id: outputArea
-                    width: root.page.outputBinary
-                           ? Math.max(outputScroll.availableWidth, implicitWidth)
-                           : outputScroll.availableWidth
-                    height: Math.max(implicitHeight, outputScroll.availableHeight)
                     text: root.page.outputBinary ? root.page.outputPreview : root.page.outputText
+                    onTextChanged: repaintTimer.restart()
+                    onVisibleChanged: if (visible) repaintTimer.restart()
+                    Timer {
+                        id: repaintTimer
+                        interval: 50
+                        onTriggered: {
+                            // Nudge cursor/selection after Flickable polish to work around
+                            // Qt 6.12 QQuickTextEdit skipping SG text-node repaints on large
+                            // wrapped blocks; preserve scroll offset when returning to view.
+                            if (!outputArea.visible || outputArea.length <= 0)
+                                return
+                            const cx = outputScroll.contentX
+                            const cy = outputScroll.contentY
+                            const selStart = outputArea.selectionStart
+                            const selEnd = outputArea.selectionEnd
+                            if (selStart !== selEnd) {
+                                outputArea.select(selStart, selStart)
+                                outputArea.select(selStart, selEnd)
+                            } else {
+                                const pos = outputArea.cursorPosition
+                                outputArea.cursorPosition = pos === 0 ? 1 : 0
+                                outputArea.cursorPosition = pos
+                            }
+                            outputScroll.contentX = cx
+                            outputScroll.contentY = cy
+                        }
+                    }
                     readOnly: true
                     wrapMode: root.page.outputBinary ? TextEdit.NoWrap : TextEdit.WrapAtWordBoundaryOrAnywhere
                     selectByMouse: true
@@ -317,8 +350,7 @@ Rectangle {
                             return name
                         return name + " · " + root.page.outputCharCount + " "
                                 + (i18n.locale, i18n.tr("textCodec.chars"))
-                                + (root.page.outputByteCount > 0
-                                   ? " · " + root.page.formatCatalog.formatBytes(root.page.outputByteCount) : "")
+                                + " · " + root.page.formatCatalog.formatBytes(root.page.saveByteCount)
                                 + " · " + (i18n.locale, i18n.tr("textCodec.saveWillWriteText"))
                                     .replace("%1", root.page.formatCatalog.charsetName(root.page.saveCharset))
                     }

@@ -43,6 +43,7 @@ public:
   // default "auto" uses BOM / UTF-8 / legacy-encoding detection.
   Q_INVOKABLE QVariantMap loadFile(const QString &path, const QString &charset = QStringLiteral("auto"));
   Q_INVOKABLE QVariantMap saveResult(const QString &path, const QString &charset = QStringLiteral("utf-8"));
+  Q_INVOKABLE qlonglong estimateSaveBytes(const QString &charset = QStringLiteral("utf-8")) const;
   Q_INVOKABLE QString suggestedPath(const QString &targetFormat) const;
   Q_INVOKABLE void clearLoadedFile();
   // Copies the complete (untruncated) textual result to the clipboard.
@@ -55,8 +56,9 @@ private:
     QByteArray bytes;
   };
 
-  bool decodeInput(const QString &input, const QString &sourceFormat, const QVariantMap &options, InputData *data,
-                   QString *errorCode, QVariant *errorArg) const;
+  bool decodeInput(const QString &input, const QString &sourceFormat, const QVariantMap &options,
+                   bool applyReadCharsetToLiterals, InputData *data, QString *warningCode, QString *errorCode,
+                   QVariant *errorArg) const;
 
   QByteArray m_loadedBytes;
   QString m_loadedPath;

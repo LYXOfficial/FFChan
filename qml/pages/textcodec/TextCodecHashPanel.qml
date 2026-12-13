@@ -143,10 +143,10 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
-        visible: root.page.hashError
-        text: root.page.hashStatus
-        color: "#D9534F"
-        font.pixelSize: 11
+        visible: root.page.warningText.length > 0
+        text: root.page.warningText
+        color: theme.accentTextColor
+        font.pixelSize: 10
         wrapMode: Text.Wrap
     }
 

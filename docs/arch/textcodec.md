@@ -7,7 +7,7 @@
 
 ## 1. 它在整体里的位置
 
-- 入口是主窗口第 5 个标签页（`TextCodecPage`），左侧 `TextCodecInputPanel` 收文本/文件，右侧 `TextCodecOutputPanel` 显示转换结果或摘要，中间 `TextCodecBridge` 显式展示字符集边界。拖放/外部打开在 `MainWindowDropRouter` 里按「当前页优先」直接把任意文件交给 `loadDroppedFile()`（多文件只取第一个）。
+- 入口是主窗口第 6 个标签页（`TextCodecPage`，索引 5），左侧 `TextCodecInputPanel` 收文本/文件，右侧 `TextCodecOutputPanel` 显示转换结果或摘要，中间 `TextCodecBridge` 显式展示字符集边界。拖放/外部打开在 `MainWindowDropRouter` 里按「当前页优先」直接把任意文件交给 `textCodecPage.loadFile()`（多文件只取第一个）。
 - `Loader.cpp` 把 `TextCodecService` 注册为 context property `textCodec`；页面所有能力（转换、摘要、文件读写）都只调这个门面。
 - 每个格式固定属于两类之一（`TextCodecFormats.isBytes()` / `isTextBasedFormat()`）：
   - **文本类**：`text`、`uescape`、`ubraces`、`html`、`unicode`、`urlunicode`、`utf16`、`utf32`。
@@ -54,7 +54,7 @@
 
 ### 3.3 字符集与转义
 
-- 字符集 id：`auto`（仅「读」步骤与打开文件可用）、`utf-8`、`utf-8-bom`、`utf-16`（BOM/LE）、`utf-16-be-bom`、`utf-16le`、`utf-16be`、`utf-32`（BOM/LE）、`utf-32-be-bom`、`utf-32le`、`utf-32be`、`gb18030`、`gbk`、`gb2312`、`big5`、`shift_jis`、`euc-kr`、`ascii`、`windows-1252`、`iso-8859-1`。
+- 字符集 id：`auto`（仅「读」步骤与打开文件可用）、`utf-8`、`utf-8-bom`、`utf-16`（BOM/LE）、`utf-16-be-bom`、`utf-16le`、`utf-16be`、`utf-32`（BOM/LE）、`utf-32-be-bom`、`utf-32le`、`utf-32be`、`gb18030`、`gbk`、`gb2312`、`big5`、`shift_jis`、`euc-kr`、`ascii`、`windows-1252`、`iso-8859-1`（另接受内部 `raw`）。
 - `CharsetMenu` 仅在「读」步骤与文件解码处开放 `allowAuto: true`；「写」步骤只列出明确字符集。
 - `SubMenuComboBox` 的 hover/动画/关闭规则保持不变（首个分组立即展开，切组 110 ms、关闭 220 ms；`flyoutReveal` 唯一驱动；`CloseOnPressOutsideParent` + `closedAt`）。
 - 字节型转义（`escape` / `url` / `urlform` / `qp`）中夹带的非 ASCII 字符：当 `readCharset` 指定为非 UTF 字符集时，`spellLiteralsInCharset()` 先把这些普通字符按该字符集写成对应字节转义再送入解码器，避免与桥上的字符集冲突。
@@ -63,7 +63,7 @@
 ### 3.4 输入默认与文件探测
 
 - 输入无论粘贴什么内容，**默认一律按 `text`（纯文本）解释**，不做自动格式猜测。
-- `loadFile(path, charset)` 按所选字符集解码（`auto` 走 BOM → 严格 UTF-8 → 无 BOM UTF-16 → CJK → ISO-8859-1），并始终保存 `m_loadedBytes` 且同时返回 `text` 与 `hexPreview`。除非文件编码解析失败（`!decoded.ok`）或文本超过 1 M 字符，否则默认强制以文本（`kind = "text"`）预览；用户手动将来源格式切为 `raw` 时切换为只读 hexdump 预览并直接消费 `m_loadedBytes`。文件上限 32 MB；输入上限 4 M 字符；预览上限 64 K 字符。
+- `loadFile(path, charset)` 按所选字符集解码（`auto` 走 BOM → 严格 UTF-8 → 无 BOM UTF-16 → CJK / Windows-1252 / ISO-8859-1），并始终保存 `m_loadedBytes` 且同时返回 `text` 与 `hexPreview`。除非文件编码解析失败（`!decoded.ok`）或文本超过 1 M 字符，否则默认强制以文本（`kind = "text"`）预览；用户手动将来源格式切为 `raw` 时切换为只读 hexdump 预览并直接消费 `m_loadedBytes`。文件上限 32 MB；输入上限 4 M 字符；预览上限 64 K 字符。
 - 文本文件载入后会把 `writeCharset` 设为探测到的文件编码，方便直接把文本写回原编码字节。
 
 ### 3.5 摘要
@@ -79,7 +79,7 @@
 - **服务不返回中文文案**：错误用稳定 `errorCode`（`textCodec.error.*` 键）+ `errorArg`，QML 负责本地化；新错误必须同时补 `zh_CN` / `en`。
 - **`raw` 来源只能来自已载入文件**：没有文件时返回 `rawSourceUnavailable`；`raw` 目标用于输出二进制字节。
 - **两种 TextArea 的 text 绑定会被用户编辑打断**：程序化写入必须通过 `Connections` 回推。
-- **大数 Base 必须保留 8 KB 上限**；**摘要不可逆**。
+- **大数 Base 必须保留 8 KB / 12K 字符上限**；**摘要不可逆**。
 
 ## 5. 常见改动怎么做
 

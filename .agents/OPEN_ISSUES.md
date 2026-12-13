@@ -1,8 +1,8 @@
 # FFChan 未决问题台账（OPEN_ISSUES）
 
 > **定位**：FFChan 唯一「活状态」台账。旧报告与截图已删除（git 历史可查），不要再新建轮次报告。
-> **最后核对**：2026-12-11 04:40（Asia/Shanghai），HEAD `7dd07c0`，文字编码专项（工作树另有其他会话未提交的 QML 改动，不在本轮范围）。
-> **核对方式**：构建 + 离屏冒烟 + headless harness 直连 `ffchan_core`（Python `hashlib`/`hmac`/`zlib`/`base64` + 纯 Python 大数 Base + glibc `iconv` 作独立参考逐字节比对）+ 隔离 Xvfb GUI（`tools/test/run-isolated.sh` + xdotool）+ 静态契约 / i18n / 文档复核；Windows / macOS / 真机项只做代码核对，**不能算已验证**。
+> **最后核对**：2026-12-13 23:02（Asia/Shanghai），基于 `origin/main` + 工作树修复（Shell 与文字编码专项集中修复与复测）。
+> **核对方式**：`CCACHE_DIR=/tmp/ccache cmake --build build -j4` + 离屏冒烟 + 独立 C++ harness 直连 `ffchan_core` + 隔离 Xvfb GUI（`tools/test/run-isolated.sh` + `xdotool` + `fuzz6.sh`/`diag.sh`）+ i18n 键集核对；Windows / macOS / 真机项只做代码核对，**不能算已验证**。
 > **合并状态**：2026-12-12 已并入 `origin/main` `d2529b0`（合并提交 parents 为 `7dd07c0` + `d2529b0`）；验证结论仍只对应 `7dd07c0`。
 > **台账是备忘，不是债务**：不追求清零。
 
@@ -185,25 +185,10 @@
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
 | R7-SHELL-01 | 托盘通知批处理计数在取消/入队拒绝时错位 | P3 | 未验证（仅真机） | 2026-12-09 代码复核 + 队列实测 | `src/app/AppShell.cpp`、`src/core/TaskQueueManager.cpp`、`src/core/queue/QueueOutput.cpp` | 已修复代码：运行中取消末项时先冲刷前序汇总、排队/冲突取消与批量跳过补发 `taskCompleted`、并绑定 `tasksChanged`（QueuedConnection）兜底。队列事件已实测通过；真实托盘弹窗输出仍需真机宿主验证。 |
-| R9-SHELL-01 | 托盘 / 悬浮控件「设置」打开「文字编码」页，不进设置页 | P2 | 未修 | 2026-12-11 GUI + 代码 | `src/app/AppShell.cpp` `AppShell::openSettings()`（`selectTab(5)`）、`settingsAction`；`qml/components/TrayContextMenu.qml`、`FloatingWidgetMenu.qml`、`FloatingDropWidget.qml`；`qml/MainWindow.qml` 标签 5/6 | 7 页重编号后文字编码=5、设置=6。隔离 Xvfb 实测悬浮面板「打开设置」→「文字编码转换」页（RUN-8/10），托盘同路径仅代码确认。改 `selectTab(6)` 后复测。 |
-| R9-TEXT-01 | Windows-1252 编码丢失全部 27 个 CP1252 专用字符 | P2 | 未修 | 2026-12-11 断言 | `src/services/textcodec/TextCodecCharset.cpp` `encodeWindows1252` | 实测 `“—€œ` → 4 个 `?`（正确应为 `93 97 80 9C`）；解码方向正常。根因：`u < 0x80` 或 `u >= 0xA0` 分支对 `u > 0xFF` 直接失败，反查表只在 U+0080–U+009F 区间查找。 |
-| R9-TEXT-02 | 自动探测把含非 BMP 字符的合法 UTF-8 判成 GB18030 或直接失败 | P2 | 未修 | 2026-12-11 断言 / 文件 | `TextCodecCharset.cpp` `detectAndDecode` / `printableRatio` | UTF-8 `emoji 😀🎉🚀 mixed 中文` → `gb18030` 乱码；`𠀀𠀁𠀂` → `charsetDecodeFailed`（`loadFile` 退 raw）。`QChar::isPrint()` 对代理对两半均为 false，可打印率跌破 0.85 后跳过「严格 UTF-8」。 |
-| R9-TEXT-03 | 自动探测对 Shift_JIS / EUC-KR / 带变音符 Latin-1 系统性误判为 GB18030 | P2 | 未修 | 2026-12-11 断言 | 同上 + `scriptCharacters` 评分 | 日文 / 韩文 / 德文样本均被 `gb18030` 解成乱码；CP1252 弯引号文件被 `euc-kr` 解成 C1 控制符（`\x93…`）。Big5、GBK、UTF-8(BMP)、无 BOM UTF-16 探测正常；候选评分同分时固定先取 GB18030。 |
-| R9-TEXT-04 | 哈希模式丢弃 `charsetEncodeLossy`，静默对 `?` 字节算摘要 | P2 | 未修 | 2026-12-11 断言 + 代码 | `TextCodecService::hashes`（返回 `warningCode`）；`qml/pages/TextCodecPage.qml` `runHashes` 未读取 | 写字符集 GBK + 输入 `😀`：`inputBytes=1`，MD5=`d1457b72c3fb323a2671125aef3eab5d` 即 MD5("?")，界面无提示。应在摘要页显示 warning 或在有损时拒算。 |
-| R9-TEXT-05 | 哈希模式下打开文件失败（超限 / 不可读）无任何可见提示 | P2 | 未修 | 2026-12-11 代码复核 | `TextCodecPage.qml` `loadFile`；`TextCodecOutputPanel.qml` 错误条仅 `mode==="convert"`；`TextCodecHeader.qml` 仅成功状态；`TextCodecHashPanel.qml` 仅 `hashError` | 失败时只 `setStatus(..., true)`：转换模式有错误条，哈希模式三处都不显示。复现：摘要模式打开 >32 MB 文件，对话框关闭后界面无变化。 |
-| R9-TEXT-06 | 32 MB 支持上限下同步 `loadFile` 造成 1.1–3.7 s GUI 阻塞与 300–420 MB 瞬时内存 | P2 | 未修 | 2026-12-11 实测 | `TextCodecService::loadFile`（GUI 线程）；`detectAndDecode`；`iconvConvert` 新 lossy 路径 | 32 MiB：ASCII 0.09 s / 峰值 152 MB；GBK 1.10 s / 418 MB；随机二进制 3.72 s / 315 MB（harness `VmHWM`）。不崩溃，但达到「大文件卡顿 / 内存尖峰」判据；>1M 字符改 raw 的判定发生在整段解码之后。 |
-| R9-TEXT-08 | 输入卡读取不存在的 `loadedKind`，二进制文件页脚从不显示「二进制」 | P3 | 未修 | 2026-12-11 代码复核 | `qml/pages/textcodec/TextCodecInputPanel.qml`（`root.page.loadedKind`）；`TextCodecPage.qml` 无该属性 | 该属性在 `7dd07c0` 被删；载入二进制文件后页脚不出现「· 二进制」标记。属显示缺失，不影响转换。 |
-| R9-TEXT-09 | 隐藏的 `readCharset` 泄漏进 0 步字节↔字节转换；`spellLiterals` 静默 `?` 替换 | P3 | 未修 | 2026-12-11 实测 | `TextCodecService::decodeInput` → `spellLiteralsInCharset`；`TextCodecBridge.qml` 0 步不显示字符集 | `escape` 输入 `\xC4\xE3 你` → hex：`readCharset=auto/utf-8` 得 `c4e320e4bda0`，`=gbk` 得 `c4e320c4e3`（选择器此时不可见）。`ascii` 下字面「你」静默变 `3f`，无警告。 |
-| R9-TEXT-10 | 输出大小标签与实际另存文件不一致；`saveBytes` / `saveByteCount` 为死数据 | P3 | 未修 | 2026-12-11 实测 | `TextCodecService::convert`（`outputBytes = wantText ? 0 : bytes.size()`）、`saveResult`（按 `charset` 重编码）；`TextCodecOutputPanel.qml` 信息行 | 「你好」→ Base64 显示「8 字符 · 6 B」，另存文件 8 B；改保存字符集后大小再变。界面没有任何数字等于真实文件大小。 |
-| R9-TEXT-11 | 160 ms 防抖窗口内「另存为」写出上一次转换结果（按新目标建议文件名） | P3 | 未修 | 2026-12-11 代码复核 | `TextCodecPage.qml` `convertTimer` / `hasResult` / `saveOutput`；`TextCodecService::saveResult` 使用上次 `m_lastOutputText` / `m_lastTargetFormat` | 改目标格式后约 150 ms 内点另存：建议路径与扩展名按新目标，内容与二进制标记仍是旧结果。视觉上输出框也还是旧结果，属时序一致性问题。 |
-| R9-TEXT-12 | 孤立代理项链路：`%uD800` 被接受；UTF-16 另存写入非法码元、UTF-32 静默 U+FFFD，均报 `lossy=false` | P3 | 未修 | 2026-12-11 实测 | `TextCodecExtra.cpp` `decodeUrlUnicodeToText`；`TextCodecCharset.cpp` `encodeTextStrict` UTF 分支 | `%uD800A` → 文本含 U+D800；另存 utf-16le 得 `00d84100`，utf-32le 得 `fdff000041000000`（U+FFFD），`lossy=false`、提示「已保存」。入口为非法 / 损坏文本，正常输入不易触发。 |
-| R9-TEXT-13 | 空字节序列在大数 Base 上不幂等：`""` → `"1"` / `"0"`，解回 1 个 `0x00` | P3 | 未修 | 2026-12-11 实测 | `TextCodecBase.cpp` `encodeBigInt` / `decodeBigInt` | base36 / base58btc / base58xrp / base58flickr / base62 空输入编码成单个零数字母；反向解码得到 `00`。标准实现通常保持空串；0 字节文件转 Base 时可见。 |
-| R9-TEXT-14 | `SubMenuComboBox` 弹层按 Esc 不关闭（`CloseOnEscape` 未生效） | P3 | 未修 | 2026-12-11 GUI RUN-4/5 | `qml/components/SubMenuComboBox.qml`（Popup `closePolicy` / 焦点） | 按 Esc 前后截图 md5 相同（`fc5f12d2…`），点击输入框取得焦点再按仍不关；点外部与选中项关闭正常。`CloseOnEscape` 需 popup 获得焦点，当前未设置。 |
-| R9-TEXT-15 | `SubMenuComboBox` 打开时单击控件本体：一次关闭、一次重开 | P3 | 存疑（待复测） | 2026-12-11 GUI RUN-4/5 时序 | 同文件 `fieldArea.onPressed` / `onClicked` 与 `closedAt` 300 ms | 两次运行结果相反（截图 33 == 30 仍打开 vs 43 关闭）。复核条件：同一动作重复 ≥5 次统计关闭 / 重开比例，若重开则确认缺陷。 |
-| R9-TEXT-16 | 文案 / i18n / 文档漂移：MANUAL 说打开文件强制文本预览；页序、函数名、大数 Base 限制、字符集 id 列表过时；16 个死键含过时「另存会失败」 | P3 | 未修（待产品决定） | 2026-12-11 验证 | `MANUAL.md` §7.1 / §7.3；`docs/arch/textcodec.md`；`src/services/textcodec/TextCodecCharset.h`；`translations/zh_CN.json`、`en.json` | MANUAL 称打开文件「即使无法解码也强制文本预览、只有手动选原始字节才显示 hexdump」，实际自动解码失败即 raw（arch 文档与代码一致）。docs 写「第 5 个标签页」「`loadDroppedFile()`」，实际为第 6 个 / `textCodecPage.loadFile()`；MANUAL 大数 Base 与 `kBigIntCharsLimit` 12K 字符不一致；MANUAL §7.2 未说明旧字符集下会隐藏 6 种 Unicode 目标格式（按用户决定属刻意行为，补文档即可）；`textCodec.warning.charsetEncodeFailed` 仍写「另存为会失败」。另有 16 个 `textCodec.*` 键无任何引用（未删，属 i18n 冗余）。 |
-| R10-TEXT-01 | 超大结果下快速切换目标/选项后，转换预览整片空白，点击才恢复（输入/输出两栏都可能） | P2 | 未修（机理未定，需真机 GPU 复测） | 2026-12-11 隔离 Xvfb 复现 | `qml/pages/textcodec/TextCodecOutputPanel.qml`、`TextCodecInputPanel.qml`（`ScrollView` + `TextArea`） | 空白时数据与几何均正常（事件探针 900 ms 后 `implicitHeight == contentHeight`、`contentY=0`、同帧其他控件正常刷新、Qt 无告警），已排除滚动越界（深滚后换短结果正常）、`renderType`（改 `QtRendering` 仍 5/120）、预览上限（4K/8K/64K → 2/4/5 每 120 帧）、视口↔滚动条绑定环（重构为单滚动所有者后仍复现）。复现：载入数百 KB 文本后快速连续切换目标格式/选项，空白持续 >1 s。复跑脚本 `.agents/_work/fuzz6.sh`、`diag.sh`（gitignore）。 |
+| R9-TEXT-16 | 文案 / i18n / 文档漂移：`textCodec.warning.charsetEncodeFailed` 过时与 16 个无引用 `textCodec.*` 死键 | P3 | 未修（部分 · i18n 待产品决定） | 2026-12-11 验证 / 2026-12-13 文档同步 | `translations/zh_CN.json`、`en.json`；`MANUAL.md` §7；`docs/arch/textcodec.md` | 2026-12-13 已同步 `MANUAL.md`（探测含 Windows-1252、失败切 `raw`、大数 Base 8 KB/12K 字符、旧字符集隐藏 6 种 Unicode 格式）与 `docs/arch/textcodec.md`（第 6 个标签页、`textCodecPage.loadFile()`、`raw`）。剩余 `textCodec.warning.charsetEncodeFailed` 旧文案与 16 个无引用键待产品决定。 |
+| R10-TEXT-01 | 超大结果下快速切换目标/选项后，转换预览偶发空白（输入/输出两栏） | P2 | 未验证（仅真机） | 2026-12-11 复现 / 2026-12-13 修复复测 | `qml/pages/textcodec/TextCodecOutputPanel.qml`、`TextCodecInputPanel.qml` | 定位到触发链为滚动偏移后切换无换行长块文本或切页/切模式导致 `QQuickTextEdit` 跳过 SG text-node 重绘；已改用 `Flickable` + `TextArea.flickable` 并在 `onTextChanged`/`onVisibleChanged` 后 50 ms 保位轻推光标/选区。隔离 Xvfb 复测 `diag.sh` 40/40 无持久空白、`fuzz6.sh` 120 步由 3–5 降为 1（瞬态窗口）；仍待真机 GPU 复测确认。 |
 
-> R9-SHELL-01 与 R9-TEXT-01…16 为 2026-12-11 文字编码专项核对所得（HEAD `7dd07c0`）；R9-TEXT-07 已按用户决定保持现状并移入 §6，R9-TEXT-15 为存疑，其余为已复现或代码可判定的缺陷。`R8-COMPOSE-01/02/03/04`、`R8-DOC-01/02`、`R8-QML-01` 已于 2026-12-09 修复并移入 §6；`R7-DOC-01/08` 的 ODT/OTT 回退已随 `R8-DOC-01` 修复。Windows / 真机类未验证项见 §4、§4b。
+> 2026-12-13 已修复并移入 §6：`R9-SHELL-01`、`R9-TEXT-01`–`06`、`R9-TEXT-08`–`15`（共 15 项）。Windows / 真机类未验证项见 §4、§4b。
 
 ## 3. 待用户拍板 / 权衡
 
@@ -255,6 +240,21 @@
 
 | 编号 | 一句话 | 轮次 / 提交 |
 |---|---|---|
+| R9-SHELL-01 | `AppShell::openSettings()` 改为 `selectTab(6)`，隔离 Xvfb 实测悬浮控件右键设置正确进入「设置」页 | 2026-12-13 工作树 |
+| R9-TEXT-01 | 修复 `encodeWindows1252()` 区间分支，27 个 CP1252 专用字符编解码及 C1 拒编实测通过 | 2026-12-13 工作树 |
+| R9-TEXT-02 | `printableRatio` 与 `scanUtf8` 按 UCS-4 码点计算，含 emoji / 扩展 B 非 BMP UTF-8 自动探测与往返通过 | 2026-12-13 工作树 |
+| R9-TEXT-03 | `detectLegacyCharsetOnSample` 多维度字频评分并淘汰 C1/PUA、并列竞选西文单字节，Shift_JIS / EUC-KR / GB18030 / Big5 / Latin-1 / CP1252 / 随机二进制全过 | 2026-12-13 工作树 |
+| R9-TEXT-04 | `TextCodecPage.qml` `runHashes()` 读取 `warningCode` 并在 `TextCodecHashPanel.qml` 展示替换 `?` 警告 | 2026-12-13 工作树 |
+| R9-TEXT-05 | `TextCodecOutputPanel.qml` 错误横幅去掉 `mode === "convert"` 限制并清理 `TextCodecHashPanel.qml` 重复红字，摘要模式载入 >32 MB 报错提示可见 | 2026-12-13 工作树 |
+| R9-TEXT-06 | 新增 `decodeFileBytesWithCharset()` 采样探测 + 流式 UTF-8/16/32 扫描 + 64 KiB 缓冲 `iconvConvert`，32 MiB ASCII/GBK/随机二进制实测耗时降至 28 ms / 120 ms / 18 ms | 2026-12-13 工作树 |
+| R9-TEXT-08 | `TextCodecPage.qml` 补回 `loadedKind` 并在 `applyLoaded`/`closeFile` 同步，二进制文件页脚显示 `· 二进制 ·` | 2026-12-13 工作树 |
+| R9-TEXT-09 | 0 步字节↔字节与哈希字节输入跳过 `readCharset` 重拼写，`spellLiteralsInCharset` 有损替换传播 `charsetEncodeLossy` 警告 | 2026-12-13 工作树 |
+| R9-TEXT-10 | 新增 `TextCodecService::estimateSaveBytes()` 并响应 `saveCharset`，信息行显示真实 `saveByteCount` | 2026-12-13 工作树 |
+| R9-TEXT-11 | `TextCodecPage.qml` `flushPendingConvert()` 在 `saveOutput`/`copyOutput`/`swapFormats` 前立即冲刷 `convertTimer` | 2026-12-13 工作树 |
+| R9-TEXT-12 | `decodeUrlUnicodeToText` / `appendLiteral*` 拒绝孤立代理项，`encodeTextStrict` UTF 分支拒绝孤立代理项使 UTF-16/32 另存正确替换 `?` 并报 `lossy=true` | 2026-12-13 工作树 |
+| R9-TEXT-13 | `encodeBigInt()` 对空字节直接返回空串，5 个大数 Base 空输入编解码幂等通过 | 2026-12-13 工作树 |
+| R9-TEXT-14 | `SubMenuComboBox.qml` `Popup` 设置 `focus: true` 与 `onClosed` 清焦点，Esc 关闭实测通过 | 2026-12-13 工作树 |
+| R9-TEXT-15 | `SubMenuComboBox.qml` 改在 `onAboutToHide` 记 `closedAt` 并配合 `pressedWhileOpen`，连续 6 次点击本体 0/6 重开 | 2026-12-13 工作树 |
 | R9-TEXT-07 | 旧字符集下隐藏 6 种 Unicode 目标格式并重置目标：**按用户决定保持现状（wontfix）**——Unicode 目标格式不经过桥，与字符集选择同屏无意义 | 2026-12-11 用户决定 |
 | R8-COMPOSE-01 | 合成解码前提升进程级 Qt 图像分配上限到 1024 MiB（复用 `ensureProcessImageAllocationLimit`），64 / 72 / 160 MP 实测通过 | 2026-12-09 工作树 |
 | R8-COMPOSE-02 | 服务层与队列对全部 `inputs` 做输出同路径保护（enqueue / reselect / rerun），命中即拒绝并补发 `taskCompleted` | 2026-12-09 工作树 |
