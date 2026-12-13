@@ -921,15 +921,9 @@ bool scanUtf16Or32(const QByteArray &bytes, const QString &id, qsizetype *utf16U
                          id == QLatin1String("utf-32be") || id == QLatin1String("utf-32-be-bom") ||
                          (id == QLatin1String("utf-16") && hasPrefix(bytes, "\xFE\xFF", 2)) ||
                          (id == QLatin1String("utf-32") && hasPrefix(bytes, "\x00\x00\xFE\xFF", 4));
-  qsizetype offset = 0;
-  if (hasPrefix(bytes, "\x00\x00\xFE\xFF", 4) && is32 && bigEndian)
-    offset = 4;
-  else if (hasPrefix(bytes, "\xFF\xFE\x00\x00", 4) && is32 && !bigEndian)
-    offset = 4;
-  else if (hasPrefix(bytes, "\xFE\xFF", 2) && !is32 && bigEndian)
-    offset = 2;
-  else if (hasPrefix(bytes, "\xFF\xFE", 2) && !is32 && !bigEndian)
-    offset = 2;
+  const bool hasBom32 = is32 && hasPrefix(bytes, bigEndian ? "\x00\x00\xFE\xFF" : "\xFF\xFE\x00\x00", 4);
+  const bool hasBom16 = !is32 && hasPrefix(bytes, bigEndian ? "\xFE\xFF" : "\xFF\xFE", 2);
+  qsizetype offset = hasBom32 ? 4 : (hasBom16 ? 2 : 0);
 
   const auto *data = reinterpret_cast<const uchar *>(bytes.constData());
   const qsizetype size = bytes.size();
