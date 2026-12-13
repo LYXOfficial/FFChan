@@ -37,8 +37,9 @@ struct CharsetLoadResult {
   bool lossy = false;
 };
 
-// Ids: auto, utf-8, utf-16, utf-16le, utf-16be, utf-32, utf-32le, utf-32be,
-// gb18030, gbk, big5, shift_jis, euc-kr, windows-1252, iso-8859-1.
+// Ids: auto, raw, utf-8, utf-8-bom, utf-16, utf-16-be-bom, utf-16le, utf-16be,
+// utf-32, utf-32-be-bom, utf-32le, utf-32be, gb18030, gbk, gb2312, big5,
+// shift_jis, euc-kr, ascii, windows-1252, iso-8859-1.
 // "auto" only makes sense when decoding; encoding with it falls back to UTF-8.
 QStringList availableCharsets();
 bool isKnownCharset(const QString &charsetId);

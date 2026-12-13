@@ -185,10 +185,9 @@
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
 | R7-SHELL-01 | 托盘通知批处理计数在取消/入队拒绝时错位 | P3 | 未验证（仅真机） | 2026-12-09 代码复核 + 队列实测 | `src/app/AppShell.cpp`、`src/core/TaskQueueManager.cpp`、`src/core/queue/QueueOutput.cpp` | 已修复代码：运行中取消末项时先冲刷前序汇总、排队/冲突取消与批量跳过补发 `taskCompleted`、并绑定 `tasksChanged`（QueuedConnection）兜底。队列事件已实测通过；真实托盘弹窗输出仍需真机宿主验证。 |
-| R9-TEXT-16 | 文案 / i18n / 文档漂移：`textCodec.warning.charsetEncodeFailed` 过时与 16 个无引用 `textCodec.*` 死键 | P3 | 未修（部分 · i18n 待产品决定） | 2026-12-11 验证 / 2026-12-13 文档同步 | `translations/zh_CN.json`、`en.json`；`MANUAL.md` §7；`docs/arch/textcodec.md` | 2026-12-13 已同步 `MANUAL.md`（探测含 Windows-1252、失败切 `raw`、大数 Base 8 KB/12K 字符、旧字符集隐藏 6 种 Unicode 格式）与 `docs/arch/textcodec.md`（第 6 个标签页、`textCodecPage.loadFile()`、`raw`）。剩余 `textCodec.warning.charsetEncodeFailed` 旧文案与 16 个无引用键待产品决定。 |
 | R10-TEXT-01 | 超大结果下快速切换目标/选项后，转换预览偶发空白（输入/输出两栏） | P2 | 未验证（仅真机） | 2026-12-11 复现 / 2026-12-13 修复复测 | `qml/pages/textcodec/TextCodecOutputPanel.qml`、`TextCodecInputPanel.qml` | 定位到触发链为滚动偏移后切换无换行长块文本或切页/切模式导致 `QQuickTextEdit` 跳过 SG text-node 重绘；已改用 `Flickable` + `TextArea.flickable` 并在 `onTextChanged`/`onVisibleChanged` 后 50 ms 保位轻推光标/选区。隔离 Xvfb 复测 `diag.sh` 40/40 无持久空白、`fuzz6.sh` 120 步由 3–5 降为 1（瞬态窗口）；仍待真机 GPU 复测确认。 |
 
-> 2026-12-13 已修复并移入 §6：`R9-SHELL-01`、`R9-TEXT-01`–`06`、`R9-TEXT-08`–`15`（共 15 项）。Windows / 真机类未验证项见 §4、§4b。
+> 2026-12-13 已修复并移入 §6：`R9-SHELL-01`、`R9-TEXT-01`–`06`、`R9-TEXT-08`–`16`（共 16 项）。Windows / 真机类未验证项见 §4、§4b。
 
 ## 3. 待用户拍板 / 权衡
 
@@ -255,6 +254,7 @@
 | R9-TEXT-13 | `encodeBigInt()` 对空字节直接返回空串，5 个大数 Base 空输入编解码幂等通过 | 2026-12-13 工作树 |
 | R9-TEXT-14 | `SubMenuComboBox.qml` `Popup` 设置 `focus: true` 与 `onClosed` 清焦点，Esc 关闭实测通过 | 2026-12-13 工作树 |
 | R9-TEXT-15 | `SubMenuComboBox.qml` 改在 `onAboutToHide` 记 `closedAt` 并配合 `pressedWhileOpen`，连续 6 次点击本体 0/6 重开 | 2026-12-13 工作树 |
+| R9-TEXT-16 | 同步 `MANUAL.md` §7、`docs/arch/textcodec.md` 与 `TextCodecCharset.h`/`TextCodecService.h` 注释，并清理 `zh_CN.json`/`en.json` 中 23 个无引用/过时 `textCodec.*` 键（含 `warning.charsetEncodeFailed`） | 2026-12-13 工作树 |
 | R9-TEXT-07 | 旧字符集下隐藏 6 种 Unicode 目标格式并重置目标：**按用户决定保持现状（wontfix）**——Unicode 目标格式不经过桥，与字符集选择同屏无意义 | 2026-12-11 用户决定 |
 | R8-COMPOSE-01 | 合成解码前提升进程级 Qt 图像分配上限到 1024 MiB（复用 `ensureProcessImageAllocationLimit`），64 / 72 / 160 MP 实测通过 | 2026-12-09 工作树 |
 | R8-COMPOSE-02 | 服务层与队列对全部 `inputs` 做输出同路径保护（enqueue / reselect / rerun），命中即拒绝并补发 `taskCompleted` | 2026-12-09 工作树 |

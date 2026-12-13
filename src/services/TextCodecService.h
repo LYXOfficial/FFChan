@@ -19,8 +19,9 @@ namespace FFChan {
 //   same kind      : nothing, unless viaBytes asks for an explicit round trip
 //                    (text: write then read = mojibake; bytes: read then write
 //                    = transcoding).
-// Save writes exactly what the output shows (as UTF-8), except the "raw"
-// target, whose output is the bytes themselves.
+// Save encodes the textual output with the caller-selected saveCharset
+// (defaulting to UTF-8), replacing unrepresentable characters with '?', except
+// the "raw" target, whose output is the bytes themselves.
 class TextCodecService : public QObject {
   Q_OBJECT
 
