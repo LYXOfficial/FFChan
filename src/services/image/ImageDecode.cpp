@@ -20,12 +20,16 @@ using namespace image_detail;
 namespace {
 
 // Qt's PNG and WebP image handlers do not report EXIF Orientation via
-// QImageReader::transformation(). When Qt reports TransformationNone, check
-// the raw container EXIF Orientation so preview pixels, dimensions, and
-// Orientation=1 exports stay consistent across every image format.
-QImageIOHandler::Transformations exifOrientationFallback(const QString &filePath,
+// QImageReader::transformation(), whereas JPEG/TIFF report it and
+// AVIF/HEIC/JXL plugins apply orientation internally while reporting
+// TransformationNone. Only apply the raw-EXIF fallback to PNG and WebP so
+// already-oriented AVIF images are never rotated twice.
+QImageIOHandler::Transformations exifOrientationFallback(const QString &filePath, const QByteArray &readerFormat,
                                                          QImageIOHandler::Transformations qtTransform) {
   if (qtTransform != QImageIOHandler::TransformationNone)
+    return QImageIOHandler::TransformationNone;
+  const QByteArray fmt = readerFormat.toLower();
+  if (fmt != "png" && fmt != "webp")
     return QImageIOHandler::TransformationNone;
   switch (readExifOrientationFromFile(filePath)) {
   case 2:
@@ -95,7 +99,8 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
                     .arg(formatPixelLabel(sourcePixelBudget)));
   }
 
-  const QImageIOHandler::Transformations fallbackTransform = exifOrientationFallback(filePath, reader.transformation());
+  const QImageIOHandler::Transformations fallbackTransform =
+      exifOrientationFallback(filePath, reader.format(), reader.transformation());
   const int declaredFrameCount = reader.supportsAnimation() ? reader.imageCount() : 0;
   if (reader.supportsAnimation() && declaredFrameCount > 1) {
     const int maxFrames = qMin(declaredFrameCount, 240);
@@ -205,7 +210,9 @@ QSize ImageService::probeImageDimensions(const QString &filePath) const {
     // transformation carrying the Rotate90 flag (4..7) transposes the axes.
     const QImageIOHandler::Transformations qtTransform = reader.transformation();
     const QImageIOHandler::Transformations effTransform =
-        (qtTransform != QImageIOHandler::TransformationNone) ? qtTransform : exifOrientationFallback(filePath, qtTransform);
+        (qtTransform != QImageIOHandler::TransformationNone)
+            ? qtTransform
+            : exifOrientationFallback(filePath, reader.format(), qtTransform);
     if (effTransform.testFlag(QImageIOHandler::TransformationRotate90)) {
       declared.transpose();
     }
@@ -262,11 +269,16 @@ bool ImageService::decodeLargePreview(const QString &filePath, QImage &outPrevie
     if (rawSize.width() > 640 || rawSize.height() > 640)
       target = rawSize.scaled(QSize(640, 640), Qt::KeepAspectRatio);
     reader.setScaledSize(target);
+    // Capture reader.format() before read(): some Qt handlers (e.g. PNG) clear
+    // their detected format string once the stream reaches EOF.
+    const QByteArray readerFormat = reader.format();
     QImage img = reader.read();
     if (!img.isNull()) {
       const QImageIOHandler::Transformations qtTransform = reader.transformation();
       const QImageIOHandler::Transformations effTransform =
-          (qtTransform != QImageIOHandler::TransformationNone) ? qtTransform : exifOrientationFallback(filePath, qtTransform);
+          (qtTransform != QImageIOHandler::TransformationNone)
+              ? qtTransform
+              : exifOrientationFallback(filePath, readerFormat, qtTransform);
       outPreview = applyImageTransformation(img, effTransform);
       return true;
     }

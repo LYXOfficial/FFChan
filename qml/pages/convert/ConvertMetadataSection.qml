@@ -259,7 +259,7 @@ ColumnLayout {
                         radius: 7
                         color: theme.surfaceColor
                         border.width: 1
-                        border.color: editEntry ? theme.accentColor : theme.borderColor
+                        border.color: editEntry ? theme.accentBorderColor : theme.borderColor
                         opacity: isRemoved ? 0.45 : 1.0
 
                         RowLayout {
@@ -332,7 +332,7 @@ ColumnLayout {
                         radius: 7
                         color: theme.surfaceColor
                         border.width: 1
-                        border.color: theme.accentColor
+                        border.color: theme.accentBorderColor
 
                         RowLayout {
                             anchors.fill: parent

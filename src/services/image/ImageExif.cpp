@@ -185,7 +185,7 @@ qint32 readI32LE(const QByteArray &b, qsizetype off = 0) {
 }
 
 QByteArray normalizeToLittleEndian(quint16 tag, quint16 type, quint32 count, const QByteArray &raw, bool srcBe) {
-  if (!srcBe)
+  if (!srcBe || tag == kTagIptcNaa)
     return raw;
   QByteArray out = raw;
   const int unit = typeUnitSize(type);
@@ -1334,6 +1334,102 @@ QByteArray zlibDecompressBytes(const QByteArray &compressed, qsizetype maxOutByt
   return (rc == Z_STREAM_END) ? out : QByteArray();
 }
 
+QByteArray extractIptcIimFromApp13(const QByteArray &app13) {
+  if (app13.isEmpty())
+    return {};
+  static const QByteArray kPsPrefix("Photoshop 3.0\0", 14);
+  qsizetype off = 0;
+  if (app13.startsWith(kPsPrefix)) {
+    off = kPsPrefix.size();
+  } else if (app13.startsWith("\x1C\x01") || app13.startsWith("\x1C\x02")) {
+    return app13;
+  } else if (!app13.startsWith("8BIM")) {
+    return {};
+  }
+
+  while (off + 12 <= app13.size()) {
+    if (app13.mid(off, 4) != "8BIM")
+      break;
+    const quint16 resId =
+        (static_cast<quint16>(static_cast<quint8>(app13[off + 4])) << 8) | static_cast<quint8>(app13[off + 5]);
+    const quint8 nameLen = static_cast<quint8>(app13[off + 6]);
+    const qsizetype nameBytes = (static_cast<qsizetype>(1) + nameLen + 1) & ~qsizetype(1);
+    const qsizetype sizeOff = off + 6 + nameBytes;
+    if (sizeOff + 4 > app13.size())
+      break;
+    quint32 dataSize = 0;
+    readU32(app13, sizeOff, true, dataSize);
+    const qsizetype dataOff = sizeOff + 4;
+    if (static_cast<quint64>(dataOff) + dataSize > static_cast<quint64>(app13.size()))
+      break;
+    if (resId == 0x0404 && dataSize > 0)
+      return app13.mid(dataOff, static_cast<qsizetype>(dataSize));
+    off = dataOff + static_cast<qsizetype>(dataSize) + (dataSize & 1u);
+  }
+  return {};
+}
+
+QByteArray wrapIptcIimToApp13(const QByteArray &iimBytes, bool includePhotoshopHeader) {
+  if (iimBytes.isEmpty())
+    return {};
+  QByteArray out;
+  out.reserve(iimBytes.size() + 32);
+  if (includePhotoshopHeader)
+    out.append("Photoshop 3.0\0", 14);
+  out.append("8BIM", 4);
+  out.append('\x04');
+  out.append('\x04');
+  out.append('\0');
+  out.append('\0');
+  appendU32BE(out, static_cast<quint32>(iimBytes.size()));
+  out.append(iimBytes);
+  if (iimBytes.size() % 2 != 0)
+    out.append('\0');
+  return out;
+}
+
+QByteArray decodePngRawIptcProfile(const QByteArray &textBody) {
+  const QList<QByteArray> lines = textBody.split('\n');
+  int idx = 0;
+  while (idx < lines.size() && lines[idx].trimmed().isEmpty())
+    ++idx;
+  if (idx + 1 >= lines.size())
+    return {};
+  if (lines[idx].trimmed().toLower() != "iptc")
+    return {};
+  bool okLen = false;
+  const int declaredLen = lines[idx + 1].trimmed().toInt(&okLen);
+  if (!okLen || declaredLen <= 0 || declaredLen > 4 * 1024 * 1024)
+    return {};
+  QByteArray hex;
+  hex.reserve(declaredLen * 2);
+  for (int i = idx + 2; i < lines.size(); ++i) {
+    for (char ch : lines[i]) {
+      const unsigned char u = static_cast<unsigned char>(ch);
+      if ((u >= '0' && u <= '9') || (u >= 'a' && u <= 'f') || (u >= 'A' && u <= 'F'))
+        hex.append(ch);
+    }
+  }
+  QByteArray bin = QByteArray::fromHex(hex);
+  if (bin.size() > declaredLen)
+    bin.truncate(declaredLen);
+  return bin;
+}
+
+QByteArray encodePngRawIptcProfile(const QByteArray &bin) {
+  const QByteArray hex = bin.toHex();
+  QByteArray out;
+  out.reserve(32 + hex.size() + hex.size() / 72);
+  out.append("\niptc\n");
+  out.append(QByteArray::number(bin.size()).rightJustified(8, ' '));
+  out.append('\n');
+  for (qsizetype i = 0; i < hex.size(); i += 72) {
+    out.append(hex.constData() + i, qMin<qsizetype>(72, hex.size() - i));
+    out.append('\n');
+  }
+  return out;
+}
+
 QByteArray extractJpegExif(const QByteArray &data) {
   if (data.size() < 4 || static_cast<quint8>(data[0]) != 0xFF || static_cast<quint8>(data[1]) != 0xD8)
     return {};
@@ -1496,8 +1592,9 @@ bool injectJpegExif(const QByteArray &src, const QByteArray &tiffBytes, const Au
         }
       }
     }
-    if (!hasExistingIptc && !aux.iptcApp13.isEmpty() && aux.iptcApp13.size() <= 65533) {
-      appendJpegSegment(0xED, aux.iptcApp13);
+    const QByteArray app13 = !aux.iptcApp13.isEmpty() ? aux.iptcApp13 : wrapIptcIimToApp13(aux.tiffIptc, true);
+    if (!hasExistingIptc && !app13.isEmpty() && app13.size() <= 65533) {
+      appendJpegSegment(0xED, app13);
     }
     for (const QByteArray &c : aux.comments) {
       if (!c.isEmpty() && !isEncoderGeneratedComment(c) && c.size() <= 65533)
@@ -1592,9 +1689,10 @@ bool injectPngExif(const QByteArray &src, const QByteArray &tiffBytes, const Aux
     return false;
   }
 
-  // First pass: check whether output already contains iCCP / XMP iTXt
+  // First pass: check whether output already contains iCCP / XMP iTXt / IPTC profile
   bool hasIccp = false;
   bool hasXmp = false;
+  bool hasIptc = false;
   {
     qsizetype p = 8;
     while (p + 12 <= src.size()) {
@@ -1609,6 +1707,9 @@ bool injectPngExif(const QByteArray &src, const QByteArray &tiffBytes, const Aux
       else if (type == "iTXt" && src.mid(ds, qMin<qsizetype>(18, static_cast<qsizetype>(len)))
                                      .startsWith(QByteArray("XML:com.adobe.xmp\0", 18)))
         hasXmp = true;
+      else if ((type == "zTXt" || type == "tEXt") && src.mid(ds, qMin<qsizetype>(22, static_cast<qsizetype>(len)))
+                                                         .startsWith(QByteArray("Raw profile type iptc\0", 22)))
+        hasIptc = true;
       p = ds + static_cast<qsizetype>(len) + 4;
       if (type == "IEND")
         break;
@@ -1655,6 +1756,28 @@ bool injectPngExif(const QByteArray &src, const QByteArray &tiffBytes, const Aux
           QByteArray itxt("XML:com.adobe.xmp\0\0\0\0\0", 22);
           itxt.append(aux.xmpPacket);
           appendPngChunk(out, "iTXt", itxt);
+        }
+        if (!hasIptc && (!aux.iptcApp13.isEmpty() || !aux.tiffIptc.isEmpty())) {
+          QByteArray pngIptcBin;
+          static const QByteArray kPsPrefix("Photoshop 3.0\0", 14);
+          if (!aux.iptcApp13.isEmpty()) {
+            if (aux.iptcApp13.startsWith(kPsPrefix))
+              pngIptcBin = aux.iptcApp13.mid(kPsPrefix.size());
+            else if (aux.iptcApp13.startsWith("8BIM"))
+              pngIptcBin = aux.iptcApp13;
+            else
+              pngIptcBin = wrapIptcIimToApp13(extractIptcIimFromApp13(aux.iptcApp13), false);
+          } else {
+            pngIptcBin = wrapIptcIimToApp13(aux.tiffIptc, false);
+          }
+          if (!pngIptcBin.isEmpty()) {
+            const QByteArray ziptc = zlibCompressBytes(encodePngRawIptcProfile(pngIptcBin));
+            if (!ziptc.isEmpty()) {
+              QByteArray iptcPayload("Raw profile type iptc\0\0", 23);
+              iptcPayload.append(ziptc);
+              appendPngChunk(out, "zTXt", iptcPayload);
+            }
+          }
         }
         insertedAfterIhdr = true;
       }
@@ -1967,19 +2090,22 @@ bool injectTiffExif(const QByteArray &src, const QByteArray &tiffBytes, const Au
       e.data = aux.xmpPacket;
       setOrReplaceEntry(merged.ifd0, e);
     }
-    if (!aux.tiffIptc.isEmpty() && !findEntry(merged.ifd0, kTagIptcNaa)) {
-      ExifEntry e;
-      e.tag = kTagIptcNaa;
-      e.type = kTypeUndefined;
-      e.count = static_cast<quint32>(aux.tiffIptc.size());
-      e.data = aux.tiffIptc;
-      setOrReplaceEntry(merged.ifd0, e);
+    if (!aux.tiffIptc.isEmpty() || !aux.iptcApp13.isEmpty()) {
+      const QByteArray iptcIim = !aux.tiffIptc.isEmpty() ? aux.tiffIptc : extractIptcIimFromApp13(aux.iptcApp13);
+      if (!iptcIim.isEmpty() && !findEntry(merged.ifd0, kTagIptcNaa)) {
+        ExifEntry e;
+        e.tag = kTagIptcNaa;
+        e.type = kTypeUndefined;
+        e.count = static_cast<quint32>(iptcIim.size());
+        e.data = iptcIim;
+        setOrReplaceEntry(merged.ifd0, e);
+      }
     }
   }
 
   // Helper to convert Little-Endian entry payload back to target byte order
   auto toTargetOrder = [be](const ExifEntry &e) -> QByteArray {
-    if (!be)
+    if (!be || e.tag == kTagIptcNaa)
       return e.data;
     QByteArray d = e.data;
     const int unit = typeUnitSize(e.type);
@@ -2906,6 +3032,8 @@ bool extractAuxiliaryMetadataFromFile(const QString &filePath, AuxiliaryMetadata
       for (int i = 1; i <= iccTotal; ++i)
         outAux.iccProfile.append(iccChunks.value(i));
     }
+    if (outAux.tiffIptc.isEmpty() && !outAux.iptcApp13.isEmpty())
+      outAux.tiffIptc = extractIptcIimFromApp13(outAux.iptcApp13);
   } else if (isPng) {
     qsizetype pos = 8;
     while (pos + 12 <= bytes.size()) {
@@ -2931,6 +3059,26 @@ bool extractAuxiliaryMetadataFromFile(const QString &filePath, AuxiliaryMetadata
             if (tEnd >= lEnd + 1) {
               const QByteArray body = chunk.mid(tEnd + 1);
               outAux.xmpPacket = compressed ? zlibDecompressBytes(body) : body;
+            }
+          }
+        }
+      } else if ((type == "zTXt" || type == "tEXt") && outAux.iptcApp13.isEmpty() && outAux.tiffIptc.isEmpty()) {
+        const qsizetype nul = chunk.indexOf('\0');
+        if (nul > 0 && chunk.left(nul) == "Raw profile type iptc") {
+          QByteArray body;
+          if (type == "tEXt") {
+            body = chunk.mid(nul + 1);
+          } else if (nul + 2 < chunk.size() && chunk[nul + 1] == '\0') {
+            body = zlibDecompressBytes(chunk.mid(nul + 2));
+          }
+          const QByteArray bin = decodePngRawIptcProfile(body);
+          if (!bin.isEmpty()) {
+            if (bin.startsWith("8BIM")) {
+              outAux.iptcApp13 = QByteArray("Photoshop 3.0\0", 14) + bin;
+              outAux.tiffIptc = extractIptcIimFromApp13(bin);
+            } else {
+              outAux.tiffIptc = bin;
+              outAux.iptcApp13 = wrapIptcIimToApp13(bin, true);
             }
           }
         }
@@ -2960,8 +3108,11 @@ bool extractAuxiliaryMetadataFromFile(const QString &filePath, AuxiliaryMetadata
         outAux.iccProfile = icc->data;
       if (const ExifEntry *xmp = findEntry(doc.ifd0, kTagXmp))
         outAux.xmpPacket = xmp->data;
-      if (const ExifEntry *iptc = findEntry(doc.ifd0, kTagIptcNaa))
+      if (const ExifEntry *iptc = findEntry(doc.ifd0, kTagIptcNaa)) {
         outAux.tiffIptc = iptc->data;
+        if (outAux.iptcApp13.isEmpty() && !outAux.tiffIptc.isEmpty())
+          outAux.iptcApp13 = wrapIptcIimToApp13(outAux.tiffIptc, true);
+      }
     }
   }
   return !outAux.isEmpty();
