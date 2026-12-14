@@ -35,7 +35,9 @@ ColumnLayout {
             Label {
                 id: picExtBadge
                 anchors.centerIn: parent
-                text: "." + page.currentFormat().toLowerCase()
+                text: "." + ((page.losslessCopyStream && page.inputPath.length > 0)
+                             ? sysfetch.fileExtension(page.inputPath).toLowerCase()
+                             : page.currentFormat().toLowerCase())
                 color: theme.accentTextColor
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
@@ -50,8 +52,9 @@ ColumnLayout {
                         page.batchOutputDir = folder
                     } else if (page.inputPath.length > 0) {
                         const stem = sysfetch.baseName(page.outputPath.length > 0 ? page.outputPath : page.inputPath)
+                        const ext = page.losslessCopyStream ? sysfetch.fileExtension(page.inputPath).toLowerCase() : page.currentFormat()
                         page.userEditedOutputStem = true
-                        page.outputPath = sysfetch.joinPath(folder, stem + "." + page.currentFormat())
+                        page.outputPath = sysfetch.joinPath(folder, stem + "." + ext)
                     }
                 }
             }
@@ -102,7 +105,9 @@ ColumnLayout {
                  ? (i18n.locale, i18n.tr("pictures.exportIco"))
                  : (i18n.locale, i18n.tr("pictures.export")))
         onClicked: {
-            const fmtUpper = page.currentFormat().toUpperCase()
+            const fmtUpper = (page.losslessCopyStream && !page.batchMode && page.inputPath.length > 0)
+                             ? sysfetch.fileExtension(page.inputPath).toUpperCase()
+                             : page.currentFormat().toUpperCase()
             if (page.batchMode) {
                 let reserved = ({})
                 for (let k = 0; k < page.batchFiles.length; k++) {
@@ -111,8 +116,9 @@ ColumnLayout {
                 for (let i = 0; i < page.batchFiles.length; i++) {
                     const src = page.batchFiles[i]
                     const dst = page.reserveUniqueOutputPath(page.computeBatchOutputPath(src), reserved)
+                    const itemFmt = page.losslessCopyStream ? sysfetch.fileExtension(src).toUpperCase() : fmtUpper
                     page.enqueueImageExport(
-                        sysfetch.fileName(src) + " → " + fmtUpper,
+                        sysfetch.fileName(src) + " → " + itemFmt,
                         src,
                         dst,
                         page.buildBatchOptions(src, dst)

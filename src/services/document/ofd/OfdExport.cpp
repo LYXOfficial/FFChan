@@ -92,7 +92,8 @@ bool exportOfdToPdf(const QString &ofdPath, const QString &outPdfPath, QString &
   writer.setPageSize(QPageSize(firstMm, QPageSize::Millimeter));
   if (!pkg.docs.first().info.title.isEmpty())
     writer.setTitle(pkg.docs.first().info.title);
-  writer.setCreator(pkg.docs.first().info.creator.isEmpty() ? QStringLiteral("FFChan") : pkg.docs.first().info.creator);
+  writer.setCreator(pkg.docs.first().info.creator.isEmpty() ? QStringLiteral("FFChan " FFCHAN_VERSION_STRING)
+                                                            : pkg.docs.first().info.creator);
 
   QPainter painter(&writer);
   if (!painter.isActive()) {

@@ -81,6 +81,8 @@ function computePreviewSizeInfo(page) {
         const sh = imageServiceRef.sourceHeight
         if (sw <= 0 || sh <= 0)
             return { w: 0, h: 0, resized: false }
+        if (losslessCopyStream)
+            return { w: sw, h: sh, resized: false }
         if (cropFrameEditing)
             return { w: sw, h: sh, resized: false }
         const bw = Math.max(1, effectiveBaseWidth())
@@ -170,19 +172,20 @@ function applyCropRatio(page, ratio) {
 function effectivePostCropWidth(page) {
     with (page) {
         if (imageServiceRef.sourceWidth <= 0) return 0
-        return (cropEnabled && !batchMode && !largeImageMode) ? Math.max(1, Math.round(cropW * imageServiceRef.sourceWidth)) : imageServiceRef.sourceWidth
+        return (cropEnabled && !batchMode && !largeImageMode && !losslessCopyStream) ? Math.max(1, Math.round(cropW * imageServiceRef.sourceWidth)) : imageServiceRef.sourceWidth
     }
 }
 
 function effectivePostCropHeight(page) {
     with (page) {
         if (imageServiceRef.sourceHeight <= 0) return 0
-        return (cropEnabled && !batchMode && !largeImageMode) ? Math.max(1, Math.round(cropH * imageServiceRef.sourceHeight)) : imageServiceRef.sourceHeight
+        return (cropEnabled && !batchMode && !largeImageMode && !losslessCopyStream) ? Math.max(1, Math.round(cropH * imageServiceRef.sourceHeight)) : imageServiceRef.sourceHeight
     }
 }
 
 function effectiveWholeRotateDeg(page) {
     with (page) {
+        if (losslessCopyStream) return 0
         if (!largeImageMode) return rotateDeg
         const nearestQuarter = Math.round(rotateDeg / 90.0) * 90.0
         if (Math.abs(rotateDeg - nearestQuarter) >= 1e-6) return 0

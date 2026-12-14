@@ -1,6 +1,7 @@
 #include "core/Localization.h"
 #include "services/document/DocumentCompose.h"
 #include "services/document/DocumentInternals.h"
+#include "services/document/DocumentPdfMetadata.h"
 #include "services/image/ImageInternal.h"
 
 #include <QDir>
@@ -409,7 +410,7 @@ bool ComposePdfWriter::startPage(const QPageSize &size, bool landscape, QString 
     m_writer = std::make_unique<QPdfWriter>(m_path);
     m_writer->setResolution(72); // painter unit = point
     m_writer->setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
-    m_writer->setCreator(QStringLiteral("FFChan"));
+    m_writer->setCreator(QStringLiteral("FFChan " FFCHAN_VERSION_STRING));
     if (!m_title.isEmpty())
       m_writer->setTitle(m_title);
     m_writer->setPageSize(size);
@@ -445,6 +446,9 @@ bool ComposePdfWriter::finish(QString &errorOut) {
     errorOut = localizeText(QStringLiteral("PDF 写入失败（文件为空）"));
     return false;
   }
+  applyPdfMetadataToFile(
+      m_path, m_path, QStringLiteral("edit"),
+      QVariantMap{{QStringLiteral("producer"), QStringLiteral("FFChan " FFCHAN_VERSION_STRING " with Qt")}}, nullptr);
   return true;
 }
 

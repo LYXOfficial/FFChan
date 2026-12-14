@@ -24,6 +24,7 @@ function previewBatchItem(page, idx) {
     page.richPreviewSkipped = false
     page.richPreviewForce = false
     page.pdfTextOverlay = false
+    if (page.pdfMetaMode === "preserve") page.syncPdfMetadataFromFile()
     page.refreshPreview(0)
     updateOutputSuggestion(page)
 }
@@ -44,6 +45,7 @@ function loadInputFile(page, path, preserveParams) {
     page.targetIndex = preserveParams
                    ? Math.max(0, Math.min(previousTarget, page.targetFormats.length - 1))
                    : 0
+    page.syncPdfMetadataFromFile()
     page.hasUnsavedChanges = false
     page.refreshPreview(0)
     updateOutputSuggestion(page)
@@ -174,5 +176,6 @@ function clearLoadedFile(page) {
     page.richPreviewForce = false
     page.targetFormats = page.docServiceRef.allTargetFormats()
     page.targetIndex = 0
+    page.syncPdfMetadataFromFile()
     page.hasUnsavedChanges = false
 }

@@ -64,6 +64,7 @@
     <file alias="qml/pages/convert/ConvertInspectorShell.qml">../qml/pages/convert/ConvertInspectorShell.qml</file>
     <file alias="qml/pages/convert/ConvertInspectorTabs.qml">../qml/pages/convert/ConvertInspectorTabs.qml</file>
     <file alias="qml/pages/convert/ConvertLocalizedLogic.qml">../qml/pages/convert/ConvertLocalizedLogic.qml</file>
+    <file alias="qml/pages/convert/ConvertMetadataSection.qml">../qml/pages/convert/ConvertMetadataSection.qml</file>
     <file alias="qml/pages/convert/ConvertMixSection.qml">../qml/pages/convert/ConvertMixSection.qml</file>
     <file alias="qml/pages/convert/ConvertModeBar.qml">../qml/pages/convert/ConvertModeBar.qml</file>
     <file alias="qml/pages/convert/ConvertOptionLists.qml">../qml/pages/convert/ConvertOptionLists.qml</file>
@@ -126,6 +127,7 @@
     <file alias="qml/pages/pictures/PicturesStrokeLayer.qml">../qml/pages/pictures/PicturesStrokeLayer.qml</file>
     <file alias="qml/pages/pictures/PicturesTabColor.qml">../qml/pages/pictures/PicturesTabColor.qml</file>
     <file alias="qml/pages/pictures/PicturesTabCrop.qml">../qml/pages/pictures/PicturesTabCrop.qml</file>
+    <file alias="qml/pages/pictures/PicturesTabExif.qml">../qml/pages/pictures/PicturesTabExif.qml</file>
     <file alias="qml/pages/pictures/PicturesTabFilters.qml">../qml/pages/pictures/PicturesTabFilters.qml</file>
     <file alias="qml/pages/pictures/PicturesTabMatting.qml">../qml/pages/pictures/PicturesTabMatting.qml</file>
     <file alias="qml/pages/pictures/PicturesTabRotate.qml">../qml/pages/pictures/PicturesTabRotate.qml</file>
@@ -164,6 +166,7 @@
     <file alias="qml/pages/documents/DocFiles.js">../qml/pages/documents/DocFiles.js</file>
     <file alias="qml/pages/documents/DocImageExportCard.qml">../qml/pages/documents/DocImageExportCard.qml</file>
     <file alias="qml/pages/documents/DocMetadataBar.qml">../qml/pages/documents/DocMetadataBar.qml</file>
+    <file alias="qml/pages/documents/DocPdfMetadataCard.qml">../qml/pages/documents/DocPdfMetadataCard.qml</file>
     <file alias="qml/pages/documents/DocPdfPreview.qml">../qml/pages/documents/DocPdfPreview.qml</file>
     <file alias="qml/pages/documents/DocPreviewApi.js">../qml/pages/documents/DocPreviewApi.js</file>
     <file alias="qml/pages/documents/DocRenderHint.qml">../qml/pages/documents/DocRenderHint.qml</file>

@@ -51,6 +51,7 @@ class ImageService : public QObject {
   // True when the loaded frame actually contains non-opaque pixels (a format
   // may carry an alpha channel while every pixel is still fully opaque).
   Q_PROPERTY(bool sourceHasAlphaPixels READ sourceHasAlphaPixels NOTIFY sourceChanged)
+  Q_PROPERTY(QVariantMap exifInfo READ exifInfo NOTIFY exifChanged)
 
 public:
   explicit ImageService(QObject *parent = nullptr);
@@ -72,6 +73,10 @@ public:
   QString loadWarningKey() const { return m_loadWarningKey; }
   QVariantList loadWarningArgs() const { return m_loadWarningArgs; }
   bool sourceHasAlphaPixels() const { return m_sourceHasAlphaPixels; }
+  QVariantMap exifInfo() const { return m_exifInfo; }
+
+  Q_INVOKABLE QVariantMap readExifFromFile(const QString &filePath) const;
+  Q_INVOKABLE bool saveExifLossless(const QString &targetPath, const QVariantMap &fields, bool clearAll = false);
 
   Q_INVOKABLE QStringList availableFormats() const;
 
@@ -112,6 +117,7 @@ public:
     int animIndex = 0;
     QVector<MattingStroke> strokes;
     bool largeSource = false;
+    QByteArray sourceExifTiff;
   };
   ExportSnapshot captureExportSnapshot() const;
   QVariantMap exportImageWithSnapshot(const QVariantMap &opts, const ExportSnapshot &snap) const;
@@ -125,6 +131,7 @@ signals:
   void previewChanged();
   void strokesChanged();
   void statusChanged();
+  void exifChanged();
 
 private:
   bool decodeImageFile(const QString &filePath, QImage &outStatic, QVector<QImage> &outAnimFrames,
@@ -183,6 +190,8 @@ private:
   QString m_loadWarningKey;
   QVariantList m_loadWarningArgs;
   bool m_lastSuccess = true;
+  QByteArray m_sourceExifTiff;
+  QVariantMap m_exifInfo;
 };
 
 class ImagePreviewProvider : public QQuickImageProvider {

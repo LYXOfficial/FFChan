@@ -36,14 +36,18 @@ Rectangle {
                     { key: "pictures.tab.cropAndRotate", icon: "crop-alt" },
                     { key: "pictures.tab.matting", icon: "magic" },
                     { key: "pictures.tab.filters", icon: "swatchbook" },
-                    { key: "pictures.tab.color", icon: "sliders-h" }
+                    { key: "pictures.tab.color", icon: "sliders-h" },
+                    { key: "pictures.tab.exif", icon: "camera" }
                 ]
                 delegate: PillButton {
                     verticalPadding: 5; horizontalPadding: 9
+                    boldWhenActive: false
                     iconName: modelData.icon
                     text: (i18n.locale, i18n.tr(modelData.key))
-                    enabled: !inspector.page.largeImageMode
+                    enabled: !(inspector.page.largeImageMode && index !== 0 && !(index === 5 && inspector.page.exifTabSupported))
+                             && !(inspector.page.losslessCopyStream && index !== 0 && index !== 5)
                              && !(index === 2 && (imageService.isAnimated || inspector.page.batchMode))
+                             && !(index === 5 && !inspector.page.exifTabSupported)
                     active: inspector.page.inspectorTab === index
                     onClicked: inspector.page.inspectorTab = index
                 }
@@ -111,6 +115,10 @@ Rectangle {
                 }
 
                 PicturesTabColor {
+                    page: inspector.page
+                }
+
+                PicturesTabExif {
                     page: inspector.page
                 }
 

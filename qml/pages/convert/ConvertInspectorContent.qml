@@ -38,6 +38,9 @@ ColumnLayout {
 
         // --- Sub-tab 4: Single-Segment Trim, Independent Reverse & Advanced ---
         ConvertTrimSection { page: inspectorContent.page }
+
+        // --- Sub-tab 5: Video / Audio Metadata ---
+        ConvertMetadataSection { page: inspectorContent.page }
     }
 
     // ================= MODE 1: EXTRACT FRAMES =================

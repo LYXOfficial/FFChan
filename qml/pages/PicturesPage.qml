@@ -15,7 +15,7 @@ RowLayout {
     property var confirmDialog: null
     signal convertToVideo(string path)
 
-    // 6 clean tabs: 0=Format/Scale/ICO, 1=Crop, 2=Rotate/Corner, 3=Matting, 4=Filters, 5=Color
+    // 6 clean tabs: 0=Format, 1=Crop&Rotate, 2=Matting, 3=Filters, 4=Color, 5=EXIF
     property int inspectorTab: 0
     property string inputPath: ""
     property string outputPath: ""
@@ -152,8 +152,88 @@ RowLayout {
     property int webpMethod: 4
     property string jpgSubsampling: "420" // "420", "422", "444"
     property bool jpgProgressive: false
-    // Privacy: strip EXIF/GPS/XMP and other container metadata on export.
-    property bool stripMetadata: false
+    // EXIF editor state ("preserve", "edit", "clear")
+    property string exifMode: "preserve"
+    property var origExifFields: ({})
+    property string exifMake: ""
+    property string exifModel: ""
+    property string exifLensModel: ""
+    property string exifDateTime: ""
+    property string exifExposureTime: ""
+    property string exifFNumber: ""
+    property string exifIso: ""
+    property string exifFocalLength: ""
+    property string exifArtist: ""
+    property string exifCopyright: ""
+    property string exifDescription: ""
+    property string exifUserComment: ""
+    property string exifSoftware: ""
+    property int exifOrientation: 0
+    property string exifGpsLat: ""
+    property string exifGpsLon: ""
+    property string exifGpsAlt: ""
+    property var exifRawEdits: ({})
+    property var exifCustomTags: []
+    property int exifSyncRevision: 0
+
+    // Lossless image stream copy mode (no pixel re-encoding; locks format, compression, scale & all pixel edits)
+    property bool losslessCopyStream: false
+    readonly property bool canLosslessCopyStream: {
+        if (inputPath.length === 0) return false
+        const okExts = ["jpg", "jpeg", "png", "webp", "tif", "tiff"]
+        if (batchMode) {
+            if (batchFiles.length === 0) return false
+            for (let i = 0; i < batchFiles.length; i++) {
+                const e = sysfetch.fileExtension(batchFiles[i]).toLowerCase()
+                if (okExts.indexOf(e) === -1) return false
+            }
+            return true
+        }
+        const ext = sysfetch.fileExtension(inputPath).toLowerCase()
+        return okExts.indexOf(ext) !== -1
+    }
+    onCanLosslessCopyStreamChanged: {
+        if (!canLosslessCopyStream && losslessCopyStream) {
+            losslessCopyStream = false
+        }
+    }
+    onLosslessCopyStreamChanged: {
+        if (losslessCopyStream) {
+            if (inputPath.length > 0) {
+                let ext = sysfetch.fileExtension(inputPath).toLowerCase()
+                if (ext === "jpeg") ext = "jpg"
+                if (ext === "tif") ext = "tiff"
+                const idx = formatModel.indexOf(ext)
+                if (idx >= 0) formatIndex = idx
+                updateOutputSuggestion()
+            }
+            canvasTool = "none"
+            strokeDrawing = false
+            activeStrokePoints = []
+            if (inspectorTab !== 0 && inspectorTab !== 5) {
+                inspectorTab = 0
+            }
+        }
+        refreshPreviewImmediate()
+    }
+
+    readonly property bool inputSupportsExif: {
+        if (inputPath.length === 0) return false
+        const info = imageService.exifInfo || ({})
+        if (info.hasExif === true) return true
+        const ext = sysfetch.fileExtension(inputPath).toLowerCase()
+        return ["jpg", "jpeg", "png", "webp", "tif", "tiff", "avif", "avifs", "heic", "heif", "hif", "jxl"].indexOf(ext) !== -1
+    }
+    readonly property bool outputSupportsExif: {
+        const fmt = currentFormat().toLowerCase()
+        return ["jpg", "jpeg", "png", "webp", "tiff", "tif"].indexOf(fmt) !== -1
+    }
+    readonly property bool exifTabSupported: inputSupportsExif || outputSupportsExif
+    onExifTabSupportedChanged: {
+        if (!exifTabSupported && inspectorTab === 5) {
+            inspectorTab = 0
+        }
+    }
     property int avifSpeed: 6
     property int avifBitDepth: 8
     property string tiffCompression: "deflate"
@@ -239,6 +319,206 @@ RowLayout {
 
     // Footer "command copied" badge timer (the Timer lives in PicturesGlue.qml).
     function restartCommandCopyTimer() { pageGlue.commandCopyTimer.restart() }
+
+    function syncExifFromService() {
+        const info = imageService.exifInfo || ({})
+        const f = info.fields || ({})
+        origExifFields = ({
+            make: f.make || "",
+            model: f.model || "",
+            lensModel: f.lensModel || "",
+            dateTimeOriginal: f.dateTimeOriginal || "",
+            exposureTime: f.exposureTime || "",
+            fNumber: f.fNumber || "",
+            iso: f.iso || "",
+            focalLength: f.focalLength || "",
+            artist: f.artist || "",
+            copyright: f.copyright || "",
+            description: f.description || "",
+            userComment: f.userComment || "",
+            software: f.software || "",
+            orientation: Number(f.orientation || 0),
+            gpsLatitude: f.gpsLatitude || "",
+            gpsLongitude: f.gpsLongitude || "",
+            gpsAltitude: f.gpsAltitude || ""
+        })
+        exifMake = origExifFields.make
+        exifModel = origExifFields.model
+        exifLensModel = origExifFields.lensModel
+        exifDateTime = origExifFields.dateTimeOriginal
+        exifExposureTime = origExifFields.exposureTime
+        exifFNumber = origExifFields.fNumber
+        exifIso = origExifFields.iso
+        exifFocalLength = origExifFields.focalLength
+        exifArtist = origExifFields.artist
+        exifCopyright = origExifFields.copyright
+        exifDescription = origExifFields.description
+        exifUserComment = origExifFields.userComment
+        exifSoftware = origExifFields.software
+        exifOrientation = origExifFields.orientation
+        exifGpsLat = origExifFields.gpsLatitude
+        exifGpsLon = origExifFields.gpsLongitude
+        exifGpsAlt = origExifFields.gpsAltitude
+        exifRawEdits = ({})
+        exifCustomTags = []
+        exifSyncRevision = exifSyncRevision + 1
+        exifMode = "preserve"
+    }
+
+    function setExifRawEdit(ifd, tagHex, type, value, removed) {
+        const key = (ifd || "IFD0") + ":" + (tagHex || "")
+        if (key.length <= 1) return
+        let next = Object.assign({}, exifRawEdits)
+        next[key] = {
+            ifd: ifd || "IFD0",
+            tagHex: tagHex || "",
+            type: type || "ASCII",
+            value: value || "",
+            removed: removed === true
+        }
+        exifRawEdits = next
+        markExifEdited()
+    }
+
+    function restoreExifRawEdit(rowKey) {
+        if (!rowKey || !exifRawEdits[rowKey]) return
+        let next = Object.assign({}, exifRawEdits)
+        delete next[rowKey]
+        exifRawEdits = next
+        exifSyncRevision = exifSyncRevision + 1
+    }
+
+    function resetAllExifRawEdits() {
+        exifRawEdits = ({})
+        exifCustomTags = []
+        exifSyncRevision = exifSyncRevision + 1
+    }
+
+    function addExifCustomTag(ifd, tagSpec, type, value) {
+        const t = String(tagSpec || "").trim()
+        const v = String(value || "").trim()
+        if (t.length === 0) return false
+        const targetIfd = ifd || "IFD0"
+        const targetType = type || "ASCII"
+        let next = exifCustomTags.slice()
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].ifd === targetIfd && next[i].tagHex.toLowerCase() === t.toLowerCase()) {
+                next[i] = { ifd: targetIfd, tagHex: t, type: targetType, value: v }
+                exifCustomTags = next
+                markExifEdited()
+                return true
+            }
+        }
+        next.push({ ifd: targetIfd, tagHex: t, type: targetType, value: v })
+        exifCustomTags = next
+        markExifEdited()
+        return true
+    }
+
+    function updateExifCustomTagValue(idx, value) {
+        if (idx < 0 || idx >= exifCustomTags.length) return
+        exifCustomTags[idx].value = value
+        markExifEdited()
+    }
+
+    function removeExifCustomTag(idx) {
+        if (idx < 0 || idx >= exifCustomTags.length) return
+        let next = exifCustomTags.slice()
+        next.splice(idx, 1)
+        exifCustomTags = next
+        markExifEdited()
+    }
+
+    function buildExifRawEditsList() {
+        let out = []
+        const keys = Object.keys(exifRawEdits)
+        for (let i = 0; i < keys.length; i++) {
+            const e = exifRawEdits[keys[i]]
+            if (e) {
+                out.push({
+                    ifd: e.ifd,
+                    tagHex: e.tagHex,
+                    type: e.type,
+                    value: e.value || "",
+                    removed: e.removed === true
+                })
+            }
+        }
+        for (let j = 0; j < exifCustomTags.length; j++) {
+            const c = exifCustomTags[j]
+            if (c && c.tagHex) {
+                out.push({
+                    ifd: c.ifd || "IFD0",
+                    tagHex: c.tagHex,
+                    type: c.type || "ASCII",
+                    value: c.value || "",
+                    removed: false
+                })
+            }
+        }
+        return out
+    }
+
+    function buildExifFieldsMap() {
+        return {
+            make: exifMake,
+            model: exifModel,
+            lensModel: exifLensModel,
+            dateTimeOriginal: exifDateTime,
+            exposureTime: exifExposureTime,
+            fNumber: exifFNumber,
+            iso: exifIso,
+            focalLength: exifFocalLength,
+            artist: exifArtist,
+            copyright: exifCopyright,
+            description: exifDescription,
+            userComment: exifUserComment,
+            software: exifSoftware,
+            softwareCleared: exifSoftware.trim().length === 0 && (origExifFields.software || "").trim().length > 0,
+            orientation: exifOrientation,
+            gpsLatitude: exifGpsLat,
+            gpsLongitude: exifGpsLon,
+            gpsAltitude: exifGpsAlt,
+            rawEdits: buildExifRawEditsList()
+        }
+    }
+
+    function markExifEdited() {
+        exifMode = "edit"
+        if (inputPath.length > 0) hasUnsavedChanges = true
+    }
+
+    function clearGpsFields() {
+        exifGpsLat = ""
+        exifGpsLon = ""
+        exifGpsAlt = ""
+        markExifEdited()
+    }
+
+    function clearAllExifFields() {
+        exifMake = ""
+        exifModel = ""
+        exifLensModel = ""
+        exifDateTime = ""
+        exifExposureTime = ""
+        exifFNumber = ""
+        exifIso = ""
+        exifFocalLength = ""
+        exifArtist = ""
+        exifCopyright = ""
+        exifDescription = ""
+        exifUserComment = ""
+        exifSoftware = ""
+        exifOrientation = 0
+        exifGpsLat = ""
+        exifGpsLon = ""
+        exifGpsAlt = ""
+        exifRawEdits = ({})
+        exifCustomTags = []
+        exifSyncRevision = exifSyncRevision + 1
+        exifMode = "clear"
+        if (inputPath.length > 0) hasUnsavedChanges = true
+    }
 
     // Alpha replacement only matters when the exported picture can actually
     // contain transparency. An opaque photo going to JPG/BMP hides the whole
@@ -328,7 +608,11 @@ RowLayout {
     }
 
     onInspectorTabChanged: {
-        if (largeImageMode && inspectorTab !== 0) {
+        if (largeImageMode && inspectorTab !== 0 && !(inspectorTab === 5 && exifTabSupported)) {
+            inspectorTab = 0
+            return
+        }
+        if (losslessCopyStream && inspectorTab !== 0 && inspectorTab !== 5) {
             inspectorTab = 0
             return
         }
@@ -366,6 +650,12 @@ RowLayout {
     PicturesGlue {
         id: pageGlue
         page: picturesPage
+    }
+
+    Component.onCompleted: {
+        if (imageService.sourcePath.length > 0) {
+            syncExifFromService()
+        }
     }
 
     PicturesColorPicker {

@@ -123,7 +123,12 @@ ColumnLayout {
                                pageIndexRegex: settings.get("output/index-regex", "(.+)"),
                                pageIndexReplace: settings.get("output/index-replace", "\\1_{n}")
                            }
-                         : ({})
+                         : (targetExt.toLowerCase() === "pdf"
+                            ? {
+                                  pdfMetadataMode: page.pdfMetaMode,
+                                  pdfMetadataFields: (page.pdfMetaMode === "edit") ? page.buildPdfMetadataFieldsMap() : ({})
+                              }
+                            : ({}))
             if (page.batchMode) {
                 const items = page.batchMeta.items
                 let reserved = ({})

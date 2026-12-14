@@ -121,8 +121,8 @@ color: row.hovered
 
 ### 3.13 图片清除元数据
 
-- 图片导出提供「清除元数据」开关（默认关，用户要保留原始 EXIF 等元数据），经 `stripMetadata` 传入 `ImageService`。
-- 打开后 FFmpeg 编码加 `-map_metadata -1`，jpegtran 用 `-copy none`。
+- 在 EXIF 标签页点「清空全部」时，`PicturesOptions.js` 将 `exifMode` 设为 `"clear"` 并同步把 `stripMetadata` 置为 `true` 传入 `ImageService`。
+- 打开后 FFmpeg 编码加 `-map_metadata -1`，jpegtran 用 `-copy none`，且不回写 EXIF。
 
 ## 4. 硬性规则（违反会坏）
 

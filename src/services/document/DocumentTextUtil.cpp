@@ -152,6 +152,7 @@ bool renderTextDocToPdf(const QTextDocument &doc, const QString &outputPath) {
   constexpr double kPtPerMm = 72.0 / 25.4;
 
   QPdfWriter writer(outputPath);
+  writer.setCreator(QStringLiteral("FFChan " FFCHAN_VERSION_STRING));
   writer.setPageSize(QPageSize(QPageSize::A4));
   writer.setPageMargins(QMarginsF(0, 0, 0, 0));
   writer.setResolution(kDpi);

@@ -49,6 +49,7 @@
 #include <QPdfSelection>
 #endif
 #include "services/document/DocumentInternals.h"
+#include "services/document/DocumentPdfMetadata.h"
 
 namespace FFChan {
 
@@ -225,7 +226,32 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
         QFile::remove(path);
     }
   } staging{workPath};
-  auto publish = [&]() -> bool {
+  auto publishWithBackend = [&](const QString &backendName) -> bool {
+    const QString pdfMetaMode = opts.value(QStringLiteral("pdfMetadataMode"), QStringLiteral("preserve")).toString();
+    if (outExt == QLatin1String("pdf")) {
+      const QString effectiveBackend =
+          (backendName.isEmpty() || backendName == QLatin1String("Native")) ? QStringLiteral("Qt") : backendName;
+      const QString defaultProducer =
+          QStringLiteral("FFChan " FFCHAN_VERSION_STRING " with %1").arg(effectiveBackend);
+      if (pdfMetaMode == QLatin1String("edit") || pdfMetaMode == QLatin1String("clear")) {
+        QVariantMap pdfFields = opts.value(QStringLiteral("pdfMetadataFields")).toMap();
+        // When actually converting a non-PDF document to PDF and the user edited
+        // metadata without specifying Producer, stamp `FFChan <ver> with <backend>`.
+        if (pdfMetaMode == QLatin1String("edit") && inExt != QLatin1String("pdf") &&
+            pdfFields.value(QStringLiteral("producer")).toString().trimmed().isEmpty()) {
+          pdfFields[QStringLiteral("producer")] = defaultProducer;
+        }
+        QString metaErr;
+        if (!applyPdfMetadataToFile(workPath, workPath, pdfMetaMode, pdfFields, &metaErr)) {
+          err = metaErr.isEmpty() ? localizeText(QStringLiteral("PDF 元数据写入失败")) : metaErr;
+          res["message"] = err;
+          return false;
+        }
+      } else if (inExt != QLatin1String("pdf")) {
+        applyPdfMetadataToFile(workPath, workPath, QStringLiteral("edit"),
+                               QVariantMap{{QStringLiteral("producer"), defaultProducer}}, nullptr);
+      }
+    }
     QString publishError;
     if (!publishStagedOutput(workPath, outputPath, outExt, publishError)) {
       publishError.replace(workPath, outputPath);
@@ -236,6 +262,35 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
     staging.published = true;
     return true;
   };
+  auto publish = [&]() -> bool { return publishWithBackend(QStringLiteral("Qt")); };
+
+  // Lossless PDF -> PDF metadata update / clear / stream copy via ISO 32000-1
+  // incremental update (zero page re-rendering, no external engine required).
+  if (inExt == QLatin1String("pdf") && outExt == QLatin1String("pdf")) {
+    const QString pdfMetaMode = opts.value(QStringLiteral("pdfMetadataMode"), QStringLiteral("preserve")).toString();
+    QString metaErr;
+    if (!applyPdfMetadataToFile(inputPath, workPath, pdfMetaMode,
+                                opts.value(QStringLiteral("pdfMetadataFields")).toMap(), &metaErr)) {
+      res["message"] = metaErr.isEmpty() ? localizeText(QStringLiteral("PDF 元数据写入失败")) : metaErr;
+      return res;
+    }
+    QString publishError;
+    if (!publishStagedOutput(workPath, outputPath, outExt, publishError)) {
+      publishError.replace(workPath, outputPath);
+      res["message"] = publishError;
+      return res;
+    }
+    staging.published = true;
+    res["ok"] = true;
+    res["engine"] = QStringLiteral("PDF Metadata");
+    if (pdfMetaMode == QLatin1String("clear"))
+      res["message"] = localizeText(QStringLiteral("已无损清除 PDF 元数据"));
+    else if (pdfMetaMode == QLatin1String("edit"))
+      res["message"] = localizeText(QStringLiteral("已无损写入 PDF 元数据"));
+    else
+      res["message"] = localizeText(QStringLiteral("已无损复制 PDF"));
+    return res;
+  }
 
   if (scannedPdfImageExport) {
     PdfImageEmbedOptions embedOpts;
@@ -296,7 +351,7 @@ QVariantMap DocumentService::convertDocument(const QString &inputPath, const QSt
   QString preferredFailNote;
 
   auto finalizeSuccess = [&](const QString &engineLabel, const QString &msgBase) -> bool {
-    if (!publish()) {
+    if (!publishWithBackend(engineLabel)) {
       traceLog << QStringLiteral("[%1] %2").arg(engineLabel, err);
       return false;
     }

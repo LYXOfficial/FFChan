@@ -164,6 +164,26 @@ ColumnLayout {
     property bool encRowMt: true; property int encTileCols: 0
     property int encTileRows: 0; property int encRav1eTiles: 0
     property int encFfv1Slices: 0; property int audioRateModeIdx: 0
+    // Container metadata editor state ("preserve", "edit", "clear")
+    property string metaMode: "preserve"
+    property var origMetaFields: ({})
+    property var metaRawEdits: ({})
+    property var metaCustomTags: []
+    property int metaSyncRevision: 0
+    property string metaTitle: ""
+    property string metaArtist: ""
+    property string metaAlbum: ""
+    property string metaAlbumArtist: ""
+    property string metaDate: ""
+    property string metaGenre: ""
+    property string metaTrack: ""
+    property string metaCopyright: ""
+    property string metaComment: ""
+    property string metaDescription: ""
+    property string metaEncoder: ""
+    property string metaLocation: ""
+    property string metaMake: ""
+    property string metaModel: ""
     property int audioVbrVal: 2; property int audioCompLevel: 5
     property string opusVbrMode: "on"; property string opusApplication: "audio"
     property string aacProfile: "auto"; readonly property var threadLimitOptions: optionLists.threadLimitOptions
@@ -212,7 +232,175 @@ ColumnLayout {
     function parseSubtitleCueList(raw) { return SubtitleLogic.parseSubtitleCueList(convertPage, raw) } function loadSubtitleCuesForTrack(track) { return SubtitleLogic.loadSubtitleCuesForTrack(convertPage, track) } function reloadSubtitleCues() { return SubtitleLogic.reloadSubtitleCues(convertPage) }
     function subtitleCueAtIn(cues, positionMs) { return SubtitleLogic.subtitleCueAtIn(convertPage, cues, positionMs) } function subtitleCueAt(positionMs) { return SubtitleLogic.subtitleCueAt(convertPage, positionMs) } function updateSubtitlePreviewText() { return SubtitleLogic.updateSubtitlePreviewText(convertPage) }
     function scheduleSubtitlePreviewRefresh() { return SubtitleLogic.scheduleSubtitlePreviewRefresh(convertPage) } function openSubtitleColor(index, field) { return SubtitleLogic.openSubtitleColor(convertPage, index, field) } function openSubtitleFont(index) { return SubtitleLogic.openSubtitleFont(convertPage, index) }
-    function refreshLocalizedOptions() { return SubtitleLogic.refreshLocalizedOptions(convertPage) } function setEqBand(idx, val) { return CodecLogic.setEqBand(convertPage, idx, val) } function markParamsDirty() { return CodecLogic.markParamsDirty(convertPage) }
+    function refreshLocalizedOptions() { return SubtitleLogic.refreshLocalizedOptions(convertPage) }
+    function syncMetadataFromMediaInfo() {
+        const f = (mediaInfo && mediaInfo.metadataFields) ? mediaInfo.metadataFields : ({})
+        origMetaFields = ({
+            title: f.title || "",
+            artist: f.artist || "",
+            album: f.album || "",
+            albumArtist: f.albumArtist || "",
+            date: f.date || "",
+            genre: f.genre || "",
+            track: f.track || "",
+            copyright: f.copyright || "",
+            comment: f.comment || "",
+            description: f.description || "",
+            encoder: f.encoder || "",
+            location: f.location || "",
+            make: f.make || "",
+            model: f.model || ""
+        })
+        metaTitle = origMetaFields.title
+        metaArtist = origMetaFields.artist
+        metaAlbum = origMetaFields.album
+        metaAlbumArtist = origMetaFields.albumArtist
+        metaDate = origMetaFields.date
+        metaGenre = origMetaFields.genre
+        metaTrack = origMetaFields.track
+        metaCopyright = origMetaFields.copyright
+        metaComment = origMetaFields.comment
+        metaDescription = origMetaFields.description
+        metaEncoder = origMetaFields.encoder
+        metaLocation = origMetaFields.location
+        metaMake = origMetaFields.make
+        metaModel = origMetaFields.model
+        metaRawEdits = ({})
+        metaCustomTags = []
+        metaSyncRevision = metaSyncRevision + 1
+        metaMode = "preserve"
+    }
+    function metaRawKeyFor(streamIndex, key) {
+        const s = (streamIndex !== undefined && Number(streamIndex) >= 0) ? ("s" + Number(streamIndex)) : "c"
+        return s + ":" + String(key || "")
+    }
+    function setMetaRawEdit(streamIndex, key, value, removed) {
+        if (!key || key.length === 0) return
+        const sIdx = (streamIndex !== undefined && Number(streamIndex) >= 0) ? Number(streamIndex) : -1
+        const rk = metaRawKeyFor(sIdx, key)
+        let next = Object.assign({}, metaRawEdits)
+        next[rk] = { streamIndex: sIdx, key: key, value: value, removed: removed === true }
+        metaRawEdits = next
+        markMetadataEdited()
+    }
+    function restoreMetaRawEdit(rowKey) {
+        if (!rowKey || !metaRawEdits[rowKey]) return
+        let next = Object.assign({}, metaRawEdits)
+        delete next[rowKey]
+        metaRawEdits = next
+        metaSyncRevision = metaSyncRevision + 1
+    }
+    function resetAllMetaRawEdits() {
+        metaRawEdits = ({})
+        metaCustomTags = []
+        metaSyncRevision = metaSyncRevision + 1
+    }
+    function addMetaCustomTag(key, value) {
+        const k = String(key || "").trim()
+        const v = String(value || "").trim()
+        if (k.length === 0 || k.indexOf("=") !== -1) return false
+        let next = metaCustomTags.slice()
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].key === k) {
+                next[i] = { key: k, value: v }
+                metaCustomTags = next
+                markMetadataEdited()
+                return true
+            }
+        }
+        next.push({ key: k, value: v })
+        metaCustomTags = next
+        markMetadataEdited()
+        return true
+    }
+    function updateMetaCustomTagValue(idx, value) {
+        if (idx < 0 || idx >= metaCustomTags.length) return
+        metaCustomTags[idx].value = value
+        markMetadataEdited()
+    }
+    function removeMetaCustomTag(idx) {
+        if (idx < 0 || idx >= metaCustomTags.length) return
+        let next = metaCustomTags.slice()
+        next.splice(idx, 1)
+        metaCustomTags = next
+        markMetadataEdited()
+    }
+    function buildMetadataRawEditsList() {
+        let out = []
+        const keys = Object.keys(metaRawEdits)
+        for (let i = 0; i < keys.length; i++) {
+            const e = metaRawEdits[keys[i]]
+            if (e) out.push({ streamIndex: e.streamIndex, key: e.key, value: e.value || "", removed: e.removed === true })
+        }
+        for (let j = 0; j < metaCustomTags.length; j++) {
+            const c = metaCustomTags[j]
+            if (c && c.key) out.push({ streamIndex: -1, key: c.key, value: c.value || "", removed: false })
+        }
+        return out
+    }
+    function buildMetadataFieldsMap() {
+        return {
+            title: metaTitle,
+            artist: metaArtist,
+            album: metaAlbum,
+            albumArtist: metaAlbumArtist,
+            date: metaDate,
+            genre: metaGenre,
+            track: metaTrack,
+            copyright: metaCopyright,
+            comment: metaComment,
+            description: metaDescription,
+            encoder: metaEncoder,
+            location: metaLocation,
+            make: metaMake,
+            model: metaModel
+        }
+    }
+    function clearedMetadataKeys() {
+        if (metaMode !== "edit") return []
+        const cur = buildMetadataFieldsMap()
+        let out = []
+        const keys = Object.keys(cur)
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            if (String(cur[k] || "").trim().length === 0 && String(origMetaFields[k] || "").trim().length > 0) {
+                out.push(k)
+            }
+        }
+        return out
+    }
+    function markMetadataEdited() {
+        metaMode = "edit"
+        markParamsDirty()
+    }
+    function clearDeviceAndLocationMetadata() {
+        metaLocation = ""
+        metaMake = ""
+        metaModel = ""
+        markMetadataEdited()
+    }
+    function clearAllMetadataFields() {
+        metaTitle = ""
+        metaArtist = ""
+        metaAlbum = ""
+        metaAlbumArtist = ""
+        metaDate = ""
+        metaGenre = ""
+        metaTrack = ""
+        metaCopyright = ""
+        metaComment = ""
+        metaDescription = ""
+        metaEncoder = ""
+        metaLocation = ""
+        metaMake = ""
+        metaModel = ""
+        metaRawEdits = ({})
+        metaCustomTags = []
+        metaSyncRevision = metaSyncRevision + 1
+        metaMode = "clear"
+        markParamsDirty()
+    }
+    function setEqBand(idx, val) { return CodecLogic.setEqBand(convertPage, idx, val) } function markParamsDirty() { return CodecLogic.markParamsDirty(convertPage) }
     function parseTimeInput(raw) { return CodecLogic.parseTimeInput(convertPage, raw) } function trimTotalSec() { return CodecLogic.trimTotalSec(convertPage) } function applyTrimStart(raw) { return CodecLogic.applyTrimStart(convertPage, raw) }
     function applyTrimEnd(raw) { return CodecLogic.applyTrimEnd(convertPage, raw) } function hasActiveMixingFx() { return CodecLogic.hasActiveMixingFx(convertPage) } function currentMixOpts() { return CodecLogic.currentMixOpts(convertPage) }
     function effectiveMixOutVolume() { return CodecLogic.effectiveMixOutVolume(convertPage) } function syncLiveMixAudio(overridePosMs) { return CodecLogic.syncLiveMixAudio(convertPage, overridePosMs) } function seekToMs(ms, immediate) { return CodecLogic.seekToMs(convertPage, ms, immediate) }

@@ -236,18 +236,12 @@ Rectangle {
             }
         }
 
-        // Existing-file conflict resolution bar (Replace / Rename / Reselect / Continue)
+        // Existing-file conflict resolution bar (Rename / Reselect / Replace)
         RowLayout {
             visible: task.status === "conflict"
             Layout.fillWidth: true
             spacing: 6
 
-            PillButton {
-                Layout.fillWidth: true
-                text: (i18n.locale, i18n.tr("queue.conflict.overwrite"))
-                verticalPadding: 4; horizontalPadding: 6
-                onClicked: taskQueue.resolveConflict(taskId, "overwrite")
-            }
             PillButton {
                 Layout.fillWidth: true
                 text: (i18n.locale, i18n.tr("queue.conflict.rename"))
@@ -270,9 +264,9 @@ Rectangle {
             PillButton {
                 Layout.fillWidth: true
                 primary: true
-                text: (i18n.locale, i18n.tr("queue.conflict.continue"))
+                text: (i18n.locale, i18n.tr("queue.conflict.overwrite"))
                 verticalPadding: 4; horizontalPadding: 6
-                onClicked: taskQueue.resolveConflict(taskId, "continue")
+                onClicked: taskQueue.resolveConflict(taskId, "overwrite")
             }
         }
 

@@ -26,6 +26,7 @@ function clearLoadedFile(page) {
             batchEntries = []; batchActiveIndex = 0
             hasUnsavedChanges = false
             mediaInfo = ({ valid: false, hasVideo: false, hasAudio: false, duration: 0 })
+            syncMetadataFromMediaInfo()
             resetSubtitleTracks()
 
     }
@@ -85,6 +86,7 @@ function previewBatchItem(page, idx) {
                 vBitrateField.text = String(defaultVideoBitrateForInfo(entry.info))
             inputPath = entry.path
             mediaInfo = entry.info
+            if (metaMode === "preserve") syncMetadataFromMediaInfo()
             refreshEmbeddedSubtitleStreams()
             startSec = 0; endSec = 0; frameTimestampSec = 0
             updateOutputSuggestion()
@@ -261,6 +263,10 @@ function buildBatchArgsForEntry(page, entry, dstPath) {
                 loopCount: sysfetchRef.fileExtension(srcPath) === "gif" ? gifLoopCount : 1,
                 faststart: faststartSwitch.checked,
                 stripMetadata: stripMetaSwitch.checked,
+                metadataMode: metaMode,
+                metadataFields: (metaMode === "edit") ? buildMetadataFieldsMap() : ({}),
+                metadataClearedKeys: clearedMetadataKeys(),
+                metadataRawEdits: (metaMode === "edit") ? buildMetadataRawEditsList() : [],
                 // M-09: batch entries used to silently ignore the subtitle/HLS panels.
                 // Embedded tracks are per-entry, so batch passes external files only.
                 subtitleTracks: sub.tracks,

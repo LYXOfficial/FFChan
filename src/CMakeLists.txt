@@ -104,6 +104,8 @@ set(FFCHAN_CORE_SOURCES
   services/document/DocumentOoxml.cpp
   services/document/DocumentOoxmlSheet.cpp
   services/document/DocumentPdf.cpp
+  services/document/DocumentPdfMetadata.cpp
+  services/document/DocumentPdfMetadata.h
   services/document/DocumentPdfStitch.cpp
   services/document/DocumentPdfExport.cpp
   services/document/DocumentPdfPageRender.cpp
@@ -145,6 +147,8 @@ set(FFCHAN_CORE_SOURCES
   services/ImageService.h
   services/image/ImageAdjustments.cpp
   services/image/ImageDecode.cpp
+  services/image/ImageExif.cpp
+  services/image/ImageExif.h
   services/image/ImageExport.cpp
   services/image/ImageExportPlan.cpp
   services/image/ImageIco.cpp

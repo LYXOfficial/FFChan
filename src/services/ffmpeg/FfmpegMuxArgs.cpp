@@ -1,8 +1,10 @@
+#include "services/FFmpegService.h"
 #include "services/ffmpeg/FfmpegSubtitleStyle.h"
 #include "services/ffmpeg/FfmpegTranscodeInternal.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QPair>
 #include <QProcess>
 #include <QString>
 #include <QStringList>
@@ -11,6 +13,178 @@
 
 namespace FFChan {
 namespace ffmpeg {
+
+namespace {
+
+QString nativeEncoderMetadataKey(const QString &container, bool &outNeedsMovTags) {
+  if (container == QLatin1String("mp4") || container == QLatin1String("m4a") ||
+      container == QLatin1String("m4v") || container == QLatin1String("3gp") ||
+      container == QLatin1String("3g2")) {
+    // Maps directly to standard iTunes/MP4 `©too` atom (read back as `encoder`)
+    // without being stripped by `-fflags +bitexact`.
+    return QStringLiteral("encoding_tool");
+  }
+  if (container == QLatin1String("mov")) {
+    outNeedsMovTags = true;
+    return QStringLiteral("com.apple.quicktime.software");
+  }
+  if (container == QLatin1String("mp3") || container == QLatin1String("aiff") ||
+      container == QLatin1String("aif")) {
+    // Maps directly to standard ID3v2 `TSSE` frame (read back as `encoder`).
+    return QStringLiteral("TSSE");
+  }
+  if (container == QLatin1String("avi") || container == QLatin1String("wav")) {
+    // Maps directly to standard RIFF INFO `ISFT` chunk.
+    return QStringLiteral("ISFT");
+  }
+  if (container == QLatin1String("ogg") || container == QLatin1String("opus") ||
+      container == QLatin1String("oga") || container == QLatin1String("ogv")) {
+    return QStringLiteral("ENCODER");
+  }
+  // MKV / WebM / FLAC / WMA / FLV: preserved cleanly as `encoded_by`.
+  return QStringLiteral("encoded_by");
+}
+
+QString ffmpegEncoderTagSuffix(const QVariantMap &opts) {
+  const QString vc = opts.value(QStringLiteral("videoCodec")).toString().trimmed();
+  const QString ac = opts.value(QStringLiteral("audioCodec")).toString().trimmed();
+  const bool hasVideo = opts.value(QStringLiteral("hasVideo"), true).toBool();
+  QStringList codecs;
+  if (hasVideo && !vc.isEmpty() && vc != QLatin1String("copy") && vc != QLatin1String("none"))
+    codecs << vc;
+  if (!ac.isEmpty() && ac != QLatin1String("copy") && ac != QLatin1String("none"))
+    codecs << ac;
+  if (codecs.isEmpty())
+    return QStringLiteral("FFChan " FFCHAN_VERSION_STRING " with FFmpeg");
+  return QStringLiteral("FFChan " FFCHAN_VERSION_STRING " with %1").arg(codecs.join(QLatin1Char('+')));
+}
+
+void appendMetadataAndMovFlags(QStringList &args, const QVariantMap &opts, const QString &container,
+                               bool allowFaststart) {
+  const bool stripMeta = opts.value(QStringLiteral("stripMetadata"), false).toBool();
+  const QString metaMode = opts.value(QStringLiteral("metadataMode"), QStringLiteral("preserve")).toString();
+  const bool oggStreamMeta = (container == QLatin1String("ogg") || container == QLatin1String("opus") ||
+                              container == QLatin1String("oga") || container == QLatin1String("ogv"));
+  const bool rawOrPlaylist = (container == QLatin1String("m3u8") || container == QLatin1String("y4m"));
+  const QString primaryMetaFlag = oggStreamMeta ? QStringLiteral("-metadata:s:a:0") : QStringLiteral("-metadata");
+
+  if (stripMeta || metaMode == QLatin1String("clear")) {
+    args << QStringLiteral("-map_metadata") << QStringLiteral("-1");
+  }
+
+  // Always suppress libavformat's automatic `encoder=Lavf...` stamp:
+  // - clear/strip leaves no encoder/software tag at all
+  // - edit writes whatever the user configured via each container's native key
+  // - preserve stamps `FFChan <version> with <codec(s)>` via each container's native key
+  args << QStringLiteral("-fflags") << QStringLiteral("+bitexact");
+
+  bool needMovMetadataTags = false;
+  bool encoderNeedsMovTags = false;
+  const QString nativeEncKey = nativeEncoderMetadataKey(container, encoderNeedsMovTags);
+  const QString defaultEncoderTag = ffmpegEncoderTagSuffix(opts);
+
+  if (!stripMeta && metaMode == QLatin1String("preserve") && !rawOrPlaylist) {
+    args << primaryMetaFlag << QStringLiteral("%1=%2").arg(nativeEncKey, defaultEncoderTag);
+    if (encoderNeedsMovTags)
+      needMovMetadataTags = true;
+  } else if (metaMode == QLatin1String("edit")) {
+    struct MetaKeySpec {
+      QString field;
+      QString writeKey;
+      QStringList clearAliases;
+      bool needsMovTags = false;
+    };
+    const QList<MetaKeySpec> metaKeySpecs = {
+        {QStringLiteral("title"), QStringLiteral("title"), {QStringLiteral("title")}, false},
+        {QStringLiteral("artist"), QStringLiteral("artist"), {QStringLiteral("artist"), QStringLiteral("author")}, false},
+        {QStringLiteral("album"), QStringLiteral("album"), {QStringLiteral("album")}, false},
+        {QStringLiteral("albumArtist"), QStringLiteral("album_artist"), {QStringLiteral("album_artist")}, false},
+        {QStringLiteral("date"), QStringLiteral("date"),
+         {QStringLiteral("date"), QStringLiteral("year"), QStringLiteral("creation_time")}, false},
+        {QStringLiteral("genre"), QStringLiteral("genre"), {QStringLiteral("genre")}, false},
+        {QStringLiteral("track"), QStringLiteral("track"), {QStringLiteral("track")}, false},
+        {QStringLiteral("copyright"), QStringLiteral("copyright"), {QStringLiteral("copyright")}, false},
+        {QStringLiteral("comment"), QStringLiteral("comment"), {QStringLiteral("comment")}, false},
+        {QStringLiteral("description"), QStringLiteral("description"),
+         {QStringLiteral("description"), QStringLiteral("synopsis")}, false},
+        {QStringLiteral("encoder"), nativeEncKey,
+         {QStringLiteral("encoder"), QStringLiteral("encoding_tool"), QStringLiteral("TSSE"), QStringLiteral("ISFT"),
+          QStringLiteral("software"), QStringLiteral("encoded_by"), QStringLiteral("com.apple.quicktime.software")},
+         encoderNeedsMovTags},
+        {QStringLiteral("location"), QStringLiteral("location"),
+         {QStringLiteral("location"), QStringLiteral("com.apple.quicktime.location.iso6709")}, true},
+        {QStringLiteral("make"), QStringLiteral("make"),
+         {QStringLiteral("make"), QStringLiteral("com.apple.quicktime.make")}, true},
+        {QStringLiteral("model"), QStringLiteral("model"),
+         {QStringLiteral("model"), QStringLiteral("com.apple.quicktime.model")}, true},
+    };
+    const QVariantMap fields = opts.value(QStringLiteral("metadataFields")).toMap();
+    const QStringList cleared = opts.value(QStringLiteral("metadataClearedKeys")).toStringList();
+    const QString vc = opts.value(QStringLiteral("videoCodec")).toString();
+    const QString ac = opts.value(QStringLiteral("audioCodec")).toString();
+    const bool hasVideo = opts.value(QStringLiteral("hasVideo"), true).toBool();
+    const bool didEncode = (hasVideo && !vc.isEmpty() && vc != QLatin1String("copy") && vc != QLatin1String("none")) ||
+                           (!ac.isEmpty() && ac != QLatin1String("copy") && ac != QLatin1String("none"));
+    for (const auto &spec : metaKeySpecs) {
+      QString val = fields.value(spec.field).toString().trimmed();
+      if (spec.field == QLatin1String("encoder") && val.isEmpty() && !stripMeta && !cleared.contains(spec.field) &&
+          didEncode && !rawOrPlaylist) {
+        val = defaultEncoderTag;
+      }
+      if (!val.isEmpty()) {
+        args << primaryMetaFlag << QStringLiteral("%1=%2").arg(spec.writeKey, val);
+        if (spec.needsMovTags)
+          needMovMetadataTags = true;
+      } else if (!stripMeta && cleared.contains(spec.field)) {
+        for (const QString &alias : spec.clearAliases) {
+          args << primaryMetaFlag << QStringLiteral("%1=").arg(alias);
+        }
+      }
+    }
+    const QVariantList rawEdits = opts.value(QStringLiteral("metadataRawEdits")).toList();
+    for (const QVariant &itemVar : rawEdits) {
+      const QVariantMap item = itemVar.toMap();
+      const QString key = item.value(QStringLiteral("key")).toString().trimmed();
+      if (key.isEmpty() || key.contains(QLatin1Char('=')))
+        continue;
+      const int streamIdx = item.value(QStringLiteral("streamIndex"), -1).toInt();
+      const QString flag =
+          streamIdx >= 0 ? QStringLiteral("-metadata:s:%1").arg(streamIdx) : primaryMetaFlag;
+      const bool removed = item.value(QStringLiteral("removed"), false).toBool();
+      const QString val = item.value(QStringLiteral("value")).toString().trimmed();
+      if (removed || val.isEmpty()) {
+        if (!stripMeta)
+          args << flag << QStringLiteral("%1=").arg(key);
+      } else {
+        // Container-level `encoder` is stripped by libavformat when bitexact is
+        // active; redirect to the container's native encoder key so raw edits work.
+        if (streamIdx < 0 && key.compare(QLatin1String("encoder"), Qt::CaseInsensitive) == 0) {
+          args << flag << QStringLiteral("%1=%2").arg(nativeEncKey, val);
+          if (encoderNeedsMovTags)
+            needMovMetadataTags = true;
+        } else {
+          args << flag << QStringLiteral("%1=%2").arg(key, val);
+          needMovMetadataTags = true;
+        }
+      }
+    }
+  }
+
+  QStringList movFlags;
+  if (allowFaststart && opts.value(QStringLiteral("faststart"), true).toBool() &&
+      (container == QLatin1String("mp4") || container == QLatin1String("mov") || container == QLatin1String("m4a"))) {
+    movFlags << QStringLiteral("+faststart");
+  }
+  if (needMovMetadataTags && (container == QLatin1String("mp4") || container == QLatin1String("mov") ||
+                              container == QLatin1String("m4a") || container == QLatin1String("m4v"))) {
+    movFlags << QStringLiteral("+use_metadata_tags");
+  }
+  if (!movFlags.isEmpty()) {
+    args << QStringLiteral("-movflags") << movFlags.join(QString());
+  }
+}
+
+} // namespace
 
 // Extracted verbatim from the original FFmpegService::buildTranscodeArgs()
 // soft-subtitle metadata + container/HLS flag block.  `finalOutputPathOut` is
@@ -70,12 +244,7 @@ void appendMuxArguments(QStringList &args, const TranscodeContext &ctx, QString 
   }
 
   // Container & metadata flags
-  if (opts.value("faststart", true).toBool() && (container == "mp4" || container == "mov" || container == "m4a")) {
-    args << QStringLiteral("-movflags") << QStringLiteral("+faststart");
-  }
-  if (opts.value("stripMetadata", false).toBool()) {
-    args << QStringLiteral("-map_metadata") << QStringLiteral("-1");
-  }
+  appendMetadataAndMovFlags(args, opts, container, true);
   if (container == "rmvb") {
     // FFmpeg has no .rmvb extension mapping, but the RealMedia muxer accepts it.
     args << QStringLiteral("-f") << QStringLiteral("rm");

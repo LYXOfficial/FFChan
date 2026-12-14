@@ -46,6 +46,15 @@ Item {
         onActivated: page.canvasTool = "none"
     }
     Connections {
+        target: imageService
+        function onExifChanged() {
+            if (!page.batchMode || page.exifMode === "preserve") {
+                page.syncExifFromService()
+            }
+        }
+    }
+
+    Connections {
         target: taskQueue
         function onTaskCompleted(id, success, outPath, msg) {
             if (success && outPath.length > 0 && outPath === page.outputPath) {

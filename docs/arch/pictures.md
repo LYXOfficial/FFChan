@@ -28,6 +28,7 @@
 | 标签页顺序与禁用逻辑 | `qml/pages/pictures/PicturesInspector.qml` |
 | 解码与动图帧 | `src/services/image/ImageDecode.cpp` |
 | 处理流水线（裁剪/旋转/滤镜/调色） | `src/services/image/ImagePipeline.cpp`、`ImageTransform.cpp`、`ImageAdjustments.cpp` |
+| EXIF 读取、编辑与无损写回 | `src/services/image/ImageExif.cpp`、`ImageExif.h`、`qml/pages/pictures/PicturesTabExif.qml` |
 | 抠图与笔刷 | `src/services/image/ImageMatting.cpp`、`ImageMattingBrush.cpp` |
 | 大图判定与预算 | `src/services/image/ImageInternal.cpp`（`maxEditablePixels()` / `maxSourcePixels()`） |
 | 普通导出与格式写入 | `src/services/image/ImageExport.cpp`、`ImageResize.cpp`、`ImageIco.cpp` |
@@ -66,7 +67,7 @@
   - 导出在 `applyCrop()` 里把画面绕裁剪框中心旋转 `-cropAngle` 后裁正。
   - 两者角度必须同源同符号，否则预览框里看到的和导出的不是同一块区域。
 - 调整裁剪框时预览显示旋转/裁剪之前的原图（`showCropFrame` / `cropFrameEditing`），这样选框坐标与画面坐标对齐；切到「查看结果」或离开该标签页才显示最终结果。
-- 标签页缩略条顺序固定为：格式与缩放 / 裁剪与旋转 / 区域抠图 / 滤镜 / 色彩。新代码不要再用旧的 3/4/5 索引，其余标签页索引已整体前移 1。
+- 标签页缩略条顺序固定为：格式与缩放 / 裁剪与旋转 / 区域抠图 / 滤镜 / 色彩 / EXIF。新代码不要再用旧的 3/4/5 索引，其余标签页索引已整体前移 1（EXIF 在索引 5；当输入与输出格式均不支持 EXIF 时自动置灰并回退到第 0 页）。
 
 ### 3.4 抠图：关闭就是完全不抠
 

@@ -45,9 +45,8 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: 14
     // A nested layout must not add an empty spacing slot when every card is
-    // hidden (format without detailed options and no source loaded).
-    visible: page.inputPath.length > 0
-             || ["gif", "png", "webp", "jpg", "avif", "tiff", "tga", "jp2", "exr"].indexOf(page.currentFormat()) !== -1
+    // hidden (format without detailed options).
+    visible: ["gif", "png", "webp", "jpg", "avif", "tiff", "tga", "jp2", "exr"].indexOf(page.currentFormat()) !== -1
 
     // ==================== PER-FORMAT DETAILED PARAMETERS ====================
 
@@ -197,34 +196,6 @@ ColumnLayout {
                 Layout.preferredWidth: 88; text: String(page.gifLoop)
                 validator: IntValidator { bottom: 0; top: 999 }
                 onEditingFinished: { page.gifLoop = parseInt(text) || 0; page.hasUnsavedChanges = true }
-            }
-        }
-    }
-
-    // Shared export options (all formats)
-    Card {
-        visible: page.inputPath.length > 0
-        Layout.fillWidth: true
-        subtle: true; contentPadding: 11; contentSpacing: 9
-
-        RowLayout {
-            Layout.fillWidth: true
-            Label {
-                Layout.fillWidth: true
-                text: (i18n.locale, i18n.tr("pictures.stripMetadata"))
-                color: theme.textColor
-                font.pixelSize: 12
-            }
-            HelpTip {
-                Layout.alignment: Qt.AlignVCenter
-                text: (i18n.locale, i18n.tr("pictures.help.stripMetadata"))
-            }
-            AppSwitch {
-                checked: page.stripMetadata
-                onToggled: {
-                    page.stripMetadata = checked
-                    page.hasUnsavedChanges = true
-                }
             }
         }
     }

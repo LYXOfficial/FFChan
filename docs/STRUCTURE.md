@@ -77,8 +77,8 @@ FFChan/
 │   │   └── HwAccelLabels.js / UncommonReason.js / ScaleAlgoLabels.js / FloatingWidgetLogic.js
 │   └── pages/
 │       ├── HomePage.qml          # 欢迎页与拖放区
-│       ├── ConvertPage.qml       # 媒体工作台外壳，实现见 convert/（41 .qml）
-│       ├── PicturesPage.qml      # 图片工坊外壳，实现见 pictures/（28 .qml）
+│       ├── ConvertPage.qml       # 媒体工作台外壳，实现见 convert/（42 .qml）
+│       ├── PicturesPage.qml      # 图片工坊外壳，实现见 pictures/（29 .qml）
 │       ├── DocumentsPage.qml     # 文档页外壳，实现见 documents/（10 .qml）
 │       ├── CodeShotPage.qml      # 代码截图外壳，实现见 codeshot/（7 .qml）
 │       ├── TextCodecPage.qml     # 文字编码页外壳，实现见 textcodec/（6 .qml）
@@ -111,7 +111,7 @@ FFChan/
 │   └── services/
 │       ├── FFmpegService.cpp/.h  # 媒体门面（`ffmpeg`）；实现在 ffmpeg/（24 个）
 │       ├── AudioPreviewEngine.cpp/.h # 实时 FFmpeg PCM 管道直连 QAudioSink
-│       ├── ImageService.cpp/.h   # 图片门面（`imageService`）；实现在 image/（12 个）
+│       ├── ImageService.cpp/.h   # 图片门面（`imageService`）；实现在 image/（14 个）
 │       ├── CodeShotService.cpp/.h # 代码截图门面（`codeShot`）；实现在 codeshot/（11 个）
 │       ├── TextCodecService.cpp/.h # 文字编码门面（`textCodec`）；实现在 textcodec/（12 个）
 │       ├── DocumentService.cpp/.h # 文档门面（`docService`）；实现在 document/（21 个，含 ofd/ 13 个）

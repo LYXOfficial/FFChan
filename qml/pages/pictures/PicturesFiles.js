@@ -137,7 +137,8 @@ function reserveUniqueOutputPath(page, candidate, reserved) {
 
 function computeBatchOutputPath(page, srcPath) {
     with (page) {
-        return sysfetchRef.suggestOutputPath(srcPath, currentFormat(), batchOutputDir)
+        const fmt = losslessCopyStream ? sysfetchRef.fileExtension(srcPath).toLowerCase() : currentFormat()
+        return sysfetchRef.suggestOutputPath(srcPath, fmt, batchOutputDir)
     }
 }
 
@@ -179,7 +180,7 @@ function stripPathExt(page, fullPath) {
 
 function applyOutputStem(page, stemText) {
     with (page) {
-        const ext = currentFormat()
+        const ext = (losslessCopyStream && inputPath.length > 0) ? sysfetchRef.fileExtension(inputPath).toLowerCase() : currentFormat()
         let cleaned = stemText || ""
         if (ext.length > 0 && cleaned.toLowerCase().endsWith("." + ext.toLowerCase())) {
             cleaned = cleaned.slice(0, cleaned.length - ext.length - 1)
@@ -192,7 +193,7 @@ function applyOutputStem(page, stemText) {
 function updateOutputSuggestion(page) {
     with (page) {
         if (inputPath.length > 0) {
-            const fmt = currentFormat()
+            const fmt = (losslessCopyStream && !batchMode) ? sysfetchRef.fileExtension(inputPath).toLowerCase() : currentFormat()
             if (userEditedOutputStem && outputPath.length > 0) {
                 outputPath = stripPathExt(outputPath) + "." + fmt
             } else {
@@ -204,6 +205,7 @@ function updateOutputSuggestion(page) {
 
 function resetEdits(page, doPreview) {
     with (page) {
+        losslessCopyStream = false
         cropEnabled = false; cropX = 0; cropY = 0; cropW = 1; cropH = 1
         cropAngle = 0; showCropFrame = true
         rotateDeg = 0; flipH = false; flipV = false; cornerRadius = 0
@@ -223,6 +225,7 @@ function resetEdits(page, doPreview) {
         activeStrokePoints = []
         strokeDrawing = false
         imageServiceRef.clearStrokes()
+        syncExifFromService()
         syncExportSizeToCrop()
         if (doPreview !== false) {
             hasUnsavedChanges = false

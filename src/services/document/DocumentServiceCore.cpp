@@ -1,4 +1,5 @@
 #include "services/DocumentService.h"
+#include "services/document/DocumentPdfMetadata.h"
 #include "app/Settings.h"
 #include "core/AppPaths.h"
 #include "core/ToolOutputCleanup.h"
@@ -194,6 +195,10 @@ void DocumentService::openUrl(const QString &url) const {
   if (!url.isEmpty()) {
     QDesktopServices::openUrl(QUrl(url));
   }
+}
+
+QVariantMap DocumentService::readPdfMetadata(const QString &filePath) const {
+  return document::readPdfMetadata(filePath);
 }
 
 } // namespace FFChan

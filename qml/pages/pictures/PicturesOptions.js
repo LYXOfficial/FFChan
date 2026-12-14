@@ -97,7 +97,10 @@ function buildOptions(page) {
             webpMethod: webpMethod,
             jpgSubsampling: jpgSubsampling,
             jpgProgressive: jpgProgressive,
-            stripMetadata: stripMetadata,
+            stripMetadata: exifMode === "clear",
+            exifMode: exifMode,
+            exifFields: (exifMode === "edit") ? buildExifFieldsMap() : ({}),
+            losslessCopy: losslessCopyStream && canLosslessCopyStream,
             avifSpeed: avifSpeed,
             avifBitDepth: avifBitDepth,
             tiffCompression: tiffCompression,
@@ -105,7 +108,34 @@ function buildOptions(page) {
             jp2Lossless: jp2Lossless,
             exrCompression: exrCompression
         }
-        if (imageServiceRef.largeSource) {
+        if (opts.losslessCopy) {
+            opts.width = 0
+            opts.height = 0
+            opts.scaleMode = "exact"
+            opts.cropEnabled = false
+            opts.cropAngle = 0
+            opts.editingCropOverlay = false
+            opts.rotateDeg = 0
+            opts.flipH = false
+            opts.flipV = false
+            opts.cornerRadius = 0
+            opts.rotateScale = false
+            opts.rotateCropOverflow = true
+            opts.mattingMode = "none"
+            opts.useRegionBox = false
+            opts.ignoreStrokes = true
+            opts.showPptOverlay = false
+            opts.filterPreset = "none"
+            opts.blurRadius = 0
+            opts.sharpen = 0
+            opts.tintStrength = 0
+            opts.vignette = 0
+            opts.brightness = 0
+            opts.contrast = 0
+            opts.saturation = 0
+            opts.hueShift = 0
+            opts.exportAnimated = false
+        } else if (imageServiceRef.largeSource) {
             // Large sources only support ±90°/180° quarter-turns and H/V flips;
             // all other edit parameters stay off so preview and FFmpeg agree.
             opts.cropEnabled = false
@@ -133,6 +163,9 @@ function buildOptions(page) {
             opts.saturation = 0
             opts.hueShift = 0
             opts.exportAnimated = false
+            opts.stripMetadata = false
+            opts.exifMode = "preserve"
+            opts.exifFields = ({})
         }
         return opts
     }
@@ -159,6 +192,10 @@ function buildBatchOptions(page, srcPath, dstPath) {
 
 function enqueueImageExport(page, title, srcPath, dstPath, opts) {
     with (page) {
+        if (opts && opts.losslessCopy === true) {
+            taskQueueRef.enqueueImageTask(title, srcPath, dstPath, opts)
+            return
+        }
         const large = imageServiceRef.isLargeImage(srcPath)
                       || (srcPath === inputPath && imageServiceRef.largeSource)
         if (large) {

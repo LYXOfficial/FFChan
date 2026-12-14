@@ -5,6 +5,35 @@ QtObject {
     id: logic
     required property var page
 
+    function preferredContainerForSource(path, info) {
+        with (page) {
+            const isAudioOnly = info && info.valid && !info.hasVideo && info.hasAudio
+            const fallback = isAudioOnly ? "mp3" : "mp4"
+            const ext = sysfetch.fileExtension(path).toLowerCase()
+            const aliases = {
+                "m2ts": "ts",
+                "mts": "ts",
+                "oga": "ogg",
+                "aif": "aiff",
+                "m4b": "m4a",
+                "f4v": "flv",
+                "mpg": "mpeg",
+                "m4v": "mp4"
+            }
+            const candidates = [ext]
+            if (aliases[ext]) candidates.push(aliases[ext])
+            for (let i = 0; i < candidates.length; i++) {
+                const c = candidates[i]
+                if (!c || containerList.indexOf(c) < 0) continue
+                const cAudioOnly = ffmpeg.isAudioOnlyContainer(c)
+                if (isAudioOnly ? cAudioOnly : !cAudioOnly) {
+                    return c
+                }
+            }
+            return fallback
+        }
+    }
+
     function loadInputFile(path, preserveParams) {
         with (page) {
                 if (!path || path.length === 0) return
@@ -53,9 +82,10 @@ QtObject {
                     loudnormEnabled = false; loudnormI = -14.0
                     vCropX.text = "0"; vCropY.text = "0"; vCropW.text = "0"; vCropH.text = "0"
 
-                    // "Clear parameters on drop" must also reset the output format,
+                    // "Clear parameters on drop" resets the output format to follow the
+                    // source container when supported (falling back to mp4 / mp3), plus
                     // encoder, rate control, frame rate, HLS and subtitle settings.
-                    selectedContainer = "mp4"
+                    selectedContainer = preferredContainerForSource(path, mediaInfo)
                     resPresetBox.currentIndex = 0
                     fpsBox.currentIndex = 0
                     customFpsField.text = "29.97"
@@ -82,6 +112,7 @@ QtObject {
                     faststartSwitch.checked = true
                     stripMetaSwitch.checked = false
                     extraArgsField.text = ""
+                    syncMetadataFromMediaInfo()
                     threadLimitVal = 0
                     threadLimitSpin.value = 0
                     cpuPriorityMode = "normal"
@@ -104,11 +135,13 @@ QtObject {
 
                 if (mediaInfo.valid && !mediaInfo.hasVideo && mediaInfo.hasAudio) {
                     if (!ffmpeg.isAudioOnlyContainer(currentContainer())) {
-                        selectContainer("mp3", false)
+                        selectContainer(preferredContainerForSource(path, mediaInfo), false)
                     }
                 }
-                if (preserveParams)
+                if (preserveParams) {
                     refreshEmbeddedSubtitleStreams()
+                    if (metaMode === "preserve") syncMetadataFromMediaInfo()
+                }
                 // Audio-only inputs *and* audio-only output containers grey out the
                 // Video FX tab, so never leave the inspector on a disabled panel.
                 if (inspectorTab === 3 && !allowVideoFx) inspectorTab = 1
@@ -164,9 +197,12 @@ QtObject {
                     startSec = 0; endSec = 0
                     if (studioMode === 1) studioMode = 0
                     if (inspectorTab === 4) inspectorTab = 0
+                    if (!append && next.length > 0) {
+                        selectedContainer = preferredContainerForSource(next[0].path, next[0].info)
+                    }
                     if (!batchHasVideo) {
                         if (!ffmpeg.isAudioOnlyContainer(currentContainer())) {
-                            selectContainer("mp3", false)
+                            selectContainer(preferredContainerForSource(next[0].path, next[0].info), false)
                         }
                         if (studioMode !== 0) studioMode = 0
                         if (inspectorTab === 3) inspectorTab = 1

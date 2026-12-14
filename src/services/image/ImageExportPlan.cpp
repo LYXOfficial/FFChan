@@ -17,6 +17,8 @@ namespace FFChan {
 using namespace image_detail;
 
 QString ImageService::previewExportCommand(const QVariantMap &opts) const {
+  if (opts.value(QStringLiteral("losslessCopy"), false).toBool())
+    return {};
   const QString format = opts.value("format", "png").toString().toLower();
   const QString inputPath = opts.value("inputPath", m_sourcePath).toString();
   const QString outputPath = opts.value("outputPath").toString();

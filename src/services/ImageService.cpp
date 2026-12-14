@@ -1,5 +1,6 @@
 #include "core/Localization.h"
 #include "services/ImageService.h"
+#include "services/image/ImageExif.h"
 #include "services/image/ImageInternal.h"
 
 #include <QColor>
@@ -125,11 +126,20 @@ void ImageService::activateLargeMode(const QString &filePath, const QSize &decla
   m_lastSuccess = true;
   m_lastMessage = m_loadWarning;
 
+  {
+    QByteArray exifTiff;
+    ExifDocument exifDoc;
+    readExifFromImageFile(filePath, exifTiff, exifDoc, true);
+    m_sourceExifTiff = std::move(exifTiff);
+    m_exifInfo = exifDocumentToVariantMap(exifDoc, filePath);
+  }
+
   emit strokesChanged();
   emit sourceChanged();
   emit currentFrameChanged();
   emit animPlayingChanged();
   emit previewChanged();
+  emit exifChanged();
   emit statusChanged();
 }
 
@@ -264,11 +274,20 @@ bool ImageService::loadImage(const QString &filePath) {
     m_animTimer.start(m_animDelaysMs.value(0, 80));
   }
 
+  {
+    QByteArray exifTiff;
+    ExifDocument exifDoc;
+    readExifFromImageFile(filePath, exifTiff, exifDoc, true);
+    m_sourceExifTiff = std::move(exifTiff);
+    m_exifInfo = exifDocumentToVariantMap(exifDoc, filePath);
+  }
+
   emit strokesChanged();
   emit sourceChanged();
   emit currentFrameChanged();
   emit animPlayingChanged();
   emit previewChanged();
+  emit exifChanged();
   emit statusChanged();
   return true;
 }
@@ -297,12 +316,15 @@ void ImageService::clearImage() {
   m_loadWarning.clear();
   m_loadWarningKey.clear();
   m_loadWarningArgs.clear();
+  m_sourceExifTiff.clear();
+  m_exifInfo.clear();
   m_lastSuccess = true;
   emit strokesChanged();
   emit sourceChanged();
   emit currentFrameChanged();
   emit animPlayingChanged();
   emit previewChanged();
+  emit exifChanged();
   emit statusChanged();
 }
 
@@ -434,7 +456,65 @@ ImageService::ExportSnapshot ImageService::captureExportSnapshot() const {
   snap.animIndex = m_animIndex;
   snap.strokes = m_strokes;
   snap.largeSource = m_largeSource;
+  snap.sourceExifTiff = m_sourceExifTiff;
   return snap;
+}
+
+QVariantMap ImageService::readExifFromFile(const QString &filePath) const {
+  QByteArray tiff;
+  ExifDocument doc;
+  readExifFromImageFile(filePath, tiff, doc, true);
+  return exifDocumentToVariantMap(doc, filePath);
+}
+
+bool ImageService::saveExifLossless(const QString &targetPath, const QVariantMap &fields, bool clearAll) {
+  if (m_sourcePath.isEmpty() || !QFileInfo::exists(m_sourcePath)) {
+    m_lastSuccess = false;
+    m_lastMessage = localizeText(QStringLiteral("尚未加载图片"));
+    emit statusChanged();
+    return false;
+  }
+
+  const QString effectiveTarget = targetPath.isEmpty() ? m_sourcePath : targetPath;
+  QByteArray tiffBytes;
+  if (!clearAll) {
+    ExifDocument doc;
+    if (!m_sourceExifTiff.isEmpty()) {
+      parseTiffExif(m_sourceExifTiff, doc, false);
+    }
+    applyExifFieldEdits(doc, fields);
+    if (!doc.isEmpty()) {
+      const QString ext = QFileInfo(m_sourcePath).suffix().toLower();
+      const int maxBytes = (ext == QLatin1String("jpg") || ext == QLatin1String("jpeg")) ? 65527 : 0;
+      tiffBytes = serializeTiffExif(doc, maxBytes);
+    }
+  }
+
+  QString error;
+  if (!writeExifLosslessToFile(m_sourcePath, effectiveTarget, tiffBytes, clearAll, &error)) {
+    m_lastSuccess = false;
+    m_lastMessage = error.isEmpty() ? localizeText(QStringLiteral("EXIF 写入失败")) : error;
+    emit statusChanged();
+    return false;
+  }
+
+  const QString srcCanon = QFileInfo(m_sourcePath).canonicalFilePath();
+  const QString dstCanon = QFileInfo(effectiveTarget).canonicalFilePath();
+  const bool savedInPlace = (!srcCanon.isEmpty() && srcCanon == dstCanon) || (effectiveTarget == m_sourcePath);
+  if (savedInPlace) {
+    QByteArray newTiff;
+    ExifDocument newDoc;
+    readExifFromImageFile(m_sourcePath, newTiff, newDoc, false);
+    m_sourceExifTiff = std::move(newTiff);
+    m_exifInfo = exifDocumentToVariantMap(newDoc, m_sourcePath);
+    emit exifChanged();
+  }
+
+  m_lastSuccess = true;
+  m_lastMessage = clearAll ? localizeText(QStringLiteral("已无损清除 EXIF 信息"))
+                           : localizeText(QStringLiteral("已无损保存 EXIF 信息"));
+  emit statusChanged();
+  return true;
 }
 
 QImage ImagePreviewProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize) {

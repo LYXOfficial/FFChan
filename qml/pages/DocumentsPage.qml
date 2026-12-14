@@ -125,6 +125,159 @@ ColumnLayout {
     property string stitchPaper: "auto"
     property string stitchOrientation: "auto"
 
+    // PDF Metadata editor state ("preserve", "edit", "clear")
+    property var pdfMetaInfo: ({})
+    property var origPdfMetaFields: ({})
+    property string pdfMetaMode: "preserve"
+    property string pdfMetaTitle: ""
+    property string pdfMetaAuthor: ""
+    property string pdfMetaSubject: ""
+    property string pdfMetaKeywords: ""
+    property string pdfMetaCreator: ""
+    property string pdfMetaProducer: ""
+    property string pdfMetaCreationDate: ""
+    property string pdfMetaModDate: ""
+    property var pdfMetaRawEdits: ({})
+    property var pdfMetaCustomTags: []
+    property int pdfMetaSyncRevision: 0
+
+    readonly property bool showPdfMetadataCard:
+        inputPath.length > 0 && (sysfetch.fileExtension(inputPath).toLowerCase() === "pdf"
+                                 || currentTargetExt().toLowerCase() === "pdf")
+
+    function syncPdfMetadataFromFile() {
+        const isPdf = inputPath.length > 0 && sysfetch.fileExtension(inputPath).toLowerCase() === "pdf"
+        const info = isPdf ? (docService.readPdfMetadata(inputPath) || ({})) : ({})
+        const f = info.fields || ({})
+        pdfMetaInfo = info
+        origPdfMetaFields = ({
+            title: f.title || "",
+            author: f.author || "",
+            subject: f.subject || "",
+            keywords: f.keywords || "",
+            creator: f.creator || "",
+            producer: f.producer || "",
+            creationDate: f.creationDate || "",
+            modDate: f.modDate || ""
+        })
+        pdfMetaTitle = origPdfMetaFields.title
+        pdfMetaAuthor = origPdfMetaFields.author
+        pdfMetaSubject = origPdfMetaFields.subject
+        pdfMetaKeywords = origPdfMetaFields.keywords
+        pdfMetaCreator = origPdfMetaFields.creator
+        pdfMetaProducer = origPdfMetaFields.producer
+        pdfMetaCreationDate = origPdfMetaFields.creationDate
+        pdfMetaModDate = origPdfMetaFields.modDate
+        pdfMetaRawEdits = ({})
+        pdfMetaCustomTags = []
+        pdfMetaSyncRevision = pdfMetaSyncRevision + 1
+        pdfMetaMode = "preserve"
+    }
+
+    function markPdfMetaEdited() {
+        pdfMetaMode = "edit"
+        markParamsDirty()
+    }
+
+    function setPdfMetaRawEdit(key, value, removed) {
+        if (!key || key.length === 0) return
+        let next = Object.assign({}, pdfMetaRawEdits)
+        next[key] = { key: key, value: value || "", removed: removed === true }
+        pdfMetaRawEdits = next
+        markPdfMetaEdited()
+    }
+
+    function restorePdfMetaRawEdit(key) {
+        if (!key || !pdfMetaRawEdits[key]) return
+        let next = Object.assign({}, pdfMetaRawEdits)
+        delete next[key]
+        pdfMetaRawEdits = next
+        pdfMetaSyncRevision = pdfMetaSyncRevision + 1
+    }
+
+    function resetAllPdfMetaRawEdits() {
+        pdfMetaRawEdits = ({})
+        pdfMetaCustomTags = []
+        pdfMetaSyncRevision = pdfMetaSyncRevision + 1
+    }
+
+    function addPdfMetaCustomTag(key, value) {
+        const k = String(key || "").trim()
+        const v = String(value || "").trim()
+        if (k.length === 0) return false
+        let next = pdfMetaCustomTags.slice()
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].key === k) {
+                next[i] = { key: k, value: v }
+                pdfMetaCustomTags = next
+                markPdfMetaEdited()
+                return true
+            }
+        }
+        next.push({ key: k, value: v })
+        pdfMetaCustomTags = next
+        markPdfMetaEdited()
+        return true
+    }
+
+    function updatePdfMetaCustomTagValue(idx, value) {
+        if (idx < 0 || idx >= pdfMetaCustomTags.length) return
+        pdfMetaCustomTags[idx].value = value
+        markPdfMetaEdited()
+    }
+
+    function removePdfMetaCustomTag(idx) {
+        if (idx < 0 || idx >= pdfMetaCustomTags.length) return
+        let next = pdfMetaCustomTags.slice()
+        next.splice(idx, 1)
+        pdfMetaCustomTags = next
+        markPdfMetaEdited()
+    }
+
+    function buildPdfMetaRawEditsList() {
+        let out = []
+        const keys = Object.keys(pdfMetaRawEdits)
+        for (let i = 0; i < keys.length; i++) {
+            const e = pdfMetaRawEdits[keys[i]]
+            if (e) out.push({ key: e.key, value: e.value || "", removed: e.removed === true })
+        }
+        for (let j = 0; j < pdfMetaCustomTags.length; j++) {
+            const c = pdfMetaCustomTags[j]
+            if (c && c.key) out.push({ key: c.key, value: c.value || "", removed: false })
+        }
+        return out
+    }
+
+    function buildPdfMetadataFieldsMap() {
+        return {
+            title: pdfMetaTitle,
+            author: pdfMetaAuthor,
+            subject: pdfMetaSubject,
+            keywords: pdfMetaKeywords,
+            creator: pdfMetaCreator,
+            producer: pdfMetaProducer,
+            creationDate: pdfMetaCreationDate,
+            modDate: pdfMetaModDate,
+            rawEdits: buildPdfMetaRawEditsList()
+        }
+    }
+
+    function clearAllPdfMetadataFields() {
+        pdfMetaTitle = ""
+        pdfMetaAuthor = ""
+        pdfMetaSubject = ""
+        pdfMetaKeywords = ""
+        pdfMetaCreator = ""
+        pdfMetaProducer = ""
+        pdfMetaCreationDate = ""
+        pdfMetaModDate = ""
+        pdfMetaRawEdits = ({})
+        pdfMetaCustomTags = []
+        pdfMetaSyncRevision = pdfMetaSyncRevision + 1
+        pdfMetaMode = "clear"
+        markParamsDirty()
+    }
+
     function currentTargetExt() {
         if (targetFormats.length === 0) return "pdf"
         return targetFormats[Math.min(targetIndex, targetFormats.length - 1)]
@@ -492,6 +645,17 @@ ColumnLayout {
                     DocImageExportCard {
                         page: docsPage
                         visible: docService.isImageTarget(docsPage.currentTargetExt())
+                        opacity: visible ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 18
+                        Layout.rightMargin: 18
+                    }
+
+                    // PDF Metadata Inspector & Editor (shown when input or target is PDF)
+                    DocPdfMetadataCard {
+                        page: docsPage
+                        visible: docsPage.showPdfMetadataCard
                         opacity: visible ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
                         Layout.fillWidth: true

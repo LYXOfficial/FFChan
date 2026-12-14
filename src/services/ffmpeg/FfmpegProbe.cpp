@@ -133,6 +133,21 @@ QVariantMap FFmpegService::probeMedia(const QString &filePath) const {
   result["size"] = format.value("size").toString().toLongLong();
   result["bitRate"] = format.value("bit_rate").toString().toLongLong();
 
+  QVariantList metadataTags;
+  QVariantMap rawFormatMeta;
+  QVariantMap rawStreamMeta;
+  const QJsonObject formatTags = format.value("tags").toObject();
+  for (auto it = formatTags.begin(); it != formatTags.end(); ++it) {
+    const QString val = it.value().toVariant().toString().trimmed();
+    if (val.isEmpty())
+      continue;
+    rawFormatMeta.insert(it.key().toLower(), val);
+    metadataTags.append(QVariantMap{{QStringLiteral("scope"), QStringLiteral("Container")},
+                                    {QStringLiteral("streamIndex"), -1},
+                                    {QStringLiteral("key"), it.key()},
+                                    {QStringLiteral("value"), val}});
+  }
+
   auto parseTagDur = [](const QString &s) -> double {
     const QStringList p = s.trimmed().split(':');
     if (p.size() != 3)
@@ -146,6 +161,29 @@ QVariantMap FFmpegService::probeMedia(const QString &filePath) const {
     const QString codecType = stream.value("codec_type").toString();
     const QJsonObject disp = stream.value("disposition").toObject();
     const bool isAttachedPic = disp.value("attached_pic").toInt() == 1;
+
+    const QJsonObject streamTags = stream.value("tags").toObject();
+    if (!streamTags.isEmpty()) {
+      const int sIdx = stream.value("index").toInt(-1);
+      const QString scopeLabel =
+          QStringLiteral("%1 #%2")
+              .arg(codecType.isEmpty() ? QStringLiteral("Stream")
+                                       : codecType.at(0).toUpper() + codecType.mid(1))
+              .arg(sIdx);
+      for (auto it = streamTags.begin(); it != streamTags.end(); ++it) {
+        const QString val = it.value().toVariant().toString().trimmed();
+        if (val.isEmpty())
+          continue;
+        const QString lowerKey = it.key().toLower();
+        if (!rawStreamMeta.contains(lowerKey) && (codecType == QLatin1String("audio") || codecType == QLatin1String("video"))) {
+          rawStreamMeta.insert(lowerKey, val);
+        }
+        metadataTags.append(QVariantMap{{QStringLiteral("scope"), scopeLabel},
+                                        {QStringLiteral("streamIndex"), sIdx},
+                                        {QStringLiteral("key"), it.key()},
+                                        {QStringLiteral("value"), val}});
+      }
+    }
 
     // Fallback duration extraction for WebM / AVI / MKV files missing format.duration
     if (duration <= 0.0) {
@@ -216,6 +254,46 @@ QVariantMap FFmpegService::probeMedia(const QString &filePath) const {
     }
   }
   result["duration"] = duration;
+
+  auto pickMeta = [&](const QStringList &keys) -> QString {
+    for (const QString &k : keys) {
+      if (rawFormatMeta.contains(k))
+        return rawFormatMeta.value(k).toString();
+    }
+    for (const QString &k : keys) {
+      if (rawStreamMeta.contains(k))
+        return rawStreamMeta.value(k).toString();
+    }
+    return {};
+  };
+  QVariantMap metadataFields;
+  metadataFields[QStringLiteral("title")] = pickMeta({QStringLiteral("title")});
+  metadataFields[QStringLiteral("artist")] = pickMeta({QStringLiteral("artist"), QStringLiteral("author")});
+  metadataFields[QStringLiteral("album")] = pickMeta({QStringLiteral("album")});
+  metadataFields[QStringLiteral("albumArtist")] = pickMeta({QStringLiteral("album_artist")});
+  metadataFields[QStringLiteral("date")] =
+      pickMeta({QStringLiteral("date"), QStringLiteral("year"), QStringLiteral("creation_time")});
+  metadataFields[QStringLiteral("genre")] = pickMeta({QStringLiteral("genre")});
+  metadataFields[QStringLiteral("track")] = pickMeta({QStringLiteral("track")});
+  metadataFields[QStringLiteral("copyright")] = pickMeta({QStringLiteral("copyright")});
+  metadataFields[QStringLiteral("comment")] = pickMeta({QStringLiteral("comment")});
+  metadataFields[QStringLiteral("description")] =
+      pickMeta({QStringLiteral("description"), QStringLiteral("synopsis")});
+  QString encVal = pickMeta({QStringLiteral("encoder")});
+  if (encVal.isEmpty() || encVal == QLatin1String("Lavf")) {
+    const QString alt = pickMeta({QStringLiteral("com.apple.quicktime.software"), QStringLiteral("software"),
+                                  QStringLiteral("encoded_by")});
+    if (!alt.isEmpty())
+      encVal = alt;
+  }
+  metadataFields[QStringLiteral("encoder")] = encVal;
+  metadataFields[QStringLiteral("location")] =
+      pickMeta({QStringLiteral("location"), QStringLiteral("com.apple.quicktime.location.iso6709")});
+  metadataFields[QStringLiteral("make")] = pickMeta({QStringLiteral("make"), QStringLiteral("com.apple.quicktime.make")});
+  metadataFields[QStringLiteral("model")] =
+      pickMeta({QStringLiteral("model"), QStringLiteral("com.apple.quicktime.model")});
+  result[QStringLiteral("metadataFields")] = metadataFields;
+  result[QStringLiteral("metadataTags")] = metadataTags;
 
   // APV is only exposed when the local FFmpeg has the APV decoder. This also
   // covers APV carried inside MP4/MKV/MOV, not just raw .apv files.

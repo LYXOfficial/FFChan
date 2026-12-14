@@ -1,5 +1,6 @@
 #include "core/Localization.h"
 #include "services/ImageService.h"
+#include "services/image/ImageExif.h"
 #include "services/image/ImageInternal.h"
 
 #include <QColor>
@@ -64,6 +65,74 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
 
   QVariantMap effectiveOpts = opts;
   const QString reqInput = opts.value("inputPath").toString();
+
+  // Lossless image stream copy: bypass decoding and pixel re-encoding completely,
+  // copying the original encoded bitstream and only applying EXIF changes.
+  if (effectiveOpts.value(QStringLiteral("losslessCopy"), false).toBool()) {
+    const QString srcPath = reqInput.isEmpty() ? snap.sourcePath : reqInput;
+    const QString outputPath = effectiveOpts.value(QStringLiteral("outputPath")).toString();
+    if (srcPath.isEmpty())
+      return finish(false, localizeText(QStringLiteral("尚未加载图片")));
+    if (outputPath.isEmpty())
+      return finish(false, localizeText(QStringLiteral("输出路径不能为空")));
+    const QString srcExt = QFileInfo(srcPath).suffix().toLower();
+    if (!canLosslesslyWriteExifFormat(srcExt))
+      return finish(false, localizeText(QStringLiteral("当前格式不支持无损复制图片流")));
+
+    const bool stripMeta = effectiveOpts.value(QStringLiteral("stripMetadata"), false).toBool();
+    const QString exifMode = effectiveOpts.value(QStringLiteral("exifMode"), QStringLiteral("preserve")).toString();
+    QString err;
+    if (stripMeta || exifMode == QLatin1String("clear")) {
+      if (!writeExifLosslessToFile(srcPath, outputPath, {}, true, &err))
+        return finish(false, err.isEmpty() ? localizeText(QStringLiteral("无损写出失败")) : err);
+      return finish(true, localizeText(QStringLiteral("已无损复制图片流并清除 EXIF")));
+    }
+    if (exifMode == QLatin1String("edit")) {
+      ExifDocument doc;
+      if (srcPath == snap.sourcePath && !snap.sourceExifTiff.isEmpty()) {
+        parseTiffExif(snap.sourceExifTiff, doc, false);
+      } else {
+        QByteArray tmpTiff;
+        readExifFromImageFile(srcPath, tmpTiff, doc, false);
+      }
+      applyExifFieldEdits(doc, effectiveOpts.value(QStringLiteral("exifFields")).toMap());
+      const int maxBytes = (srcExt == QLatin1String("jpg") || srcExt == QLatin1String("jpeg")) ? 65527 : 0;
+      const QByteArray finalTiff = doc.isEmpty() ? QByteArray() : serializeTiffExif(doc, maxBytes);
+      if (!writeExifLosslessToFile(srcPath, outputPath, finalTiff, finalTiff.isEmpty(), &err))
+        return finish(false, err.isEmpty() ? localizeText(QStringLiteral("无损写出失败")) : err);
+      return finish(true, localizeText(QStringLiteral("已无损复制图片流并写入 EXIF")));
+    }
+
+    // exifMode == "preserve": exact atomic byte-for-byte copy
+    const QFileInfo dstInfo(outputPath);
+    QTemporaryFile tmp(dstInfo.absolutePath() + QStringLiteral("/.ffchan_copy_XXXXXX.") + srcExt);
+    if (!tmp.open())
+      return finish(false, localizeText(QStringLiteral("无法创建临时文件")));
+    const QString tmpPath = tmp.fileName();
+    tmp.close();
+    QFile inFile(srcPath);
+    if (!inFile.open(QIODevice::ReadOnly))
+      return finish(false, localizeText(QStringLiteral("无法读取源文件")));
+    QFile outFile(tmpPath);
+    if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate))
+      return finish(false, localizeText(QStringLiteral("无法写入临时文件")));
+    constexpr qint64 kBufSize = 256 * 1024;
+    QByteArray buf(kBufSize, Qt::Uninitialized);
+    while (!inFile.atEnd()) {
+      const qint64 n = inFile.read(buf.data(), kBufSize);
+      if (n < 0 || outFile.write(buf.constData(), n) != n) {
+        outFile.close();
+        QFile::remove(tmpPath);
+        return finish(false, localizeText(QStringLiteral("复制图片流失败")));
+      }
+    }
+    outFile.close();
+    if (!commitTempOutput(tmpPath, outputPath)) {
+      QFile::remove(tmpPath);
+      return finish(false, localizeText(QStringLiteral("无法写出目标文件")));
+    }
+    return finish(true, localizeText(QStringLiteral("已无损复制图片流")));
+  }
   // Conversion-only export: the original file is processed by FFmpeg, so the
   // in-process image (when present) is only a <=640 px preview. The decision is
   // per input file, not per currently-previewed image, so a batch containing a
@@ -138,6 +207,73 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       return QString();
     return localizeText(QStringLiteral("无法写出 %1 文件：%2"))
         .arg(formatLabel(format), QDir::toNativeSeparators(outputPath));
+  };
+
+  auto applyExportExif = [&](const QString &encodedPath, const QString &backendName) {
+    const bool stripMetadata = effectiveOpts.value(QStringLiteral("stripMetadata"), false).toBool();
+    const QString exifMode = effectiveOpts.value(QStringLiteral("exifMode"), QStringLiteral("preserve")).toString();
+    if (stripMetadata || exifMode == QLatin1String("clear") || !canLosslesslyWriteExifFormat(format))
+      return;
+
+    ExifDocument doc;
+    if (useExternalInput) {
+      QByteArray extTiff;
+      readExifFromImageFile(reqInput, extTiff, doc, true);
+    } else if (!snap.sourceExifTiff.isEmpty()) {
+      parseTiffExif(snap.sourceExifTiff, doc, true);
+    }
+
+    const QString defaultSoftware =
+        backendName.isEmpty() ? QStringLiteral("FFChan " FFCHAN_VERSION_STRING)
+                              : QStringLiteral("FFChan " FFCHAN_VERSION_STRING " with %1").arg(backendName);
+    if (exifMode == QLatin1String("edit")) {
+      const QVariantMap fields = effectiveOpts.value(QStringLiteral("exifFields")).toMap();
+      applyExifFieldEdits(doc, fields);
+      // When pixels were actually re-encoded and the user edited EXIF without
+      // writing (or explicitly clearing) Software, stamp `FFChan <ver> with <backend>`.
+      const bool hasSoftware = std::any_of(doc.ifd0.cbegin(), doc.ifd0.cend(),
+                                           [](const ExifEntry &e) { return e.tag == 0x0131; });
+      const bool explicitlyCleared = fields.value(QStringLiteral("softwareCleared"), false).toBool();
+      bool removedInRaw = false;
+      for (const QVariant &rv : fields.value(QStringLiteral("rawEdits")).toList()) {
+        const QVariantMap rm = rv.toMap();
+        const QString th = rm.value(QStringLiteral("tagHex")).toString().trimmed();
+        if (rm.value(QStringLiteral("removed"), false).toBool() &&
+            (th.compare(QLatin1String("0x0131"), Qt::CaseInsensitive) == 0 ||
+             th.compare(QLatin1String("Software"), Qt::CaseInsensitive) == 0)) {
+          removedInRaw = true;
+          break;
+        }
+      }
+      if (!hasSoftware && !explicitlyCleared && !removedInRaw) {
+        applyExifFieldEdits(doc, QVariantMap{{QStringLiteral("software"), defaultSoftware}});
+      }
+    } else if (exifMode == QLatin1String("preserve")) {
+      applyExifFieldEdits(doc, QVariantMap{{QStringLiteral("software"), defaultSoftware}});
+    }
+    if (doc.isEmpty())
+      return;
+
+    // Exported pixels have already been auto-oriented and rotated by the pipeline.
+    normalizeExifOrientationForExport(doc);
+    const int maxBytes = (format == QLatin1String("jpg") || format == QLatin1String("jpeg")) ? 65527 : 0;
+    const QByteArray finalTiff = serializeTiffExif(doc, maxBytes);
+    if (finalTiff.isEmpty())
+      return;
+
+    QFile encodedFile(encodedPath);
+    if (!encodedFile.open(QIODevice::ReadOnly))
+      return;
+    const QByteArray raw = encodedFile.readAll();
+    encodedFile.close();
+
+    QByteArray patched;
+    if (injectExifIntoBytes(raw, format, finalTiff, false, patched, nullptr)) {
+      if (encodedFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        encodedFile.write(patched);
+        encodedFile.close();
+      }
+    }
   };
 
   if (largeExport) {
@@ -352,6 +488,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     if (proc.exitCode() != 0) {
       return finish(false, processFailureMessage(proc, QStringLiteral("FFmpeg"), false));
     }
+    applyExportExif(outTemp->fileName(), format == QLatin1String("webp") ? QStringLiteral("libwebp_anim")
+                                                                         : QStringLiteral("gif"));
     const QString publishError = publishTemp(outTemp->fileName());
     if (!publishError.isEmpty())
       return finish(false, publishError);
@@ -407,6 +545,7 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
         return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("PNG 编码失败"))
                                                             : writer.errorString());
       }
+      applyExportExif(outTemp->fileName(), QStringLiteral("Qt"));
       const QString publishError = publishTemp(outTemp->fileName());
       return finish(publishError.isEmpty(),
                     publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
@@ -468,6 +607,7 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
         return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("JPG 编码失败"))
                                                             : writer.errorString());
       }
+      applyExportExif(outTemp->fileName(), QStringLiteral("Qt"));
       const QString publishError = publishTemp(outTemp->fileName());
       return finish(publishError.isEmpty(),
                     publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
@@ -506,6 +646,7 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
             if (!jtFinished || jtProc.exitCode() != 0) {
               return finish(false, processFailureMessage(jtProc, QStringLiteral("jpegtran"), !jtFinished));
             }
+            applyExportExif(outTemp->fileName(), QStringLiteral("mjpeg+jpegtran"));
             const QString publishError = publishTemp(outTemp->fileName());
             return finish(publishError.isEmpty(),
                           publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
@@ -553,6 +694,12 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
   if (proc.exitCode() != 0) {
     return finish(false, processFailureMessage(proc, QStringLiteral("FFmpeg"), false));
   }
+  QString ffEncoderName = format;
+  const qsizetype cvIdx = args.indexOf(QStringLiteral("-c:v"));
+  if (cvIdx >= 0 && cvIdx + 1 < args.size() && !args.at(cvIdx + 1).isEmpty()) {
+    ffEncoderName = args.at(cvIdx + 1);
+  }
+  applyExportExif(outTemp->fileName(), ffEncoderName);
   const QString publishError = publishTemp(outTemp->fileName());
   return finish(publishError.isEmpty(),
                 publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);

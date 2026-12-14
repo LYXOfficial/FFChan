@@ -86,12 +86,6 @@ ColumnLayout {
         AppSwitch { checked: page.reverseAudio; onToggled: { page.reverseAudio = checked; page.hasUnsavedChanges = true } }
     }
     ConvertSpeedCard { page: trimSection.page }
-    RowLayout {
-        Layout.fillWidth: true
-        Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("convert.stripMeta")); color: theme.textColor; font.pixelSize: 13 }
-        HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.stripMeta")) }
-        AppSwitch { id: stripMetaSwitch; checked: false; onToggled: page.markParamsDirty() }
-    }
     ColumnLayout {
         Layout.fillWidth: true; spacing: 4
         RowLayout {
@@ -104,7 +98,6 @@ ColumnLayout {
     }
 
     Component.onCompleted: {
-        page.stripMetaSwitch = stripMetaSwitch
         page.extraArgsField = extraArgsField
     }
 }

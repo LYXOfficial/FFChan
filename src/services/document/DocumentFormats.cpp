@@ -269,8 +269,7 @@ QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) co
             "dotx", "doc", "odt", "rtf", "epub", "rst",  "tex", "org", "adoc"};
   }
   if (ext == "pdf") {
-    // R6-22: PDF -> PDF would be an identity conversion; page images are the useful default.
-    return {"png", "jpg", "webp", "ofd", "xps", "docx", "docm", "dotx", "doc", "odt", "rtf", "html", "md", "txt"};
+    return {"pdf", "png", "jpg", "webp", "ofd", "xps", "docx", "docm", "dotx", "doc", "odt", "rtf", "html", "md", "txt"};
   }
   if (ext == "xps" || ext == "oxps") {
     return {"pdf", "ofd", "png", "jpg", "webp", "docx", "doc", "odt", "rtf", "html", "md", "txt"};
