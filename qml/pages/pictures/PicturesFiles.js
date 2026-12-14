@@ -87,6 +87,10 @@ function loadInputFiles(page, paths, append) {
             mattingMode = "none"
             useRegionBox = false
             canvasTool = "none"
+            batchExifEdits = ({})
+            exifRawEdits = ({})
+            exifCustomTags = []
+            exifMode = "preserve"
             imageServiceRef.clearStrokes()
             if (inspectorTab === 1 || inspectorTab === 2) inspectorTab = 0
         }
@@ -205,7 +209,9 @@ function updateOutputSuggestion(page) {
 
 function resetEdits(page, doPreview) {
     with (page) {
+        preLosslessFormatIndex = -1
         losslessCopyStream = false
+        exifOnlyDirty = false
         cropEnabled = false; cropX = 0; cropY = 0; cropW = 1; cropH = 1
         cropAngle = 0; showCropFrame = true
         rotateDeg = 0; flipH = false; flipV = false; cornerRadius = 0

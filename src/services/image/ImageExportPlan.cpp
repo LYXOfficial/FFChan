@@ -198,7 +198,8 @@ QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
   const QSize targetSize = estimateExportSize(orientedSize, scaleOpts);
 
   QStringList args;
-  args << QStringLiteral("-y") << QStringLiteral("-i") << inputPath;
+  args << QStringLiteral("-y") << QStringLiteral("-i") << inputPath << QStringLiteral("-fflags")
+       << QStringLiteral("+bitexact");
   if (stripMetadata)
     args << QStringLiteral("-map_metadata") << QStringLiteral("-1");
 

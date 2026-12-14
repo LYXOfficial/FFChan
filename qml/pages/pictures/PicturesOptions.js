@@ -97,9 +97,9 @@ function buildOptions(page) {
             webpMethod: webpMethod,
             jpgSubsampling: jpgSubsampling,
             jpgProgressive: jpgProgressive,
-            stripMetadata: exifMode === "clear",
-            exifMode: exifMode,
-            exifFields: (exifMode === "edit") ? buildExifFieldsMap() : ({}),
+            stripMetadata: exifWritable && exifMode === "clear",
+            exifMode: exifWritable ? exifMode : "preserve",
+            exifFields: (exifWritable && exifMode === "edit") ? buildExifFieldsMap() : ({}),
             losslessCopy: losslessCopyStream && canLosslessCopyStream,
             avifSpeed: avifSpeed,
             avifBitDepth: avifBitDepth,
@@ -163,9 +163,6 @@ function buildOptions(page) {
             opts.saturation = 0
             opts.hueShift = 0
             opts.exportAnimated = false
-            opts.stripMetadata = false
-            opts.exifMode = "preserve"
-            opts.exifFields = ({})
         }
         return opts
     }
@@ -198,7 +195,9 @@ function enqueueImageExport(page, title, srcPath, dstPath, opts) {
         }
         const large = imageServiceRef.isLargeImage(srcPath)
                       || (srcPath === inputPath && imageServiceRef.largeSource)
-        if (large) {
+        const outFmt = String((opts && opts.format) || currentFormat()).toLowerCase()
+        const outSupportsExif = ["jpg", "jpeg", "png", "webp", "tif", "tiff"].indexOf(outFmt) !== -1
+        if (large && !outSupportsExif) {
             const args = imageServiceRef.largeExportArguments(opts)
             if (args.length > 0) {
                 taskQueueRef.enqueueImageFfmpegTask(title, srcPath, dstPath, args)

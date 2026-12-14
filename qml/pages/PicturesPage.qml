@@ -154,11 +154,15 @@ RowLayout {
     property bool jpgProgressive: false
     // EXIF editor state ("preserve", "edit", "clear")
     property string exifMode: "preserve"
+    property bool exifOnlyDirty: false
     property var origExifFields: ({})
+    property var batchExifEdits: ({})
     property string exifMake: ""
     property string exifModel: ""
     property string exifLensModel: ""
     property string exifDateTime: ""
+    property string exifDateTimeDigitized: ""
+    property string exifDateTimeModified: ""
     property string exifExposureTime: ""
     property string exifFNumber: ""
     property string exifIso: ""
@@ -178,6 +182,7 @@ RowLayout {
 
     // Lossless image stream copy mode (no pixel re-encoding; locks format, compression, scale & all pixel edits)
     property bool losslessCopyStream: false
+    property int preLosslessFormatIndex: -1
     readonly property bool canLosslessCopyStream: {
         if (inputPath.length === 0) return false
         const okExts = ["jpg", "jpeg", "png", "webp", "tif", "tiff"]
@@ -199,6 +204,9 @@ RowLayout {
     }
     onLosslessCopyStreamChanged: {
         if (losslessCopyStream) {
+            if (preLosslessFormatIndex < 0) {
+                preLosslessFormatIndex = formatIndex
+            }
             if (inputPath.length > 0) {
                 let ext = sysfetch.fileExtension(inputPath).toLowerCase()
                 if (ext === "jpeg") ext = "jpg"
@@ -212,6 +220,17 @@ RowLayout {
             activeStrokePoints = []
             if (inspectorTab !== 0 && inspectorTab !== 5) {
                 inspectorTab = 0
+            }
+        } else {
+            if (preLosslessFormatIndex >= 0 && preLosslessFormatIndex < formatModel.length) {
+                const restoreIdx = preLosslessFormatIndex
+                preLosslessFormatIndex = -1
+                if (formatIndex !== restoreIdx) {
+                    formatIndex = restoreIdx
+                }
+                updateOutputSuggestion()
+            } else {
+                preLosslessFormatIndex = -1
             }
         }
         refreshPreviewImmediate()
@@ -228,7 +247,8 @@ RowLayout {
         const fmt = currentFormat().toLowerCase()
         return ["jpg", "jpeg", "png", "webp", "tiff", "tif"].indexOf(fmt) !== -1
     }
-    readonly property bool exifTabSupported: inputSupportsExif || outputSupportsExif
+    readonly property bool exifTabSupported: inputPath.length > 0 && (inputSupportsExif || outputSupportsExif)
+    readonly property bool exifWritable: inputPath.length > 0 && (losslessCopyStream ? canLosslessCopyStream : outputSupportsExif)
     onExifTabSupportedChanged: {
         if (!exifTabSupported && inspectorTab === 5) {
             inspectorTab = 0
@@ -320,7 +340,121 @@ RowLayout {
     // Footer "command copied" badge timer (the Timer lives in PicturesGlue.qml).
     function restartCommandCopyTimer() { pageGlue.commandCopyTimer.restart() }
 
-    function syncExifFromService() {
+    function exifFieldValueFor(fieldKey) {
+        switch (fieldKey) {
+        case "make": return exifMake
+        case "model": return exifModel
+        case "lensModel": return exifLensModel
+        case "dateTimeOriginal": return exifDateTime
+        case "dateTimeDigitized": return exifDateTimeDigitized
+        case "dateTime": return exifDateTimeModified
+        case "exposureTime": return exifExposureTime
+        case "fNumber": return exifFNumber
+        case "iso": return exifIso
+        case "focalLength": return exifFocalLength
+        case "artist": return exifArtist
+        case "copyright": return exifCopyright
+        case "description": return exifDescription
+        case "userComment": return exifUserComment
+        case "software": return exifSoftware
+        case "orientation": return exifOrientation
+        case "gpsLatitude": return exifGpsLat
+        case "gpsLongitude": return exifGpsLon
+        case "gpsAltitude": return exifGpsAlt
+        default: return ""
+        }
+    }
+
+    function applyExifPropValue(fieldKey, val) {
+        switch (fieldKey) {
+        case "make": exifMake = String(val || ""); break
+        case "model": exifModel = String(val || ""); break
+        case "lensModel": exifLensModel = String(val || ""); break
+        case "dateTimeOriginal": exifDateTime = String(val || ""); break
+        case "dateTimeDigitized": exifDateTimeDigitized = String(val || ""); break
+        case "dateTime": exifDateTimeModified = String(val || ""); break
+        case "exposureTime": exifExposureTime = String(val || ""); break
+        case "fNumber": exifFNumber = String(val || ""); break
+        case "iso": exifIso = String(val || ""); break
+        case "focalLength": exifFocalLength = String(val || ""); break
+        case "artist": exifArtist = String(val || ""); break
+        case "copyright": exifCopyright = String(val || ""); break
+        case "description": exifDescription = String(val || ""); break
+        case "userComment": exifUserComment = String(val || ""); break
+        case "software": exifSoftware = String(val || ""); break
+        case "orientation": exifOrientation = Number(val || 0); break
+        case "gpsLatitude": exifGpsLat = String(val || ""); break
+        case "gpsLongitude": exifGpsLon = String(val || ""); break
+        case "gpsAltitude": exifGpsAlt = String(val || ""); break
+        }
+    }
+
+    readonly property var exifStructuredKeys: [
+        "make", "model", "lensModel",
+        "dateTimeOriginal", "dateTimeDigitized", "dateTime",
+        "exposureTime", "fNumber", "iso", "focalLength",
+        "artist", "copyright", "description", "userComment",
+        "software", "orientation",
+        "gpsLatitude", "gpsLongitude", "gpsAltitude"
+    ]
+
+    function origExifFieldValue(fieldKey) {
+        if (fieldKey === "orientation") return Number(origExifFields.orientation || 0)
+        return String(origExifFields[fieldKey] || "")
+    }
+
+    function isExifFieldDirty(fieldKey) {
+        if (exifMode === "clear") return true
+        if (batchMode) return Object.prototype.hasOwnProperty.call(batchExifEdits, fieldKey)
+        return exifFieldValueFor(fieldKey) !== origExifFieldValue(fieldKey)
+    }
+
+    function hasAnyExifEdits() {
+        if (Object.keys(exifRawEdits).length > 0 || exifCustomTags.length > 0) return true
+        if (batchMode) return Object.keys(batchExifEdits).length > 0
+        for (let i = 0; i < exifStructuredKeys.length; i++) {
+            const k = exifStructuredKeys[i]
+            if (exifFieldValueFor(k) !== origExifFieldValue(k)) return true
+        }
+        return false
+    }
+
+    function recomputeExifMode() {
+        if (hasAnyExifEdits()) {
+            if (!hasUnsavedChanges && inputPath.length > 0) exifOnlyDirty = true
+            exifMode = "edit"
+            if (inputPath.length > 0) hasUnsavedChanges = true
+        } else {
+            exifMode = "preserve"
+            if (exifOnlyDirty) {
+                hasUnsavedChanges = false
+                exifOnlyDirty = false
+            }
+        }
+    }
+
+    function setExifField(fieldKey, val) {
+        const normalized = (fieldKey === "orientation") ? Number(val || 0) : String(val || "")
+        applyExifPropValue(fieldKey, normalized)
+        if (batchMode) {
+            let next = Object.assign({}, batchExifEdits)
+            next[fieldKey] = normalized
+            batchExifEdits = next
+        }
+        recomputeExifMode()
+    }
+
+    function resetExifField(fieldKey) {
+        applyExifPropValue(fieldKey, origExifFieldValue(fieldKey))
+        if (batchMode && Object.prototype.hasOwnProperty.call(batchExifEdits, fieldKey)) {
+            let next = Object.assign({}, batchExifEdits)
+            delete next[fieldKey]
+            batchExifEdits = next
+        }
+        recomputeExifMode()
+    }
+
+    function syncExifFromService(preserveBatchEdits) {
         const info = imageService.exifInfo || ({})
         const f = info.fields || ({})
         origExifFields = ({
@@ -328,6 +462,8 @@ RowLayout {
             model: f.model || "",
             lensModel: f.lensModel || "",
             dateTimeOriginal: f.dateTimeOriginal || "",
+            dateTimeDigitized: f.dateTimeDigitized || "",
+            dateTime: f.dateTime || "",
             exposureTime: f.exposureTime || "",
             fNumber: f.fNumber || "",
             iso: f.iso || "",
@@ -342,33 +478,56 @@ RowLayout {
             gpsLongitude: f.gpsLongitude || "",
             gpsAltitude: f.gpsAltitude || ""
         })
-        exifMake = origExifFields.make
-        exifModel = origExifFields.model
-        exifLensModel = origExifFields.lensModel
-        exifDateTime = origExifFields.dateTimeOriginal
-        exifExposureTime = origExifFields.exposureTime
-        exifFNumber = origExifFields.fNumber
-        exifIso = origExifFields.iso
-        exifFocalLength = origExifFields.focalLength
-        exifArtist = origExifFields.artist
-        exifCopyright = origExifFields.copyright
-        exifDescription = origExifFields.description
-        exifUserComment = origExifFields.userComment
-        exifSoftware = origExifFields.software
-        exifOrientation = origExifFields.orientation
-        exifGpsLat = origExifFields.gpsLatitude
-        exifGpsLon = origExifFields.gpsLongitude
-        exifGpsAlt = origExifFields.gpsAltitude
+        if (preserveBatchEdits === true && batchMode) {
+            for (let i = 0; i < exifStructuredKeys.length; i++) {
+                const k = exifStructuredKeys[i]
+                if (exifMode === "clear") {
+                    applyExifPropValue(k, k === "orientation" ? 0 : "")
+                } else if (Object.prototype.hasOwnProperty.call(batchExifEdits, k)) {
+                    applyExifPropValue(k, batchExifEdits[k])
+                } else {
+                    applyExifPropValue(k, origExifFieldValue(k))
+                }
+            }
+            exifSyncRevision = exifSyncRevision + 1
+            return
+        }
+        for (let i = 0; i < exifStructuredKeys.length; i++) {
+            const k = exifStructuredKeys[i]
+            applyExifPropValue(k, origExifFieldValue(k))
+        }
+        batchExifEdits = ({})
         exifRawEdits = ({})
         exifCustomTags = []
         exifSyncRevision = exifSyncRevision + 1
         exifMode = "preserve"
+        if (exifOnlyDirty) {
+            hasUnsavedChanges = false
+            exifOnlyDirty = false
+        }
     }
 
     function setExifRawEdit(ifd, tagHex, type, value, removed) {
         const key = (ifd || "IFD0") + ":" + (tagHex || "")
         if (key.length <= 1) return
         let next = Object.assign({}, exifRawEdits)
+        if (removed !== true) {
+            const all = (imageService.exifInfo && imageService.exifInfo.allTags) ? imageService.exifInfo.allTags : []
+            for (let i = 0; i < all.length; i++) {
+                const row = all[i]
+                const rk = (row.ifd || "IFD0") + ":" + (row.tagHex || "")
+                if (rk === key) {
+                    const origRaw = String(row.rawValue !== undefined ? row.rawValue : (row.value || ""))
+                    if (String(value || "") === origRaw) {
+                        delete next[key]
+                        exifRawEdits = next
+                        recomputeExifMode()
+                        return
+                    }
+                    break
+                }
+            }
+        }
         next[key] = {
             ifd: ifd || "IFD0",
             tagHex: tagHex || "",
@@ -377,7 +536,7 @@ RowLayout {
             removed: removed === true
         }
         exifRawEdits = next
-        markExifEdited()
+        recomputeExifMode()
     }
 
     function restoreExifRawEdit(rowKey) {
@@ -386,12 +545,14 @@ RowLayout {
         delete next[rowKey]
         exifRawEdits = next
         exifSyncRevision = exifSyncRevision + 1
+        recomputeExifMode()
     }
 
     function resetAllExifRawEdits() {
         exifRawEdits = ({})
         exifCustomTags = []
         exifSyncRevision = exifSyncRevision + 1
+        recomputeExifMode()
     }
 
     function addExifCustomTag(ifd, tagSpec, type, value) {
@@ -405,20 +566,20 @@ RowLayout {
             if (next[i].ifd === targetIfd && next[i].tagHex.toLowerCase() === t.toLowerCase()) {
                 next[i] = { ifd: targetIfd, tagHex: t, type: targetType, value: v }
                 exifCustomTags = next
-                markExifEdited()
+                recomputeExifMode()
                 return true
             }
         }
         next.push({ ifd: targetIfd, tagHex: t, type: targetType, value: v })
         exifCustomTags = next
-        markExifEdited()
+        recomputeExifMode()
         return true
     }
 
     function updateExifCustomTagValue(idx, value) {
         if (idx < 0 || idx >= exifCustomTags.length) return
         exifCustomTags[idx].value = value
-        markExifEdited()
+        recomputeExifMode()
     }
 
     function removeExifCustomTag(idx) {
@@ -426,7 +587,7 @@ RowLayout {
         let next = exifCustomTags.slice()
         next.splice(idx, 1)
         exifCustomTags = next
-        markExifEdited()
+        recomputeExifMode()
     }
 
     function buildExifRawEditsList() {
@@ -460,62 +621,61 @@ RowLayout {
     }
 
     function buildExifFieldsMap() {
-        return {
-            make: exifMake,
-            model: exifModel,
-            lensModel: exifLensModel,
-            dateTimeOriginal: exifDateTime,
-            exposureTime: exifExposureTime,
-            fNumber: exifFNumber,
-            iso: exifIso,
-            focalLength: exifFocalLength,
-            artist: exifArtist,
-            copyright: exifCopyright,
-            description: exifDescription,
-            userComment: exifUserComment,
-            software: exifSoftware,
-            softwareCleared: exifSoftware.trim().length === 0 && (origExifFields.software || "").trim().length > 0,
-            orientation: exifOrientation,
-            gpsLatitude: exifGpsLat,
-            gpsLongitude: exifGpsLon,
-            gpsAltitude: exifGpsAlt,
-            rawEdits: buildExifRawEditsList()
+        let out = {}
+        if (batchMode) {
+            const keys = Object.keys(batchExifEdits)
+            for (let i = 0; i < keys.length; i++) {
+                const k = keys[i]
+                out[k] = batchExifEdits[k]
+            }
+            if (Object.prototype.hasOwnProperty.call(batchExifEdits, "software") &&
+                String(batchExifEdits.software || "").trim().length === 0) {
+                out.softwareCleared = true
+            }
+        } else {
+            for (let i = 0; i < exifStructuredKeys.length; i++) {
+                const k = exifStructuredKeys[i]
+                const cur = exifFieldValueFor(k)
+                if (cur !== origExifFieldValue(k)) {
+                    out[k] = cur
+                }
+            }
+            if (exifSoftware.trim().length === 0 && (origExifFields.software || "").trim().length > 0) {
+                out.softwareCleared = true
+            }
         }
+        out.rawEdits = buildExifRawEditsList()
+        return out
     }
 
     function markExifEdited() {
-        exifMode = "edit"
-        if (inputPath.length > 0) hasUnsavedChanges = true
+        recomputeExifMode()
     }
 
     function clearGpsFields() {
         exifGpsLat = ""
         exifGpsLon = ""
         exifGpsAlt = ""
-        markExifEdited()
+        if (batchMode) {
+            let next = Object.assign({}, batchExifEdits)
+            next.gpsLatitude = ""
+            next.gpsLongitude = ""
+            next.gpsAltitude = ""
+            batchExifEdits = next
+        }
+        recomputeExifMode()
     }
 
     function clearAllExifFields() {
-        exifMake = ""
-        exifModel = ""
-        exifLensModel = ""
-        exifDateTime = ""
-        exifExposureTime = ""
-        exifFNumber = ""
-        exifIso = ""
-        exifFocalLength = ""
-        exifArtist = ""
-        exifCopyright = ""
-        exifDescription = ""
-        exifUserComment = ""
-        exifSoftware = ""
-        exifOrientation = 0
-        exifGpsLat = ""
-        exifGpsLon = ""
-        exifGpsAlt = ""
+        for (let i = 0; i < exifStructuredKeys.length; i++) {
+            const k = exifStructuredKeys[i]
+            applyExifPropValue(k, k === "orientation" ? 0 : "")
+        }
+        batchExifEdits = ({})
         exifRawEdits = ({})
         exifCustomTags = []
         exifSyncRevision = exifSyncRevision + 1
+        if (!hasUnsavedChanges && inputPath.length > 0) exifOnlyDirty = true
         exifMode = "clear"
         if (inputPath.length > 0) hasUnsavedChanges = true
     }
@@ -561,7 +721,10 @@ RowLayout {
     }
 
     function schedulePreview(markDirty) {
-        if (markDirty !== false && inputPath.length > 0) hasUnsavedChanges = true
+        if (markDirty !== false && inputPath.length > 0) {
+            hasUnsavedChanges = true
+            exifOnlyDirty = false
+        }
         if (inputPath.length > 0) pageGlue.previewDebounce.restart()
     }
 

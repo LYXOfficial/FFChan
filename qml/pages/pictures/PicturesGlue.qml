@@ -48,9 +48,7 @@ Item {
     Connections {
         target: imageService
         function onExifChanged() {
-            if (!page.batchMode || page.exifMode === "preserve") {
-                page.syncExifFromService()
-            }
+            page.syncExifFromService(page.batchMode)
         }
     }
 

@@ -1,10 +1,32 @@
 # FFChan 未决问题台账（OPEN_ISSUES）
 
 > **定位**：FFChan 唯一「活状态」台账。旧报告与截图已删除（git 历史可查），不要再新建轮次报告。
-> **最后核对**：2026-12-13 23:02（Asia/Shanghai），基于 `origin/main` + 工作树修复（Shell 与文字编码专项集中修复与复测）。
+> **最后核对**：2026-12-14 15:05（Asia/Shanghai），基于 `9cfab36`（图片/音视频/PDF 元数据编辑与无损图片流；本轮只实测 EXIF 侧）。
 > **核对方式**：`CCACHE_DIR=/tmp/ccache cmake --build build -j4` + 离屏冒烟 + 独立 C++ harness 直连 `ffchan_core` + 隔离 Xvfb GUI（`tools/test/run-isolated.sh` + `xdotool` + `fuzz6.sh`/`diag.sh`）+ i18n 键集核对；Windows / macOS / 真机项只做代码核对，**不能算已验证**。
 > **合并状态**：2026-12-12 已并入 `origin/main` `d2529b0`（合并提交 parents 为 `7dd07c0` + `d2529b0`）；验证结论仍只对应 `7dd07c0`。
 > **台账是备忘，不是债务**：不追求清零。
+
+---
+
+
+## 0. 本轮核对（2026-12-14 14:35–15:05，HEAD `9cfab36`，EXIF 元数据专项）
+
+**范围**：`9cfab36` 新增的图片 EXIF 读取/编辑/无损复制、常规重编码导出的 EXIF 注入与 `Software` 签名、EXIF 编辑交互（`PicturesPage` / `PicturesTabExif` / `PicturesOptions`），以及「清除元数据」与编码器自身元数据的冲突。音视频 / PDF 元数据本轮只做代码核对，**未逐项实测**。
+
+**方法**：`cmake --build build -j4`（无工作）+ `run-isolated.sh --offscreen timeout 2s`（`EXIT=124`、无 QML 告警）；临时 C++ harness 直连 `ffchan_core` 跑 107 项容器/导出断言（`.agents/_work/`，已删）；素材由独立 Python TIFF/EXIF 构造器生成（LE/BE、JPEG/PNG/WebP/TIFF、HEIC/AVIF、IFD1 缩略图、多页 TIFF、YCbCr TIFF、70 KB 超限 EXIF、重复 APP1、XMP/IPTC/COM、截断/坏头），用 Pillow / exiv2 / 自写容器解析器独立核对；临时 Qt Quick 测试（离屏）实例化真实 `PicturesPage` 验证批量、重置、门禁与无损切换。未跑 ctest / lint（夜间手动口径）。
+
+| 项目 | 结论 | 证据 |
+|---|---|---|
+| 构建 + 离屏冒烟 | 通过 | 构建无工作；`EXIT=124`、stderr 无 QML 告警 |
+| EXIF 解析 / 序列化 | 通过 | LE/BE × JPEG/PNG/WebP/TIFF 25 个标签一致；UserComment UTF-16 LE/BE、GPS 符号/海拔、未知标签、IFD1 缩略图往返、字段编辑回环均通过；HEIC/AVIF 读取 25 个标签 |
+| 单页容器注入 / 替换 / 清除 | 通过 | JPEG 始终 1 个 EXIF APP1（重复源也只留 1 个，JFIF/ICC/XMP/IPTC/COM 按模式保留或清除）；PNG `eXIf` CRC 正确；WebP 自动建/清 VP8X 标志且 RIFF 合法；TIFF 保持原字节序且像素流不变 |
+| 常规重编码导出 | 部分失败 | preserve/edit 的 EXIF、Orientation=1、GPS、`FFChan v.dev with <编码器>` 签名在 JPG/PNG/WebP/TIFF 正确，过期缩略图被移除；**clear 在 JPEG/TIFF 残留 `Lavc63.24.100`（R11-EXIF-02）**；70 KB 单标签 EXIF 导出 JPG 静默全丢（R11-EXIF-03）；>144 MP 转换模式丢 EXIF（R11-EXIF-04） |
+| 无损复制图片流 | 部分失败 | preserve 四格式 sha256 与原文件一致；edit/clear 像素流一致且 EXIF 正确；**多页 TIFF 2→1 页、TIFF 缩略图丢失（R11-EXIF-05）**；**TIFF clear 旧 EXIF 字节仍可字符串恢复（R11-EXIF-06）** |
+| EXIF 编辑交互 | 部分失败 | 字段预填、逐项/原始标签重置、清空全部、无损锁定、批量开关可用；**批量编辑克隆预览图全部字段（R11-EXIF-01）**；撤销最后改动仍留在 edit（R11-EXIF-10）；JPG→BMP 仍可编辑（R11-EXIF-11）；关闭无损不恢复原输出格式（R11-EXIF-19） |
+| 编码器 EXIF 冲突 | 失败 | clear 后 JPEG COM 与 TIFF `Software` 仍是 `Lavc…`（R11-EXIF-02）；preserve 输出同时带 `Lavc…` COM 与 `FFChan …` EXIF Software |
+| 未验证 | — | MakerNote 厂商偏移（R11-EXIF-07 存疑）、短写/ENOSPC（R11-EXIF-08 存疑）、真实 >144 MP 样张、Windows/macOS、音视频/PDF 元数据、GUI 逐屏截图 |
+
+**本轮未验证 / 不假装通过**：真实相机 JPEG 的厂商 MakerNote 兼容性、磁盘满/短写、真实 150 MP+ 图片、Windows/macOS 路径与编码器、音视频与 PDF 元数据、GUI 逐屏幕截图；EXIF 页在离屏 QML 引擎中完整实例化且 0 加载错误，但未做人工视觉走查。
 
 ---
 
@@ -185,6 +207,26 @@
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
 | R7-SHELL-01 | 托盘通知批处理计数在取消/入队拒绝时错位 | P3 | 未验证（仅真机） | 2026-12-09 代码复核 + 队列实测 | `src/app/AppShell.cpp`、`src/core/TaskQueueManager.cpp`、`src/core/queue/QueueOutput.cpp` | 已修复代码：运行中取消末项时先冲刷前序汇总、排队/冲突取消与批量跳过补发 `taskCompleted`、并绑定 `tasksChanged`（QueuedConnection）兜底。队列事件已实测通过；真实托盘弹窗输出仍需真机宿主验证。 |
+| R11-EXIF-01 | 批量 EXIF 编辑把预览图的整张表单复制到每个输出 | P1 | 已修待复测 | 2026-12-14 EXIF 专项实测 | `qml/pages/PicturesPage.qml:buildExifFieldsMap`、`qml/pages/pictures/PicturesOptions.js:buildBatchOptions`、`qml/pages/pictures/PicturesGlue.qml:onExifChanged`、`src/services/image/ImageExif.cpp:applyExifFieldEdits` | 已改用 `batchExifEdits` 差量映射（单图同样仅发改动字段），切图时 `syncExifFromService(true)` 同步新图原值并叠加批量改动；待复测。 |
+| R11-EXIF-02 | 「清除元数据」仍残留编码器标识（JPEG COM / TIFF Software） | P2 | 已修待复测 | 2026-12-14 实测 | `src/services/image/ImageExport.cpp:applyExportExif`（clear 直接 return）、JPG/`mjpeg`、`tiff` 编码路径 | FFmpeg 图片编码全部加 `-fflags +bitexact`；`applyExportExif` 在 clear 模式改为执行容器清洗；`injectJpegExif` 始终剥离 `Lavc`/`Lavf` COM 段；待复测。 |
+| R11-EXIF-03 | 超 64 KB 的 EXIF 导出 JPG 时静默丢弃全部 EXIF | P2 | 已修待复测 | 2026-12-14 实测 | `src/services/image/ImageExport.cpp:applyExportExif`（`injectExifIntoBytes(..., nullptr)` 忽略失败）、`ImageExif.cpp:serializeTiffExif` | `applyExportExif` 改为返回 `bool` + 错误信息，所有导出路径不再吞错，超 64 KB 直接报错终止导出；待复测。 |
+| R11-EXIF-04 | >144 MP 转换模式丢弃 EXIF，界面仍开放 EXIF 编辑 | P2 | 已修待复测 | 2026-12-14 QA 钩子实测 | `ImageExport.cpp:exportImageWithSnapshot` largeExport 分支、`ImageExportPlan.cpp:buildLargeExportArgs`、`PicturesOptions.js:largeSource` 分支 | `PicturesOptions.js` 不再清空 largeSource 的 EXIF 参数，支持 EXIF 的目标格式经 `enqueueImageTask` 进 `largeExport` 分支并在编码后调用 `applyExportExif`；`buildLargeExportArgs` 补 `-fflags +bitexact`；待复测。 |
+| R11-EXIF-05 | 无损编辑/清除 TIFF 丢多页与缩略图 | P2 | 已修待复测 | 2026-12-14 实测 | `ImageExif.cpp:injectTiffExif`、`readExifFromImageFile`（TIFF 分支 `parseTiffExif(..., true)`） | `injectTiffExif` 重写为遍历全 IFD 链并重定位每页 Strip/Tile/JPEG 缩略图/SubIFDs，`parseTiffExif` 也保留缩略图 IFD1；edit 保留多页与缩略图，clear 保留多页像素页并剔除缩略图；待复测。 |
+| R11-EXIF-06 | TIFF「清除元数据」旧 EXIF 字节仍可恢复 | P2 | 已修待复测 | 2026-12-14 实测 | `ImageExif.cpp:injectTiffExif`（`out = src` 后追加新 IFD0） | `injectTiffExif` 改为从空白 8 字节头重新拼装紧凑 TIFF，只拷像素数据块与存活 IFD，不再在旧文件尾部追加；待复测。 |
+| R11-EXIF-07 | 任意 EXIF 编辑都会移动 MakerNote，厂商内部偏移可能失效 | P2 | 存疑（待真实样张） | 2026-12-14 代码核对 | `ImageExif.cpp:parseIfdBlock`（0x927C 原样保留）、`serializeInternal`/`writeIfdSorted`（重新分配偏移） | 无损/重编码路径都会把 MakerNote 搬到新偏移；Nikon/Canon 等厂商 MakerNote 内的偏移常相对 TIFF 头或条目自身，搬迁后可能损坏。需真实相机 JPEG + exiftool 复核；本环境无法判定。 |
+| R11-EXIF-08 | `applyExportExif` 写回临时文件不检查 write/flush 结果 | P2 | 已修待复测 | 2026-12-14 代码核对 | `ImageExport.cpp:applyExportExif`（`encodedFile.open(WriteOnly|Truncate)` 后直接 `write(patched)`） | `rewriteEncodedFile` 已校验 `open`、`write == size` 与 `flush`，失败时在 `publishTemp` 之前直接中止；待复测。 |
+| R11-EXIF-09 | PNG/WebP 的 EXIF Orientation 不生效，导出却强制写 1 | P2 | 已修待复测 | 2026-12-14 实测 | `src/services/image/ImageDecode.cpp`（`setAutoTransform(true)`）、`ImageExif.cpp:normalizeExifOrientationForExport` | `ImageDecode.cpp` 在 `QImageReader::transformation() == TransformationNone` 时通过 `readExifOrientationFromFile` 补做像素摆正（同步覆盖尺寸探测、静图/动图解码与超大图预览）；待复测。 |
+| R11-EXIF-10 | 撤销最后一个 EXIF 改动后仍停留在 edit 模式 | P3 | 已修待复测 | 2026-12-14 离屏 UI 实测 | `qml/pages/PicturesPage.qml:markExifEdited/restoreExifRawEdit/resetAllExifRawEdits`、`PicturesTabExif.qml` 各 `FieldResetBtn` | 引入 `recomputeExifMode()` + `exifOnlyDirty`，逐项重置、原始标签复原/全重置或删除最后一个自定义标签回原值时自动收回 `preserve` 并清理纯 EXIF 脏标记；待复测。 |
+| R11-EXIF-11 | 目标格式不支持 EXIF 时仍允许编辑，导出静默丢弃 | P3 | 已修待复测 | 2026-12-14 离屏 UI + 服务层实测 | `PicturesPage.qml:exifTabSupported/outputSupportsExif`、`ImageExport.cpp:applyExportExif`（`canLosslesslyWriteExifFormat(format)` 才注入） | 新增 `exifWritable`；目标不支持 EXIF 时 EXIF 页切为只读查看（顶部显示提示、禁用编辑/清空/新增操作、输入框只读可复制），`buildOptions` 也强制不传 EXIF 编辑；待复测。 |
+| R11-EXIF-12 | 非法 GPS 文本静默删除坐标；ISO/海拔非法则保留旧值 | P3 | 已修待复测 | 2026-12-14 实测 | `ImageExif.cpp:applyExifFieldEdits`（GPS 分支、ISO/Altitude 分支） | `setGpsDms` 解析失败改为直接返回保留原坐标，与 ISO/海拔/曝光参数一致（仅显式空串删除）；待复测。 |
+| R11-EXIF-13 | 编辑 DateTimeOriginal 同时覆盖 DateTime/DateTimeDigitized | P3 | 已修待复测 | 2026-12-14 实测 | `ImageExif.cpp:applyExifFieldEdits`（dateTimeOriginal 分支） | C++ 与 QML 拆分为独立的 `dateTimeOriginal`（拍摄时间）、`dateTimeDigitized`（数字化时间）、`dateTime`（修改时间）三项，互不覆盖；待复测。 |
+| R11-EXIF-14 | 原始 Software 删除用 4 位十六进制 `0131` 时未被识别 | P3 | 已修待复测 | 2026-12-14 实测 | `ImageExport.cpp:removedInRaw` 检测 | 抽成 `isSoftwareRawEditEntry()` 复用 `parseTagIdFromText`，统一识别 `0x0131`、`0131`、`Software` 与数字 tag；待复测。 |
+| R11-EXIF-15 | 带 `Exif\0\0` 前缀的非规范 PNG eXIf 不解析 | P3 | 已修待复测 | 2026-12-14 实测 | `ImageExif.cpp:extractPngExif`（未调用 `unwrapExifOffsetBlock`） | `extractPngExif` 与 `extractWebpExif` 统一调用 `unwrapExifOffsetBlock`；待复测。 |
+| R11-EXIF-16 | 无损写只校验源扩展名，不校验目标扩展名 | P3 | 已修待复测 | 2026-12-14 实测（API 层） | `ImageExif.cpp:writeExifLosslessToFile`、`ImageExport.cpp` losslessCopy 分支 | `writeExifLosslessToFile` 与 `losslessCopy` 均校验目标扩展名与源格式一致（`jpg`/`jpeg`、`tif`/`tiff` 互通）；待复测。 |
+| R11-EXIF-17 | 原地无损保存把源文件权限改为 0600 | P3 | 已修待复测 | 2026-12-14 实测（API 层） | `ImageExif.cpp:writeExifLosslessToFile`（QTemporaryFile 默认 0600 + rename） | `writeExifLosslessToFile` 与 `losslessCopy` 直拷分支在原子替换前继承目标/源文件权限；待复测。 |
+| R11-EXIF-18 | 未加载图片时 EXIF 页仍可用 | P3 | 已修待复测 | 2026-12-14 离屏 UI 实测 | `PicturesPage.qml:exifTabSupported` | `exifTabSupported` 增加 `inputPath.length > 0` 前置条件；待复测。 |
+| R11-EXIF-19 | 关闭无损复制不恢复原输出格式 | P3 | 已修待复测 | 2026-12-14 离屏 UI 实测 | `PicturesPage.qml:onLosslessCopyStreamChanged` | 新增 `preLosslessFormatIndex` 记录开启前格式，关闭时自动恢复并刷新输出后缀；待复测。 |
+| R11-EXIF-20 | 常规重编码 preserve 只保留 EXIF，XMP/IPTC/COM/ICC 均丢弃 | P3 | 已修待复测 | 2026-12-14 实测 | `ImageExport.cpp`（编码输入是无元数据临时 PNG，只注入 EXIF） | 新增 `AuxiliaryMetadata` 提取与注入：常规重编码 preserve/edit 自动从 JPEG/PNG/WebP/TIFF 搬运 ICC、XMP、IPTC 及非编码器 COM 到目标容器，clear 剥离 XMP/IPTC/COM；待复测。 |
 | R10-TEXT-01 | 超大结果下快速切换目标/选项后，转换预览偶发空白（输入/输出两栏） | P2 | 未验证（仅真机） | 2026-12-11 复现 / 2026-12-13 修复复测 | `qml/pages/textcodec/TextCodecOutputPanel.qml`、`TextCodecInputPanel.qml` | 定位到触发链为滚动偏移后切换无换行长块文本或切页/切模式导致 `QQuickTextEdit` 跳过 SG text-node 重绘；已改用 `Flickable` + `TextArea.flickable` 并在 `onTextChanged`/`onVisibleChanged` 后 50 ms 保位轻推光标/选区。隔离 Xvfb 复测 `diag.sh` 40/40 无持久空白、`fuzz6.sh` 120 步由 3–5 降为 1（瞬态窗口）；仍待真机 GPU 复测确认。 |
 
 > 2026-12-13 已修复并移入 §6：`R9-SHELL-01`、`R9-TEXT-01`–`06`、`R9-TEXT-08`–`16`（共 16 项）。Windows / 真机类未验证项见 §4、§4b。

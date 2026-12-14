@@ -263,5 +263,12 @@
   "PDF 元数据写入失败": "Failed to write PDF metadata",
   "已无损清除 PDF 元数据": "Cleared PDF metadata losslessly",
   "已无损写入 PDF 元数据": "Updated PDF metadata losslessly",
-  "已无损复制 PDF": "Copied PDF losslessly"
+  "已无损复制 PDF": "Copied PDF losslessly",
+  "TIFF 图像数据偏移无效": "Invalid TIFF image data offsets",
+  "TIFF 附加页数据偏移无效": "Invalid TIFF additional page data offsets",
+  "无损写回要求目标格式（%1）与源文件（%2）一致": "Lossless EXIF write-back requires target format (%1) to match source (%2)",
+  "无损复制要求目标格式（%1）与源文件（%2）一致": "Lossless copy requires target format (%1) to match source (%2)",
+  "无法读取编码临时文件": "Could not read encoded temporary file",
+  "无法写入元数据到临时文件": "Could not write metadata into temporary file",
+  "写入临时文件失败（磁盘空间可能不足）": "Failed to write temporary file (disk may be full)"
 }

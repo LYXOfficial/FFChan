@@ -13,30 +13,31 @@ ColumnLayout {
         id: rstBtn
         property bool dirty: false
         signal triggered()
+        readonly property bool active: rstBtn.dirty && rstBtn.enabled
         implicitWidth: 18
         implicitHeight: 18
         radius: 5
-        color: rstBtn.dirty && rstMa.containsMouse ? theme.accentSoftColor : Qt.rgba(0, 0, 0, 0)
-        opacity: rstBtn.dirty ? 1.0 : 0.3
+        color: rstBtn.active && rstMa.containsMouse ? theme.accentSoftColor : Qt.rgba(0, 0, 0, 0)
+        opacity: rstBtn.active ? 1.0 : 0.3
 
         FaIcon {
             anchors.centerIn: parent
             name: "undo"
             size: 9
-            color: rstBtn.dirty ? theme.accentTextColor : theme.mutedTextColor
+            color: rstBtn.active ? theme.accentTextColor : theme.mutedTextColor
         }
 
         MouseArea {
             id: rstMa
             anchors.fill: parent
-            enabled: rstBtn.dirty
+            enabled: rstBtn.active
             hoverEnabled: true
-            cursorShape: rstBtn.dirty ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: rstBtn.active ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: rstBtn.triggered()
         }
 
         HelpToolTip {
-            visible: rstBtn.dirty && rstMa.containsMouse
+            visible: rstBtn.active && rstMa.containsMouse
             text: (i18n.locale, i18n.tr("pictures.exif.resetField"))
         }
     }
@@ -149,6 +150,15 @@ ColumnLayout {
             }
 
             Label {
+                visible: !page.exifWritable
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: (i18n.locale, i18n.tr("pictures.exif.readOnlyHint")).replace("%1", page.currentFormat().toUpperCase())
+                color: theme.accentTextColor
+                font.pixelSize: 11
+            }
+
+            Label {
                 visible: exifTab.hasExif && !exifTab.hasEditableFields
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -158,7 +168,7 @@ ColumnLayout {
             }
 
             Label {
-                visible: page.batchMode
+                visible: page.batchMode && page.exifWritable
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: (i18n.locale, i18n.tr("pictures.exif.batchHint"))
@@ -176,7 +186,8 @@ ColumnLayout {
                     verticalPadding: 4
                     horizontalPadding: 9
                     boldWhenActive: false
-                    onClicked: page.syncExifFromService()
+                    enabled: page.exifWritable
+                    onClicked: page.syncExifFromService(false)
                 }
                 PillButton {
                     iconName: "eraser"
@@ -184,7 +195,7 @@ ColumnLayout {
                     verticalPadding: 4
                     horizontalPadding: 9
                     boldWhenActive: false
-                    enabled: page.batchMode || exifTab.hasAnyGps
+                    enabled: page.exifWritable && (page.batchMode || exifTab.hasAnyGps)
                     onClicked: page.clearGpsFields()
                 }
                 PillButton {
@@ -193,7 +204,7 @@ ColumnLayout {
                     verticalPadding: 4
                     horizontalPadding: 9
                     boldWhenActive: false
-                    enabled: page.batchMode || exifTab.hasExif || page.exifMode === "edit"
+                    enabled: page.exifWritable && (page.batchMode || exifTab.hasExif || page.exifMode === "edit")
                     onClicked: page.clearAllExifFields()
                 }
             }
@@ -238,6 +249,7 @@ ColumnLayout {
                 }
 
                 FieldResetBtn {
+                    enabled: page.exifWritable
                     dirty: Object.keys(page.exifRawEdits).length > 0 || page.exifCustomTags.length > 0
                     onTriggered: page.resetAllExifRawEdits()
                 }
@@ -302,9 +314,10 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 implicitHeight: 24
                                 font.pixelSize: 11
+                                readOnly: !page.exifWritable || rawTagRow.isRemoved
                                 enabled: !rawTagRow.isRemoved
                                 text: String(modelData.rawValue !== undefined ? modelData.rawValue : (modelData.value || ""))
-                                onTextEdited: page.setExifRawEdit(modelData.ifd, modelData.tagHex, modelData.type, text, false)
+                                onTextEdited: if (page.exifWritable) page.setExifRawEdit(modelData.ifd, modelData.tagHex, modelData.type, text, false)
 
                                 Connections {
                                     target: page
@@ -327,6 +340,7 @@ ColumnLayout {
                             }
 
                             FieldResetBtn {
+                                enabled: page.exifWritable
                                 dirty: rawTagRow.editEntry !== null
                                 onTriggered: page.restoreExifRawEdit(rawTagRow.rowKey)
                             }
@@ -336,6 +350,7 @@ ColumnLayout {
                                 verticalPadding: 2
                                 horizontalPadding: 6
                                 boldWhenActive: false
+                                enabled: page.exifWritable
                                 onClicked: {
                                     if (rawTagRow.isRemoved)
                                         page.restoreExifRawEdit(rawTagRow.rowKey)
@@ -383,8 +398,9 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 implicitHeight: 24
                                 font.pixelSize: 11
+                                readOnly: !page.exifWritable
                                 text: String(modelData.value || "")
-                                onTextEdited: page.updateExifCustomTagValue(index, text)
+                                onTextEdited: if (page.exifWritable) page.updateExifCustomTagValue(index, text)
                             }
 
                             PillButton {
@@ -392,6 +408,7 @@ ColumnLayout {
                                 verticalPadding: 2
                                 horizontalPadding: 6
                                 boldWhenActive: false
+                                enabled: page.exifWritable
                                 onClicked: page.removeExifCustomTag(index)
                             }
                         }
@@ -400,6 +417,7 @@ ColumnLayout {
 
                 // Add custom raw EXIF tag form
                 ColumnLayout {
+                    visible: page.exifWritable
                     Layout.fillWidth: true
                     Layout.topMargin: 4
                     spacing: 4
@@ -496,15 +514,16 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.make")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifMake !== (page.origExifFields.make || ""); onTriggered: { page.exifMake = page.origExifFields.make || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("make"); onTriggered: page.resetExifField("make") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifMake
                         placeholderText: "Canon / Sony / Apple"
-                        onTextEdited: { page.exifMake = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("make", text)
                     }
                 }
 
@@ -514,15 +533,16 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.model")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifModel !== (page.origExifFields.model || ""); onTriggered: { page.exifModel = page.origExifFields.model || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("model"); onTriggered: page.resetExifField("model") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifModel
                         placeholderText: "EOS R5 / iPhone 16"
-                        onTextEdited: { page.exifModel = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("model", text)
                     }
                 }
             }
@@ -533,15 +553,16 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 4
                     Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.lensModel")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                    FieldResetBtn { dirty: page.exifLensModel !== (page.origExifFields.lensModel || ""); onTriggered: { page.exifLensModel = page.origExifFields.lensModel || ""; page.markExifEdited() } }
+                    FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("lensModel"); onTriggered: page.resetExifField("lensModel") }
                 }
                 AppTextField {
                     Layout.fillWidth: true
                     implicitHeight: 32
                     font.pixelSize: 12
+                    readOnly: !page.exifWritable
                     text: page.exifLensModel
                     placeholderText: "RF 35mm F1.8"
-                    onTextEdited: { page.exifLensModel = text; page.markExifEdited() }
+                    onTextEdited: if (page.exifWritable) page.setExifField("lensModel", text)
                 }
             }
 
@@ -554,25 +575,67 @@ ColumnLayout {
                     Label { text: (i18n.locale, i18n.tr("pictures.exif.dateTime")); color: theme.mutedTextColor; font.pixelSize: 11 }
                     HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.exifDateTime")) }
                     Item { Layout.fillWidth: true }
-                    FieldResetBtn { dirty: page.exifDateTime !== (page.origExifFields.dateTimeOriginal || ""); onTriggered: { page.exifDateTime = page.origExifFields.dateTimeOriginal || ""; page.markExifEdited() } }
+                    FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("dateTimeOriginal"); onTriggered: page.resetExifField("dateTimeOriginal") }
                     PillButton {
                         iconName: "clock"
                         text: (i18n.locale, i18n.tr("pictures.exif.now"))
                         verticalPadding: 2
                         horizontalPadding: 7
-                        onClicked: {
-                            page.exifDateTime = Qt.formatDateTime(new Date(), "yyyy:MM:dd HH:mm:ss")
-                            page.markExifEdited()
-                        }
+                        enabled: page.exifWritable
+                        onClicked: page.setExifField("dateTimeOriginal", Qt.formatDateTime(new Date(), "yyyy:MM:dd HH:mm:ss"))
                     }
                 }
                 AppTextField {
                     Layout.fillWidth: true
                     implicitHeight: 32
                     font.pixelSize: 12
+                    readOnly: !page.exifWritable
                     text: page.exifDateTime
                     placeholderText: "2026:12:14 13:00:00"
-                    onTextEdited: { page.exifDateTime = text; page.markExifEdited() }
+                    onTextEdited: if (page.exifWritable) page.setExifField("dateTimeOriginal", text)
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.dateTimeDigitized")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("dateTimeDigitized"); onTriggered: page.resetExifField("dateTimeDigitized") }
+                    }
+                    AppTextField {
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        font.pixelSize: 12
+                        readOnly: !page.exifWritable
+                        text: page.exifDateTimeDigitized
+                        placeholderText: "2026:12:14 13:00:00"
+                        onTextEdited: if (page.exifWritable) page.setExifField("dateTimeDigitized", text)
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.dateTimeModified")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("dateTime"); onTriggered: page.resetExifField("dateTime") }
+                    }
+                    AppTextField {
+                        Layout.fillWidth: true
+                        implicitHeight: 32
+                        font.pixelSize: 12
+                        readOnly: !page.exifWritable
+                        text: page.exifDateTimeModified
+                        placeholderText: "2026:12:14 13:00:00"
+                        onTextEdited: if (page.exifWritable) page.setExifField("dateTime", text)
+                    }
                 }
             }
 
@@ -586,15 +649,16 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.exposure")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifExposureTime !== (page.origExifFields.exposureTime || ""); onTriggered: { page.exifExposureTime = page.origExifFields.exposureTime || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("exposureTime"); onTriggered: page.resetExifField("exposureTime") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifExposureTime
                         placeholderText: "1/250"
-                        onTextEdited: { page.exifExposureTime = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("exposureTime", text)
                     }
                 }
 
@@ -604,15 +668,16 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.fNumber")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifFNumber !== (page.origExifFields.fNumber || ""); onTriggered: { page.exifFNumber = page.origExifFields.fNumber || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("fNumber"); onTriggered: page.resetExifField("fNumber") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifFNumber
                         placeholderText: "2.8"
-                        onTextEdited: { page.exifFNumber = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("fNumber", text)
                     }
                 }
             }
@@ -627,16 +692,17 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: "ISO"; color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifIso !== (page.origExifFields.iso || ""); onTriggered: { page.exifIso = page.origExifFields.iso || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("iso"); onTriggered: page.resetExifField("iso") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifIso
                         placeholderText: "400"
                         validator: IntValidator { bottom: 1; top: 1000000 }
-                        onTextEdited: { page.exifIso = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("iso", text)
                     }
                 }
 
@@ -646,15 +712,16 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.focalLength")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifFocalLength !== (page.origExifFields.focalLength || ""); onTriggered: { page.exifFocalLength = page.origExifFields.focalLength || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("focalLength"); onTriggered: page.resetExifField("focalLength") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifFocalLength
                         placeholderText: "35"
-                        onTextEdited: { page.exifFocalLength = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("focalLength", text)
                     }
                 }
             }
@@ -684,14 +751,15 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.artist")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifArtist !== (page.origExifFields.artist || ""); onTriggered: { page.exifArtist = page.origExifFields.artist || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("artist"); onTriggered: page.resetExifField("artist") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifArtist
-                        onTextEdited: { page.exifArtist = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("artist", text)
                     }
                 }
 
@@ -701,14 +769,15 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.copyright")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifCopyright !== (page.origExifFields.copyright || ""); onTriggered: { page.exifCopyright = page.origExifFields.copyright || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("copyright"); onTriggered: page.resetExifField("copyright") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifCopyright
-                        onTextEdited: { page.exifCopyright = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("copyright", text)
                     }
                 }
             }
@@ -719,14 +788,15 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 4
                     Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.description")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                    FieldResetBtn { dirty: page.exifDescription !== (page.origExifFields.description || ""); onTriggered: { page.exifDescription = page.origExifFields.description || ""; page.markExifEdited() } }
+                    FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("description"); onTriggered: page.resetExifField("description") }
                 }
                 AppTextField {
                     Layout.fillWidth: true
                     implicitHeight: 32
                     font.pixelSize: 12
+                    readOnly: !page.exifWritable
                     text: page.exifDescription
-                    onTextEdited: { page.exifDescription = text; page.markExifEdited() }
+                    onTextEdited: if (page.exifWritable) page.setExifField("description", text)
                 }
             }
 
@@ -736,14 +806,15 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 4
                     Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.userComment")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                    FieldResetBtn { dirty: page.exifUserComment !== (page.origExifFields.userComment || ""); onTriggered: { page.exifUserComment = page.origExifFields.userComment || ""; page.markExifEdited() } }
+                    FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("userComment"); onTriggered: page.resetExifField("userComment") }
                 }
                 AppTextField {
                     Layout.fillWidth: true
                     implicitHeight: 32
                     font.pixelSize: 12
+                    readOnly: !page.exifWritable
                     text: page.exifUserComment
-                    onTextEdited: { page.exifUserComment = text; page.markExifEdited() }
+                    onTextEdited: if (page.exifWritable) page.setExifField("userComment", text)
                 }
             }
 
@@ -757,14 +828,15 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.software")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifSoftware !== (page.origExifFields.software || ""); onTriggered: { page.exifSoftware = page.origExifFields.software || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("software"); onTriggered: page.resetExifField("software") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifSoftware
-                        onTextEdited: { page.exifSoftware = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("software", text)
                     }
                 }
 
@@ -777,16 +849,16 @@ ColumnLayout {
                         Label { text: (i18n.locale, i18n.tr("pictures.exif.orientation")); color: theme.mutedTextColor; font.pixelSize: 11 }
                         HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.exifOrientation")) }
                         Item { Layout.fillWidth: true }
-                        FieldResetBtn { dirty: page.exifOrientation !== Number(page.origExifFields.orientation || 0); onTriggered: { page.exifOrientation = Number(page.origExifFields.orientation || 0); page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("orientation"); onTriggered: page.resetExifField("orientation") }
                     }
                     AppComboBox {
                         Layout.fillWidth: true
+                        enabled: page.exifWritable
                         model: exifTab.orientationOptions
                         textRole: "label"
                         currentIndex: exifTab.orientationIndexFor(page.exifOrientation)
                         onActivated: (idx) => {
-                            page.exifOrientation = exifTab.orientationOptions[idx].id
-                            page.markExifEdited()
+                            if (page.exifWritable) page.setExifField("orientation", exifTab.orientationOptions[idx].id)
                         }
                     }
                 }
@@ -822,15 +894,16 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.latitude")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifGpsLat !== (page.origExifFields.gpsLatitude || ""); onTriggered: { page.exifGpsLat = page.origExifFields.gpsLatitude || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("gpsLatitude"); onTriggered: page.resetExifField("gpsLatitude") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifGpsLat
                         placeholderText: "39.9042"
-                        onTextEdited: { page.exifGpsLat = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("gpsLatitude", text)
                     }
                 }
 
@@ -840,15 +913,16 @@ ColumnLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.longitude")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                        FieldResetBtn { dirty: page.exifGpsLon !== (page.origExifFields.gpsLongitude || ""); onTriggered: { page.exifGpsLon = page.origExifFields.gpsLongitude || ""; page.markExifEdited() } }
+                        FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("gpsLongitude"); onTriggered: page.resetExifField("gpsLongitude") }
                     }
                     AppTextField {
                         Layout.fillWidth: true
                         implicitHeight: 32
                         font.pixelSize: 12
+                        readOnly: !page.exifWritable
                         text: page.exifGpsLon
                         placeholderText: "116.4074"
-                        onTextEdited: { page.exifGpsLon = text; page.markExifEdited() }
+                        onTextEdited: if (page.exifWritable) page.setExifField("gpsLongitude", text)
                     }
                 }
             }
@@ -859,15 +933,16 @@ ColumnLayout {
                 RowLayout {
                     Layout.fillWidth: true; spacing: 4
                     Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.exif.altitude")); color: theme.mutedTextColor; font.pixelSize: 11; elide: Text.ElideRight }
-                    FieldResetBtn { dirty: page.exifGpsAlt !== (page.origExifFields.gpsAltitude || ""); onTriggered: { page.exifGpsAlt = page.origExifFields.gpsAltitude || ""; page.markExifEdited() } }
+                    FieldResetBtn { enabled: page.exifWritable; dirty: page.isExifFieldDirty("gpsAltitude"); onTriggered: page.resetExifField("gpsAltitude") }
                 }
                 AppTextField {
                     Layout.fillWidth: true
                     implicitHeight: 32
                     font.pixelSize: 12
+                    readOnly: !page.exifWritable
                     text: page.exifGpsAlt
                     placeholderText: "45.5"
-                    onTextEdited: { page.exifGpsAlt = text; page.markExifEdited() }
+                    onTextEdited: if (page.exifWritable) page.setExifField("gpsAltitude", text)
                 }
             }
         }
