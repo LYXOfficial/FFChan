@@ -106,6 +106,9 @@ set(FFCHAN_CORE_SOURCES
   services/document/DocumentPdf.cpp
   services/document/DocumentPdfMetadata.cpp
   services/document/DocumentPdfMetadata.h
+  services/document/DocumentPdfMetadataInternal.h
+  services/document/DocumentPdfMetadataParse.cpp
+  services/document/DocumentPdfMetadataWrite.cpp
   services/document/DocumentPdfStitch.cpp
   services/document/DocumentPdfExport.cpp
   services/document/DocumentPdfPageRender.cpp
@@ -149,8 +152,22 @@ set(FFCHAN_CORE_SOURCES
   services/image/ImageDecode.cpp
   services/image/ImageExif.cpp
   services/image/ImageExif.h
+  services/image/ImageExifAuxiliary.cpp
+  services/image/ImageExifCommon.cpp
+  services/image/ImageExifDocument.cpp
+  services/image/ImageExifFormat.cpp
+  services/image/ImageExifInternal.h
+  services/image/ImageExifIo.cpp
+  services/image/ImageExifIsobmff.cpp
+  services/image/ImageExifJpeg.cpp
+  services/image/ImageExifPng.cpp
+  services/image/ImageExifRawEdit.cpp
+  services/image/ImageExifTiffInject.cpp
+  services/image/ImageExifWebp.cpp
   services/image/ImageExport.cpp
+  services/image/ImageExportInternal.h
   services/image/ImageExportPlan.cpp
+  services/image/ImageExportSupport.cpp
   services/image/ImageIco.cpp
   services/image/ImageInternal.cpp
   services/image/ImageInternal.h

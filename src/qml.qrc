@@ -64,7 +64,14 @@
     <file alias="qml/pages/convert/ConvertInspectorShell.qml">../qml/pages/convert/ConvertInspectorShell.qml</file>
     <file alias="qml/pages/convert/ConvertInspectorTabs.qml">../qml/pages/convert/ConvertInspectorTabs.qml</file>
     <file alias="qml/pages/convert/ConvertLocalizedLogic.qml">../qml/pages/convert/ConvertLocalizedLogic.qml</file>
+    <file alias="qml/pages/convert/ConvertMetadataContentCard.qml">../qml/pages/convert/ConvertMetadataContentCard.qml</file>
+    <file alias="qml/pages/convert/ConvertMetadataDeviceCard.qml">../qml/pages/convert/ConvertMetadataDeviceCard.qml</file>
+    <file alias="qml/pages/convert/ConvertMetadataLogic.js">../qml/pages/convert/ConvertMetadataLogic.js</file>
+    <file alias="qml/pages/convert/ConvertMetadataRawTagsCard.qml">../qml/pages/convert/ConvertMetadataRawTagsCard.qml</file>
+    <file alias="qml/pages/convert/ConvertMetadataResetButton.qml">../qml/pages/convert/ConvertMetadataResetButton.qml</file>
+    <file alias="qml/pages/convert/ConvertMetadataRightsCard.qml">../qml/pages/convert/ConvertMetadataRightsCard.qml</file>
     <file alias="qml/pages/convert/ConvertMetadataSection.qml">../qml/pages/convert/ConvertMetadataSection.qml</file>
+    <file alias="qml/pages/convert/ConvertMetadataSummaryCard.qml">../qml/pages/convert/ConvertMetadataSummaryCard.qml</file>
     <file alias="qml/pages/convert/ConvertMixSection.qml">../qml/pages/convert/ConvertMixSection.qml</file>
     <file alias="qml/pages/convert/ConvertModeBar.qml">../qml/pages/convert/ConvertModeBar.qml</file>
     <file alias="qml/pages/convert/ConvertOptionLists.qml">../qml/pages/convert/ConvertOptionLists.qml</file>
@@ -111,6 +118,13 @@
     <file alias="qml/pages/pictures/PicturesColorPicker.qml">../qml/pages/pictures/PicturesColorPicker.qml</file>
     <file alias="qml/pages/pictures/PicturesCompareSplit.qml">../qml/pages/pictures/PicturesCompareSplit.qml</file>
     <file alias="qml/pages/pictures/PicturesCropOverlay.qml">../qml/pages/pictures/PicturesCropOverlay.qml</file>
+    <file alias="qml/pages/pictures/PicturesExifAuthorCard.qml">../qml/pages/pictures/PicturesExifAuthorCard.qml</file>
+    <file alias="qml/pages/pictures/PicturesExifCameraCard.qml">../qml/pages/pictures/PicturesExifCameraCard.qml</file>
+    <file alias="qml/pages/pictures/PicturesExifGpsCard.qml">../qml/pages/pictures/PicturesExifGpsCard.qml</file>
+    <file alias="qml/pages/pictures/PicturesExifLogic.js">../qml/pages/pictures/PicturesExifLogic.js</file>
+    <file alias="qml/pages/pictures/PicturesExifRawTagsCard.qml">../qml/pages/pictures/PicturesExifRawTagsCard.qml</file>
+    <file alias="qml/pages/pictures/PicturesExifResetButton.qml">../qml/pages/pictures/PicturesExifResetButton.qml</file>
+    <file alias="qml/pages/pictures/PicturesExifSummaryCard.qml">../qml/pages/pictures/PicturesExifSummaryCard.qml</file>
     <file alias="qml/pages/pictures/PicturesExportFooter.qml">../qml/pages/pictures/PicturesExportFooter.qml</file>
     <file alias="qml/pages/pictures/PicturesFiles.js">../qml/pages/pictures/PicturesFiles.js</file>
     <file alias="qml/pages/pictures/PicturesFormatCard.qml">../qml/pages/pictures/PicturesFormatCard.qml</file>
@@ -123,6 +137,7 @@
     <file alias="qml/pages/pictures/PicturesMattingRegionOverlay.qml">../qml/pages/pictures/PicturesMattingRegionOverlay.qml</file>
     <file alias="qml/pages/pictures/PicturesMetadataBar.qml">../qml/pages/pictures/PicturesMetadataBar.qml</file>
     <file alias="qml/pages/pictures/PicturesOptions.js">../qml/pages/pictures/PicturesOptions.js</file>
+    <file alias="qml/pages/pictures/PicturesPageActions.js">../qml/pages/pictures/PicturesPageActions.js</file>
     <file alias="qml/pages/pictures/PicturesPanZoomArea.qml">../qml/pages/pictures/PicturesPanZoomArea.qml</file>
     <file alias="qml/pages/pictures/PicturesStrokeLayer.qml">../qml/pages/pictures/PicturesStrokeLayer.qml</file>
     <file alias="qml/pages/pictures/PicturesTabColor.qml">../qml/pages/pictures/PicturesTabColor.qml</file>
@@ -166,6 +181,9 @@
     <file alias="qml/pages/documents/DocFiles.js">../qml/pages/documents/DocFiles.js</file>
     <file alias="qml/pages/documents/DocImageExportCard.qml">../qml/pages/documents/DocImageExportCard.qml</file>
     <file alias="qml/pages/documents/DocMetadataBar.qml">../qml/pages/documents/DocMetadataBar.qml</file>
+    <file alias="qml/pages/documents/DocPdfMetaFieldsCard.qml">../qml/pages/documents/DocPdfMetaFieldsCard.qml</file>
+    <file alias="qml/pages/documents/DocPdfMetaRawTagsCard.qml">../qml/pages/documents/DocPdfMetaRawTagsCard.qml</file>
+    <file alias="qml/pages/documents/DocPdfMetaResetButton.qml">../qml/pages/documents/DocPdfMetaResetButton.qml</file>
     <file alias="qml/pages/documents/DocPdfMetadataCard.qml">../qml/pages/documents/DocPdfMetadataCard.qml</file>
     <file alias="qml/pages/documents/DocPdfPreview.qml">../qml/pages/documents/DocPdfPreview.qml</file>
     <file alias="qml/pages/documents/DocPreviewApi.js">../qml/pages/documents/DocPreviewApi.js</file>
