@@ -1,5 +1,7 @@
 # FFChan Mobile（Android 预览版）
 
+> 交接状态、用户后续硬性要求与下一步见 [HANDOVER.md](./HANDOVER.md)。
+
 FFChan 的移动端 fork，以 **GPL-3.0-or-later** 发布。上游 FFChan 原代码仍以 MIT 许可提供，原始声明见 [LICENSE-MIT.md](./LICENSE-MIT.md)。
 
 当前 Android 版本 **0.2.0**，已接入**文字编码、图片与基础音视频处理**。代码截图、办公文档尚未移植；首页卡片仍分别标为「待接入」与「后续」。
