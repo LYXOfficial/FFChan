@@ -118,8 +118,6 @@ rm -rf "$tmp"
 echo "OK $dest/pandoc"
 )BASH";
 
-const QString kTerminalLogHint = QStringLiteral("已在终端中开始安装，完成后回到 FFChan 点「重新扫描」。");
-
 } // namespace
 
 QVariantMap LinuxFFmpegSetup::macEnvironment() const {
@@ -178,7 +176,7 @@ bool LinuxFFmpegSetup::macInstallHomebrew() {
     emit installFinished(false, error);
     return false;
   }
-  appendLog(kTerminalLogHint);
+  appendLog(QStringLiteral("已在终端中开始安装，完成后回到 FFChan 点「重新扫描」。"));
   setInstallStatus(QStringLiteral("终端安装中"));
   emit installFinished(true, QStringLiteral("terminal"));
   return true;
@@ -243,7 +241,7 @@ bool LinuxFFmpegSetup::macRunCommand(const QString &command) {
     appendLog(error);
     return false;
   }
-  appendLog(kTerminalLogHint);
+  appendLog(QStringLiteral("已在终端中开始安装，完成后回到 FFChan 点「重新扫描」。"));
   return true;
 }
 
@@ -262,7 +260,7 @@ bool LinuxFFmpegSetup::macInstallLibreOffice() {
       appendLog(error);
       return false;
     }
-    appendLog(kTerminalLogHint);
+    appendLog(QStringLiteral("已在终端中开始安装，完成后回到 FFChan 点「重新扫描」。"));
     return true;
   }
   // No Homebrew: the browser takes the DMG, the user drags it into

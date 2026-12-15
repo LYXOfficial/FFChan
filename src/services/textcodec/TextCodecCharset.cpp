@@ -17,6 +17,7 @@
 #elif defined(FFCHAN_HAVE_ICONV)
 #include <cerrno>
 #include <iconv.h>
+#include <utility>
 #endif
 
 namespace FFChan::textcodec {
@@ -212,7 +213,7 @@ bool encodeLatin1(const QString &text, QByteArray *out) {
     }
     result.append(static_cast<char>(c.unicode()));
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -240,7 +241,7 @@ bool encodeWindows1252(const QString &text, QByteArray *out) {
       return false;
     }
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -398,7 +399,7 @@ CharsetDecodeResult decodeExplicit(const QByteArray &bytes, const QString &reque
     if (!errorCode.isEmpty())
       return failure(errorCode);
     result.ok = true;
-    result.text = text;
+    result.text = std::move(text);
     result.lossy = lossy;
     return result;
   }
@@ -415,7 +416,7 @@ CharsetDecodeResult decodeExplicit(const QByteArray &bytes, const QString &reque
       }
     }
     result.ok = true;
-    result.text = out;
+    result.text = std::move(out);
     result.lossy = lossy;
     return result;
   }
@@ -621,7 +622,7 @@ bool scanUtf8(const QByteArray &bytes, qsizetype *utf16UnitsOut, double *printab
   qsizetype printable = 0;
   qsizetype i = 0;
   while (i < size) {
-    const uchar b0 = data[i];
+    const uint b0 = data[i];
     if (b0 < 0x80) {
       ++units;
       ++codePoints;
@@ -636,7 +637,7 @@ bool scanUtf8(const QByteArray &bytes, qsizetype *utf16UnitsOut, double *printab
       seqLen = 2;
       if (i + 1 >= size)
         return false;
-      const uchar b1 = data[i + 1];
+      const uint b1 = data[i + 1];
       if ((b1 & 0xC0) != 0x80)
         return false;
       cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
@@ -644,8 +645,8 @@ bool scanUtf8(const QByteArray &bytes, qsizetype *utf16UnitsOut, double *printab
       seqLen = 3;
       if (i + 2 >= size)
         return false;
-      const uchar b1 = data[i + 1];
-      const uchar b2 = data[i + 2];
+      const uint b1 = data[i + 1];
+      const uint b2 = data[i + 2];
       if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80)
         return false;
       if ((b0 == 0xE0 && b1 < 0xA0) || (b0 == 0xED && b1 > 0x9F))
@@ -655,9 +656,9 @@ bool scanUtf8(const QByteArray &bytes, qsizetype *utf16UnitsOut, double *printab
       seqLen = 4;
       if (i + 3 >= size)
         return false;
-      const uchar b1 = data[i + 1];
-      const uchar b2 = data[i + 2];
-      const uchar b3 = data[i + 3];
+      const uint b1 = data[i + 1];
+      const uint b2 = data[i + 2];
+      const uint b3 = data[i + 3];
       if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80)
         return false;
       if ((b0 == 0xF0 && b1 < 0x90) || (b0 == 0xF4 && b1 > 0x8F))
@@ -1268,7 +1269,7 @@ CharsetEncodeResult encodeTextStrict(const QString &text, const QString &id) {
       out.append(static_cast<char>(c.unicode()));
     }
     result.ok = true;
-    result.bytes = out;
+    result.bytes = std::move(out);
     return result;
   }
   if (id == QLatin1String("iso-8859-1") || id == QLatin1String("raw")) {

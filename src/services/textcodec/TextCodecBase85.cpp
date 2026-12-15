@@ -2,6 +2,7 @@
 #include "services/textcodec/TextCodecHelpers.h"
 
 #include <cstring>
+#include <utility>
 
 namespace FFChan::textcodec::detail {
 namespace {
@@ -68,9 +69,9 @@ bool decodeAscii85Text(const QString &input, QByteArray *out, QString *errorCode
       return false;
     }
     for (int i = 0; i < count - 1; ++i)
-      result.append(static_cast<char>((value >> (24 - i * 8)) & 0xFF));
+      result.append(static_cast<char>((value >> static_cast<unsigned>(24 - i * 8)) & 0xFF));
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -80,7 +81,7 @@ QString encodeAscii85Text(const QByteArray &bytes) {
     const int take = static_cast<int>(qMin<qsizetype>(bytes.size() - i, 4));
     quint32 value = 0;
     for (int k = 0; k < 4; ++k)
-      value = (value << 8) | (k < take ? static_cast<uchar>(bytes.at(i + k)) : 0);
+      value = (value << 8) | static_cast<quint32>(k < take ? static_cast<uchar>(bytes.at(i + k)) : 0);
     if (take == 4 && value == 0) {
       out += QLatin1Char('z');
       continue;
@@ -131,7 +132,7 @@ bool decodeZ85Text(const QString &input, QByteArray *out, QString *errorCode, QV
     result.append(static_cast<char>((value >> 8) & 0xFF));
     result.append(static_cast<char>(value & 0xFF));
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -185,8 +186,8 @@ bool decodeBase91Text(const QString &input, QByteArray *out, QString *errorCode,
       value = digit;
     } else {
       value += digit * 91;
-      buffer |= static_cast<quint32>(value) << bits;
-      bits += (value & 8191) > 88 ? 13 : 14;
+      buffer |= static_cast<quint32>(value) << static_cast<unsigned>(bits);
+      bits += (static_cast<unsigned>(value) & 8191u) > 88 ? 13 : 14;
       while (bits >= 8) {
         result.append(static_cast<char>(buffer & 0xFF));
         buffer >>= 8;
@@ -196,8 +197,8 @@ bool decodeBase91Text(const QString &input, QByteArray *out, QString *errorCode,
     }
   }
   if (value >= 0)
-    result.append(static_cast<char>((buffer | (static_cast<quint32>(value) << bits)) & 0xFF));
-  *out = result;
+    result.append(static_cast<char>((buffer | (static_cast<quint32>(value) << static_cast<unsigned>(bits))) & 0xFF));
+  *out = std::move(result);
   return true;
 }
 
@@ -206,7 +207,7 @@ QString encodeBase91Text(const QByteArray &bytes) {
   quint32 buffer = 0;
   int bits = 0;
   for (const char raw : bytes) {
-    buffer |= static_cast<quint32>(static_cast<uchar>(raw)) << bits;
+    buffer |= static_cast<quint32>(static_cast<uchar>(raw)) << static_cast<unsigned>(bits);
     bits += 8;
     if (bits > 13) {
       quint32 value = buffer & 8191;

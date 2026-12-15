@@ -53,7 +53,7 @@ QByteArray bigEndianBytes(quint32 value) {
   QByteArray bytes;
   bytes.reserve(4);
   for (int shift = 24; shift >= 0; shift -= 8)
-    bytes.append(static_cast<char>((value >> shift) & 0xFF));
+    bytes.append(static_cast<char>((value >> static_cast<unsigned>(shift)) & 0xFF));
   return bytes;
 }
 

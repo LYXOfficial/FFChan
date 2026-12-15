@@ -4,6 +4,7 @@
 #include <QStringList>
 
 #include <cstring>
+#include <utility>
 
 namespace FFChan::textcodec {
 namespace {
@@ -106,7 +107,7 @@ bool decodeBase64(const QString &input, bool urlSafe, QByteArray *out, QString *
     if (remain > 3)
       result.append(static_cast<char>(block & 0xFF));
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -178,15 +179,15 @@ bool decodeBase32(const QString &input, const char *alphabet, bool crockford, QB
     bits += 5;
     if (bits >= 8) {
       bits -= 8;
-      result.append(static_cast<char>((buffer >> bits) & 0xFF));
+      result.append(static_cast<char>((buffer >> static_cast<unsigned>(bits)) & 0xFF));
     }
   }
-  if (bits >= 5 || (buffer & ((static_cast<quint64>(1) << bits) - 1)) != 0) {
+  if (bits >= 5 || (buffer & ((static_cast<quint64>(1) << static_cast<unsigned>(bits)) - 1)) != 0) {
     *errorCode = QStringLiteral("invalidBase32Length");
     *errorArg = input.size();
     return false;
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -199,11 +200,11 @@ QString encodeBase32(const QByteArray &bytes, const char *alphabet, bool padding
     bits += 8;
     while (bits >= 5) {
       bits -= 5;
-      out += QLatin1Char(alphabet[(buffer >> bits) & 0x1F]);
+      out += QLatin1Char(alphabet[(buffer >> static_cast<unsigned>(bits)) & 0x1F]);
     }
   }
   if (bits > 0)
-    out += QLatin1Char(alphabet[(buffer << (5 - bits)) & 0x1F]);
+    out += QLatin1Char(alphabet[(buffer << static_cast<unsigned>(5 - bits)) & 0x1F]);
   if (padding) {
     while (out.size() % 8 != 0)
       out += QLatin1Char('=');
@@ -236,9 +237,9 @@ bool decodeBigInt(const QString &input, const char *alphabet, int base, QByteArr
       *errorArg = i + 1;
       return false;
     }
-    int carry = static_cast<int>(found - alphabet);
+    uint carry = static_cast<uint>(found - alphabet);
     for (int j = 0; j < number.size(); ++j) {
-      const int value = number[j] * base + carry;
+      const uint value = number[j] * base + carry;
       number[j] = static_cast<uchar>(value & 0xFF);
       carry = value >> 8;
     }
@@ -258,7 +259,7 @@ bool decodeBigInt(const QString &input, const char *alphabet, int base, QByteArr
     *errorArg = kBigIntBaseLimit / 1024;
     return false;
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -328,7 +329,7 @@ bool decodeBase45(const QString &input, QByteArray *out, QString *errorCode, QVa
         *errorArg = index + 1;
         return false;
       }
-      const int value = d0 + d1 * 45 + d2 * 45 * 45;
+      const uint value = static_cast<uint>(d0 + d1 * 45 + d2 * 45 * 45);
       if (value > 0xFFFF) {
         *errorCode = QStringLiteral("invalidBase45");
         *errorArg = index + 1;
@@ -359,7 +360,7 @@ bool decodeBase45(const QString &input, QByteArray *out, QString *errorCode, QVa
       return false;
     }
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -368,7 +369,7 @@ QString encodeBase45(const QByteArray &bytes) {
   out.reserve((bytes.size() / 2) * 3 + (bytes.size() % 2) * 2);
   for (int i = 0; i < bytes.size(); i += 2) {
     if (i + 1 < bytes.size()) {
-      int value = (static_cast<uchar>(bytes.at(i)) << 8) | static_cast<uchar>(bytes.at(i + 1));
+      uint value = (static_cast<uint>(static_cast<uchar>(bytes.at(i))) << 8u) | static_cast<uchar>(bytes.at(i + 1));
       out += QLatin1Char(kBase45Alphabet[value % 45]);
       value /= 45;
       out += QLatin1Char(kBase45Alphabet[value % 45]);
@@ -502,7 +503,7 @@ bool encodeBase(const QByteArray &bytes, const QString &formatId, const Options 
     if (groupSize > 0)
       text = detail::groupWithSpaces(text, groupSize);
   }
-  *out = text;
+  *out = std::move(text);
   return true;
 }
 

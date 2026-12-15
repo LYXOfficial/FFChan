@@ -3,20 +3,21 @@
 
 #include <QStringList>
 #include <QStringConverter>
+#include <utility>
 
 namespace FFChan::textcodec::detail {
 namespace {
 
-QString percentHex(uchar value) {
+QString percentHex(uint value) {
   const char *digits = "0123456789ABCDEF";
   return QString(QChar('%')) + QChar(digits[value >> 4]) + QChar(digits[value & 0x0F]);
 }
 
-QString unicodeUnitHex(ushort value) {
+QString unicodeUnitHex(uint value) {
   const char *digits = "0123456789ABCDEF";
   QString out(QLatin1String("%u"));
   for (int shift = 12; shift >= 0; shift -= 4)
-    out += QChar(digits[(value >> shift) & 0x0F]);
+    out += QChar(digits[(value >> static_cast<unsigned>(shift)) & 0x0F]);
   return out;
 }
 
@@ -84,7 +85,7 @@ bool decodeQuotedPrintableText(const QString &input, QByteArray *out, QString *e
     const QChar c = input.at(i);
     if (c == QLatin1Char('=')) {
       if (i + 2 < input.size() && isHex(input.at(i + 1)) && isHex(input.at(i + 2))) {
-        result.append(static_cast<char>((hexDigit(input.at(i + 1)) << 4) | hexDigit(input.at(i + 2))));
+        result.append(static_cast<char>((static_cast<unsigned>(hexDigit(input.at(i + 1))) << 4u) | static_cast<unsigned>(hexDigit(input.at(i + 2)))));
         i += 2;
         continue;
       }
@@ -107,7 +108,7 @@ bool decodeQuotedPrintableText(const QString &input, QByteArray *out, QString *e
       return false;
     }
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -153,7 +154,7 @@ bool decodeUrlFormText(const QString &input, QByteArray *out, QString *errorCode
         *errorArg = i + 1;
         return false;
       }
-      result.append(static_cast<char>((hexDigit(input.at(i + 1)) << 4) | hexDigit(input.at(i + 2))));
+      result.append(static_cast<char>((static_cast<unsigned>(hexDigit(input.at(i + 1))) << 4u) | static_cast<unsigned>(hexDigit(input.at(i + 2)))));
       i += 2;
     } else if (c == QLatin1Char('+')) {
       result.append(' ');
@@ -161,7 +162,7 @@ bool decodeUrlFormText(const QString &input, QByteArray *out, QString *errorCode
       return false;
     }
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -242,12 +243,12 @@ bool decodeUrlUnicodeToText(const QString &input, QString *text, QString *errorC
       *errorArg = i + 1;
       return false;
     }
-    pending.append(static_cast<char>((hexDigit(input.at(i + 1)) << 4) | hexDigit(input.at(i + 2))));
+    pending.append(static_cast<char>((static_cast<unsigned>(hexDigit(input.at(i + 1))) << 4u) | static_cast<unsigned>(hexDigit(input.at(i + 2)))));
     i += 2;
   }
   if (!flush())
     return false;
-  *text = result;
+  *text = std::move(result);
   return true;
 }
 
@@ -311,7 +312,7 @@ bool decodeUtf16UnitsToText(const QString &input, QString *text, QString *errorC
   result.reserve(units.size());
   for (const ushort unit : units)
     result += QChar(unit);
-  *text = result;
+  *text = std::move(result);
   return true;
 }
 
@@ -354,7 +355,7 @@ bool decodeUtf32UnitsToText(const QString &input, QString *text, QString *errorC
       result += QChar(static_cast<ushort>(0xDC00 + (v & 0x3FF)));
     }
   }
-  *text = result;
+  *text = std::move(result);
   return true;
 }
 

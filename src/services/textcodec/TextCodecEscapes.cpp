@@ -1,5 +1,6 @@
 #include "services/textcodec/TextCodecInternal.h"
 #include "services/textcodec/TextCodecHelpers.h"
+#include <utility>
 
 namespace FFChan::textcodec::detail {
 
@@ -170,7 +171,7 @@ bool decodeEscapeText(const QString &input, QByteArray *out, QString *errorCode,
       return invalid();
     }
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -259,7 +260,7 @@ QString encodeUnicodeEscapeText(const QString &text, bool braces) {
     auto appendUnit = [&](uint unit) {
       out += QLatin1String("\\u");
       for (int shift = 12; shift >= 0; shift -= 4)
-        out += QLatin1Char(hex[(unit >> shift) & 0xF]);
+        out += QLatin1Char(hex[(unit >> static_cast<unsigned>(shift)) & 0xF]);
     };
     if (cp <= 0xFFFF) {
       appendUnit(cp);

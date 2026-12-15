@@ -29,4 +29,8 @@ WarningsAsErrors: ''
 HeaderFilterRegex: '.*src/.*'
 FormatStyle: none
 SystemHeaders: false
+
+CheckOptions:
+  bugprone-signed-bitwise.IgnorePositiveIntegerLiterals: true
+
 ...

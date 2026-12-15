@@ -15,6 +15,7 @@
 #include <QVariantList>
 
 #include <cstring>
+#include <utility>
 
 namespace FFChan {
 namespace {
@@ -254,7 +255,7 @@ QVariantMap TextCodecService::convert(const QString &input, const QString &sourc
     result.insert(QStringLiteral("outputBytes"), static_cast<qlonglong>(bytes.size()));
     result.insert(QStringLiteral("saveBytes"), static_cast<qlonglong>(bytes.size()));
     m_lastOutputText.clear();
-    m_lastSaveBytes = bytes;
+    m_lastSaveBytes = std::move(bytes);
     m_lastTargetFormat = targetFormat;
     m_hasResult = true;
     return result;
@@ -262,7 +263,7 @@ QVariantMap TextCodecService::convert(const QString &input, const QString &sourc
 
   QString output;
   if (targetFormat == QLatin1String("text")) {
-    output = text;
+    output = std::move(text);
   } else if (isTextBasedFormat(targetFormat)) {
     const TextEncodeOutcome encoded = encodeTextFormat(text, targetFormat);
     if (!encoded.ok)

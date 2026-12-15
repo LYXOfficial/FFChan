@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QStringConverter>
 #include <QStringList>
+#include <utility>
 
 namespace FFChan::textcodec {
 namespace {
@@ -95,7 +96,7 @@ bool decodeHtmlBytes(const QString &input, QByteArray *out, QString *errorCode, 
     }
     i = semi;
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -158,7 +159,7 @@ bool decodeUnicodePointsBytes(const QString &input, QByteArray *out, QString *er
     }
     appendUtf8(result, cp);
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 

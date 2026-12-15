@@ -2,6 +2,7 @@
 #include "services/textcodec/TextCodecHelpers.h"
 
 #include <QStringList>
+#include <utility>
 
 namespace FFChan::textcodec {
 namespace {
@@ -35,7 +36,7 @@ bool decodeHex(const QString &input, QByteArray *out, QString *errorCode, QVaria
       high = v;
       highPos = i;
     } else {
-      result.append(static_cast<char>((high << 4) | v));
+      result.append(static_cast<char>((static_cast<unsigned>(high) << 4u) | static_cast<unsigned>(v)));
       high = -1;
     }
   }
@@ -44,7 +45,7 @@ bool decodeHex(const QString &input, QByteArray *out, QString *errorCode, QVaria
     *errorArg = highPos + 1;
     return false;
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -78,12 +79,12 @@ bool decodeNumbers(const QString &input, int radix, QByteArray *out, QString *er
       return false;
     }
     for (int i = 0; i < bits.size(); i += 8) {
-      int value = 0;
+      uint value = 0;
       for (int k = 0; k < 8; ++k)
-        value = (value << 1) | (bits.at(i + k) == QLatin1Char('1') ? 1 : 0);
+        value = (value << 1u) | (bits.at(i + k) == QLatin1Char('1') ? 1u : 0u);
       result.append(static_cast<char>(value));
     }
-    *out = result;
+    *out = std::move(result);
     return true;
   }
 
@@ -120,7 +121,7 @@ bool decodeNumbers(const QString &input, int radix, QByteArray *out, QString *er
     }
     result.append(static_cast<char>(value));
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
@@ -189,7 +190,7 @@ bool decodeUrl(const QString &input, QByteArray *out, QString *errorCode, QVaria
         *errorArg = i + 1;
         return false;
       }
-      result.append(static_cast<char>((hi << 4) | lo));
+      result.append(static_cast<char>((static_cast<unsigned>(hi) << 4u) | static_cast<unsigned>(lo)));
       i += 2;
     } else if (c.isHighSurrogate() && i + 1 < input.size() && input.at(i + 1).isLowSurrogate()) {
       appendUtf8(result, QChar::surrogateToUcs4(c, input.at(++i)));
@@ -197,7 +198,7 @@ bool decodeUrl(const QString &input, QByteArray *out, QString *errorCode, QVaria
       appendUtf8(result, c.unicode());
     }
   }
-  *out = result;
+  *out = std::move(result);
   return true;
 }
 
