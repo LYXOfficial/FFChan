@@ -18,5 +18,6 @@
     <file alias="mobile/icons/chevron-right.svg">assets/icons/chevron-right.svg</file>
     <file alias="mobile/icons/check.svg">assets/icons/check.svg</file>
     <file alias="mobile/icons/language.svg">assets/icons/language.svg</file>
+    <file alias="mobile/icons/share.svg">assets/icons/share.svg</file>
   </qresource>
 </RCC>

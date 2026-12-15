@@ -1,7 +1,9 @@
 #include "services/FFmpegService.h"
+#ifndef FFCHAN_MOBILE
 #include "core/AppPaths.h"
 #include "services/AudioPreviewEngine.h"
 #include "app/Settings.h"
+#endif
 #include "services/ffmpeg/FfmpegUtils.h"
 
 #include <QCoreApplication>
@@ -38,6 +40,7 @@ namespace FFChan {
 using namespace ffmpeg;
 
 FFmpegService::FFmpegService(QObject *parent) : QObject(parent) {
+#ifndef FFCHAN_MOBILE
   m_audioEngine = new AudioPreviewEngine(this);
   connect(m_audioEngine, &AudioPreviewEngine::activeChanged, this, &FFmpegService::liveMixActiveChanged);
   // Without this forwarding the live-mix error signal is dangling and a
@@ -47,6 +50,7 @@ FFmpegService::FFmpegService(QObject *parent) : QObject(parent) {
     appendLog(QStringLiteral("\n[live-mix] %1\n").arg(reason));
     emit liveMixError(reason);
   });
+#endif
   cleanupStaleTempFiles();
 }
 
@@ -66,7 +70,13 @@ FFmpegService::~FFmpegService() {
   cleanupTempFiles();
 }
 
-bool FFmpegService::liveMixActive() const { return m_audioEngine && m_audioEngine->active(); }
+bool FFmpegService::liveMixActive() const {
+#ifdef FFCHAN_MOBILE
+  return false;
+#else
+  return m_audioEngine && m_audioEngine->active();
+#endif
+}
 
 void FFmpegService::cleanupTempFiles() {
   QStringList remaining;
@@ -115,6 +125,12 @@ void FFmpegService::cleanupStaleTempFiles() {
 }
 
 void FFmpegService::startLiveMixAudio(const QVariantMap &opts, double startSec, double volume) {
+#ifdef FFCHAN_MOBILE
+  Q_UNUSED(opts);
+  Q_UNUSED(startSec);
+  Q_UNUSED(volume);
+  return;
+#else
   if (!m_audioEngine)
     return;
   const QString inputPath = opts.value("inputPath").toString();
@@ -128,18 +144,24 @@ void FFmpegService::startLiveMixAudio(const QVariantMap &opts, double startSec, 
   const double audioSpeed = resolvedSpeedFactor(opts.value("audioSpeed", 1.0));
   const QStringList afilters = buildAudioFilters(streamOpts, true);
   m_audioEngine->start(ffmpegPath(), inputPath, afilters, qMax(0.0, startSec), volume, audioSpeed);
+#endif
 }
 
 void FFmpegService::stopLiveMixAudio() {
-  if (m_audioEngine) {
+#ifndef FFCHAN_MOBILE
+  if (m_audioEngine)
     m_audioEngine->stop();
-  }
+#endif
 }
 
 void FFmpegService::setLiveMixVolume(double volume) {
+#ifdef FFCHAN_MOBILE
+  Q_UNUSED(volume);
+#else
   if (m_audioEngine) {
     m_audioEngine->setVolume(volume);
   }
+#endif
 }
 
 bool FFmpegService::startTask(const QStringList &arguments, double durationSeconds) {

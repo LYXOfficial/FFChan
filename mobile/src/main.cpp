@@ -1,10 +1,15 @@
 // FFChan Mobile — GPL-3.0-or-later
+#include "MobileFileBridge.h"
 #include "core/ThemeManager.h"
 #include "core/Translator.h"
+#include "services/FFmpegService.h"
+#include "services/ImageService.h"
 #include "services/TextCodecService.h"
 
 #include <QColor>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMetaObject>
@@ -29,6 +34,35 @@ void applyAndroidSystemBars(const QColor &color, bool dark) {
   QJniObject::callStaticMethod<void>(
       "com/ffchan/mobile/SystemBars", "apply", "(Landroid/app/Activity;IZ)V",
       activity.object<jobject>(), static_cast<jint>(color.rgb()), static_cast<jboolean>(dark));
+}
+
+// Qt's Android entry point extracts native libraries next to the APK's libs;
+// the bundled FFmpeg/FFprobe executables live there under lib*.so names so the
+// OS marks them executable. Android 10+ forbids executing writable app data.
+QString androidNativeLibraryDir() {
+  QJniObject activity = QJniObject::callStaticObjectMethod(
+      "org/qtproject/qt/android/QtNative", "activity", "()Landroid/app/Activity;");
+  if (!activity.isValid())
+    return {};
+  QJniObject appInfo = activity.callObjectMethod(
+      "getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;");
+  if (!appInfo.isValid())
+    return {};
+  const QJniObject dir = appInfo.getObjectField("nativeLibraryDir", "Ljava/lang/String;");
+  return dir.isValid() ? dir.toString() : QString();
+}
+
+void publishAndroidMediaTools() {
+  const QString nativeDir = androidNativeLibraryDir();
+  const auto publish = [nativeDir](const char *variable, const QString &library) {
+    if (nativeDir.isEmpty())
+      return;
+    const QString path = QDir(nativeDir).filePath(library);
+    if (QFileInfo::exists(path))
+      qputenv(variable, path.toUtf8());
+  };
+  publish("FFCHAN_MOBILE_FFMPEG", QStringLiteral("libffmpeg.so"));
+  publish("FFCHAN_MOBILE_FFPROBE", QStringLiteral("libffprobe.so"));
 }
 } // namespace
 #endif
@@ -61,6 +95,10 @@ int main(int argc, char *argv[]) {
   QCoreApplication::setOrganizationName(QStringLiteral("FFChan"));
   QGuiApplication::setApplicationDisplayName(QStringLiteral("FFChan Mobile"));
 
+#ifdef Q_OS_ANDROID
+  publishAndroidMediaTools();
+#endif
+
   QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("FFChan"),
                      QStringLiteral("FFChan Mobile"));
   const QString requestedLocale = settings.value(QStringLiteral("ui/locale")).toString();
@@ -76,6 +114,9 @@ int main(int argc, char *argv[]) {
   theme.setMode(requestedTheme);
   theme.applyTheme();
   FFChan::TextCodecService textCodec;
+  FFChan::ImageService imageService;
+  FFChan::FFmpegService mediaService;
+  MobileFileBridge fileBridge;
 
   QObject::connect(&translator, &FFChan::Translator::localeChanged, &app, [&settings, &translator]() {
     settings.setValue(QStringLiteral("ui/locale"), translator.locale());
@@ -87,9 +128,13 @@ int main(int argc, char *argv[]) {
   QQmlPropertyMap mobileUi;
   mobileUi.insert(QStringLiteral("activePopup"), QVariant());
   QQmlApplicationEngine engine;
+  engine.addImageProvider(QStringLiteral("imgpreview"), new FFChan::ImagePreviewProvider(&imageService));
   engine.rootContext()->setContextProperty(QStringLiteral("i18n"), &translator);
   engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
   engine.rootContext()->setContextProperty(QStringLiteral("textCodec"), &textCodec);
+  engine.rootContext()->setContextProperty(QStringLiteral("imageService"), &imageService);
+  engine.rootContext()->setContextProperty(QStringLiteral("mediaService"), &mediaService);
+  engine.rootContext()->setContextProperty(QStringLiteral("fileBridge"), &fileBridge);
   engine.rootContext()->setContextProperty(QStringLiteral("mobileUi"), &mobileUi);
   engine.rootContext()->setContextProperty(QStringLiteral("appVersion"),
                                            QStringLiteral(FFCHAN_MOBILE_VERSION));

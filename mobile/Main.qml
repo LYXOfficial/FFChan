@@ -25,6 +25,8 @@ ApplicationWindow {
         i18n.locale
         return [
             { icon: "home", label: i18n.tr("app.tab.home") },
+            { icon: "image", label: i18n.tr("app.tab.pictures") },
+            { icon: "video", label: i18n.tr("mobile.nav.video") },
             { icon: "text", label: i18n.tr("mobile.nav.text") },
             { icon: "settings", label: i18n.tr("app.tab.settings") }
         ]
@@ -110,7 +112,19 @@ ApplicationWindow {
 
                         HomePage {
                             id: homePage
-                            onOpenText: window.selectPage(1)
+                            onOpenPictures: window.selectPage(1)
+                            onOpenVideo: window.selectPage(2)
+                            onOpenText: window.selectPage(3)
+                        }
+
+                        PicturesPage {
+                            id: picturesPage
+                            twoPane: window.isTwoPane
+                        }
+
+                        VideoPage {
+                            id: videoPage
+                            twoPane: window.isTwoPane
                         }
 
                         TextCodecPage {

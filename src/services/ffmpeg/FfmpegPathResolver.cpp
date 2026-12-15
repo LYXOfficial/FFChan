@@ -1,6 +1,8 @@
 #include "services/FFmpegService.h"
+#ifndef FFCHAN_MOBILE
 #include "app/Settings.h"
 #include "core/AppPaths.h"
+#endif
 
 #include <QCoreApplication>
 #include <QDir>
@@ -10,6 +12,25 @@
 
 namespace FFChan {
 
+#ifdef FFCHAN_MOBILE
+// Mobile has no PATH/system FFmpeg and no desktop settings. The platform entry
+// point publishes the bundled executable locations here.
+QString FFmpegService::bundledFfmpegPath() const {
+  return qEnvironmentVariable("FFCHAN_MOBILE_FFMPEG");
+}
+
+QString FFmpegService::validatedConfiguredFfmpeg() const { return QString(); }
+
+QString FFmpegService::ffmpegPath() const {
+  const QString path = qEnvironmentVariable("FFCHAN_MOBILE_FFMPEG");
+  return path.isEmpty() ? QStringLiteral("ffmpeg") : path;
+}
+
+QString FFmpegService::ffprobePath() const {
+  const QString path = qEnvironmentVariable("FFCHAN_MOBILE_FFPROBE");
+  return path.isEmpty() ? QStringLiteral("ffprobe") : path;
+}
+#else
 QString FFmpegService::bundledFfmpegPath() const {
 #if defined(Q_OS_WIN)
   const QString ffName = QStringLiteral("ffmpeg.exe");
@@ -135,5 +156,6 @@ QString FFmpegService::ffprobePath() const {
   const QString found = QStandardPaths::findExecutable(QStringLiteral("ffprobe"));
   return found.isEmpty() ? QStringLiteral("ffprobe") : found;
 }
+#endif
 
 } // namespace FFChan

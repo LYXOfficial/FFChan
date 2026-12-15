@@ -6,6 +6,8 @@ Item {
     id: page
 
     signal openText()
+    signal openPictures()
+    signal openVideo()
 
     readonly property real pagePadding: width >= 900 ? 32 : (width >= 600 ? 24 : 16)
     readonly property bool widePage: width >= 600
@@ -22,12 +24,12 @@ Item {
               stateText: i18n.tr("mobile.home.planned"),
               title: i18n.tr("app.tab.codeShot"),
               subtitle: i18n.tr("mobile.home.codeShotBody") },
-            { id: "image", icon: "image", state: "planned",
-              stateText: i18n.tr("mobile.home.planned"),
+            { id: "image", icon: "image", state: "available",
+              stateText: i18n.tr("mobile.home.available"),
               title: i18n.tr("app.tab.pictures"),
               subtitle: i18n.tr("mobile.home.picturesBody") },
-            { id: "video", icon: "video", state: "later",
-              stateText: i18n.tr("mobile.home.later"),
+            { id: "video", icon: "video", state: "available",
+              stateText: i18n.tr("mobile.home.available"),
               title: i18n.tr("app.tab.convert"),
               subtitle: i18n.tr("mobile.home.convertBody") },
             { id: "document", icon: "document", state: "later",
@@ -49,6 +51,10 @@ Item {
     function activateTool(id) {
         if (id === "text")
             openText()
+        else if (id === "image")
+            openPictures()
+        else if (id === "video")
+            openVideo()
     }
 
     Flickable {

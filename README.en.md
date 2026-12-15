@@ -12,7 +12,7 @@ Special thanks to Gemini 4 Neon & Hydrogen / DeepSeek V4.1 Flash 1017.
 
 </div>
 
-> **Mobile fork**: The Android preview can be sideloaded; only Text Codec is ported at the moment. Build, installation, and current scope are in [MOBILE.md](./MOBILE.md) (Chinese).
+> **Mobile fork**: Android preview 0.2.0 can be sideloaded with Text Codec, pictures, and basic media processing. Code screenshots, documents, iOS, and OHOS are not ported yet. Build, installation, and current scope are in [MOBILE.md](./MOBILE.md) (Chinese).
 
 > **100% local processing**: All files are processed on your own machine with no cloud uploads. Task outputs are written atomically via temporary files with overwrite confirmation enabled by default to protect source files.
 >

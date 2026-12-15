@@ -1,6 +1,8 @@
 #include "core/Localization.h"
 #include "services/image/ImageInternal.h"
+#ifndef FFCHAN_MOBILE
 #include "app/Settings.h"
+#endif
 
 #include <QDir>
 #include <QFile>
@@ -345,11 +347,20 @@ QString gifPaletteFilterGraph(const QVariantMap &opts, bool animated) {
 }
 
 QString resolvedFFmpegPath() {
+#ifdef FFCHAN_MOBILE
+  const QString p = qEnvironmentVariable("FFCHAN_MOBILE_FFMPEG");
+  return p.isEmpty() ? QStringLiteral("ffmpeg") : p;
+#else
   const QString p = getSetting("ffmpeg-path");
   return p.isEmpty() ? QStringLiteral("ffmpeg") : p;
+#endif
 }
 
 QString resolvedFFprobePath() {
+#ifdef FFCHAN_MOBILE
+  const QString probe = qEnvironmentVariable("FFCHAN_MOBILE_FFPROBE");
+  return probe.isEmpty() ? QStringLiteral("ffprobe") : probe;
+#else
   const QString ff = resolvedFFmpegPath();
   const QFileInfo info(ff);
   QString name = info.fileName();
@@ -361,6 +372,7 @@ QString resolvedFFprobePath() {
   if (info.dir().path() == QLatin1String(".") && !ff.contains(QLatin1Char('/')) && !ff.contains(QLatin1Char('\\')))
     return QStringLiteral("ffprobe");
   return info.dir().filePath(name);
+#endif
 }
 
 // Fast perceptual "redmean" color distance normalized to [0, 441.67]
