@@ -1,5 +1,4 @@
 build
-build-mobile-*
 build-tests
 build-win
 build-lint

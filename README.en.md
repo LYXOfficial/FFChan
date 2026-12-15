@@ -12,8 +12,6 @@ Special thanks to Gemini 4 Neon & Hydrogen / DeepSeek V4.1 Flash 1017.
 
 </div>
 
-> **Mobile fork**: Android preview 0.2.0 can be sideloaded with Text Codec, pictures, and basic media processing. Code screenshots, documents, iOS, and OHOS are not ported yet. Build, installation, and current scope are in [MOBILE.md](./MOBILE.md) (Chinese).
-
 > **100% local processing**: All files are processed on your own machine with no cloud uploads. Task outputs are written atomically via temporary files with overwrite confirmation enabled by default to protect source files.
 >
 > Core workspaces, background queue, and multi-platform installers/packages are ready and documented in the manuals. Some cross-platform desktop integrations (such as non-KDE Linux desktops) and Windows hardware-acceleration combinations are still being tested across real hardware — feedback and PRs are welcome.
@@ -38,7 +36,6 @@ The user manuals are currently written in Chinese:
 | [DOCUMENTS.md](./DOCUMENTS.md) | Office formats, conversion engines, PDF / OFD, large-document safeguards |
 | [CONFIG.md](./CONFIG.md) | Where the config lives, manual editing, recovery |
 | [BUILDING.md](./BUILDING.md) | Building and packaging from source on Linux / Windows (macOS: best-effort per-architecture dmg) |
-| [MOBILE.md](./MOBILE.md) | Android preview scope, adaptive layout, build, and sideload (Chinese) |
 | [Developer docs](./docs/README.md) | Architecture, module notes and CI conventions for contributors and coding agents |
 
 ## Downloads & Building
@@ -65,7 +62,7 @@ nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
 
 ## License
 
-This mobile fork is licensed under the [GNU GPL v3](./LICENSE.md) (GPL-3.0-or-later). The upstream FFChan code remains available under the MIT License; its notice is kept in [LICENSE-MIT.md](./LICENSE-MIT.md).
+Licensed under the [MIT License](./LICENSE.md).
 
 Bundled third-party components:
 

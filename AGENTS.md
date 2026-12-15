@@ -17,8 +17,6 @@
 
 FFChan（「媒体小工坊！」，Alckan 的继任者）：**C++23 + Qt 6**（Quick / QuickControls2 / Widgets / Multimedia / ShaderTools，可选 Pdf）+ **FFmpeg / FFprobe**，跨平台本地媒体、图片、代码截图、文字编码与办公文档处理桌面软件。主产物 `FFChan`（Windows 为 `FFChan.exe`；MinSizeRel + LTO + strip 后约 1.8 MB，以实际打包为准）。
 
-- **移动端 fork**：`mobile/` 是 Android 优先的独立目标（不链接 Qt Widgets），范围、构建与侧载见 [`MOBILE.md`](MOBILE.md)，交接与下一步见 [`HANDOVER.md`](HANDOVER.md)。桌面规则仍适用于 `src/` 中被共享的服务；共享改动要用 `FFCHAN_MOBILE` 保留桌面路径。
-
 Windows 便携包另带可选的 `FFChanShell.dll`、`FFChanShell.msix` 与 `FFChanShell.cer`（Win11 新菜单 COM 处理器与 Sparse 包）；缺失时只有 Win11 新菜单不可用。Linux 右键菜单是用户级原生配置（KDE ServiceMenu / Nemo action / Thunar UCA / Nautilus·Caja 脚本），安装版、便携版、AppImage 共用。
 
 ## 2. 目录
