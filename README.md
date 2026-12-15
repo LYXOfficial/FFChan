@@ -12,6 +12,8 @@ Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地
 
 </div>
 
+> **移动端 fork**：Android 预览版已可侧载，当前只接入了文字编码。构建、安装与当前范围见 [MOBILE.md](./MOBILE.md)。
+
 > **纯本地运行**：所有文件均在你的设备上完成处理，不上传云端；任务写盘采用临时文件原子替换并默认开启覆盖提醒，不轻易损毁原文件。
 >
 > 核心工作台、后台队列与多平台打包体系已成型并配有完整手册；部分跨平台桌面集成（如非 KDE 的 Linux 桌面环境）与部分 Windows 硬件加速组合仍在持续实测完善中，欢迎试用与反馈。
@@ -34,6 +36,7 @@ Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地
 | [办公文档格式 DOCUMENTS.md](./DOCUMENTS.md) | 文档格式、转换引擎、PDF / OFD、超大文档保护 |
 | [配置说明 CONFIG.md](./CONFIG.md) | 配置文件在哪、怎么手动改、损坏后怎么找回 |
 | [构建指南 BUILDING.md](./BUILDING.md) | 在 Linux / Windows 上从源码构建与打包；macOS 通用包 / dmg（尽力而为） |
+| [移动端 MOBILE.md](./MOBILE.md) | Android 预览版的当前范围、自适应布局、构建与侧载 |
 | [开发文档](./docs/README.md) | 给改代码的人与 agent 的架构、模块说明与 CI 约定 |
 
 ## 获取与构建
@@ -60,7 +63,7 @@ nmake -f Makefile.win QT_DIR=C:\Qt\6.8.3\msvc2022_64
 
 ## 开源协议
 
-本项目基于 [MIT License](./LICENSE.md) 开源。
+移动端 fork 以 [GNU GPL v3](./LICENSE.md)（GPL-3.0-or-later）发布；上游 FFChan 原代码仍以 MIT 许可提供，原始 MIT 声明保留在 [LICENSE-MIT.md](./LICENSE-MIT.md)。
 
 随包编译的第三方组件：
 

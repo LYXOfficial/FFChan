@@ -1,5 +1,7 @@
 #include "services/TextCodecService.h"
+#ifndef FFCHAN_MOBILE
 #include "core/Sysfetch.h"
+#endif
 #include "services/textcodec/TextCodecCharset.h"
 #include "services/textcodec/TextCodecHelpers.h"
 #include "services/textcodec/TextCodecInternal.h"
@@ -461,8 +463,22 @@ QString TextCodecService::suggestedPath(const QString &targetFormat) const {
   // .txt/.json/...); any other notation is a text dump, so it suggests .txt.
   const bool keepSuffix = targetFormat == QLatin1String("raw") || targetFormat == QLatin1String("text");
   const QString extension = keepSuffix ? QFileInfo(m_loadedPath).suffix() : QStringLiteral("txt");
+#ifdef FFCHAN_MOBILE
+  // The desktop naming helper also brings in QFileDialog/Widgets. Mobile only
+  // needs a safe, non-overwriting sibling path; the system picker chooses the
+  // final destination anyway.
+  const QFileInfo sourceInfo(m_loadedPath);
+  const QString dir = sourceInfo.absolutePath();
+  const QString base = sourceInfo.completeBaseName();
+  QString candidate = QDir(dir).filePath(base + QStringLiteral("-out.") + extension);
+  int suffix = 2;
+  while (QFileInfo::exists(candidate) && suffix < 10000)
+    candidate = QDir(dir).filePath(base + QStringLiteral("-out-") + QString::number(suffix++) + QLatin1Char('.') + extension);
+  return candidate;
+#else
   Sysfetch naming;
   return naming.suggestOutputPath(m_loadedPath, extension);
+#endif
 }
 
 void TextCodecService::clearLoadedFile() {

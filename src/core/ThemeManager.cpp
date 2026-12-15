@@ -1,5 +1,7 @@
 #include "core/ThemeManager.h"
+#ifndef FFCHAN_MOBILE
 #include "core/Sysfetch.h"
+#endif
 
 #include <QGuiApplication>
 #include <QPalette>
@@ -112,7 +114,13 @@ bool ThemeManager::detectSystemDark() const {
     }
   }
   // colorScheme unknown (no portal / platform theme): DE-specific fallbacks, then palette heuristic
+#ifdef FFCHAN_MOBILE
+  // Mobile has no desktop portal / theme file to inspect; report light when the
+  // platform does not tell us. The settings page still allows an explicit mode.
+  return false;
+#else
   return Sysfetch().getSystemThemeMode() == QStringLiteral("dark");
+#endif
 }
 
 bool ThemeManager::resolveEffectiveDark() const {

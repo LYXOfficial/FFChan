@@ -1,0 +1,22 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="translations/zh_CN.json">../translations/zh_CN.json</file>
+    <file alias="translations/en.json">../translations/en.json</file>
+    <file alias="translations/services_en.json">../translations/services_en.json</file>
+    <file alias="icon.png">../icon.png</file>
+    <file alias="mobile/icons/home.svg">assets/icons/home.svg</file>
+    <file alias="mobile/icons/text.svg">assets/icons/text.svg</file>
+    <file alias="mobile/icons/settings.svg">assets/icons/settings.svg</file>
+    <file alias="mobile/icons/code.svg">assets/icons/code.svg</file>
+    <file alias="mobile/icons/image.svg">assets/icons/image.svg</file>
+    <file alias="mobile/icons/video.svg">assets/icons/video.svg</file>
+    <file alias="mobile/icons/document.svg">assets/icons/document.svg</file>
+    <file alias="mobile/icons/copy.svg">assets/icons/copy.svg</file>
+    <file alias="mobile/icons/close.svg">assets/icons/close.svg</file>
+    <file alias="mobile/icons/lock.svg">assets/icons/lock.svg</file>
+    <file alias="mobile/icons/chevron-down.svg">assets/icons/chevron-down.svg</file>
+    <file alias="mobile/icons/chevron-right.svg">assets/icons/chevron-right.svg</file>
+    <file alias="mobile/icons/check.svg">assets/icons/check.svg</file>
+    <file alias="mobile/icons/language.svg">assets/icons/language.svg</file>
+  </qresource>
+</RCC>
