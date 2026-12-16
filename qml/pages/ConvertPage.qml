@@ -288,6 +288,7 @@ ColumnLayout {
         id: pickers
         page: convertPage
     }
+    property string hdrMode: "auto"
     ConvertModeBar { page: convertPage }
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: theme.borderColor }
     // Main Split Studio

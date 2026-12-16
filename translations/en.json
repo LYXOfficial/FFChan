@@ -1418,5 +1418,14 @@
   "docs.pdfMeta.creationDate": "Created Date",
   "docs.pdfMeta.modDate": "Modified Date",
   "docs.help.pdfStripMeta": "Clears the PDF /Info dictionary and wipes the XMP metadata packet without re-rendering pages or stamping a Producer. Also strips engine Producer/Creator tags when converting to PDF.",
-  "docs.help.pdfMetaFields": "Updates PDF /Info and XMP metadata losslessly via incremental update without re-rendering pages or overwriting Producer/Creator."
+  "docs.help.pdfMetaFields": "Updates PDF /Info and XMP metadata losslessly via incremental update without re-rendering pages or overwriting Producer/Creator.",
+  "convert.hdrMode": "HDR & Color Space",
+  "convert.help.hdrMode": "Preserve source color, tag HDR10 / HLG (BT.2020) with 10-bit output, or tone-map HDR video to standard SDR (BT.709).",
+  "convert.hdr.auto": "Auto · Keep source",
+  "convert.hdr.sdr": "SDR · BT.709",
+  "convert.hdr.hdr10": "HDR10 · BT.2020 + PQ (10-bit)",
+  "convert.hdr.hlg": "HLG · BT.2020 + STD-B67 (10-bit)",
+  "convert.hdr.tonemapHable": "HDR → SDR Tone Map (Hable)",
+  "convert.hdr.tonemapMobius": "HDR → SDR Tone Map (Mobius)",
+  "convert.hdr.tonemapReinhard": "HDR → SDR Tone Map (Reinhard)"
 }

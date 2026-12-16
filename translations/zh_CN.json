@@ -1418,5 +1418,14 @@
   "docs.pdfMeta.creationDate": "创建日期",
   "docs.pdfMeta.modDate": "修改日期",
   "docs.help.pdfStripMeta": "清除 PDF /Info 字典并同步清空 XMP 元数据（不重排页面、不自动写入处理程序名）。转换其他文档为 PDF 时也会一并清除引擎附带的 Producer / Creator。",
-  "docs.help.pdfMetaFields": "通过 PDF 增量更新无损修改 /Info 与 XMP 元数据，不会重渲染页面内容，也不会自动改写处理程序或创建程序。"
+  "docs.help.pdfMetaFields": "通过 PDF 增量更新无损修改 /Info 与 XMP 元数据，不会重渲染页面内容，也不会自动改写处理程序或创建程序。",
+  "convert.hdrMode": "HDR 与色彩空间",
+  "convert.help.hdrMode": "保留原片色彩、写入 HDR10 / HLG (BT.2020) 元数据并自动启用 10-bit，或将 HDR 视频色调映射为标准 SDR (BT.709)。",
+  "convert.hdr.auto": "自动 · 保持原片",
+  "convert.hdr.sdr": "SDR · BT.709",
+  "convert.hdr.hdr10": "HDR10 · BT.2020 + PQ (10-bit)",
+  "convert.hdr.hlg": "HLG · BT.2020 + STD-B67 (10-bit)",
+  "convert.hdr.tonemapHable": "HDR → SDR 色调映射 (Hable)",
+  "convert.hdr.tonemapMobius": "HDR → SDR 色调映射 (Mobius)",
+  "convert.hdr.tonemapReinhard": "HDR → SDR 色调映射 (Reinhard)"
 }

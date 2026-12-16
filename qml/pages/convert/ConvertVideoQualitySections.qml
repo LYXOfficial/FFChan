@@ -169,6 +169,44 @@ ColumnLayout {
         AppComboBox { id: pixFmtBox; Layout.fillWidth: true; model: page.pixFmtOptions; textRole: "label"; onActivated: page.markParamsDirty() }
     }
 
+    ColumnLayout {
+        visible: encodingVideo
+        Layout.fillWidth: true; spacing: 5
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Label { text: (i18n.locale, i18n.tr("convert.hdrMode")); color: theme.mutedTextColor; font.pixelSize: 12 }
+            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.hdrMode")) }
+        }
+        AppComboBox {
+            id: hdrModeBox
+            readonly property var hdrOptions: [
+                { id: "auto", label: (i18n.locale, i18n.tr("convert.hdr.auto")) },
+                { id: "sdr", label: (i18n.locale, i18n.tr("convert.hdr.sdr")) },
+                { id: "hdr10", label: (i18n.locale, i18n.tr("convert.hdr.hdr10")) },
+                { id: "hlg", label: (i18n.locale, i18n.tr("convert.hdr.hlg")) },
+                { id: "tonemap_hable", label: (i18n.locale, i18n.tr("convert.hdr.tonemapHable")) },
+                { id: "tonemap_mobius", label: (i18n.locale, i18n.tr("convert.hdr.tonemapMobius")) },
+                { id: "tonemap_reinhard", label: (i18n.locale, i18n.tr("convert.hdr.tonemapReinhard")) }
+            ]
+            Layout.fillWidth: true
+            model: hdrOptions
+            textRole: "label"
+            currentIndex: {
+                for (let i = 0; i < hdrOptions.length; ++i) {
+                    if (hdrOptions[i].id === page.hdrMode) return i
+                }
+                return 0
+            }
+            onActivated: (idx) => {
+                if (idx >= 0 && idx < hdrOptions.length) {
+                    page.hdrMode = hdrOptions[idx].id
+                    page.markParamsDirty()
+                }
+            }
+        }
+    }
+
     Component.onCompleted: {
         page.resPresetBox = resPresetBox
         page.customWidthField = customWidthField

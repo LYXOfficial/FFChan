@@ -104,6 +104,7 @@ function currentArgs(page) {
                     hlsTime: hlsTimeField.value,
                     hlsListSize: hlsListSizeField.value,
                     hlsSegmentType: hlsSegmentTypeBox.currentIndex === 1 ? "fmp4" : "mpegts",
+                    hdrMode: hdrMode,
                     extraArgs: extraArgsField.text
                 })
             } else if (studioMode === 1) {

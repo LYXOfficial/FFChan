@@ -375,6 +375,19 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
           vfilters.insert(insertAt++, QStringLiteral("setpts=PTS-STARTPTS"));
         }
       }
+      const QString hdrMode = opts.value(QStringLiteral("hdrMode"), QStringLiteral("auto")).toString();
+      const bool isTonemap = hdrMode.startsWith(QStringLiteral("tonemap_"));
+      if (isTonemap) {
+        QString algo = QStringLiteral("hable");
+        if (hdrMode == QLatin1String("tonemap_mobius"))
+          algo = QStringLiteral("mobius");
+        else if (hdrMode == QLatin1String("tonemap_reinhard"))
+          algo = QStringLiteral("reinhard");
+        vfilters << QStringLiteral("format=gbrpf32le")
+                 << QStringLiteral("tonemap=%1:desat=0:peak=100").arg(algo)
+                 << QStringLiteral("colorspace=all=bt709:iall=bt2020:fast=1")
+                 << QStringLiteral("format=yuv420p");
+      }
       if (usingVulkanEnc) {
         // APV (the only verified Vulkan encoder) requires 4:2:2 10-bit, not nv12.
         vfilters << QStringLiteral("format=yuv422p10le") << QStringLiteral("hwupload");
@@ -418,13 +431,41 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
       } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc && videoCodec == "dnxhd") {
         args << QStringLiteral("-pix_fmt") << QStringLiteral("yuv422p");
       } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc &&
+                 (hdrMode == QLatin1String("hdr10") || hdrMode == QLatin1String("hlg")) &&
+                 (videoCodec == QLatin1String("libx265") || videoCodec == QLatin1String("libsvtav1") ||
+                  videoCodec == QLatin1String("libvpx-vp9") || videoCodec == QLatin1String("prores_ks") ||
+                  videoCodec == QLatin1String("ffv1"))) {
+        args << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p10le");
+      } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc &&
                  videoCodec != "prores_ks" && videoCodec != "cfhd" && videoCodec != "ffv1" && videoCodec != "utvideo" &&
                  videoCodec != "magicyuv" && videoCodec != "huffyuv") {
         // GIF (pal8/bgra) and RGB color filters would otherwise negotiate yuv444p
         // on libx264/libx265, hurting player compatibility.
         const QString vFilter = opts.value("filterPreset", "none").toString();
-        if (isGifInput || vFilter == "sepia" || vFilter == "cool" || vFilter == "warm") {
+        if (isGifInput || isTonemap || vFilter == "sepia" || vFilter == "cool" || vFilter == "warm") {
           args << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p");
+        }
+      }
+
+      if (hdrMode == QLatin1String("sdr") || isTonemap) {
+        args << QStringLiteral("-color_primaries") << QStringLiteral("bt709")
+             << QStringLiteral("-color_trc") << QStringLiteral("bt709")
+             << QStringLiteral("-colorspace") << QStringLiteral("bt709");
+      } else if (hdrMode == QLatin1String("hdr10") || hdrMode == QLatin1String("hlg")) {
+        const QString trc = (hdrMode == QLatin1String("hdr10")) ? QStringLiteral("smpte2084") : QStringLiteral("arib-std-b67");
+        args << QStringLiteral("-color_primaries") << QStringLiteral("bt2020")
+             << QStringLiteral("-color_trc") << trc
+             << QStringLiteral("-colorspace") << QStringLiteral("bt2020nc");
+        if (videoCodec == QLatin1String("libx265")) {
+          const QString hdrParams = (hdrMode == QLatin1String("hdr10"))
+                                        ? QStringLiteral("hdr-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc")
+                                        : QStringLiteral("repeat-headers=1:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc");
+          const qsizetype x265Idx = args.indexOf(QStringLiteral("-x265-params"));
+          if (x265Idx >= 0 && x265Idx + 1 < args.size()) {
+            args[x265Idx + 1] = args[x265Idx + 1] + QLatin1Char(':') + hdrParams;
+          } else {
+            args << QStringLiteral("-x265-params") << hdrParams;
+          }
         }
       }
     }
