@@ -28,6 +28,20 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
   // Conversion-only sources always go through FFmpeg (format + size), so the
   // command preview must show that real command instead of the Qt-writer cases.
   if (m_largeSource) {
+    if (format == QLatin1String("heic")) {
+      const int quality = qBound(1, opts.value(QStringLiteral("quality"), 88).toInt(), 100);
+      const int crf = qBound(0, (100 - quality) / 2, 51);
+      const int bitDepth = opts.value(QStringLiteral("heicBitDepth"), 8).toInt() == 10 ? 10 : 8;
+      const QString preset = opts.value(QStringLiteral("heicPreset"), QStringLiteral("medium")).toString();
+      const QString pixFmt = bitDepth == 10 ? QStringLiteral("yuv420p10le") : QStringLiteral("yuv420p");
+      const QString quotedIn = inputPath.contains(QLatin1Char(' ')) ? QStringLiteral("\"%1\"").arg(inputPath) : inputPath;
+      const QString quotedOut = outputPath.contains(QLatin1Char(' ')) ? QStringLiteral("\"%1\"").arg(outputPath) : outputPath;
+      return QStringLiteral("%1 -y -i %2 -frames:v 1 -vf scale=out_color_matrix=bt601:out_range=full,format=%3 "
+                            "-c:v libx265 -preset %4 -crf %5 -tag:v hvc1 %6")
+          .arg(resolvedFFmpegPath(), quotedIn, pixFmt, preset)
+          .arg(crf)
+          .arg(quotedOut);
+    }
     const QStringList ffArgs = buildLargeExportArgs(opts);
     if (ffArgs.isEmpty())
       return {};
@@ -114,6 +128,15 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
          << QStringLiteral("1") << QStringLiteral("-crf") << QString::number(crf) << QStringLiteral("-cpu-used")
          << QString::number(speed) << QStringLiteral("-pix_fmt")
          << (bitDepth == 10 ? QStringLiteral("yuv420p10le") : QStringLiteral("yuv420p"));
+  } else if (format == "heic") {
+    const int crf = qBound(0, (100 - quality) / 2, 51);
+    const QString preset = opts.value(QStringLiteral("heicPreset"), QStringLiteral("medium")).toString();
+    const int bitDepth = opts.value(QStringLiteral("heicBitDepth"), 8).toInt() == 10 ? 10 : 8;
+    args << QStringLiteral("-vf")
+         << QStringLiteral("scale=out_color_matrix=bt601:out_range=full,format=%1")
+                .arg(bitDepth == 10 ? QStringLiteral("yuv420p10le") : QStringLiteral("yuv420p"))
+         << QStringLiteral("-c:v") << QStringLiteral("libx265") << QStringLiteral("-preset") << preset
+         << QStringLiteral("-crf") << QString::number(crf) << QStringLiteral("-tag:v") << QStringLiteral("hvc1");
   } else if (format == "jpg" || format == "jpeg") {
     const QString sub = opts.value("jpgSubsampling", "420").toString();
     const QString pixFmt = (sub == "444")   ? QStringLiteral("yuvj444p")
@@ -163,9 +186,10 @@ QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
   const QString format = opts.value(QStringLiteral("format"), QStringLiteral("png")).toString().toLower();
   if (inputPath.isEmpty() || outputPath.isEmpty())
     return {};
-  // ICO has no FFmpeg muxer; exportImageWithSnapshot() writes it from the
-  // bounded preview, so the command preview stays empty for that format.
-  if (format == QLatin1String("ico"))
+  // ICO has no FFmpeg muxer and HEIC requires an ISO BMFF still-image wrapper
+  // after libx265 encoding; both run inside exportImageWithSnapshot() instead of
+  // raw FFmpeg CLI output.
+  if (format == QLatin1String("ico") || format == QLatin1String("heic"))
     return {};
 
   const QSize sourceSize = probeImageDimensions(inputPath);

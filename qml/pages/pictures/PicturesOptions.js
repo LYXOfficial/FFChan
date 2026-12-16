@@ -103,6 +103,8 @@ function buildOptions(page) {
             losslessCopy: losslessCopyStream && canLosslessCopyStream,
             avifSpeed: avifSpeed,
             avifBitDepth: avifBitDepth,
+            heicPreset: heicPreset,
+            heicBitDepth: heicBitDepth,
             tiffCompression: tiffCompression,
             tgaRle: tgaRle,
             jp2Lossless: jp2Lossless,
@@ -196,7 +198,7 @@ function enqueueImageExport(page, title, srcPath, dstPath, opts) {
         const large = imageServiceRef.isLargeImage(srcPath)
                       || (srcPath === inputPath && imageServiceRef.largeSource)
         const outFmt = String((opts && opts.format) || currentFormat()).toLowerCase()
-        const outSupportsExif = ["jpg", "jpeg", "png", "webp", "tif", "tiff"].indexOf(outFmt) !== -1
+        const outSupportsExif = ["jpg", "jpeg", "png", "webp", "tif", "tiff", "heic"].indexOf(outFmt) !== -1
         if (large && !outSupportsExif) {
             const args = imageServiceRef.largeExportArguments(opts)
             if (args.length > 0) {

@@ -41,12 +41,18 @@ ColumnLayout {
         { id: "rle", label: "RLE" },
         { id: "none", label: (i18n.locale, i18n.tr("pictures.exr.none")) }
     ]
+    readonly property var heicPresetOptions: [
+        { id: "fast", label: (i18n.locale, i18n.tr("pictures.heicPreset.fast")) },
+        { id: "medium", label: (i18n.locale, i18n.tr("pictures.heicPreset.medium")) },
+        { id: "slow", label: (i18n.locale, i18n.tr("pictures.heicPreset.slow")) },
+        { id: "slower", label: (i18n.locale, i18n.tr("pictures.heicPreset.slower")) }
+    ]
 
     Layout.fillWidth: true
     spacing: 14
     // A nested layout must not add an empty spacing slot when every card is
     // hidden (format without detailed options).
-    visible: ["gif", "png", "webp", "jpg", "avif", "tiff", "tga", "jp2", "exr"].indexOf(page.currentFormat()) !== -1
+    visible: ["gif", "png", "webp", "jpg", "avif", "heic", "tiff", "tga", "jp2", "exr"].indexOf(page.currentFormat()) !== -1
 
     // ==================== PER-FORMAT DETAILED PARAMETERS ====================
 
@@ -251,6 +257,35 @@ ColumnLayout {
             HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.avifBitDepth")) }
             PillButton { text: "8-bit"; active: page.avifBitDepth === 8; verticalPadding: 3; horizontalPadding: 9; onClicked: page.avifBitDepth = 8 }
             PillButton { text: "10-bit"; active: page.avifBitDepth === 10; verticalPadding: 3; horizontalPadding: 9; onClicked: page.avifBitDepth = 10 }
+        }
+    }
+
+    // 5b. HEIC Detailed Options
+    Card {
+        visible: page.currentFormat() === "heic"
+        Layout.fillWidth: true
+        subtle: true; contentPadding: 11; contentSpacing: 9
+
+        ColumnLayout {
+            Layout.fillWidth: true; spacing: 4
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Label { text: (i18n.locale, i18n.tr("pictures.heicPreset")); color: theme.mutedTextColor; font.pixelSize: 11 }
+                HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.heicPreset")) }
+            }
+            AppComboBox {
+                Layout.fillWidth: true; model: heicPresetOptions; textRole: "label"
+                currentIndex: Math.max(0, heicPresetOptions.findIndex(function(item) { return item.id === page.heicPreset }))
+                onActivated: (idx) => { page.heicPreset = heicPresetOptions[idx].id; page.hasUnsavedChanges = true }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true; spacing: 6
+            Label { Layout.fillWidth: true; text: (i18n.locale, i18n.tr("pictures.bitDepth")); color: theme.mutedTextColor; font.pixelSize: 11 }
+            HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("pictures.help.heicBitDepth")) }
+            PillButton { text: "8-bit"; active: page.heicBitDepth === 8; verticalPadding: 3; horizontalPadding: 9; onClicked: { page.heicBitDepth = 8; page.hasUnsavedChanges = true } }
+            PillButton { text: "10-bit"; active: page.heicBitDepth === 10; verticalPadding: 3; horizontalPadding: 9; onClicked: { page.heicBitDepth = 10; page.hasUnsavedChanges = true } }
         }
     }
 

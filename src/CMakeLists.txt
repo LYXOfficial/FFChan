@@ -168,6 +168,9 @@ set(FFCHAN_CORE_SOURCES
   services/image/ImageExportInternal.h
   services/image/ImageExportPlan.cpp
   services/image/ImageExportSupport.cpp
+  services/image/ImageHeic.cpp
+  services/image/ImageHeicMux.cpp
+  services/image/ImageHeicMux.h
   services/image/ImageIco.cpp
   services/image/ImageInternal.cpp
   services/image/ImageInternal.h

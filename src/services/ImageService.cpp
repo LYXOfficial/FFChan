@@ -38,10 +38,10 @@ ImageService::ImageService(QObject *parent) : QObject(parent) {
 }
 
 QStringList ImageService::availableFormats() const {
-  return {QStringLiteral("png"), QStringLiteral("webp"), QStringLiteral("jpg"), QStringLiteral("avif"),
-          QStringLiteral("gif"), QStringLiteral("bmp"),  QStringLiteral("ico"), QStringLiteral("tiff"),
-          QStringLiteral("tga"), QStringLiteral("ppm"),  QStringLiteral("jp2"), QStringLiteral("qoi"),
-          QStringLiteral("exr"), QStringLiteral("hdr")};
+  return {QStringLiteral("png"),  QStringLiteral("webp"), QStringLiteral("jpg"), QStringLiteral("avif"),
+          QStringLiteral("heic"), QStringLiteral("gif"),  QStringLiteral("bmp"), QStringLiteral("ico"),
+          QStringLiteral("tiff"), QStringLiteral("tga"),  QStringLiteral("ppm"), QStringLiteral("jp2"),
+          QStringLiteral("qoi"),  QStringLiteral("exr"),  QStringLiteral("hdr")};
 }
 
 QVariantMap ImageService::sourceInfo() const {

@@ -31,7 +31,7 @@
 | EXIF 读取、编辑与无损写回 | `src/services/image/ImageExif.cpp`、`ImageExif.h`、`qml/pages/pictures/PicturesTabExif.qml` |
 | 抠图与笔刷 | `src/services/image/ImageMatting.cpp`、`ImageMattingBrush.cpp` |
 | 大图判定与预算 | `src/services/image/ImageInternal.cpp`（`maxEditablePixels()` / `maxSourcePixels()`） |
-| 普通导出与格式写入 | `src/services/image/ImageExport.cpp`、`ImageResize.cpp`、`ImageIco.cpp` |
+| 普通导出与格式写入 | `src/services/image/ImageExport.cpp`、`ImageResize.cpp`、`ImageIco.cpp`、`ImageHeic.cpp` |
 | 大图 FFmpeg 参数 | `src/services/image/ImageExportPlan.cpp`（`largeExportArguments()`） |
 | 导出/预览命令文本 | `qml/pages/pictures/PicturesOptions.js`、`ImageExportPlan.cpp` |
 
@@ -44,7 +44,7 @@
 - 每种格式的编码参数都暴露到 QML，`buildOptions()` 只负责搬运：
   - GIF：调色板策略、最大颜色数、抖动算法、Bayer 强度、透明保留、循环次数。
   - PNG：位深与压缩级别。WebP：无损开关与编码力度。JPG：色度抽样与渐进式。
-  - AVIF：速度与色深。TIFF / TGA / JP2 / EXR / ICO 各有对应编码项。
+  - AVIF：速度与色深。HEIC：编码预设与色深（`libx265` 编码 + 内置 ISO BMFF 静图封装，支持 Alpha / `clap` 奇像素裁剪 / EXIF·ICC·XMP，无 `libx265` 时回退 `heif-enc` / Qt 写入器）。TIFF / TGA / JP2 / EXR / ICO 各有对应编码项。
 - 新增格式参数要同时改三处：QML 控件 → `PicturesOptions.js` 的 `buildOptions()` → 对应写入器（普通导出）或 `largeExportArguments()`（大图）。只改 QML 会出现「界面能点但导出不生效」。
 
 ### 3.2 超大图「仅转换」模式（>144 MP）
@@ -56,7 +56,7 @@
 - 大图仍允许：格式、输出尺寸、整图 ±90°/180° 旋转与水平/垂直翻转（格式卡片里的快捷按钮）。这些操作 FFmpeg 能直接处理，所以预览层只对 ≤640 px 预览做同样的四分之一转/翻转。
 - 导出：`TaskQueueManager::enqueueImageFfmpegTask()` 起真实 FFmpeg 子进程，支持进度/暂停/取消，并写同目录临时文件后原子替换；参数由 `ImageService::largeExportArguments()` 生成。
 - 缩放默认 `lanczos`，UI 选择的算法映射到 swscale flags；算法名与 FFmpeg 参数的映射改一处就要同时验证预览命令文本与实际导出。
-- ICO 没有 FFmpeg muxer：同样用 ≤640 px 预览经 `writeIcoFile()` 编码，不要指望走 FFmpeg 分支。
+- ICO 没有 FFmpeg muxer：同样用 ≤640 px 预览经 `writeIcoFile()` 编码，不要指望走 FFmpeg 分支。HEIC 同样没有 FFmpeg muxer：`largeExportArguments()` 返回空，由 `exportLargeHeicImage()` 调 FFmpeg `libx265` 编码临时 MP4 后再封装为 `.heic`。
 
 ### 3.3 裁剪与旋转合并为一个标签页
 

@@ -47,6 +47,7 @@ function loadInputFile(page, path, preserveParams) {
             if (!preserveParams) {
                 let ext = sysfetchRef.fileExtension(path)
                 if (ext === "jpeg") ext = "jpg"
+                else if (ext === "heif" || ext === "hif") ext = "heic"
                 const idx = formatModel.indexOf(ext)
                 if (idx >= 0) formatIndex = idx
                 syncExportSizeToCrop()

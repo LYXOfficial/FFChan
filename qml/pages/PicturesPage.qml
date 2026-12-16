@@ -171,7 +171,7 @@ RowLayout {
     }
     readonly property bool outputSupportsExif: {
         const fmt = currentFormat().toLowerCase()
-        return ["jpg", "jpeg", "png", "webp", "tiff", "tif"].indexOf(fmt) !== -1
+        return ["jpg", "jpeg", "png", "webp", "tiff", "tif", "heic"].indexOf(fmt) !== -1
     }
     readonly property bool exifTabSupported: inputPath.length > 0 && (inputSupportsExif || outputSupportsExif)
     readonly property bool exifWritable: inputPath.length > 0 && (losslessCopyStream ? canLosslessCopyStream : outputSupportsExif)
@@ -181,6 +181,7 @@ RowLayout {
         }
     }
     property int avifSpeed: 6; property int avifBitDepth: 8
+    property string heicPreset: "medium"; property int heicBitDepth: 8
     property string tiffCompression: "deflate"; property bool tgaRle: true
     property bool jp2Lossless: false; property string exrCompression: "zip1"
 

@@ -112,6 +112,70 @@ ExportOutcome exportLosslessCopy(const QVariantMap &opts, const QString &reqInpu
   return {true, localizeText(QStringLiteral("已无损复制图片流"))};
 }
 
+PreparedExportMetadata prepareExportMetadata(const QVariantMap &opts, const QString &reqInput,
+                                             const QString &snapSourcePath, const QByteArray &snapSourceExifTiff,
+                                             bool useExternalInput, const QString &format, const QString &backendName,
+                                             const QString &overrideSourcePath, bool pixelsAutoOriented) {
+  PreparedExportMetadata out;
+  const bool stripMetadata = opts.value(QStringLiteral("stripMetadata"), false).toBool();
+  const QString exifMode = opts.value(QStringLiteral("exifMode"), QStringLiteral("preserve")).toString();
+  out.clearMode = stripMetadata || exifMode == QLatin1String("clear");
+  if (out.clearMode)
+    return out;
+
+  const QString metaSrcPath =
+      !overrideSourcePath.isEmpty() ? overrideSourcePath : (reqInput.isEmpty() ? snapSourcePath : reqInput);
+
+  ExifDocument doc;
+  if (useExternalInput || (!metaSrcPath.isEmpty() && metaSrcPath != snapSourcePath)) {
+    QByteArray extTiff;
+    readExifFromImageFile(metaSrcPath, extTiff, doc, true);
+  } else if (!snapSourceExifTiff.isEmpty()) {
+    parseTiffExif(snapSourceExifTiff, doc, true);
+  }
+
+  if (!metaSrcPath.isEmpty())
+    extractAuxiliaryMetadataFromFile(metaSrcPath, out.aux);
+
+  const QString defaultSoftware =
+      backendName.isEmpty() ? QStringLiteral("FFChan " FFCHAN_VERSION_STRING)
+                            : QStringLiteral("FFChan " FFCHAN_VERSION_STRING " with %1").arg(backendName);
+  if (exifMode == QLatin1String("edit")) {
+    const QVariantMap fields = opts.value(QStringLiteral("exifFields")).toMap();
+    applyExifFieldEdits(doc, fields);
+    // When pixels were actually re-encoded and the user edited EXIF without
+    // writing (or explicitly clearing) Software, stamp `FFChan <ver> with <backend>`.
+    const bool hasSoftware =
+        std::any_of(doc.ifd0.cbegin(), doc.ifd0.cend(), [](const ExifEntry &e) { return e.tag == 0x0131; });
+    const bool explicitlyCleared = fields.value(QStringLiteral("softwareCleared"), false).toBool();
+    bool removedInRaw = false;
+    for (const QVariant &rv : fields.value(QStringLiteral("rawEdits")).toList()) {
+      const QVariantMap rm = rv.toMap();
+      if (rm.value(QStringLiteral("removed"), false).toBool() && isSoftwareRawEditEntry(rm)) {
+        removedInRaw = true;
+        break;
+      }
+    }
+    if (!hasSoftware && !explicitlyCleared && !removedInRaw) {
+      applyExifFieldEdits(doc, QVariantMap{{QStringLiteral("software"), defaultSoftware}});
+    }
+  } else if (exifMode == QLatin1String("preserve")) {
+    applyExifFieldEdits(doc, QVariantMap{{QStringLiteral("software"), defaultSoftware}});
+  }
+
+  if (pixelsAutoOriented) {
+    normalizeExifOrientationForExport(doc);
+  } else {
+    // Even when FFmpeg streams a large image directly, embedded thumbnails no longer match.
+    doc.ifd1.clear();
+    doc.thumbnailBytes.clear();
+  }
+
+  const int maxBytes = (format == QLatin1String("jpg") || format == QLatin1String("jpeg")) ? 65527 : 0;
+  out.tiffBytes = doc.isEmpty() ? QByteArray() : serializeTiffExif(doc, maxBytes);
+  return out;
+}
+
 bool applyExportExif(const QVariantMap &opts, const QString &reqInput, const QString &snapSourcePath,
                      const QByteArray &snapSourceExifTiff, bool useExternalInput, const QString &format,
                      const QString &encodedPath, const QString &backendName, const QString &overrideSourcePath,
@@ -119,11 +183,9 @@ bool applyExportExif(const QVariantMap &opts, const QString &reqInput, const QSt
   if (!canLosslesslyWriteExifFormat(format))
     return true;
 
-  const bool stripMetadata = opts.value(QStringLiteral("stripMetadata"), false).toBool();
-  const QString exifMode = opts.value(QStringLiteral("exifMode"), QStringLiteral("preserve")).toString();
-  const bool clearMode = stripMetadata || exifMode == QLatin1String("clear");
-  const QString metaSrcPath =
-      !overrideSourcePath.isEmpty() ? overrideSourcePath : (reqInput.isEmpty() ? snapSourcePath : reqInput);
+  const PreparedExportMetadata meta =
+      prepareExportMetadata(opts, reqInput, snapSourcePath, snapSourceExifTiff, useExternalInput, format, backendName,
+                            overrideSourcePath, pixelsAutoOriented);
 
   auto rewriteEncodedFile = [&](const QByteArray &finalTiff, const AuxiliaryMetadata &aux, bool stripAll) -> bool {
     QFile encodedFile(encodedPath);
@@ -157,61 +219,14 @@ bool applyExportExif(const QVariantMap &opts, const QString &reqInput, const QSt
 
   // Clear mode still runs container scrubbing so encoder-emitted tags
   // (such as FFmpeg mjpeg COM=Lavc... or TIFF Software=Lavc...) are stripped.
-  if (clearMode) {
+  if (meta.clearMode) {
     return rewriteEncodedFile({}, AuxiliaryMetadata{}, true);
   }
 
-  ExifDocument doc;
-  if (useExternalInput || (!metaSrcPath.isEmpty() && metaSrcPath != snapSourcePath)) {
-    QByteArray extTiff;
-    readExifFromImageFile(metaSrcPath, extTiff, doc, true);
-  } else if (!snapSourceExifTiff.isEmpty()) {
-    parseTiffExif(snapSourceExifTiff, doc, true);
-  }
-
-  AuxiliaryMetadata aux;
-  if (!metaSrcPath.isEmpty())
-    extractAuxiliaryMetadataFromFile(metaSrcPath, aux);
-
-  const QString defaultSoftware =
-      backendName.isEmpty() ? QStringLiteral("FFChan " FFCHAN_VERSION_STRING)
-                            : QStringLiteral("FFChan " FFCHAN_VERSION_STRING " with %1").arg(backendName);
-  if (exifMode == QLatin1String("edit")) {
-    const QVariantMap fields = opts.value(QStringLiteral("exifFields")).toMap();
-    applyExifFieldEdits(doc, fields);
-    // When pixels were actually re-encoded and the user edited EXIF without
-    // writing (or explicitly clearing) Software, stamp `FFChan <ver> with <backend>`.
-    const bool hasSoftware = std::any_of(doc.ifd0.cbegin(), doc.ifd0.cend(),
-                                         [](const ExifEntry &e) { return e.tag == 0x0131; });
-    const bool explicitlyCleared = fields.value(QStringLiteral("softwareCleared"), false).toBool();
-    bool removedInRaw = false;
-    for (const QVariant &rv : fields.value(QStringLiteral("rawEdits")).toList()) {
-      const QVariantMap rm = rv.toMap();
-      if (rm.value(QStringLiteral("removed"), false).toBool() && isSoftwareRawEditEntry(rm)) {
-        removedInRaw = true;
-        break;
-      }
-    }
-    if (!hasSoftware && !explicitlyCleared && !removedInRaw) {
-      applyExifFieldEdits(doc, QVariantMap{{QStringLiteral("software"), defaultSoftware}});
-    }
-  } else if (exifMode == QLatin1String("preserve")) {
-    applyExifFieldEdits(doc, QVariantMap{{QStringLiteral("software"), defaultSoftware}});
-  }
-
-  if (pixelsAutoOriented) {
-    normalizeExifOrientationForExport(doc);
-  } else {
-    // Even when FFmpeg streams a large image directly, embedded thumbnails no longer match.
-    doc.ifd1.clear();
-    doc.thumbnailBytes.clear();
-  }
-
-  const int maxBytes = (format == QLatin1String("jpg") || format == QLatin1String("jpeg")) ? 65527 : 0;
-  const QByteArray finalTiff = doc.isEmpty() ? QByteArray() : serializeTiffExif(doc, maxBytes);
-  if (finalTiff.isEmpty() && aux.isEmpty() && format != QLatin1String("jpg") && format != QLatin1String("jpeg"))
+  if (meta.tiffBytes.isEmpty() && meta.aux.isEmpty() && format != QLatin1String("jpg") &&
+      format != QLatin1String("jpeg"))
     return true;
-  return rewriteEncodedFile(finalTiff, aux, false);
+  return rewriteEncodedFile(meta.tiffBytes, meta.aux, false);
 }
 
 std::unique_ptr<QTemporaryFile> makeTempOutput(const QString &outputPath, const QString &format,

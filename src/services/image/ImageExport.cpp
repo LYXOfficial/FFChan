@@ -185,6 +185,13 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
                     publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
     }
 
+    if (format == QLatin1String("heic")) {
+      const QSize srcSize = probeImageDimensions(inputPath);
+      const image_export_detail::ExportOutcome heicOut = image_export_detail::exportLargeHeicImage(
+          effectiveOpts, inputPath, snap.sourcePath, snap.sourceExifTiff, srcSize, outputPath);
+      return finish(heicOut.ok, heicOut.message);
+    }
+
     QStringList args = buildLargeExportArgs(effectiveOpts);
     if (args.isEmpty())
       return finish(false, localizeText(QStringLiteral("当前格式不支持超大图片导出")));
@@ -406,6 +413,12 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
                     publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
     }
     // indexed8 falls through to FFmpeg palette quantization below!
+  }
+
+  if (format == QLatin1String("heic")) {
+    const image_export_detail::ExportOutcome heicOut = image_export_detail::exportHeicImage(
+        processed, effectiveOpts, reqInput, snap.sourcePath, snap.sourceExifTiff, useExternalInput, outputPath);
+    return finish(heicOut.ok, heicOut.message);
   }
 
   // Encode WebP / AVIF / JPG / GIF (static) / PNG (indexed8) / TIFF / TGA / JP2 / QOI / EXR / HDR via FFmpeg

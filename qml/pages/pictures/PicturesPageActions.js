@@ -105,7 +105,7 @@ function requestClearLoadedFile(page) {
 function browseInput(page, append) {
     with (page) {
         const chosen = sysfetchRef.openFiles(
-            "Images (*.png *.jpg *.jpeg *.webp *.avif *.bmp *.gif *.tiff *.tif *.tga *.ico *.ppm *.jp2 *.qoi *.hdr *.exr *.heic);;All Files (*)",
+            "Images (*.png *.jpg *.jpeg *.webp *.avif *.heic *.heif *.hif *.bmp *.gif *.tiff *.tif *.tga *.ico *.ppm *.jp2 *.qoi *.hdr *.exr);;All Files (*)",
             (i18nRef.locale, i18nRef.tr("pictures.selectInput"))
         )
         if (!chosen || chosen.length === 0) return
