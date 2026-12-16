@@ -91,7 +91,7 @@
 - 路径由 `AppPaths::instanceLockPath()` 解析；临时目录不可写时才回退到数据目录。
 - 文件名仍带 `AppPaths::dataDirectory()` 哈希（`ffchan_instance_<hash>.lock`，stale 30 秒），所以不同 `FFCHAN_CONFIG_DIR` 的便携副本仍可并行。
 - 第二个实例通过 `QLocalServer` 把「文件 / `--action`」请求投递给已有实例。
-- **无参数重复启动**（或投递失败）时弹 `qml/SingleInstanceDialog.qml` 提示。
+- **无参数重复启动**（或投递失败）时弹 `qml/SingleInstanceDialog.qml` 提示；macOS 上 LaunchServices 复用现有进程，改由 `NSApp.delegate` 的 reopen 事件在运行中实例里弹出同一张提示（见 [shell.md](shell.md) §3.11）。
 - **带文件且投递成功时不弹窗**：运行中的实例把文件开到前台，第二个进程静默退出。
 - `FFCHAN_ALLOW_MULTI_INSTANCE=1` 与 offscreen 模式会跳过该锁。
 

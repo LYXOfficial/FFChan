@@ -26,12 +26,17 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMouseEvent>
+#include <QPointer>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QUrl>
 
+#ifdef Q_OS_MAC
+#include "app/MacWindowTweaks.h"
+#endif
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -367,6 +372,12 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
       AppShell &shell;
       ~ShellUiGuard() { shell.shutdown(); }
     } shellUiGuard{appShell};
+#ifdef Q_OS_MAC
+    struct ReopenHandlerGuard {
+      ~ReopenHandlerGuard() { mac::installReopenHandler({}); }
+    } reopenHandlerGuard;
+    QPointer<QQuickWindow> alreadyRunningDialog;
+#endif
     registerCommonContext(engine, translator, themeManager, sysfetch);
     engine.rootContext()->setContextProperty("settings", &settingsBridge);
     engine.rootContext()->setContextProperty("ffmpeg", &ffmpegService);
@@ -447,7 +458,50 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
     QLocalServer activationServer;
     startActivationServer(activationServer, appShell);
 
+#ifdef Q_OS_MAC
+    // LaunchServices never spawns a second process for a running bundle: a
+    // duplicate launch (Finder double click, Dock activation, `open`) only
+    // sends a reopen event to this process. Mirror the lock path from the other
+    // platforms by raising the existing window and showing the same dialog.
+    if (QGuiApplication::platformName() == QLatin1String("cocoa")) {
+      mac::installReopenHandler([&engine, &appShell, &alreadyRunningDialog]() {
+        // Run after AppKit finishes the reopen AppleEvent; creating and
+        // stacking a new NSWindow inside the delegate callback leaves it
+        // un-ordered on screen.
+        QTimer::singleShot(0, &engine, [&engine, &appShell, &alreadyRunningDialog]() {
+          appShell.showMainWindow();
+          if (!alreadyRunningDialog) {
+            QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qml/SingleInstanceDialog.qml")));
+            QObject *root = component.create();
+            if (!root) {
+              qWarning() << "FFChan: cannot create already-running dialog" << component.errorString();
+              return;
+            }
+            // Button / Esc / Return close only the dialog here; the standalone
+            // second-process dialog keeps the default (true) and quits itself.
+            root->setProperty("standalone", false);
+            alreadyRunningDialog = qobject_cast<QQuickWindow *>(root);
+            if (!alreadyRunningDialog) {
+              delete root;
+              return;
+            }
+          }
+          if (alreadyRunningDialog->visibility() == QWindow::Minimized)
+            alreadyRunningDialog->showNormal();
+          else
+            alreadyRunningDialog->show();
+          alreadyRunningDialog->raise();
+          alreadyRunningDialog->requestActivate();
+        });
+      });
+    }
+#endif
+
     exitCode = QCoreApplication::exec();
+#ifdef Q_OS_MAC
+    if (alreadyRunningDialog)
+      delete alreadyRunningDialog.data();
+#endif
   }
   return exitCode;
 }

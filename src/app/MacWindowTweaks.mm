@@ -1,10 +1,23 @@
 #include "app/MacWindowTweaks.h"
 
 #import <Cocoa/Cocoa.h>
+#import <objc/runtime.h>
 
 #include <QWindow>
 
 namespace {
+
+using ReopenIMP = BOOL (*)(id, SEL, NSApplication *, BOOL);
+ReopenIMP gOriginalReopen = nullptr;
+std::function<void()> gReopenHandler;
+
+BOOL ffchanHandleReopen(id self, SEL _cmd, NSApplication *application, BOOL hasVisibleWindows) {
+  const BOOL result =
+      gOriginalReopen ? gOriginalReopen(self, _cmd, application, hasVisibleWindows) : YES;
+  if (gReopenHandler)
+    gReopenHandler();
+  return result;
+}
 
 static void clearLayers(CALayer *layer) {
   if (!layer)
@@ -76,6 +89,26 @@ void makeWindowClear(QWindow *window) {
     [content setWantsLayer:YES];
     clearLayers(content.layer);
   }
+}
+
+void installReopenHandler(std::function<void()> handler) {
+  gReopenHandler = std::move(handler);
+  if (gOriginalReopen || !NSApp)
+    return;
+  // Swizzle the instance method of whatever object is currently NSApp's
+  // delegate (Qt's QCocoaApplicationDelegate). Wrapping the live delegate
+  // avoids depending on Qt's private class name and still calls Qt's own
+  // implementation first so application activation keeps working.
+  id delegate = [NSApp delegate];
+  if (!delegate)
+    return;
+  Class cls = object_getClass(delegate);
+  SEL selector = @selector(applicationShouldHandleReopen:hasVisibleWindows:);
+  Method method = class_getInstanceMethod(cls, selector);
+  if (!method)
+    return;
+  IMP previous = method_setImplementation(method, reinterpret_cast<IMP>(&ffchanHandleReopen));
+  gOriginalReopen = reinterpret_cast<ReopenIMP>(previous);
 }
 
 void keepWindowFloating(QWindow *window) {

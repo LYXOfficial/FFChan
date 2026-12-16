@@ -5,6 +5,9 @@ import "components"
 
 ApplicationWindow {
     id: dlg
+    // false when the running instance loads this window itself (macOS reopen);
+    // dismissing must not quit the main application in that case.
+    property bool standalone: true
     visible: true
     width: 390
     height: 164
@@ -16,9 +19,16 @@ ApplicationWindow {
     title: (i18n.locale, i18n.tr("app.alreadyRunningTitle"))
     color: theme.surfaceColor
 
+    function dismiss() {
+        if (standalone)
+            Qt.quit()
+        else
+            dlg.close()
+    }
+
     Shortcut {
         sequences: [StandardKey.Cancel, "Return", "Enter"]
-        onActivated: Qt.quit()
+        onActivated: dlg.dismiss()
     }
 
     ColumnLayout {
@@ -72,7 +82,7 @@ ApplicationWindow {
                 horizontalPadding: 22
                 verticalPadding: 6
                 text: (i18n.locale, i18n.tr("app.alreadyRunningOk"))
-                onClicked: Qt.quit()
+                onClicked: dlg.dismiss()
             }
         }
     }

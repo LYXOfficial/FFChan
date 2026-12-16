@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 class QWindow;
 
 namespace FFChan {
@@ -19,6 +21,14 @@ void keepWindowFloating(QWindow *window);
 // popupType Window, dialogs). Qt popups are real NSWindows, so the panel's
 // rounded corners otherwise sit on an opaque rectangle.
 void makeWindowClear(QWindow *window);
+
+// Installs a handler for the AppKit "reopen" event. LaunchServices never spawns
+// a second process for an already running bundle; relaunching it (Finder double
+// click, Dock activation, `open`) only invokes applicationShouldHandleReopen:
+// on the existing NSApplicationDelegate. Qt's delegate only activates the app,
+// so wrap it to run |handler| as well. Pass an empty function to detach.
+// Only valid once Qt's cocoa platform plugin has installed NSApp's delegate.
+void installReopenHandler(std::function<void()> handler);
 
 } // namespace mac
 } // namespace FFChan
