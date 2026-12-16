@@ -170,6 +170,10 @@ ColumnLayout {
     }
 
     ColumnLayout {
+        id: hdrSection
+        readonly property string sourceColor: (page.mediaInfo && page.mediaInfo.hasVideo && page.mediaInfo.colorSummary)
+                                              ? String(page.mediaInfo.colorSummary) : ""
+        readonly property bool sourceIsHdr: page.mediaInfo && page.mediaInfo.isHdr === true
         visible: encodingVideo
         Layout.fillWidth: true; spacing: 5
         RowLayout {
@@ -177,11 +181,20 @@ ColumnLayout {
             spacing: 4
             Label { text: (i18n.locale, i18n.tr("convert.hdrMode")); color: theme.mutedTextColor; font.pixelSize: 12 }
             HelpTip { Layout.alignment: Qt.AlignVCenter; text: (i18n.locale, i18n.tr("convert.help.hdrMode")) }
+            Item { Layout.fillWidth: true }
+            Label {
+                visible: hdrSection.sourceColor.length > 0
+                text: hdrSection.sourceColor
+                color: hdrSection.sourceIsHdr ? theme.accentTextColor : theme.mutedTextColor
+                font.pixelSize: 11
+                font.weight: hdrSection.sourceIsHdr ? Font.DemiBold : Font.Medium
+            }
         }
         AppComboBox {
             id: hdrModeBox
             readonly property var hdrOptions: [
-                { id: "auto", label: (i18n.locale, i18n.tr("convert.hdr.auto")) },
+                { id: "auto", label: (i18n.locale, i18n.tr("convert.hdr.auto"))
+                                     + (hdrSection.sourceColor.length > 0 ? (" (" + hdrSection.sourceColor + ")") : "") },
                 { id: "sdr", label: (i18n.locale, i18n.tr("convert.hdr.sdr")) },
                 { id: "hdr10", label: (i18n.locale, i18n.tr("convert.hdr.hdr10")) },
                 { id: "hlg", label: (i18n.locale, i18n.tr("convert.hdr.hlg")) },

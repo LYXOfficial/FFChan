@@ -212,7 +212,60 @@ QVariantMap FFmpegService::probeMedia(const QString &filePath) const {
       const int rawH = stream.value("height").toInt();
       result["width"] = rawW;
       result["height"] = rawH;
-      result["pixFmt"] = stream.value("pix_fmt").toString();
+      const QString pixFmt = stream.value("pix_fmt").toString();
+      result["pixFmt"] = pixFmt;
+
+      const QString colorSpace = stream.value("color_space").toString().toLower();
+      const QString colorTransfer = stream.value("color_transfer").toString().toLower();
+      const QString colorPrimaries = stream.value("color_primaries").toString().toLower();
+      result["colorSpace"] = colorSpace;
+      result["colorTransfer"] = colorTransfer;
+      result["colorPrimaries"] = colorPrimaries;
+
+      const QJsonArray sideDataAll = stream.value("side_data_list").toArray();
+      bool hasDovi = false;
+      bool hasHdr10Plus = false;
+      for (const auto &sdVal : sideDataAll) {
+        const QString sdType = sdVal.toObject().value("side_data_type").toString();
+        if (sdType.contains(QStringLiteral("DOVI"), Qt::CaseInsensitive) ||
+            sdType.contains(QStringLiteral("Dolby Vision"), Qt::CaseInsensitive))
+          hasDovi = true;
+        if (sdType.contains(QStringLiteral("2094-40"), Qt::CaseInsensitive) ||
+            sdType.contains(QStringLiteral("HDR10+"), Qt::CaseInsensitive))
+          hasHdr10Plus = true;
+      }
+      const bool is10Bit = pixFmt.contains(QStringLiteral("10le")) || pixFmt.contains(QStringLiteral("10be")) ||
+                           pixFmt.contains(QStringLiteral("p010")) || pixFmt.contains(QStringLiteral("12le")) ||
+                           pixFmt.contains(QStringLiteral("12be"));
+      const bool isHdr = hasDovi || hasHdr10Plus || colorTransfer == QLatin1String("smpte2084") ||
+                         colorTransfer == QLatin1String("arib-std-b67");
+      QString colorSummary;
+      if (hasDovi) {
+        colorSummary = QStringLiteral("Dolby Vision");
+      } else if (hasHdr10Plus) {
+        colorSummary = QStringLiteral("HDR10+ · BT.2020 + PQ");
+      } else if (colorTransfer == QLatin1String("smpte2084")) {
+        colorSummary = QStringLiteral("HDR10 · BT.2020 + PQ");
+      } else if (colorTransfer == QLatin1String("arib-std-b67")) {
+        colorSummary = QStringLiteral("HLG · BT.2020");
+      } else if (colorPrimaries == QLatin1String("smpte432") || colorPrimaries == QLatin1String("smpte431")) {
+        colorSummary = QStringLiteral("SDR · Display P3");
+      } else if (colorPrimaries == QLatin1String("bt709") || colorSpace == QLatin1String("bt709") ||
+                 colorTransfer == QLatin1String("bt709")) {
+        colorSummary = QStringLiteral("SDR · BT.709");
+      } else if (colorPrimaries == QLatin1String("smpte170m") || colorPrimaries == QLatin1String("bt470bg") ||
+                 colorPrimaries == QLatin1String("bt470m") || colorSpace == QLatin1String("smpte170m") ||
+                 colorSpace == QLatin1String("bt470bg")) {
+        colorSummary = QStringLiteral("SDR · BT.601");
+      } else if (colorPrimaries == QLatin1String("bt2020") || colorSpace.startsWith(QLatin1String("bt2020"))) {
+        colorSummary = QStringLiteral("BT.2020");
+      } else {
+        colorSummary = QStringLiteral("SDR");
+      }
+      if (is10Bit)
+        colorSummary += QStringLiteral(" · 10-bit");
+      result["isHdr"] = isHdr;
+      result["colorSummary"] = colorSummary;
 
       // Detect display-matrix / tag rotation (e.g. vertical smartphone videos)
       int displayRot = 0;
