@@ -2,6 +2,7 @@
 #include "services/document/DocumentCompose.h"
 #include "services/document/DocumentInternals.h"
 #include "services/document/DocumentPdfMetadata.h"
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageInternal.h"
 
 #include <QDir>
@@ -22,6 +23,7 @@
 #include <QtMath>
 
 #include <cmath>
+#include <memory>
 
 #ifdef FFCHAN_HAS_QT_PDF
 #include <QPdfDocument>
@@ -130,7 +132,7 @@ QSize composeDeclaredImageSize(const QString &path) {
 QStringList composeImageExtensions() {
   static const QStringList images = {
       "png",  "jpg", "jpeg", "jpe", "jfif", "webp", "bmp",  "gif",  "tif",  "tiff", "ico", "tga",  "ppm",
-      "pgm",  "pbm", "xbm",  "xpm", "svg",  "svgz", "avif", "heic", "heif", "jxl",  "jp2", "j2k",  "qoi",
+      "pgm",  "pbm", "xbm",  "xpm", "svg",  "svgz", "avif", "heic", "heif", "hif", "livp", "pvt", "jxl",  "jp2", "j2k",  "qoi",
       "exr",  "hdr", "psd",  "dds", "pnm",  "pfm",  "apng", "mng",  "jng",  "sgi",  "ras",  "im1",  "im8"};
   return images;
 }
@@ -197,7 +199,12 @@ bool decodeComposeImage(const QString &path, QImage &out, QString &errorOut) {
   // accepted size drifts with whether the user opened the Pictures page first.
   image_detail::ensureProcessImageAllocationLimit();
 
-  QImageReader reader(path);
+  std::unique_ptr<QTemporaryFile> liveTemp;
+  const QString effectivePath = image_detail::resolveImageInputFile(path, liveTemp, nullptr, &errorOut);
+  if (effectivePath.isEmpty())
+    return false;
+
+  QImageReader reader(effectivePath);
   reader.setAutoTransform(true); // EXIF orientation
   const QSize declared = reader.size();
   const bool declaredValid = declared.isValid() && declared.width() > 0 && declared.height() > 0;
@@ -218,8 +225,8 @@ bool decodeComposeImage(const QString &path, QImage &out, QString &errorOut) {
       tmp.close();
       QProcess proc;
       proc.start(resolvedFFmpegPath(),
-                 QStringList() << QStringLiteral("-y") << QStringLiteral("-i") << path << QStringLiteral("-frames:v")
-                               << QStringLiteral("1") << tmpName);
+                 QStringList() << QStringLiteral("-y") << QStringLiteral("-i") << effectivePath
+                               << QStringLiteral("-frames:v") << QStringLiteral("1") << tmpName);
       if (proc.waitForFinished(20000) && proc.exitCode() == 0)
         img.load(tmpName);
     }

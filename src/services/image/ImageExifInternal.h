@@ -149,6 +149,9 @@ bool injectWebpExif(const QByteArray &src, const QByteArray &tiffBytes, const Au
 bool injectTiffExif(const QByteArray &src, const QByteArray &tiffBytes, const AuxiliaryMetadata &aux,
                     bool stripAllMetadata, QByteArray &out, QString *outError);
 QByteArray extractIsobmffExif(const QByteArray &data);
+bool extractIsobmffAuxiliary(const QByteArray &data, AuxiliaryMetadata &outAux);
+bool injectIsobmffExif(const QByteArray &src, const QByteArray &tiffBytes, const AuxiliaryMetadata &aux,
+                       bool stripAllMetadata, QByteArray &out, QString *outError);
 
 } // namespace image_detail
 } // namespace FFChan

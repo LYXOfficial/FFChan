@@ -1,5 +1,6 @@
 #include "core/Localization.h"
 #include "services/ImageService.h"
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageExif.h"
 #include "services/image/ImageInternal.h"
 
@@ -51,9 +52,19 @@ QVariantMap ImageService::sourceInfo() const {
     return info;
   }
   const QFileInfo fi(m_sourcePath);
+  const ImageContainerInfo container = probeImageContainer(m_sourcePath);
+  const QString fmtLabel = !container.innerFormat.isEmpty()
+                               ? container.innerFormat.toUpper()
+                               : (!container.magicFormat.isEmpty() ? container.magicFormat.toUpper()
+                                                                   : fi.suffix().toUpper());
   info[QStringLiteral("valid")] = true;
   info[QStringLiteral("fileName")] = fi.fileName();
-  info[QStringLiteral("format")] = fi.suffix().toUpper();
+  info[QStringLiteral("format")] = fmtLabel;
+  info[QStringLiteral("extFormat")] = container.extFormat.toUpper();
+  info[QStringLiteral("magicFormat")] = container.magicFormat.toUpper();
+  info[QStringLiteral("innerFormat")] = container.innerFormat.toLower();
+  info[QStringLiteral("formatMismatch")] = container.mismatch;
+  info[QStringLiteral("isLivePhoto")] = container.isLivePhotoArchive || container.hasEmbeddedVideo;
   info[QStringLiteral("fileSize")] = fi.size();
   info[QStringLiteral("width")] = m_sourceWidth;
   info[QStringLiteral("height")] = m_sourceHeight;
@@ -467,6 +478,52 @@ QVariantMap ImageService::readExifFromFile(const QString &filePath) const {
   return exifDocumentToVariantMap(doc, filePath);
 }
 
+QVariantMap ImageService::inspectStreamCopySupport(const QStringList &paths) const {
+  QVariantMap res;
+  res[QStringLiteral("supported")] = false;
+  res[QStringLiteral("hasMismatch")] = false;
+  res[QStringLiteral("mismatchExt")] = QString();
+  res[QStringLiteral("mismatchMagic")] = QString();
+  res[QStringLiteral("hasLivePhoto")] = false;
+  res[QStringLiteral("unsupportedFormat")] = QString();
+  if (paths.isEmpty())
+    return res;
+
+  bool allSupported = true;
+  bool anyMismatch = false;
+  bool anyLivePhoto = false;
+  QString mismatchExt, mismatchMagic, unsupportedFmt;
+  for (const QString &p : paths) {
+    if (p.isEmpty())
+      continue;
+    const ImageContainerInfo info = probeImageContainer(p);
+    if (info.isLivePhotoArchive) {
+      anyLivePhoto = true;
+      allSupported = false;
+    }
+    if (info.mismatch) {
+      anyMismatch = true;
+      allSupported = false;
+      if (mismatchExt.isEmpty()) {
+        mismatchExt = info.extFormat.toUpper();
+        mismatchMagic = info.magicFormat.toUpper();
+      }
+    }
+    if (!info.losslessSupported) {
+      allSupported = false;
+      if (unsupportedFmt.isEmpty())
+        unsupportedFmt = (!info.magicFormat.isEmpty() ? info.magicFormat : info.extFormat).toUpper();
+    }
+  }
+  res[QStringLiteral("supported")] = allSupported;
+  res[QStringLiteral("hasMismatch")] = anyMismatch;
+  res[QStringLiteral("mismatchExt")] = mismatchExt;
+  res[QStringLiteral("mismatchMagic")] = mismatchMagic;
+  res[QStringLiteral("hasLivePhoto")] = anyLivePhoto;
+  res[QStringLiteral("unsupportedFormat")] = unsupportedFmt;
+  return res;
+}
+
 bool ImageService::saveExifLossless(const QString &targetPath, const QVariantMap &fields, bool clearAll) {
   if (m_sourcePath.isEmpty() || !QFileInfo::exists(m_sourcePath)) {
     m_lastSuccess = false;
@@ -484,8 +541,8 @@ bool ImageService::saveExifLossless(const QString &targetPath, const QVariantMap
     }
     applyExifFieldEdits(doc, fields);
     if (!doc.isEmpty()) {
-      const QString ext = QFileInfo(m_sourcePath).suffix().toLower();
-      const int maxBytes = (ext == QLatin1String("jpg") || ext == QLatin1String("jpeg")) ? 65527 : 0;
+      const ImageContainerInfo probe = probeImageContainer(m_sourcePath);
+      const int maxBytes = (probe.magicFormat == QLatin1String("jpg")) ? 65527 : 0;
       tiffBytes = serializeTiffExif(doc, maxBytes);
     }
   }

@@ -1,5 +1,6 @@
 #include "core/Localization.h"
 #include "services/ImageService.h"
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageExif.h"
 #include "services/image/ImageInternal.h"
 #include "core/ToolOutputCleanup.h"
@@ -8,9 +9,11 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QVector>
 
+#include <memory>
 #include <utility>
 
 namespace FFChan {
@@ -80,10 +83,17 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
     return fail(localizeText(QStringLiteral("图片文件不存在")));
   }
 
+  std::unique_ptr<QTemporaryFile> livePhotoTemp;
+  QString liveError;
+  const QString effectivePath = resolveImageInputFile(filePath, livePhotoTemp, nullptr, &liveError);
+  if (effectivePath.isEmpty()) {
+    return fail(liveError.isEmpty() ? localizeText(QStringLiteral("无法解码该图片文件")) : liveError);
+  }
+
   ensureProcessImageAllocationLimit();
 
   QImage img;
-  QImageReader reader(filePath);
+  QImageReader reader(effectivePath);
   reader.setAutoTransform(true);
 
   // Budget the declared dimensions before Qt allocates a full-size buffer. The
@@ -100,7 +110,7 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
   }
 
   const QImageIOHandler::Transformations fallbackTransform =
-      exifOrientationFallback(filePath, reader.format(), reader.transformation());
+      exifOrientationFallback(effectivePath, reader.format(), reader.transformation());
   const int declaredFrameCount = reader.supportsAnimation() ? reader.imageCount() : 0;
   if (reader.supportsAnimation() && declaredFrameCount > 1) {
     const int maxFrames = qMin(declaredFrameCount, 240);
@@ -186,23 +196,44 @@ bool ImageService::decodeImageFile(const QString &filePath, QImage &outStatic, Q
       const QString tmpName = tmp.fileName();
       tmp.close();
       QProcess proc;
-      proc.start(resolvedFFmpegPath(), QStringList() << "-y" << "-i" << filePath << "-frames:v" << "1" << tmpName);
+      proc.start(resolvedFFmpegPath(), QStringList() << "-y" << "-i" << effectivePath << "-frames:v" << "1" << tmpName);
       if (proc.waitForFinished(5000) && proc.exitCode() == 0) {
         img.load(tmpName);
+      }
+      if (img.isNull()) {
+        const QString heifConvert = QStandardPaths::findExecutable(QStringLiteral("heif-convert"));
+        if (!heifConvert.isEmpty()) {
+          QProcess hproc;
+          hproc.start(heifConvert, QStringList() << effectivePath << tmpName);
+          if (hproc.waitForFinished(8000) && hproc.exitCode() == 0) {
+            img.load(tmpName);
+          }
+        }
       }
       if (!img.isNull() && outTotalFrameCount && *outTotalFrameCount == 0)
         *outTotalFrameCount = 1;
     }
   }
 
-  if (img.isNull())
+  if (img.isNull()) {
+    const ImageContainerInfo container = probeImageContainer(effectivePath);
+    if (container.mismatch && !container.magicFormat.isEmpty()) {
+      return fail(localizeText(QStringLiteral("无法解码该图片文件（扩展名为 %1，实际容器为 %2）"))
+                      .arg(container.extFormat.toUpper(), container.magicFormat.toUpper()));
+    }
     return fail(localizeText(QStringLiteral("无法解码该图片文件")));
+  }
   outStatic = std::move(img);
   return true;
 }
 
 QSize ImageService::probeImageDimensions(const QString &filePath) const {
-  QImageReader reader(filePath);
+  std::unique_ptr<QTemporaryFile> livePhotoTemp;
+  const QString effectivePath = resolveImageInputFile(filePath, livePhotoTemp);
+  if (effectivePath.isEmpty())
+    return {};
+
+  QImageReader reader(effectivePath);
   QSize declared = reader.size();
   if (declared.isValid() && declared.width() > 0 && declared.height() > 0) {
     // Report the orientation-corrected (display) size so preview, UI metadata
@@ -212,7 +243,7 @@ QSize ImageService::probeImageDimensions(const QString &filePath) const {
     const QImageIOHandler::Transformations effTransform =
         (qtTransform != QImageIOHandler::TransformationNone)
             ? qtTransform
-            : exifOrientationFallback(filePath, reader.format(), qtTransform);
+            : exifOrientationFallback(effectivePath, reader.format(), qtTransform);
     if (effTransform.testFlag(QImageIOHandler::TransformationRotate90)) {
       declared.transpose();
     }
@@ -226,7 +257,7 @@ QSize ImageService::probeImageDimensions(const QString &filePath) const {
                     QStringList{QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-select_streams"),
                                 QStringLiteral("v:0"), QStringLiteral("-show_entries"),
                                 QStringLiteral("stream=width,height"), QStringLiteral("-of"),
-                                QStringLiteral("csv=p=0:s=x"), filePath},
+                                QStringLiteral("csv=p=0:s=x"), effectivePath},
                     nullptr)) {
     return {};
   }
@@ -256,12 +287,17 @@ bool ImageService::isLargeImage(const QString &filePath) const {
 bool ImageService::decodeLargePreview(const QString &filePath, QImage &outPreview, QString *outError) const {
   outPreview = QImage();
 
+  std::unique_ptr<QTemporaryFile> livePhotoTemp;
+  const QString effectivePath = resolveImageInputFile(filePath, livePhotoTemp, nullptr, outError);
+  if (effectivePath.isEmpty())
+    return false;
+
   // Preferred path: Qt decodes the first frame directly at the preview size.
   // Some handlers ignore setScaledSize internally, but the retained image is
   // still bounded; the fallback below covers formats that fail entirely.
-  const QSize rawSize = QImageReader(filePath).size();
+  const QSize rawSize = QImageReader(effectivePath).size();
   if (rawSize.isValid() && rawSize.width() > 0 && rawSize.height() > 0) {
-    QImageReader reader(filePath);
+    QImageReader reader(effectivePath);
     // Scale the raw bitmap, then apply EXIF orientation ourselves: Qt's
     // autoTransform + scaledSize combination transposes the aspect ratio.
     reader.setAutoTransform(false);
@@ -278,7 +314,7 @@ bool ImageService::decodeLargePreview(const QString &filePath, QImage &outPrevie
       const QImageIOHandler::Transformations effTransform =
           (qtTransform != QImageIOHandler::TransformationNone)
               ? qtTransform
-              : exifOrientationFallback(filePath, readerFormat, qtTransform);
+              : exifOrientationFallback(effectivePath, readerFormat, qtTransform);
       outPreview = applyImageTransformation(img, effTransform);
       return true;
     }
@@ -297,7 +333,7 @@ bool ImageService::decodeLargePreview(const QString &filePath, QImage &outPrevie
   QString procError;
   const QStringList args{QStringLiteral("-y"),
                          QStringLiteral("-i"),
-                         filePath,
+                         effectivePath,
                          QStringLiteral("-frames:v"),
                          QStringLiteral("1"),
                          QStringLiteral("-vf"),

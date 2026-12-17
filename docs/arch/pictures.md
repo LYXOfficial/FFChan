@@ -44,7 +44,7 @@
 - 每种格式的编码参数都暴露到 QML，`buildOptions()` 只负责搬运：
   - GIF：调色板策略、最大颜色数、抖动算法、Bayer 强度、透明保留、循环次数。
   - PNG：位深与压缩级别。WebP：无损开关与编码力度。JPG：色度抽样与渐进式。
-  - AVIF：速度与色深。HEIC：编码预设与色深（`libx265` 编码 + 内置 ISO BMFF 静图封装，支持 Alpha / `clap` 奇像素裁剪 / EXIF·ICC·XMP，无 `libx265` 时回退 `heif-enc` / Qt 写入器）。TIFF / TGA / JP2 / EXR / ICO 各有对应编码项。
+  - AVIF：速度与色深。HEIC：编码预设与色深（`libx265` 编码 + 内置 ISO BMFF 静图封装，单边 > 2048 px 自动分块为 `grid` 瓦片以兼容 Apple 10-bit 解码，支持 Alpha / `clap` 奇像素裁剪 / EXIF·ICC·XMP，无 `libx265` 时回退 `heif-enc` / Qt 写入器）。TIFF / TGA / JP2 / EXR / ICO 各有对应编码项。
 - 新增格式参数要同时改三处：QML 控件 → `PicturesOptions.js` 的 `buildOptions()` → 对应写入器（普通导出）或 `largeExportArguments()`（大图）。只改 QML 会出现「界面能点但导出不生效」。
 
 ### 3.2 超大图「仅转换」模式（>144 MP）

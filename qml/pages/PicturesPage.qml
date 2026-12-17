@@ -145,20 +145,15 @@ RowLayout {
 
     // Lossless image stream copy mode (no pixel re-encoding; locks format, compression, scale & all pixel edits)
     property bool losslessCopyStream: false; property int preLosslessFormatIndex: -1
-    readonly property bool canLosslessCopyStream: {
-        if (inputPath.length === 0) return false
-        const okExts = ["jpg", "jpeg", "png", "webp", "tif", "tiff"]
-        if (batchMode) {
-            if (batchFiles.length === 0) return false
-            for (let i = 0; i < batchFiles.length; i++) {
-                const e = sysfetch.fileExtension(batchFiles[i]).toLowerCase()
-                if (okExts.indexOf(e) === -1) return false
-            }
-            return true
+    readonly property var streamCopySupport: {
+        if (inputPath.length === 0) {
+            return ({ supported: false, hasMismatch: false, mismatchExt: "", mismatchMagic: "",
+                      hasLivePhoto: false, unsupportedFormat: "" })
         }
-        const ext = sysfetch.fileExtension(inputPath).toLowerCase()
-        return okExts.indexOf(ext) !== -1
+        const paths = batchMode ? batchFiles : [inputPath]
+        return imageServiceRef.inspectStreamCopySupport(paths)
     }
+    readonly property bool canLosslessCopyStream: inputPath.length > 0 && streamCopySupport.supported === true
     onCanLosslessCopyStreamChanged: PicturesPageActions.canLosslessCopyStreamChanged(picturesPage)
     onLosslessCopyStreamChanged: PicturesPageActions.losslessCopyStreamChanged(picturesPage)
 
@@ -167,7 +162,7 @@ RowLayout {
         const info = imageServiceRef.exifInfo || ({})
         if (info.hasExif === true) return true
         const ext = sysfetch.fileExtension(inputPath).toLowerCase()
-        return ["jpg", "jpeg", "png", "webp", "tif", "tiff", "avif", "avifs", "heic", "heif", "hif", "jxl"].indexOf(ext) !== -1
+        return ["jpg", "jpeg", "png", "webp", "tif", "tiff", "avif", "avifs", "heic", "heif", "hif", "jxl", "livp", "pvt"].indexOf(ext) !== -1
     }
     readonly property bool outputSupportsExif: {
         const fmt = currentFormat().toLowerCase()

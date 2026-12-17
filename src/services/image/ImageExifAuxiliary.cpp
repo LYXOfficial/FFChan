@@ -1,3 +1,4 @@
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageExifInternal.h"
 #include <QFile>
 #include <QMap>
@@ -182,11 +183,19 @@ bool extractAuxiliaryMetadataFromFile(const QString &filePath, AuxiliaryMetadata
   outAux = AuxiliaryMetadata{};
   if (filePath.isEmpty())
     return false;
-  QFile file(filePath);
-  if (!file.open(QIODevice::ReadOnly) || file.size() > 128LL * 1024 * 1024)
-    return false;
-  const QByteArray bytes = file.readAll();
-  file.close();
+  QByteArray bytes;
+  const ImageContainerInfo container = probeImageContainer(filePath);
+  if (container.isLivePhotoArchive) {
+    QString innerFmt;
+    if (!extractLivePhotoStillImage(filePath, bytes, innerFmt) || bytes.size() > 128LL * 1024 * 1024)
+      return false;
+  } else {
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 128LL * 1024 * 1024)
+      return false;
+    bytes = file.readAll();
+    file.close();
+  }
 
   static const QByteArray kPngSig("\x89PNG\r\n\x1a\n", 8);
   const bool isJpeg =
@@ -194,6 +203,7 @@ bool extractAuxiliaryMetadataFromFile(const QString &filePath, AuxiliaryMetadata
   const bool isPng = bytes.size() >= 8 && bytes.startsWith(kPngSig);
   const bool isWebp = bytes.size() >= 12 && bytes.mid(0, 4) == "RIFF" && bytes.mid(8, 4) == "WEBP";
   const bool isTiff = looksLikeTiffHeader(bytes, 0);
+  const bool isIsobmff = bytes.size() >= 12 && bytes.mid(4, 4) == "ftyp";
 
   if (isJpeg) {
     static const QByteArray kIccPrefix("ICC_PROFILE\0", 12);
@@ -309,6 +319,8 @@ bool extractAuxiliaryMetadataFromFile(const QString &filePath, AuxiliaryMetadata
         outAux.xmpPacket = bytes.mid(dataStart, static_cast<qsizetype>(chunkSize));
       pos = dataStart + static_cast<qsizetype>(chunkSize) + (chunkSize & 1u);
     }
+  } else if (isIsobmff) {
+    extractIsobmffAuxiliary(bytes, outAux);
   } else if (isTiff) {
     ExifDocument doc;
     if (parseTiffExif(bytes, doc, false)) {

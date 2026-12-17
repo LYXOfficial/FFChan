@@ -23,7 +23,8 @@ function losslessCopyStreamChanged(page) {
             if (inputPath.length > 0) {
                 let ext = sysfetchRef.fileExtension(inputPath).toLowerCase()
                 if (ext === "jpeg") ext = "jpg"
-                if (ext === "tif") ext = "tiff"
+                else if (ext === "tif") ext = "tiff"
+                else if (ext === "heif" || ext === "hif") ext = "heic"
                 const idx = formatModel.indexOf(ext)
                 if (idx >= 0) formatIndex = idx
                 updateOutputSuggestion()
@@ -105,7 +106,7 @@ function requestClearLoadedFile(page) {
 function browseInput(page, append) {
     with (page) {
         const chosen = sysfetchRef.openFiles(
-            "Images (*.png *.jpg *.jpeg *.webp *.avif *.heic *.heif *.hif *.bmp *.gif *.tiff *.tif *.tga *.ico *.ppm *.jp2 *.qoi *.hdr *.exr);;All Files (*)",
+            "Images (*.png *.jpg *.jpeg *.webp *.avif *.heic *.heif *.hif *.livp *.bmp *.gif *.tiff *.tif *.tga *.ico *.ppm *.jp2 *.qoi *.hdr *.exr);;All Files (*)",
             (i18nRef.locale, i18nRef.tr("pictures.selectInput"))
         )
         if (!chosen || chosen.length === 0) return

@@ -88,7 +88,9 @@ bool findIsoBox(const QByteArray &buf, qsizetype start, qsizetype limit, const c
 
 } // namespace
 
-bool extractMp4HevcData(const QByteArray &mp4, QByteArray &outHvcCBox, QByteArray &outSample) {
+bool extractMp4HevcSamples(const QByteArray &mp4, QByteArray &outHvcCBox, QList<QByteArray> &outSamples) {
+  outHvcCBox.clear();
+  outSamples.clear();
   BoxSlice moov, trak, mdia, minf, stbl, stsd;
   if (!findIsoBox(mp4, 0, mp4.size(), "moov", moov) ||
       !findIsoBox(mp4, moov.payloadStart, moov.end, "trak", trak) ||
@@ -115,36 +117,98 @@ bool extractMp4HevcData(const QByteArray &mp4, QByteArray &outHvcCBox, QByteArra
   BoxSlice stsz;
   if (!findIsoBox(mp4, stbl.payloadStart, stbl.end, "stsz", stsz) || stsz.payloadStart + 12 > stsz.end)
     return false;
-  quint32 sampleSize = readU32BE(mp4, stsz.payloadStart + 4);
-  if (sampleSize == 0) {
-    if (stsz.payloadStart + 16 > stsz.end)
-      return false;
-    sampleSize = readU32BE(mp4, stsz.payloadStart + 12);
-  }
-  if (sampleSize == 0)
+  const quint32 constSize = readU32BE(mp4, stsz.payloadStart + 4);
+  const quint32 sampleCount = readU32BE(mp4, stsz.payloadStart + 8);
+  if (sampleCount == 0 || sampleCount > 4096)
     return false;
+  QList<quint32> sampleSizes;
+  sampleSizes.reserve(static_cast<qsizetype>(sampleCount));
+  if (constSize != 0) {
+    for (quint32 i = 0; i < sampleCount; ++i)
+      sampleSizes.append(constSize);
+  } else {
+    if (stsz.payloadStart + 12 + static_cast<qsizetype>(sampleCount) * 4 > stsz.end)
+      return false;
+    for (quint32 i = 0; i < sampleCount; ++i) {
+      const quint32 sz = readU32BE(mp4, stsz.payloadStart + 12 + static_cast<qsizetype>(i) * 4);
+      if (sz == 0)
+        return false;
+      sampleSizes.append(sz);
+    }
+  }
 
-  quint64 sampleOffset = 0;
+  QList<quint64> chunkOffsets;
   BoxSlice stco, co64;
-  if (findIsoBox(mp4, stbl.payloadStart, stbl.end, "stco", stco) && stco.payloadStart + 12 <= stco.end) {
-    sampleOffset = readU32BE(mp4, stco.payloadStart + 8);
-  } else if (findIsoBox(mp4, stbl.payloadStart, stbl.end, "co64", co64) && co64.payloadStart + 16 <= co64.end) {
-    sampleOffset = readU64BE(mp4, co64.payloadStart + 8);
+  if (findIsoBox(mp4, stbl.payloadStart, stbl.end, "stco", stco) && stco.payloadStart + 8 <= stco.end) {
+    const quint32 cnt = readU32BE(mp4, stco.payloadStart + 4);
+    if (stco.payloadStart + 8 + static_cast<qsizetype>(cnt) * 4 > stco.end)
+      return false;
+    for (quint32 i = 0; i < cnt; ++i)
+      chunkOffsets.append(readU32BE(mp4, stco.payloadStart + 8 + static_cast<qsizetype>(i) * 4));
+  } else if (findIsoBox(mp4, stbl.payloadStart, stbl.end, "co64", co64) && co64.payloadStart + 8 <= co64.end) {
+    const quint32 cnt = readU32BE(mp4, co64.payloadStart + 4);
+    if (co64.payloadStart + 8 + static_cast<qsizetype>(cnt) * 8 > co64.end)
+      return false;
+    for (quint32 i = 0; i < cnt; ++i)
+      chunkOffsets.append(readU64BE(mp4, co64.payloadStart + 8 + static_cast<qsizetype>(i) * 8));
   } else {
     return false;
   }
-
-  if (sampleOffset > static_cast<quint64>(mp4.size()) ||
-      static_cast<quint64>(sampleSize) > static_cast<quint64>(mp4.size()) - sampleOffset) {
+  if (chunkOffsets.isEmpty())
     return false;
+
+  struct StscEntry {
+    quint32 firstChunk = 1;
+    quint32 samplesPerChunk = 1;
+  };
+  QList<StscEntry> stscEntries;
+  BoxSlice stsc;
+  if (findIsoBox(mp4, stbl.payloadStart, stbl.end, "stsc", stsc) && stsc.payloadStart + 8 <= stsc.end) {
+    const quint32 cnt = readU32BE(mp4, stsc.payloadStart + 4);
+    for (quint32 i = 0; i < cnt && stsc.payloadStart + 8 + static_cast<qsizetype>(i) * 12 + 12 <= stsc.end; ++i) {
+      const qsizetype off = stsc.payloadStart + 8 + static_cast<qsizetype>(i) * 12;
+      stscEntries.append({readU32BE(mp4, off), readU32BE(mp4, off + 4)});
+    }
   }
-  outSample = mp4.mid(static_cast<qsizetype>(sampleOffset), static_cast<qsizetype>(sampleSize));
-  return !outHvcCBox.isEmpty() && !outSample.isEmpty();
+  if (stscEntries.isEmpty())
+    stscEntries.append({1, sampleCount});
+
+  qsizetype sampleIdx = 0;
+  for (qsizetype ci = 0; ci < chunkOffsets.size() && sampleIdx < sampleSizes.size(); ++ci) {
+    const quint32 chunkNum = static_cast<quint32>(ci + 1);
+    quint32 spc = 1;
+    for (const StscEntry &e : stscEntries) {
+      if (chunkNum >= e.firstChunk)
+        spc = e.samplesPerChunk;
+      else
+        break;
+    }
+    quint64 off = chunkOffsets[ci];
+    for (quint32 k = 0; k < spc && sampleIdx < sampleSizes.size(); ++k) {
+      const quint32 sz = sampleSizes[sampleIdx++];
+      if (off > static_cast<quint64>(mp4.size()) || static_cast<quint64>(sz) > static_cast<quint64>(mp4.size()) - off)
+        return false;
+      outSamples.append(mp4.mid(static_cast<qsizetype>(off), static_cast<qsizetype>(sz)));
+      off += sz;
+    }
+  }
+  return !outHvcCBox.isEmpty() && outSamples.size() == sampleSizes.size();
+}
+
+bool extractMp4HevcData(const QByteArray &mp4, QByteArray &outHvcCBox, QByteArray &outSample) {
+  QList<QByteArray> samples;
+  if (!extractMp4HevcSamples(mp4, outHvcCBox, samples) || samples.isEmpty())
+    return false;
+  outSample = samples.first();
+  return !outSample.isEmpty();
 }
 
 QByteArray buildHeicBytes(const HeicMuxInput &in) {
+  const bool isGrid = in.gridCols > 0 && in.gridRows > 0 && in.tileW > 0 && in.tileH > 0 &&
+                      in.colorSamples.size() == in.gridCols * in.gridRows &&
+                      (!in.hasAlpha || in.alphaSamples.size() == in.colorSamples.size());
   if (in.origW <= 0 || in.origH <= 0 || in.codedW <= 0 || in.codedH <= 0 || in.colorHvcC.isEmpty() ||
-      in.colorSample.isEmpty()) {
+      (!isGrid && in.colorSample.isEmpty())) {
     return {};
   }
 
@@ -165,15 +229,25 @@ QByteArray buildHeicBytes(const HeicMuxInput &in) {
   hdlrPayload.append('\0');
   const QByteArray hdlr = makeFullBox("hdlr", 0, 0, hdlrPayload);
 
-  QByteArray pitmPayload;
-  appendU16BE(pitmPayload, 1);
-  const QByteArray pitm = makeFullBox("pitm", 0, 0, pitmPayload);
-
   quint16 nextId = 1;
   const quint16 colorId = nextId++;
+  QList<quint16> colorTileIds;
+  if (isGrid) {
+    for (qsizetype i = 0; i < in.colorSamples.size(); ++i)
+      colorTileIds.append(nextId++);
+  }
   const quint16 alphaId = in.hasAlpha ? nextId++ : 0;
+  QList<quint16> alphaTileIds;
+  if (isGrid && in.hasAlpha) {
+    for (qsizetype i = 0; i < in.alphaSamples.size(); ++i)
+      alphaTileIds.append(nextId++);
+  }
   const quint16 exifId = !in.exifTiff.isEmpty() ? nextId++ : 0;
   const quint16 xmpId = !in.xmpPacket.isEmpty() ? nextId++ : 0;
+
+  QByteArray pitmPayload;
+  appendU16BE(pitmPayload, colorId);
+  const QByteArray pitm = makeFullBox("pitm", 0, 0, pitmPayload);
 
   auto makeInfe = [](quint16 itemId, quint32 flags, const char itemType[4], const QByteArray &extra) {
     QByteArray p;
@@ -187,10 +261,18 @@ QByteArray buildHeicBytes(const HeicMuxInput &in) {
 
   QByteArray iinfItems;
   quint16 itemCount = 1;
-  iinfItems.append(makeInfe(colorId, 0, "hvc1", {}));
+  iinfItems.append(makeInfe(colorId, 0, isGrid ? "grid" : "hvc1", {}));
+  for (quint16 tid : colorTileIds) {
+    ++itemCount;
+    iinfItems.append(makeInfe(tid, 1, "hvc1", {}));
+  }
   if (alphaId != 0) {
     ++itemCount;
-    iinfItems.append(makeInfe(alphaId, 1, "hvc1", {})); // hidden auxiliary alpha item
+    iinfItems.append(makeInfe(alphaId, 1, isGrid ? "grid" : "hvc1", {})); // hidden auxiliary alpha item
+    for (quint16 tid : alphaTileIds) {
+      ++itemCount;
+      iinfItems.append(makeInfe(tid, 1, "hvc1", {}));
+    }
   }
   if (exifId != 0) {
     ++itemCount;
@@ -230,13 +312,17 @@ QByteArray buildHeicBytes(const HeicMuxInput &in) {
     iccIdx = addProp(makeBox("colr", profPayload));
   }
 
-  QByteArray ispePayload;
-  appendU32BE(ispePayload, static_cast<quint32>(in.codedW));
-  appendU32BE(ispePayload, static_cast<quint32>(in.codedH));
-  const quint8 ispeIdx = addProp(makeFullBox("ispe", 0, 0, ispePayload));
+  auto makeIspe = [](int w, int h) {
+    QByteArray p;
+    appendU32BE(p, static_cast<quint32>(w));
+    appendU32BE(p, static_cast<quint32>(h));
+    return makeFullBox("ispe", 0, 0, p);
+  };
+  const quint8 ispeFullIdx = addProp(makeIspe(isGrid ? in.origW : in.codedW, isGrid ? in.origH : in.codedH));
+  const quint8 ispeTileIdx = isGrid ? addProp(makeIspe(in.tileW, in.tileH)) : 0;
 
   quint8 clapIdx = 0;
-  if (in.codedW != in.origW || in.codedH != in.origH) {
+  if (!isGrid && (in.codedW != in.origW || in.codedH != in.origH)) {
     QByteArray clapPayload;
     appendI32BE(clapPayload, in.origW);
     appendI32BE(clapPayload, 1);
@@ -270,51 +356,100 @@ QByteArray buildHeicBytes(const HeicMuxInput &in) {
 
   const QByteArray ipco = makeBox("ipco", ipcoPayload);
 
-  QList<quint8> colorAssocs;
-  colorAssocs << static_cast<quint8>(0x80u | colorHvcCIdx) << nclxIdx;
-  if (iccIdx != 0)
-    colorAssocs << iccIdx;
-  colorAssocs << ispeIdx;
-  if (clapIdx != 0)
-    colorAssocs << static_cast<quint8>(0x80u | clapIdx);
-  colorAssocs << pixiColorIdx;
-
   QByteArray ipmaPayload;
-  appendU32BE(ipmaPayload, alphaId != 0 ? 2u : 1u);
-  appendU16BE(ipmaPayload, colorId);
-  ipmaPayload.append(static_cast<char>(colorAssocs.size()));
-  for (quint8 a : colorAssocs)
-    ipmaPayload.append(static_cast<char>(a));
+  const quint32 ipmaEntryCount =
+      1u + static_cast<quint32>(colorTileIds.size()) + (alphaId != 0 ? 1u + static_cast<quint32>(alphaTileIds.size()) : 0u);
+  appendU32BE(ipmaPayload, ipmaEntryCount);
+
+  auto appendIpmaAssocs = [&](quint16 itemId, const QList<quint8> &assocs) {
+    appendU16BE(ipmaPayload, itemId);
+    ipmaPayload.append(static_cast<char>(assocs.size()));
+    for (quint8 a : assocs)
+      ipmaPayload.append(static_cast<char>(a));
+  };
+
+  QList<quint8> colorMainAssocs;
+  if (!isGrid)
+    colorMainAssocs << static_cast<quint8>(0x80u | colorHvcCIdx);
+  colorMainAssocs << nclxIdx;
+  if (iccIdx != 0)
+    colorMainAssocs << iccIdx;
+  colorMainAssocs << ispeFullIdx;
+  if (clapIdx != 0)
+    colorMainAssocs << static_cast<quint8>(0x80u | clapIdx);
+  colorMainAssocs << pixiColorIdx;
+  appendIpmaAssocs(colorId, colorMainAssocs);
+
+  if (isGrid) {
+    QList<quint8> tileAssocs;
+    tileAssocs << static_cast<quint8>(0x80u | colorHvcCIdx) << nclxIdx;
+    if (iccIdx != 0)
+      tileAssocs << iccIdx;
+    tileAssocs << ispeTileIdx << pixiColorIdx;
+    for (quint16 tid : colorTileIds)
+      appendIpmaAssocs(tid, tileAssocs);
+  }
 
   if (alphaId != 0) {
-    QList<quint8> alphaAssocs;
-    alphaAssocs << static_cast<quint8>(0x80u | alphaHvcCIdx) << ispeIdx;
+    QList<quint8> alphaMainAssocs;
+    if (!isGrid)
+      alphaMainAssocs << static_cast<quint8>(0x80u | alphaHvcCIdx);
+    alphaMainAssocs << ispeFullIdx;
     if (clapIdx != 0)
-      alphaAssocs << static_cast<quint8>(0x80u | clapIdx);
-    alphaAssocs << pixiAlphaIdx << static_cast<quint8>(0x80u | auxCIdx);
-    appendU16BE(ipmaPayload, alphaId);
-    ipmaPayload.append(static_cast<char>(alphaAssocs.size()));
-    for (quint8 a : alphaAssocs)
-      ipmaPayload.append(static_cast<char>(a));
+      alphaMainAssocs << static_cast<quint8>(0x80u | clapIdx);
+    alphaMainAssocs << pixiAlphaIdx << static_cast<quint8>(0x80u | auxCIdx);
+    appendIpmaAssocs(alphaId, alphaMainAssocs);
+
+    if (isGrid) {
+      QList<quint8> alphaTileAssocs;
+      alphaTileAssocs << static_cast<quint8>(0x80u | alphaHvcCIdx) << ispeTileIdx << pixiAlphaIdx;
+      for (quint16 tid : alphaTileIds)
+        appendIpmaAssocs(tid, alphaTileAssocs);
+    }
   }
   const QByteArray ipma = makeFullBox("ipma", 0, 0, ipmaPayload);
   const QByteArray iprp = makeBox("iprp", ipco + ipma);
 
   QByteArray irefPayload;
-  auto addRef = [&](const char refType[4], quint16 fromId, quint16 toId) {
+  auto addRefs = [&](const char refType[4], quint16 fromId, const QList<quint16> &toIds) {
     QByteArray ref;
     appendU16BE(ref, fromId);
-    appendU16BE(ref, 1);
-    appendU16BE(ref, toId);
+    appendU16BE(ref, static_cast<quint16>(toIds.size()));
+    for (quint16 toId : toIds)
+      appendU16BE(ref, toId);
     irefPayload.append(makeBox(refType, ref));
   };
-  if (alphaId != 0)
-    addRef("auxl", alphaId, colorId);
+  if (isGrid)
+    addRefs("dimg", colorId, colorTileIds);
+  if (alphaId != 0) {
+    if (isGrid)
+      addRefs("dimg", alphaId, alphaTileIds);
+    addRefs("auxl", alphaId, {colorId});
+  }
   if (exifId != 0)
-    addRef("cdsc", exifId, colorId);
+    addRefs("cdsc", exifId, {colorId});
   if (xmpId != 0)
-    addRef("cdsc", xmpId, colorId);
+    addRefs("cdsc", xmpId, {colorId});
   const QByteArray iref = irefPayload.isEmpty() ? QByteArray() : makeFullBox("iref", 0, 0, irefPayload);
+
+  QByteArray idatPayload;
+  QByteArray idat;
+  if (isGrid) {
+    auto makeImageGrid = [&]() {
+      QByteArray g;
+      g.append(static_cast<char>(0)); // version
+      g.append(static_cast<char>(0)); // flags
+      g.append(static_cast<char>(in.gridRows - 1));
+      g.append(static_cast<char>(in.gridCols - 1));
+      appendU16BE(g, static_cast<quint16>(in.origW));
+      appendU16BE(g, static_cast<quint16>(in.origH));
+      return g;
+    };
+    idatPayload.append(makeImageGrid());
+    if (alphaId != 0)
+      idatPayload.append(makeImageGrid());
+    idat = makeBox("idat", idatPayload);
+  }
 
   QByteArray exifBlock;
   if (exifId != 0) {
@@ -325,9 +460,11 @@ QByteArray buildHeicBytes(const HeicMuxInput &in) {
 
   struct IlocItem {
     quint16 id = 0;
+    quint16 method = 0;
     quint32 offset = 0;
     quint32 length = 0;
   };
+  const quint8 ilocVer = isGrid ? 1 : 0;
   auto buildIloc = [&](const QList<IlocItem> &items) -> QByteArray {
     QByteArray p;
     p.append(static_cast<char>(0x44));
@@ -335,45 +472,54 @@ QByteArray buildHeicBytes(const HeicMuxInput &in) {
     appendU16BE(p, static_cast<quint16>(items.size()));
     for (const IlocItem &it : items) {
       appendU16BE(p, it.id);
+      if (ilocVer >= 1)
+        appendU16BE(p, it.method);
       appendU16BE(p, 0);
       appendU16BE(p, 1);
       appendU32BE(p, it.offset);
       appendU32BE(p, it.length);
     }
-    return makeFullBox("iloc", 0, 0, p);
+    return makeFullBox("iloc", ilocVer, 0, p);
   };
 
   QByteArray mdatPayload;
-  mdatPayload.reserve(in.colorSample.size() + in.alphaSample.size() + exifBlock.size() + in.xmpPacket.size());
-
   QList<IlocItem> items;
   auto pushMdatItem = [&](quint16 id, const QByteArray &bytes) {
     if (id == 0 || bytes.isEmpty())
       return;
-    IlocItem it;
-    it.id = id;
-    it.offset = static_cast<quint32>(mdatPayload.size());
-    it.length = static_cast<quint32>(bytes.size());
-    items.append(it);
+    items.append({id, 0, static_cast<quint32>(mdatPayload.size()), static_cast<quint32>(bytes.size())});
     mdatPayload.append(bytes);
   };
-  pushMdatItem(colorId, in.colorSample);
-  pushMdatItem(alphaId, in.alphaSample);
+  if (isGrid) {
+    items.append({colorId, 1, 0, 8});
+    for (qsizetype i = 0; i < colorTileIds.size(); ++i)
+      pushMdatItem(colorTileIds[i], in.colorSamples[i]);
+    if (alphaId != 0) {
+      items.append({alphaId, 1, 8, 8});
+      for (qsizetype i = 0; i < alphaTileIds.size(); ++i)
+        pushMdatItem(alphaTileIds[i], in.alphaSamples[i]);
+    }
+  } else {
+    pushMdatItem(colorId, in.colorSample);
+    pushMdatItem(alphaId, in.alphaSample);
+  }
   pushMdatItem(exifId, exifBlock);
   pushMdatItem(xmpId, in.xmpPacket);
 
-  if (static_cast<quint64>(ftyp.size()) + mdatPayload.size() + 4096ULL >
+  if (static_cast<quint64>(ftyp.size()) + mdatPayload.size() + 8192ULL >
       static_cast<quint64>(std::numeric_limits<quint32>::max())) {
     return {};
   }
 
   const QByteArray ilocProbe = buildIloc(items);
-  const QByteArray metaProbe = makeFullBox("meta", 0, 0, hdlr + pitm + ilocProbe + iinf + iprp + iref);
+  const QByteArray metaProbe = makeFullBox("meta", 0, 0, hdlr + pitm + ilocProbe + iinf + iprp + iref + idat);
   const quint32 mdatDataStart = static_cast<quint32>(ftyp.size() + metaProbe.size() + 8);
-  for (IlocItem &it : items)
-    it.offset += mdatDataStart;
+  for (IlocItem &it : items) {
+    if (it.method == 0)
+      it.offset += mdatDataStart;
+  }
   const QByteArray ilocFinal = buildIloc(items);
-  const QByteArray metaFinal = makeFullBox("meta", 0, 0, hdlr + pitm + ilocFinal + iinf + iprp + iref);
+  const QByteArray metaFinal = makeFullBox("meta", 0, 0, hdlr + pitm + ilocFinal + iinf + iprp + iref + idat);
   if (metaFinal.size() != metaProbe.size())
     return {};
 

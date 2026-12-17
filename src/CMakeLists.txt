@@ -149,6 +149,8 @@ set(FFCHAN_CORE_SOURCES
   services/ImageService.cpp
   services/ImageService.h
   services/image/ImageAdjustments.cpp
+  services/image/ImageContainer.cpp
+  services/image/ImageContainer.h
   services/image/ImageDecode.cpp
   services/image/ImageExif.cpp
   services/image/ImageExif.h
@@ -159,6 +161,9 @@ set(FFCHAN_CORE_SOURCES
   services/image/ImageExifInternal.h
   services/image/ImageExifIo.cpp
   services/image/ImageExifIsobmff.cpp
+  services/image/ImageExifIsobmffAux.cpp
+  services/image/ImageExifIsobmffInternal.h
+  services/image/ImageExifIsobmffWrite.cpp
   services/image/ImageExifJpeg.cpp
   services/image/ImageExifPng.cpp
   services/image/ImageExifRawEdit.cpp

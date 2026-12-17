@@ -1,4 +1,5 @@
 #include "core/Localization.h"
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageExif.h"
 #include "services/image/ImageExifInternal.h"
 #include "services/image/ImageInternal.h"
@@ -10,6 +11,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QTemporaryFile>
+#include <memory>
 #include <utility>
 
 namespace FFChan {
@@ -85,22 +87,31 @@ bool readExifFromImageFile(const QString &filePath, QByteArray &outTiffBytes, Ex
   if (filePath.isEmpty())
     return false;
 
-  QFile file(filePath);
-  if (!file.open(QIODevice::ReadOnly))
-    return false;
-  // Cap read at 128 MB so even huge files stay safe; for JPEG/PNG/WebP/TIFF
-  // metadata is in headers anyway, or we skip files exceeding 128 MB here and
-  // let FFprobe read headers.
-  if (file.size() > 128LL * 1024 * 1024) {
+  QByteArray bytes;
+  QString ext = QFileInfo(filePath).suffix().toLower();
+  const ImageContainerInfo container = probeImageContainer(filePath);
+  if (container.isLivePhotoArchive) {
+    QString innerFmt;
+    if (!extractLivePhotoStillImage(filePath, bytes, innerFmt) || bytes.size() > 128LL * 1024 * 1024)
+      return false;
+    if (!innerFmt.isEmpty())
+      ext = innerFmt;
+  } else {
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly))
+      return false;
+    // Cap read at 128 MB so even huge files stay safe; for JPEG/PNG/WebP/TIFF
+    // metadata is in headers anyway, or we skip files exceeding 128 MB here and
+    // let FFprobe read headers.
+    if (file.size() > 128LL * 1024 * 1024) {
+      file.close();
+      if (allowFfprobeFallback)
+        populateFromFfprobe(filePath, outDoc);
+      return !outDoc.isEmpty();
+    }
+    bytes = file.readAll();
     file.close();
-    if (allowFfprobeFallback)
-      populateFromFfprobe(filePath, outDoc);
-    return !outDoc.isEmpty();
   }
-  const QByteArray bytes = file.readAll();
-  file.close();
-
-  const QString ext = QFileInfo(filePath).suffix().toLower();
   static const QByteArray kPngSig("\x89PNG\r\n\x1a\n", 8);
   static const QByteArray kJxlBoxSig("\x00\x00\x00\x0CJXL \r\n\x87\n", 12);
 
@@ -173,7 +184,10 @@ bool readExifFromImageFile(const QString &filePath, QByteArray &outTiffBytes, Ex
   }
 
   if (outDoc.isEmpty() && outTiffBytes.isEmpty() && allowFfprobeFallback) {
-    populateFromFfprobe(filePath, outDoc);
+    std::unique_ptr<QTemporaryFile> liveTemp;
+    const QString probePath = resolveImageInputFile(filePath, liveTemp);
+    if (!probePath.isEmpty())
+      populateFromFfprobe(probePath, outDoc);
     if (!outDoc.isEmpty())
       outTiffBytes = serializeTiffExif(outDoc);
   }
@@ -198,7 +212,8 @@ int readExifOrientationFromFile(const QString &filePath) {
 bool canLosslesslyWriteExifFormat(const QString &ext) {
   const QString lower = ext.toLower();
   return lower == QLatin1String("jpg") || lower == QLatin1String("jpeg") || lower == QLatin1String("png") ||
-         lower == QLatin1String("webp") || lower == QLatin1String("tif") || lower == QLatin1String("tiff");
+         lower == QLatin1String("webp") || lower == QLatin1String("tif") || lower == QLatin1String("tiff") ||
+         lower == QLatin1String("heic") || lower == QLatin1String("heif") || lower == QLatin1String("hif");
 }
 
 bool injectMetadataIntoBytes(const QByteArray &fileBytes, const QString &ext, const QByteArray &tiffBytes,
@@ -213,6 +228,8 @@ bool injectMetadataIntoBytes(const QByteArray &fileBytes, const QString &ext, co
     return injectWebpExif(fileBytes, tiffBytes, aux, clearMetadata, outBytes, outError);
   if (lower == QLatin1String("tif") || lower == QLatin1String("tiff"))
     return injectTiffExif(fileBytes, tiffBytes, aux, clearMetadata, outBytes, outError);
+  if (lower == QLatin1String("heic") || lower == QLatin1String("heif") || lower == QLatin1String("hif"))
+    return injectIsobmffExif(fileBytes, tiffBytes, aux, clearMetadata, outBytes, outError);
   if (outError)
     *outError = localizeText(QStringLiteral("当前格式不支持无损写入 EXIF：%1")).arg(ext.toUpper());
   return false;
@@ -231,27 +248,31 @@ bool writeExifLosslessToFile(const QString &sourcePath, const QString &targetPat
     return false;
   }
 
-  auto canonicalExt = [](const QString &ext) -> QString {
-    QString l = ext.toLower();
-    if (l == QLatin1String("jpeg"))
-      return QStringLiteral("jpg");
-    if (l == QLatin1String("tif"))
-      return QStringLiteral("tiff");
-    return l;
-  };
-
-  const QString srcExt = QFileInfo(sourcePath).suffix().toLower();
-  if (!canLosslesslyWriteExifFormat(srcExt)) {
+  const ImageContainerInfo probe = probeImageContainer(sourcePath);
+  if (probe.isLivePhotoArchive) {
+    if (outError)
+      *outError = localizeText(QStringLiteral("实况照片包不支持无损写回 EXIF，请通过「导出图片」转换格式后写入"));
+    return false;
+  }
+  if (probe.mismatch) {
+    if (outError)
+      *outError = localizeText(QStringLiteral("源文件扩展名（%1）与实际图片格式（%2）不匹配，不支持无损写回 EXIF"))
+                      .arg(probe.extFormat.toUpper(), probe.magicFormat.toUpper());
+    return false;
+  }
+  if (!probe.losslessSupported) {
+    const QString fmtLabel =
+        (!probe.magicFormat.isEmpty() ? probe.magicFormat : QFileInfo(sourcePath).suffix()).toUpper();
     if (outError)
       *outError = localizeText(QStringLiteral("当前格式（%1）不支持无损写回 EXIF，请通过「导出图片」转换格式后写入"))
-                      .arg(srcExt.toUpper());
+                      .arg(fmtLabel);
     return false;
   }
   const QString dstExt = QFileInfo(targetPath).suffix().toLower();
-  if (!dstExt.isEmpty() && canonicalExt(dstExt) != canonicalExt(srcExt)) {
+  if (!dstExt.isEmpty() && canonicalImageExtension(dstExt) != probe.magicFormat) {
     if (outError)
       *outError = localizeText(QStringLiteral("无损写回要求目标格式（%1）与源文件（%2）一致"))
-                      .arg(dstExt.toUpper(), srcExt.toUpper());
+                      .arg(dstExt.toUpper(), probe.magicFormat.toUpper());
     return false;
   }
 
@@ -265,12 +286,12 @@ bool writeExifLosslessToFile(const QString &sourcePath, const QString &targetPat
   inFile.close();
 
   QByteArray outBytes;
-  if (!injectExifIntoBytes(srcBytes, srcExt, tiffBytes, clearMetadata, outBytes, outError))
+  if (!injectExifIntoBytes(srcBytes, probe.magicFormat, tiffBytes, clearMetadata, outBytes, outError))
     return false;
 
   const QFileInfo targetInfo(targetPath);
   const QString dir = targetInfo.absolutePath();
-  QTemporaryFile temp(dir + QStringLiteral("/.ffchan_exif_XXXXXX.") + tempOutputSuffix(srcExt));
+  QTemporaryFile temp(dir + QStringLiteral("/.ffchan_exif_XXXXXX.") + tempOutputSuffix(probe.magicFormat));
   if (!temp.open()) {
     if (outError)
       *outError = localizeText(QStringLiteral("无法在目标目录创建临时文件：%1")).arg(QDir::toNativeSeparators(dir));

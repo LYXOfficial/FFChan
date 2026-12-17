@@ -1,5 +1,6 @@
 #include "core/Localization.h"
 #include "services/ImageService.h"
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageInternal.h"
 
 #include <QColor>
@@ -190,6 +191,8 @@ QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
   // after libx265 encoding; both run inside exportImageWithSnapshot() instead of
   // raw FFmpeg CLI output.
   if (format == QLatin1String("ico") || format == QLatin1String("heic"))
+    return {};
+  if (probeImageContainer(inputPath).isLivePhotoArchive)
     return {};
 
   const QSize sourceSize = probeImageDimensions(inputPath);

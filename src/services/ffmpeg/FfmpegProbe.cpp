@@ -19,8 +19,9 @@ bool FFmpegService::isImageFile(const QString &filePath) const {
       QStringLiteral("tiff"), QStringLiteral("tif"),  QStringLiteral("tga"),  QStringLiteral("ppm"),
       QStringLiteral("pgm"),  QStringLiteral("pbm"),  QStringLiteral("pnm"),  QStringLiteral("jp2"),
       QStringLiteral("j2k"),  QStringLiteral("qoi"),  QStringLiteral("hdr"),  QStringLiteral("exr"),
-      QStringLiteral("heic"), QStringLiteral("heif"), QStringLiteral("svg"),  QStringLiteral("dds"),
-      QStringLiteral("pcx"),  QStringLiteral("xbm"),  QStringLiteral("xpm")};
+      QStringLiteral("heic"), QStringLiteral("heif"), QStringLiteral("hif"),  QStringLiteral("livp"),
+      QStringLiteral("pvt"),  QStringLiteral("svg"),  QStringLiteral("dds"),  QStringLiteral("pcx"),
+      QStringLiteral("xbm"),  QStringLiteral("xpm")};
   return imageExts.contains(QFileInfo(filePath).suffix().toLower());
 }
 

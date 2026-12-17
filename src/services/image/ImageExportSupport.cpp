@@ -1,4 +1,5 @@
 #include "core/Localization.h"
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageExif.h"
 #include "services/image/ImageExportInternal.h"
 #include "services/image/ImageInternal.h"
@@ -26,21 +27,20 @@ ExportOutcome exportLosslessCopy(const QVariantMap &opts, const QString &reqInpu
     return {false, localizeText(QStringLiteral("尚未加载图片"))};
   if (outputPath.isEmpty())
     return {false, localizeText(QStringLiteral("输出路径不能为空"))};
-  const QString srcExt = QFileInfo(srcPath).suffix().toLower();
-  if (!canLosslesslyWriteExifFormat(srcExt))
+  const ImageContainerInfo probe = probeImageContainer(srcPath);
+  if (probe.isLivePhotoArchive)
+    return {false, localizeText(QStringLiteral("实况照片包不支持无损复制图片流"))};
+  if (probe.mismatch) {
+    return {false, localizeText(QStringLiteral("源文件扩展名（%1）与实际图片格式（%2）不匹配，不支持无损复制图片流"))
+                       .arg(probe.extFormat.toUpper(), probe.magicFormat.toUpper())};
+  }
+  if (!probe.losslessSupported)
     return {false, localizeText(QStringLiteral("当前格式不支持无损复制图片流"))};
-  auto canonicalExt = [](const QString &ext) -> QString {
-    QString l = ext.toLower();
-    if (l == QLatin1String("jpeg"))
-      return QStringLiteral("jpg");
-    if (l == QLatin1String("tif"))
-      return QStringLiteral("tiff");
-    return l;
-  };
+
   const QString dstExt = QFileInfo(outputPath).suffix().toLower();
-  if (!dstExt.isEmpty() && canonicalExt(dstExt) != canonicalExt(srcExt)) {
+  if (!dstExt.isEmpty() && canonicalImageExtension(dstExt) != probe.magicFormat) {
     return {false, localizeText(QStringLiteral("无损复制要求目标格式（%1）与源文件（%2）一致"))
-                       .arg(dstExt.toUpper(), srcExt.toUpper())};
+                       .arg(dstExt.toUpper(), probe.magicFormat.toUpper())};
   }
 
   const bool stripMeta = opts.value(QStringLiteral("stripMetadata"), false).toBool();
@@ -60,7 +60,7 @@ ExportOutcome exportLosslessCopy(const QVariantMap &opts, const QString &reqInpu
       readExifFromImageFile(srcPath, tmpTiff, doc, false);
     }
     applyExifFieldEdits(doc, opts.value(QStringLiteral("exifFields")).toMap());
-    const int maxBytes = (srcExt == QLatin1String("jpg") || srcExt == QLatin1String("jpeg")) ? 65527 : 0;
+    const int maxBytes = (probe.magicFormat == QLatin1String("jpg")) ? 65527 : 0;
     const QByteArray finalTiff = doc.isEmpty() ? QByteArray() : serializeTiffExif(doc, maxBytes);
     if (!writeExifLosslessToFile(srcPath, outputPath, finalTiff, finalTiff.isEmpty(), &err))
       return {false, err.isEmpty() ? localizeText(QStringLiteral("无损写出失败")) : err};
@@ -69,7 +69,8 @@ ExportOutcome exportLosslessCopy(const QVariantMap &opts, const QString &reqInpu
 
   // exifMode == "preserve": exact atomic byte-for-byte copy
   const QFileInfo dstInfo(outputPath);
-  QTemporaryFile tmp(dstInfo.absolutePath() + QStringLiteral("/.ffchan_copy_XXXXXX.") + srcExt);
+  QTemporaryFile tmp(dstInfo.absolutePath() + QStringLiteral("/.ffchan_copy_XXXXXX.") +
+                     tempOutputSuffix(probe.magicFormat));
   if (!tmp.open())
     return {false, localizeText(QStringLiteral("无法创建临时文件"))};
   const QString tmpPath = tmp.fileName();

@@ -393,7 +393,7 @@ double colorDistanceRgb(QRgb a, QRgb b) {
 bool isAllowedImageExt(const QString &ext) {
   static const QStringList exts = {"png", "jpg", "jpeg", "webp", "avif", "gif",  "bmp",  "ico", "tiff", "tif",
                                    "tga", "ppm", "pgm",  "pbm",  "pnm",  "jp2",  "j2k",  "qoi", "hdr",  "exr",
-                                   "heic", "heif", "hif", "svg",  "dds",  "pcx",  "xbm",  "xpm"};
+                                   "heic", "heif", "hif", "livp", "pvt", "svg",  "dds",  "pcx", "xbm",  "xpm"};
   return exts.contains(ext.toLower());
 }
 

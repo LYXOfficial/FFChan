@@ -43,7 +43,17 @@ ColumnLayout {
             }
             HelpTip {
                 Layout.alignment: Qt.AlignVCenter
-                text: (i18n.locale, i18n.tr("pictures.help.losslessCopy"))
+                text: {
+                    let msg = (i18n.locale, i18n.tr("pictures.help.losslessCopy"))
+                    if (page.streamCopySupport.hasMismatch === true) {
+                        msg += "\n\n" + (i18n.locale, i18n.tr("pictures.help.losslessCopyMismatch"))
+                                            .replace("%1", page.streamCopySupport.mismatchExt || "")
+                                            .replace("%2", page.streamCopySupport.mismatchMagic || "")
+                    } else if (page.streamCopySupport.hasLivePhoto === true) {
+                        msg += "\n\n" + (i18n.locale, i18n.tr("pictures.help.losslessCopyLivePhoto"))
+                    }
+                    return msg
+                }
             }
             AppSwitch {
                 enabled: page.canLosslessCopyStream

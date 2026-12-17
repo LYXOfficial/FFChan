@@ -1,5 +1,6 @@
 #include "core/Localization.h"
 #include "services/ImageService.h"
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageExportInternal.h"
 #include "services/image/ImageInternal.h"
 
@@ -142,9 +143,15 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
   };
 
   if (largeExport) {
-    const QString inputPath = reqInput.isEmpty() ? snap.sourcePath : reqInput;
-    if (inputPath.isEmpty()) {
+    const QString origInputPath = reqInput.isEmpty() ? snap.sourcePath : reqInput;
+    if (origInputPath.isEmpty()) {
       return finish(false, localizeText(QStringLiteral("尚未加载图片")));
+    }
+    std::unique_ptr<QTemporaryFile> liveTemp;
+    QString liveError;
+    const QString inputPath = image_detail::resolveImageInputFile(origInputPath, liveTemp, nullptr, &liveError);
+    if (inputPath.isEmpty()) {
+      return finish(false, liveError.isEmpty() ? localizeText(QStringLiteral("无法解码该图片文件")) : liveError);
     }
     effectiveOpts[QStringLiteral("inputPath")] = inputPath;
     effectiveOpts[QStringLiteral("outputPath")] = outputPath;

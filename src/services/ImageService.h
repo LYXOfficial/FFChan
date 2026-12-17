@@ -76,6 +76,7 @@ public:
   QVariantMap exifInfo() const { return m_exifInfo; }
 
   Q_INVOKABLE QVariantMap readExifFromFile(const QString &filePath) const;
+  Q_INVOKABLE QVariantMap inspectStreamCopySupport(const QStringList &paths) const;
   Q_INVOKABLE bool saveExifLossless(const QString &targetPath, const QVariantMap &fields, bool clearAll = false);
 
   Q_INVOKABLE QStringList availableFormats() const;

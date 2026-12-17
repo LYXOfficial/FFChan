@@ -1,3 +1,4 @@
+#include "services/image/ImageContainer.h"
 #include "services/image/ImageExifInternal.h"
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -205,12 +206,19 @@ QVariantMap exifDocumentToVariantMap(const ExifDocument &doc, const QString &fil
       !artist.isEmpty() || !strIfd(doc.ifd0, kTagCopyright).isEmpty() || !desc.isEmpty() || !comment.isEmpty() ||
       !strIfd(doc.ifd0, kTagSoftware).isEmpty() || !gpsLat.isEmpty() || !gpsLon.isEmpty() || !gpsAlt.isEmpty();
 
-  const QString ext = filePath.isEmpty() ? QString() : QFileInfo(filePath).suffix().toLower();
+  const ImageContainerInfo probe = filePath.isEmpty() ? ImageContainerInfo{} : probeImageContainer(filePath);
+  const QString displayFmt = !probe.innerFormat.isEmpty()
+                                 ? probe.innerFormat.toUpper()
+                                 : (!probe.magicFormat.isEmpty() ? probe.magicFormat.toUpper() : probe.extFormat.toUpper());
   QVariantMap out;
   out[QStringLiteral("hasExif")] = !doc.isEmpty();
   out[QStringLiteral("hasEditableFields")] = hasEditableFields;
-  out[QStringLiteral("canWriteLossless")] = canLosslesslyWriteExifFormat(ext);
-  out[QStringLiteral("containerFormat")] = ext.toUpper();
+  out[QStringLiteral("canWriteLossless")] = probe.losslessSupported;
+  out[QStringLiteral("containerFormat")] = displayFmt;
+  out[QStringLiteral("extFormat")] = probe.extFormat.toUpper();
+  out[QStringLiteral("magicFormat")] = probe.magicFormat.toUpper();
+  out[QStringLiteral("formatMismatch")] = probe.mismatch;
+  out[QStringLiteral("isLivePhoto")] = probe.isLivePhotoArchive || probe.hasEmbeddedVideo;
   out[QStringLiteral("tagCount")] = allTags.size();
   out[QStringLiteral("fields")] = fields;
   out[QStringLiteral("allTags")] = allTags;
