@@ -459,17 +459,20 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
     startActivationServer(activationServer, appShell);
 
 #ifdef Q_OS_MAC
-    // LaunchServices never spawns a second process for a running bundle: a
-    // duplicate launch (Finder double click, Dock activation, `open`) only
-    // sends a reopen event to this process. Mirror the lock path from the other
-    // platforms by raising the existing window and showing the same dialog.
+    // LaunchServices never spawns a second process for a running bundle:
+    // Dock icon clicks and Finder double-clicks both deliver a reopen event
+    // to this process. Dock clicks simply raise/restore the existing window;
+    // Finder / LaunchServices duplicate launches also show the already-running
+    // dialog (mirroring the lock path on the other platforms).
     if (QGuiApplication::platformName() == QLatin1String("cocoa")) {
-      mac::installReopenHandler([&engine, &appShell, &alreadyRunningDialog]() {
+      mac::installReopenHandler([&engine, &appShell, &alreadyRunningDialog](bool fromDock) {
         // Run after AppKit finishes the reopen AppleEvent; creating and
         // stacking a new NSWindow inside the delegate callback leaves it
         // un-ordered on screen.
-        QTimer::singleShot(0, &engine, [&engine, &appShell, &alreadyRunningDialog]() {
+        QTimer::singleShot(0, &engine, [&engine, &appShell, &alreadyRunningDialog, fromDock]() {
           appShell.showMainWindow();
+          if (fromDock)
+            return;
           if (!alreadyRunningDialog) {
             QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qml/SingleInstanceDialog.qml")));
             QObject *root = component.create();

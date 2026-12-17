@@ -22,6 +22,7 @@
     <file alias="qml/components/ConfirmDialog.qml">../qml/components/ConfirmDialog.qml</file>
     <file alias="qml/components/DocEngineWizardDialog.qml">../qml/components/DocEngineWizardDialog.qml</file>
     <file alias="qml/components/FaIcon.qml">../qml/components/FaIcon.qml</file>
+    <file alias="qml/components/FieldResetButton.qml">../qml/components/FieldResetButton.qml</file>
     <file alias="qml/components/FFmpegDownloadDialog.qml">../qml/components/FFmpegDownloadDialog.qml</file>
     <file alias="qml/components/FloatingDropWidget.qml">../qml/components/FloatingDropWidget.qml</file>
     <file alias="qml/components/FloatingDragGhost.qml">../qml/components/FloatingDragGhost.qml</file>
@@ -40,6 +41,7 @@
     <file alias="qml/components/ScaleAlgoLabels.js">../qml/components/ScaleAlgoLabels.js</file>
     <file alias="qml/components/ScaledSurface.qml">../qml/components/ScaledSurface.qml</file>
     <file alias="qml/components/QueueFlyout.qml">../qml/components/QueueFlyout.qml</file>
+    <file alias="qml/components/ResettableSlider.qml">../qml/components/ResettableSlider.qml</file>
     <file alias="qml/components/TextContextMenuArea.qml">../qml/components/TextContextMenuArea.qml</file>
     <file alias="qml/pages/HomePage.qml">../qml/pages/HomePage.qml</file>
     <file alias="qml/pages/ConvertPage.qml">../qml/pages/ConvertPage.qml</file>

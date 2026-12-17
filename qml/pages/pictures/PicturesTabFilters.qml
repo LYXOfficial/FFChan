@@ -44,13 +44,11 @@ ColumnLayout {
 
     ColumnLayout {
         Layout.fillWidth: true; spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: (i18n.locale, i18n.tr("pictures.blur")); color: theme.mutedTextColor; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
-            Label { text: page.blurRadius; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+        ResettableSlider {
+            label: (i18n.locale, i18n.tr("pictures.blur"))
+            from: 0; to: 20; value: page.blurRadius
+            onEdited: (v) => { page.blurRadius = v; page.schedulePreview(true) }
         }
-        AppSlider { Layout.fillWidth: true; from: 0; to: 20; stepSize: 1; value: page.blurRadius; onMoved: { page.blurRadius = Math.round(value); page.schedulePreview(true) } }
         RowLayout {
             Layout.fillWidth: true; spacing: 8
             enabled: page.blurRadius > 0
@@ -72,15 +70,10 @@ ColumnLayout {
         }
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true; spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: (i18n.locale, i18n.tr("pictures.sharpen")); color: theme.mutedTextColor; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
-            Label { text: page.sharpen + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
-        }
-        AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: page.sharpen; onMoved: { page.sharpen = Math.round(value); page.schedulePreview(true) } }
+    ResettableSlider {
+        label: (i18n.locale, i18n.tr("pictures.sharpen"))
+        from: 0; to: 100; value: page.sharpen; valueSuffix: "%"
+        onEdited: (v) => { page.sharpen = v; page.schedulePreview(true) }
     }
 
     ColumnLayout {
@@ -110,14 +103,9 @@ ColumnLayout {
         AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: page.tintStrength; onMoved: { page.tintStrength = Math.round(value); page.schedulePreview(true) } }
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true; spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: (i18n.locale, i18n.tr("pictures.vignette")); color: theme.mutedTextColor; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
-            Label { text: page.vignette + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
-        }
-        AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: page.vignette; onMoved: { page.vignette = Math.round(value); page.schedulePreview(true) } }
+    ResettableSlider {
+        label: (i18n.locale, i18n.tr("pictures.vignette"))
+        from: 0; to: 100; value: page.vignette; valueSuffix: "%"
+        onEdited: (v) => { page.vignette = v; page.schedulePreview(true) }
     }
 }

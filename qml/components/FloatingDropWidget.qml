@@ -715,7 +715,7 @@ Window {
     FloatingWidgetMenu {
         id: widgetMenu
         ownerWindow: widget
-        onClosed: Qt.callLater(function() { if (!widget.active) widget.collapseIfUnpinned() })
+        onClosed: Qt.callLater(function() { if (!widget.active && !widget.macHost) widget.collapseIfUnpinned() })
     }
 
     HelpToolTip {

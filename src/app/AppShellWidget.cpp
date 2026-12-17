@@ -143,9 +143,14 @@ void AppShell::updateWidget() {
       placeWidget();
     m_widget->setVisible(show);
     if (show) {
-      m_widget->raise();
 #if defined(Q_OS_MAC)
-      mac::keepWindowFloating(m_widget);
+      mac::raiseFloatingWindow(m_widget);
+#else
+      m_widget->raise();
+#endif
+    } else {
+#if defined(Q_OS_MAC)
+      mac::setFloatingDismissMonitor(nullptr, {});
 #endif
     }
   }
@@ -515,8 +520,23 @@ void AppShell::setWidgetInteractive(bool interactive) {
   m_widget->setFlag(Qt::WindowDoesNotAcceptFocus, !interactive);
 #endif
   if (interactive) {
+#if defined(Q_OS_MAC)
+    // Order the non-activating panel forward without requestActivate(), which
+    // on Cocoa activates NSApp and pulls the main window above other apps.
+    mac::raiseFloatingWindow(m_widget);
+    QPointer<QQuickWindow> widgetPtr(m_widget);
+    mac::setFloatingDismissMonitor(m_widget, [widgetPtr] {
+      if (widgetPtr)
+        QMetaObject::invokeMethod(widgetPtr, "collapseIfUnpinned", Qt::QueuedConnection);
+    });
+#else
     m_widget->raise();
     m_widget->requestActivate();
+#endif
+  } else {
+#if defined(Q_OS_MAC)
+    mac::setFloatingDismissMonitor(nullptr, {});
+#endif
   }
 }
 

@@ -41,7 +41,6 @@ ColumnLayout {
         SettingsRow {
             title: (i18n.locale, i18n.tr("settings.concurrencyTitle"))
             description: (i18n.locale, i18n.tr("settings.concurrencyDesc"))
-            controlWidth: 160
 
             // Spin box instead of a fixed 1..8 combo: the range is the same,
             // but typing a value or stepping is faster than opening a popup.

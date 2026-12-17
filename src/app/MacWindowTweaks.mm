@@ -1,21 +1,51 @@
 #include "app/MacWindowTweaks.h"
 
 #import <Cocoa/Cocoa.h>
+#import <CoreServices/CoreServices.h>
 #import <objc/runtime.h>
 
+#include <QCursor>
+#include <QGuiApplication>
+#include <QPointer>
 #include <QWindow>
 
 namespace {
 
 using ReopenIMP = BOOL (*)(id, SEL, NSApplication *, BOOL);
 ReopenIMP gOriginalReopen = nullptr;
-std::function<void()> gReopenHandler;
+std::function<void(bool)> gReopenHandler;
+id gGlobalDismissMonitor = nil;
+id gLocalDismissMonitor = nil;
+
+bool isCocoaPlatform() {
+  return qGuiApp && QGuiApplication::platformName() == QLatin1String("cocoa");
+}
+
+bool isDockReopenEvent(NSAppleEventDescriptor *event) {
+  if (!event)
+    return false;
+  // Dock.app sends 'aevt'/'rapp' directly with its own PID and the 'frnt' boolean parameter,
+  // whereas Finder / LaunchServices duplicate launches do not set 'frnt' or come from Finder.
+  constexpr AEKeyword kAeDockFrontParam = 0x66726e74u; // 'frnt'
+  if ([event paramDescriptorForKeyword:kAeDockFrontParam] != nil)
+    return true;
+  if (NSAppleEventDescriptor *pidDesc = [event attributeDescriptorForKeyword:keySenderPIDAttr]) {
+    const pid_t senderPid = static_cast<pid_t>([pidDesc int32Value]);
+    if (senderPid > 0) {
+      NSRunningApplication *sender = [NSRunningApplication runningApplicationWithProcessIdentifier:senderPid];
+      if (sender && [sender.bundleIdentifier isEqualToString:@"com.apple.dock"])
+        return true;
+    }
+  }
+  return false;
+}
 
 BOOL ffchanHandleReopen(id self, SEL _cmd, NSApplication *application, BOOL hasVisibleWindows) {
+  const bool fromDock = isDockReopenEvent([[NSAppleEventManager sharedAppleEventManager] currentAppleEvent]);
   const BOOL result =
       gOriginalReopen ? gOriginalReopen(self, _cmd, application, hasVisibleWindows) : YES;
   if (gReopenHandler)
-    gReopenHandler();
+    gReopenHandler(fromDock);
   return result;
 }
 
@@ -32,7 +62,7 @@ static void clearLayers(CALayer *layer) {
 }
 
 NSWindow *nsWindowFor(QWindow *window) {
-  if (!window)
+  if (!window || !isCocoaPlatform())
     return nil;
   @try {
     // On macOS QWindow::winId() is the NSView backing the platform window, but
@@ -50,6 +80,51 @@ NSWindow *nsWindowFor(QWindow *window) {
   }
 }
 
+void applyNonActivatingPanelStyle(NSWindow *nsw) {
+  if (!nsw || ![nsw isKindOfClass:[NSPanel class]])
+    return;
+  NSPanel *panel = static_cast<NSPanel *>(nsw);
+  // Prevent clicks on the floating panel (or its context menu) from activating
+  // NSApp and pulling FFChan's main window in front of other applications.
+  if (!([panel styleMask] & NSWindowStyleMaskNonactivatingPanel))
+    [panel setStyleMask:([panel styleMask] | NSWindowStyleMaskNonactivatingPanel)];
+  [panel setFloatingPanel:YES];
+  [panel setBecomesKeyOnlyIfNeeded:YES];
+}
+
+bool pointInFloatingOrPopup(QWindow *floating, const QPoint &globalPos) {
+  if (!floating)
+    return false;
+  if (floating->geometry().contains(globalPos))
+    return true;
+  const QWindowList windows = QGuiApplication::allWindows();
+  for (QWindow *w : windows) {
+    if (w && w->isVisible() && (w->flags() & Qt::Popup) && w->transientParent() == floating &&
+        w->geometry().contains(globalPos)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool isEventTargetingFloatingOrPopup(QWindow *floating, NSEvent *event) {
+  if (!floating || !event)
+    return false;
+  NSWindow *hitWin = [event window];
+  if (!hitWin)
+    return false;
+  if (hitWin == nsWindowFor(floating))
+    return true;
+  const QWindowList windows = QGuiApplication::allWindows();
+  for (QWindow *w : windows) {
+    if (w && w->isVisible() && (w->flags() & Qt::Popup) && w->transientParent() == floating &&
+        nsWindowFor(w) == hitWin) {
+      return true;
+    }
+  }
+  return false;
+}
+
 } // namespace
 
 namespace FFChan {
@@ -60,6 +135,7 @@ void prepareFloatingWindow(QWindow *window) {
   if (!nsw)
     return;
 
+  applyNonActivatingPanelStyle(nsw);
   // A QQuickWindow with color:"transparent" is still an opaque NSWindow unless
   // AppKit is told otherwise, which is what painted the grey plate around the
   // orb and along the panel's shadow padding.
@@ -91,7 +167,7 @@ void makeWindowClear(QWindow *window) {
   }
 }
 
-void installReopenHandler(std::function<void()> handler) {
+void installReopenHandler(std::function<void(bool fromDock)> handler) {
   gReopenHandler = std::move(handler);
   if (gOriginalReopen || !NSApp)
     return;
@@ -115,6 +191,7 @@ void keepWindowFloating(QWindow *window) {
   NSWindow *nsw = nsWindowFor(window);
   if (!nsw)
     return;
+  applyNonActivatingPanelStyle(nsw);
   // Re-asserted on every show: Qt re-creates parts of the window when it is
   // mapped again, and losing these three properties turns the rounded panel
   // into a white rectangle with opaque corners.
@@ -132,6 +209,52 @@ void keepWindowFloating(QWindow *window) {
   [nsw setCollectionBehavior:(NSWindowCollectionBehaviorCanJoinAllSpaces |
                                NSWindowCollectionBehaviorStationary |
                                NSWindowCollectionBehaviorFullScreenAuxiliary)];
+}
+
+void raiseFloatingWindow(QWindow *window) {
+  NSWindow *nsw = nsWindowFor(window);
+  if (!nsw)
+    return;
+  keepWindowFloating(window);
+  [nsw orderFrontRegardless];
+}
+
+void makeFloatingPopup(QWindow *window) {
+  NSWindow *nsw = nsWindowFor(window);
+  if (!nsw)
+    return;
+  applyNonActivatingPanelStyle(nsw);
+  [nsw setHidesOnDeactivate:NO];
+  [nsw setLevel:NSPopUpMenuWindowLevel];
+  makeWindowClear(window);
+}
+
+void setFloatingDismissMonitor(QWindow *floatingWindow, std::function<void()> onOutsideClick) {
+  if (gGlobalDismissMonitor) {
+    [NSEvent removeMonitor:gGlobalDismissMonitor];
+    gGlobalDismissMonitor = nil;
+  }
+  if (gLocalDismissMonitor) {
+    [NSEvent removeMonitor:gLocalDismissMonitor];
+    gLocalDismissMonitor = nil;
+  }
+  if (!floatingWindow || !onOutsideClick || !isCocoaPlatform())
+    return;
+
+  const NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown;
+  QPointer<QWindow> widgetPtr(floatingWindow);
+  gGlobalDismissMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:mask
+                                                                 handler:^(NSEvent *) {
+    if (!widgetPtr || pointInFloatingOrPopup(widgetPtr, QCursor::pos()))
+      return;
+    onOutsideClick();
+  }];
+  gLocalDismissMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:mask
+                                                               handler:^NSEvent *(NSEvent *event) {
+    if (widgetPtr && !isEventTargetingFloatingOrPopup(widgetPtr, event))
+      onOutsideClick();
+    return event;
+  }];
 }
 
 } // namespace mac

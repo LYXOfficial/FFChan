@@ -88,45 +88,28 @@ ColumnLayout {
         }
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true; spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: (i18n.locale, i18n.tr("pictures.brightness")); color: theme.mutedTextColor; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
-            Label { text: page.vBrightness; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
-        }
-        AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: page.vBrightness; onMoved: { page.vBrightness = Math.round(value); page.hasUnsavedChanges = true } }
+    ResettableSlider {
+        label: (i18n.locale, i18n.tr("pictures.brightness"))
+        from: -100; to: 100; value: page.vBrightness
+        onEdited: (v) => { page.vBrightness = v; page.hasUnsavedChanges = true }
+    }
+    ResettableSlider {
+        label: (i18n.locale, i18n.tr("pictures.contrast"))
+        from: -100; to: 100; value: page.vContrast
+        onEdited: (v) => { page.vContrast = v; page.hasUnsavedChanges = true }
+    }
+    ResettableSlider {
+        label: (i18n.locale, i18n.tr("pictures.saturation"))
+        from: -100; to: 100; value: page.vSaturation
+        onEdited: (v) => { page.vSaturation = v; page.hasUnsavedChanges = true }
     }
     ColumnLayout {
         Layout.fillWidth: true; spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: (i18n.locale, i18n.tr("pictures.contrast")); color: theme.mutedTextColor; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
-            Label { text: page.vContrast; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
+        ResettableSlider {
+            label: (i18n.locale, i18n.tr("pictures.blur"))
+            from: 0; to: 20; value: page.vBlurRadius
+            onEdited: (v) => { page.vBlurRadius = v; page.hasUnsavedChanges = true }
         }
-        AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: page.vContrast; onMoved: { page.vContrast = Math.round(value); page.hasUnsavedChanges = true } }
-    }
-    ColumnLayout {
-        Layout.fillWidth: true; spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: (i18n.locale, i18n.tr("pictures.saturation")); color: theme.mutedTextColor; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
-            Label { text: page.vSaturation; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
-        }
-        AppSlider { Layout.fillWidth: true; from: -100; to: 100; stepSize: 1; value: page.vSaturation; onMoved: { page.vSaturation = Math.round(value); page.hasUnsavedChanges = true } }
-    }
-    ColumnLayout {
-        Layout.fillWidth: true; spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: (i18n.locale, i18n.tr("pictures.blur")); color: theme.mutedTextColor; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
-            Label { text: page.vBlurRadius; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
-        }
-        AppSlider { Layout.fillWidth: true; from: 0; to: 20; stepSize: 1; value: page.vBlurRadius; onMoved: { page.vBlurRadius = Math.round(value); page.hasUnsavedChanges = true } }
         RowLayout {
             Layout.fillWidth: true; spacing: 8
             enabled: page.vBlurRadius > 0
@@ -147,15 +130,10 @@ ColumnLayout {
             }
         }
     }
-    ColumnLayout {
-        Layout.fillWidth: true; spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: (i18n.locale, i18n.tr("pictures.sharpen")); color: theme.mutedTextColor; font.pixelSize: 12 }
-            Item { Layout.fillWidth: true }
-            Label { text: page.vSharpen + "%"; color: theme.textColor; font.pixelSize: 12; font.weight: Font.DemiBold }
-        }
-        AppSlider { Layout.fillWidth: true; from: 0; to: 100; stepSize: 1; value: page.vSharpen; onMoved: { page.vSharpen = Math.round(value); page.hasUnsavedChanges = true } }
+    ResettableSlider {
+        label: (i18n.locale, i18n.tr("pictures.sharpen"))
+        from: 0; to: 100; value: page.vSharpen; valueSuffix: "%"
+        onEdited: (v) => { page.vSharpen = v; page.hasUnsavedChanges = true }
     }
 
     Component.onCompleted: {

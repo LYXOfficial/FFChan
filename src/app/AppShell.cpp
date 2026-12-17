@@ -92,6 +92,7 @@ void AppShell::shutdown() {
     m_tray = nullptr;
   }
 #if defined(Q_OS_MAC)
+  mac::setFloatingDismissMonitor(nullptr, {});
   if (m_macTrayInstalled) {
     mac::trayRemove();
     m_macTrayInstalled = false;
@@ -131,7 +132,7 @@ void AppShell::start(QQmlApplicationEngine &engine, SettingsBridge *settings, Ta
   // periodically; the window list is short and the call is idempotent.
   auto *popupPolish = new QTimer(this);
   popupPolish->setInterval(400);
-  connect(popupPolish, &QTimer::timeout, this, [] {
+  connect(popupPolish, &QTimer::timeout, this, [this] {
     // winId() is an NSView only on the cocoa platform. Under offscreen / minimal
     // (headless smoke runs, CI) it is an arbitrary handle, and sending
     // isKindOfClass: to it segfaults inside objc_opt_isKindOfClass.
@@ -142,8 +143,11 @@ void AppShell::start(QQmlApplicationEngine &engine, SettingsBridge *settings, Ta
       // Popups only. Frameless was included before and that made the whole
       // main window translucent, because it is frameless as well.
       if (!window || !window->isVisible() || !(window->flags() & Qt::Popup))
-        return;
-      mac::makeWindowClear(window);
+        continue;
+      if (m_widget && window->transientParent() == m_widget)
+        mac::makeFloatingPopup(window);
+      else
+        mac::makeWindowClear(window);
     }
   });
   popupPolish->start();
@@ -378,8 +382,13 @@ void AppShell::attachMainWindow(QObject *window) {
   syncQuitOnLastWindowClosed();
   if (m_hiddenStart && trayUsable() && !m_quitting)
     quickWindow->hide();
-  if (m_widget && m_widgetEnabled && !m_quitting)
+  if (m_widget && m_widgetEnabled && !m_quitting) {
+#if defined(Q_OS_MAC)
+    mac::raiseFloatingWindow(m_widget);
+#else
     m_widget->raise(); // stays above the freshly mapped main window
+#endif
+  }
   flushPending();
 }
 
@@ -423,8 +432,13 @@ void AppShell::showMainWindow() {
     }
   }
 #endif
-  if (m_widget && m_widgetEnabled && !m_quitting && window == m_mainWindow)
+  if (m_widget && m_widgetEnabled && !m_quitting && window == m_mainWindow) {
+#if defined(Q_OS_MAC)
+    mac::raiseFloatingWindow(m_widget);
+#else
     m_widget->raise(); // the widget must never end up under the window it summons
+#endif
+  }
 }
 
 void AppShell::openSettings() {
@@ -672,6 +686,18 @@ bool AppShell::eventFilter(QObject *watched, QEvent *event) {
       // CopyAction turned it into a cross/plus badge over the window.
       dragEvent->acceptProposedAction();
       return true;
+    }
+  }
+  if (event->type() == QEvent::Show) {
+    if (auto *win = qobject_cast<QWindow *>(watched)) {
+      if (win == m_widget)
+        mac::keepWindowFloating(win);
+      else if (win->flags() & Qt::Popup) {
+        if (m_widget && win->transientParent() == m_widget)
+          mac::makeFloatingPopup(win);
+        else
+          mac::makeWindowClear(win);
+      }
     }
   }
 #endif
