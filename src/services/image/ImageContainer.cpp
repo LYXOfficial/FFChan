@@ -128,7 +128,7 @@ bool hasTopLevelIsobmffBox(QFile &file, const char target[4]) {
 } // namespace
 
 QString canonicalImageExtension(const QString &ext) {
-  const QString l = ext.trimmed().toLower();
+  QString l = ext.trimmed().toLower();
   if (l == QLatin1String("jpeg") || l == QLatin1String("jpe") || l == QLatin1String("jfif"))
     return QStringLiteral("jpg");
   if (l == QLatin1String("tif"))
@@ -167,7 +167,7 @@ QString sniffImageFormatFromBytes(const QByteArray &header, const QString &extHi
     return QStringLiteral("gif");
 
   if (header.size() >= 12 && header.mid(4, 4) == "ftyp") {
-    const QString isoFmt = sniffIsobmffBrand(header);
+    QString isoFmt = sniffIsobmffBrand(header);
     if (!isoFmt.isEmpty())
       return isoFmt;
   }
@@ -397,7 +397,7 @@ QString resolveImageInputFile(const QString &filePath, std::unique_ptr<QTemporar
   tmp->close();
   if (outInnerFormat)
     *outInnerFormat = innerFmt;
-  const QString path = tmp->fileName();
+  QString path = tmp->fileName();
   outTemp = std::move(tmp);
   return path;
 }
