@@ -8,7 +8,7 @@ Successor to Alckan — a cross-platform local media, image, code-screenshot, te
 
 Special thanks to Gemini 4 Neon & Hydrogen / DeepSeek V4.1 Flash 1017.
 
-[中文](./README.md) | English
+[中文](./README.md) | English | Mobile: [FFChan-Mobile](https://github.com/LYXOfficial/FFChan-Mobile)
 
 </div>
 
@@ -37,6 +37,7 @@ The user manuals are currently written in Chinese:
 | [CONFIG.md](./CONFIG.md) | Where the config lives, manual editing, recovery |
 | [BUILDING.md](./BUILDING.md) | Building and packaging from source on Linux / Windows (macOS: best-effort per-architecture dmg) |
 | [Developer docs](./docs/README.md) | Architecture, module notes and CI conventions for contributors and coding agents |
+| [Mobile (FFChan-Mobile)](https://github.com/LYXOfficial/FFChan-Mobile) | Standalone mobile repository (Android / HarmonyOS / iOS, offline-only, GPL-3.0-or-later) |
 
 ## Downloads & Building
 

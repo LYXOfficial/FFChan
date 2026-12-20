@@ -8,7 +8,7 @@ Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地
 
 特别鸣谢：Gemini 4 Neon&Hydrogen / DeepSeek V4.1 Flash 1017
 
-中文 | [English](./README.en.md)
+中文 | [English](./README.en.md) | 移动端：[FFChan-Mobile](https://github.com/LYXOfficial/FFChan-Mobile)
 
 </div>
 
@@ -35,6 +35,7 @@ Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地
 | [配置说明 CONFIG.md](./CONFIG.md) | 配置文件在哪、怎么手动改、损坏后怎么找回 |
 | [构建指南 BUILDING.md](./BUILDING.md) | 在 Linux / Windows 上从源码构建与打包；macOS 通用包 / dmg（尽力而为） |
 | [开发文档](./docs/README.md) | 给改代码的人与 agent 的架构、模块说明与 CI 约定 |
+| [移动端 FFChan-Mobile](https://github.com/LYXOfficial/FFChan-Mobile) | 独立移动端仓库（Android / HarmonyOS / iOS，纯本地零联网、GPL-3.0-or-later） |
 
 ## 获取与构建
 
