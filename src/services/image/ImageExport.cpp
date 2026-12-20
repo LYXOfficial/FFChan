@@ -128,11 +128,11 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
   // Every encoder below writes into a temporary file next to the target and
   // only publishes it with an atomic rename. A failed/interrupted export can
   // therefore never truncate or half-overwrite an existing user file.
-  auto makeTempOutput = [&](QString *errorMessage) -> std::unique_ptr<QTemporaryFile> {
+  auto makeTempOutput = [&](QString *errorMessage) -> image_export_detail::TempOutputFile {
     return image_export_detail::makeTempOutput(outputPath, format, errorMessage);
   };
-  auto publishTemp = [&](const QString &tempPath) -> QString {
-    return image_export_detail::publishTemp(tempPath, outputPath, format);
+  auto publishTemp = [&](image_export_detail::TempOutputFile &temp) -> QString {
+    return image_export_detail::publishTemp(temp, outputPath, format);
   };
 
   auto applyExportExif = [&](const QString &encodedPath, const QString &backendName, QString *outError,
@@ -181,13 +181,13 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       for (const QVariant &v : effectiveOpts.value(QStringLiteral("icoSizes")).toList())
         sizes.append(v.toInt());
       QString tempError;
-      std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
+      image_export_detail::TempOutputFile outTemp = makeTempOutput(&tempError);
       if (!outTemp)
         return finish(false, tempError);
       QString icoError;
-      if (!writeIcoFile(base, outTemp->fileName(), sizes, scaleAlgo, &icoError))
+      if (!writeIcoFile(base, outTemp.path(), sizes, scaleAlgo, &icoError))
         return finish(false, icoError.isEmpty() ? localizeText(QStringLiteral("ICO 编码失败")) : icoError);
-      const QString publishError = publishTemp(outTemp->fileName());
+      const QString publishError = publishTemp(outTemp);
       return finish(publishError.isEmpty(),
                     publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
     }
@@ -203,11 +203,11 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     if (args.isEmpty())
       return finish(false, localizeText(QStringLiteral("当前格式不支持超大图片导出")));
     QString tempError;
-    std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
+    image_export_detail::TempOutputFile outTemp = makeTempOutput(&tempError);
     if (!outTemp)
       return finish(false, tempError);
     if (!args.isEmpty())
-      args.last() = outTemp->fileName();
+      args.last() = outTemp.path();
 
     QProcess proc;
     QString startError;
@@ -224,9 +224,9 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     if (cvIdx >= 0 && cvIdx + 1 < args.size() && !args.at(cvIdx + 1).isEmpty())
       ffEncoderName = args.at(cvIdx + 1);
     QString exifErr;
-    if (!applyExportExif(outTemp->fileName(), ffEncoderName, &exifErr, inputPath, true))
+    if (!applyExportExif(outTemp.path(), ffEncoderName, &exifErr, inputPath, true))
       return finish(false, exifErr.isEmpty() ? localizeText(QStringLiteral("EXIF 写入失败")) : exifErr);
-    const QString publishError = publishTemp(outTemp->fileName());
+    const QString publishError = publishTemp(outTemp);
     return finish(publishError.isEmpty(),
                   publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
   }
@@ -336,10 +336,10 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     }
 
     QString tempError;
-    std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
+    image_export_detail::TempOutputFile outTemp = makeTempOutput(&tempError);
     if (!outTemp)
       return finish(false, tempError);
-    args << outTemp->fileName();
+    args << outTemp.path();
 
     QProcess proc;
     if (!startProcess(proc, resolvedFFmpegPath(), args, &tempError)) {
@@ -353,11 +353,11 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       return finish(false, processFailureMessage(proc, QStringLiteral("FFmpeg"), false));
     }
     QString exifErr;
-    if (!applyExportExif(outTemp->fileName(), format == QLatin1String("webp") ? QStringLiteral("libwebp_anim")
-                                                                              : QStringLiteral("gif"),
+    if (!applyExportExif(outTemp.path(), format == QLatin1String("webp") ? QStringLiteral("libwebp_anim")
+                                                                         : QStringLiteral("gif"),
                          &exifErr))
       return finish(false, exifErr.isEmpty() ? localizeText(QStringLiteral("EXIF 写入失败")) : exifErr);
-    const QString publishError = publishTemp(outTemp->fileName());
+    const QString publishError = publishTemp(outTemp);
     if (!publishError.isEmpty())
       return finish(false, publishError);
     return finish(true, localizeText(QStringLiteral("动图导出成功 · %1 帧")).arg(writtenFrames));
@@ -371,7 +371,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
 
   const bool gifStaticNoAlpha = (format == "gif" && !effectiveOpts.value("gifReserveTransparent", true).toBool());
   const bool pngRgb24 = (format == "png" && effectiveOpts.value("pngColorMode", "auto").toString() == "rgb24");
-  if (format == "jpg" || format == "jpeg" || format == "bmp" || format == "ppm" || gifStaticNoAlpha || pngRgb24) {
+  if (format == "jpg" || format == "jpeg" || format == "jfif" || format == "bmp" || format == "ppm" ||
+      gifStaticNoAlpha || pngRgb24) {
     const QString fillMode = effectiveOpts.value("alphaFillMode", "color").toString();
     const QColor fillColor(effectiveOpts.value("alphaFillColor", "#ffffff").toString());
     processed = applyAlphaReplacement(processed, fillMode, fillColor);
@@ -382,15 +383,17 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
 
   if (format == "bmp" || format == "ppm") {
     QString tempError;
-    std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
+    image_export_detail::TempOutputFile outTemp = makeTempOutput(&tempError);
     if (!outTemp)
       return finish(false, tempError);
-    QImageWriter writer(outTemp->fileName(), format.toUpper().toLatin1().constData());
-    if (!writer.write(processed)) {
-      return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("图片保存失败"))
-                                                          : writer.errorString());
+    {
+      QImageWriter writer(outTemp.path(), format.toUpper().toLatin1().constData());
+      if (!writer.write(processed)) {
+        return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("图片保存失败"))
+                                                            : writer.errorString());
+      }
     }
-    const QString publishError = publishTemp(outTemp->fileName());
+    const QString publishError = publishTemp(outTemp);
     return finish(publishError.isEmpty(),
                   publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
   }
@@ -400,22 +403,24 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     const int pngComp = qBound(0, effectiveOpts.value("pngCompression", 6).toInt(), 9);
     if (pngColorMode != "indexed8") {
       QString tempError;
-      std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
+      image_export_detail::TempOutputFile outTemp = makeTempOutput(&tempError);
       if (!outTemp)
         return finish(false, tempError);
-      QImageWriter writer(outTemp->fileName(), "PNG");
-      // Qt's PNG handler maps quality 0..100 inversely to zlib level 9..0;
-      // calling setCompression() is unsupported by QPngHandler and suppresses setQuality().
-      const int pngQuality = (pngComp >= 9) ? 0 : qBound(0, 100 - pngComp * 11, 100);
-      writer.setQuality(pngQuality);
-      if (!writer.write(processed)) {
-        return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("PNG 编码失败"))
-                                                            : writer.errorString());
+      {
+        QImageWriter writer(outTemp.path(), "PNG");
+        // Qt's PNG handler maps quality 0..100 inversely to zlib level 9..0;
+        // calling setCompression() is unsupported by QPngHandler and suppresses setQuality().
+        const int pngQuality = (pngComp >= 9) ? 0 : qBound(0, 100 - pngComp * 11, 100);
+        writer.setQuality(pngQuality);
+        if (!writer.write(processed)) {
+          return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("PNG 编码失败"))
+                                                              : writer.errorString());
+        }
       }
       QString exifErr;
-      if (!applyExportExif(outTemp->fileName(), QStringLiteral("Qt"), &exifErr))
+      if (!applyExportExif(outTemp.path(), QStringLiteral("Qt"), &exifErr))
         return finish(false, exifErr.isEmpty() ? localizeText(QStringLiteral("EXIF 写入失败")) : exifErr);
-      const QString publishError = publishTemp(outTemp->fileName());
+      const QString publishError = publishTemp(outTemp);
       return finish(publishError.isEmpty(),
                     publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
     }
@@ -466,26 +471,28 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     args << "-c:v" << "libaom-av1" << "-still-picture" << "1"
          << "-crf" << QString::number(crf) << "-cpu-used" << QString::number(speed) << "-pix_fmt"
          << (bitDepth == 10 ? "yuv420p10le" : "yuv420p");
-  } else if (format == "jpg" || format == "jpeg") {
+  } else if (format == "jpg" || format == "jpeg" || format == "jfif") {
     const QString sub = effectiveOpts.value("jpgSubsampling", "420").toString();
     const bool progressive = effectiveOpts.value("jpgProgressive", false).toBool();
     const QString jpegtranBin = progressive ? QStandardPaths::findExecutable(QStringLiteral("jpegtran")) : QString();
     if (progressive && (sub == "420" || jpegtranBin.isEmpty())) {
       QString tempError;
-      std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
+      image_export_detail::TempOutputFile outTemp = makeTempOutput(&tempError);
       if (!outTemp)
         return finish(false, tempError);
-      QImageWriter writer(outTemp->fileName(), "JPG");
-      writer.setQuality(quality);
-      writer.setProgressiveScanWrite(true);
-      if (!writer.write(processed)) {
-        return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("JPG 编码失败"))
-                                                            : writer.errorString());
+      {
+        QImageWriter writer(outTemp.path(), "JPG");
+        writer.setQuality(quality);
+        writer.setProgressiveScanWrite(true);
+        if (!writer.write(processed)) {
+          return finish(false, writer.errorString().isEmpty() ? localizeText(QStringLiteral("JPG 编码失败"))
+                                                              : writer.errorString());
+        }
       }
       QString exifErr;
-      if (!applyExportExif(outTemp->fileName(), QStringLiteral("Qt"), &exifErr))
+      if (!applyExportExif(outTemp.path(), QStringLiteral("Qt"), &exifErr))
         return finish(false, exifErr.isEmpty() ? localizeText(QStringLiteral("EXIF 写入失败")) : exifErr);
-      const QString publishError = publishTemp(outTemp->fileName());
+      const QString publishError = publishTemp(outTemp);
       return finish(publishError.isEmpty(),
                     publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
     }
@@ -506,7 +513,7 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
                          &procError)) {
           if (encProc.waitForFinished(25000) && encProc.exitCode() == 0) {
             QString tempError;
-            std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
+            image_export_detail::TempOutputFile outTemp = makeTempOutput(&tempError);
             if (!outTemp)
               return finish(false, tempError);
             QProcess jtProc;
@@ -515,7 +522,7 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
                                            : QStringLiteral("all");
             if (!startProcess(jtProc, jpegtranBin,
                               QStringList() << "-progressive" << "-copy" << jtCopyMode << "-outfile"
-                                            << outTemp->fileName() << tmpJpgName,
+                                            << outTemp.path() << tmpJpgName,
                               &procError)) {
               return finish(false, procError);
             }
@@ -524,9 +531,9 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
               return finish(false, processFailureMessage(jtProc, QStringLiteral("jpegtran"), !jtFinished));
             }
             QString exifErr;
-            if (!applyExportExif(outTemp->fileName(), QStringLiteral("mjpeg+jpegtran"), &exifErr))
+            if (!applyExportExif(outTemp.path(), QStringLiteral("mjpeg+jpegtran"), &exifErr))
               return finish(false, exifErr.isEmpty() ? localizeText(QStringLiteral("EXIF 写入失败")) : exifErr);
-            const QString publishError = publishTemp(outTemp->fileName());
+            const QString publishError = publishTemp(outTemp);
             return finish(publishError.isEmpty(),
                           publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
           }
@@ -557,10 +564,10 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
   }
 
   QString tempError;
-  std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(&tempError);
+  image_export_detail::TempOutputFile outTemp = makeTempOutput(&tempError);
   if (!outTemp)
     return finish(false, tempError);
-  args << outTemp->fileName();
+  args << outTemp.path();
 
   QProcess proc;
   if (!startProcess(proc, resolvedFFmpegPath(), args, &tempError)) {
@@ -579,9 +586,9 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
     ffEncoderName = args.at(cvIdx + 1);
   }
   QString exifErr;
-  if (!applyExportExif(outTemp->fileName(), ffEncoderName, &exifErr))
+  if (!applyExportExif(outTemp.path(), ffEncoderName, &exifErr))
     return finish(false, exifErr.isEmpty() ? localizeText(QStringLiteral("EXIF 写入失败")) : exifErr);
-  const QString publishError = publishTemp(outTemp->fileName());
+  const QString publishError = publishTemp(outTemp);
   return finish(publishError.isEmpty(),
                 publishError.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishError);
 }

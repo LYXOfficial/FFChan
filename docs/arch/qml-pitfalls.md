@@ -30,6 +30,7 @@
 | MP4 faststart | `qml/pages/convert/ConvertFaststartRow.qml`、`src/services/ffmpeg/FfmpegMuxArgs.cpp` |
 | AppImage 硬编 | `packaging/linux/build-appimage.sh` |
 | 图片元数据 | `src/services/image/ImageExport.cpp`、`ImageExportPlan.cpp` |
+| Qt 6.8 拖放 URL 与 Windows 临时文件 | `src/core/Sysfetch.cpp`、`src/services/image/ImageExportInternal.h` |
 
 ## 3. 关键设计（坑点详解）
 
@@ -123,6 +124,11 @@ color: row.hovered
 
 - 在 EXIF 标签页点「清空全部」时，`PicturesOptions.js` 将 `exifMode` 设为 `"clear"` 并同步把 `stripMetadata` 置为 `true` 传入 `ImageService`。
 - 打开后 FFmpeg 编码加 `-map_metadata -1`，jpegtran 用 `-copy none`，且不回写 EXIF。
+
+### 3.14 Qt 6.8 拖放 URL 嵌套 `QVariant` 与 Windows `QTemporaryFile` 句柄
+
+- **拖放 `DropArea.urls`（Qt 6.8）**：QML 把 `QList<QUrl>` JS Sequence 传给 C++ `QVariantList` 时，每个元素可能被多包一层 `metaType == QMetaType::QVariant`，直接调用 `canConvert<QUrl>()` / `canConvert<QString>()` 会返回 `false`。所有 `DropArea` 统一走 `Sysfetch::localPathsFromUrls()`，先解包嵌套 `QVariant` 再取路径。
+- **Windows `QTemporaryFile` 重命名**：`QTemporaryFile::close()` 在 Windows 上不会关闭底层 OS 文件句柄（且不含 `FILE_SHARE_DELETE`），对象存活期间调用 `QFile::rename()` 会触发 `ERROR_SHARING_VIOLATION`。需要原子重命名发布的文件必须先 `setAutoRemove(false); close();` 并在**析构 `QTemporaryFile` 后**再写入/重命名（图片导出统一用 `TempOutputFile`）。
 
 ## 4. 硬性规则（违反会坏）
 

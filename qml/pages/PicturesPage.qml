@@ -162,11 +162,11 @@ RowLayout {
         const info = imageServiceRef.exifInfo || ({})
         if (info.hasExif === true) return true
         const ext = sysfetch.fileExtension(inputPath).toLowerCase()
-        return ["jpg", "jpeg", "png", "webp", "tif", "tiff", "avif", "avifs", "heic", "heif", "hif", "jxl", "livp", "pvt"].indexOf(ext) !== -1
+        return ["jpg", "jpeg", "jfif", "png", "webp", "tif", "tiff", "avif", "avifs", "heic", "heif", "hif", "jxl", "livp", "pvt"].indexOf(ext) !== -1
     }
     readonly property bool outputSupportsExif: {
         const fmt = currentFormat().toLowerCase()
-        return ["jpg", "jpeg", "png", "webp", "tiff", "tif", "heic"].indexOf(fmt) !== -1
+        return ["jpg", "jpeg", "jfif", "png", "webp", "tiff", "tif", "heic"].indexOf(fmt) !== -1
     }
     readonly property bool exifTabSupported: inputPath.length > 0 && (inputSupportsExif || outputSupportsExif)
     readonly property bool exifWritable: inputPath.length > 0 && (losslessCopyStream ? canLosslessCopyStream : outputSupportsExif)

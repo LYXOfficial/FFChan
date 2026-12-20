@@ -531,14 +531,9 @@ Window {
     }
 
     function takeDrop(drop) {
-        if (!drop.hasUrls || drop.urls.length === 0)
+        if (!drop.hasUrls)
             return
-        let paths = []
-        for (let i = 0; i < drop.urls.length; i++) {
-            const local = sysfetch.urlToLocalPath(drop.urls[i])
-            if (local && local.length > 0)
-                paths.push(local)
-        }
+        const paths = sysfetch.localPathsFromUrls(drop.urls)
         if (paths.length > 0)
             appShell.openFiles(paths, "")
     }

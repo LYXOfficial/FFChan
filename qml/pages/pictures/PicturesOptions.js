@@ -19,7 +19,7 @@ function supportsAnimatedFormat(page) {
 function isNonAlphaFormat(page) {
     with (page) {
         const f = currentFormat()
-        return f === "jpg" || f === "jpeg" || f === "bmp" || f === "ppm"
+        return f === "jpg" || f === "jpeg" || f === "jfif" || f === "bmp" || f === "ppm"
                || (f === "gif" && !gifReserveTransparent)
                || (f === "png" && pngColorMode === "rgb24")
     }
@@ -198,7 +198,7 @@ function enqueueImageExport(page, title, srcPath, dstPath, opts) {
         const large = imageServiceRef.isLargeImage(srcPath)
                       || (srcPath === inputPath && imageServiceRef.largeSource)
         const outFmt = String((opts && opts.format) || currentFormat()).toLowerCase()
-        const outSupportsExif = ["jpg", "jpeg", "png", "webp", "tif", "tiff", "heic"].indexOf(outFmt) !== -1
+        const outSupportsExif = ["jpg", "jpeg", "jfif", "png", "webp", "tif", "tiff", "heic"].indexOf(outFmt) !== -1
         if (large && !outSupportsExif) {
             const args = imageServiceRef.largeExportArguments(opts)
             if (args.length > 0) {

@@ -33,7 +33,7 @@ QStringList FFmpegService::buildExtractFrameArgs(const QString &inputPath, const
   const QString ext = QFileInfo(outputPath).suffix().toLower();
   if (ext == "webp") {
     args << QStringLiteral("-quality") << QString::number(qBound(1, quality, 100));
-  } else if (ext == "jpg" || ext == "jpeg") {
+  } else if (ext == "jpg" || ext == "jpeg" || ext == "jfif") {
     int qscale = qBound(2, 31 - (qBound(1, quality, 100) * 29) / 100, 31);
     args << QStringLiteral("-q:v") << QString::number(qscale);
   }

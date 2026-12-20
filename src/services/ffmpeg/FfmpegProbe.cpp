@@ -14,14 +14,14 @@ using namespace ffmpeg;
 
 bool FFmpegService::isImageFile(const QString &filePath) const {
   static const QStringList imageExts = {
-      QStringLiteral("png"),  QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("webp"),
-      QStringLiteral("avif"), QStringLiteral("gif"),  QStringLiteral("bmp"),  QStringLiteral("ico"),
-      QStringLiteral("tiff"), QStringLiteral("tif"),  QStringLiteral("tga"),  QStringLiteral("ppm"),
-      QStringLiteral("pgm"),  QStringLiteral("pbm"),  QStringLiteral("pnm"),  QStringLiteral("jp2"),
-      QStringLiteral("j2k"),  QStringLiteral("qoi"),  QStringLiteral("hdr"),  QStringLiteral("exr"),
-      QStringLiteral("heic"), QStringLiteral("heif"), QStringLiteral("hif"),  QStringLiteral("livp"),
-      QStringLiteral("pvt"),  QStringLiteral("svg"),  QStringLiteral("dds"),  QStringLiteral("pcx"),
-      QStringLiteral("xbm"),  QStringLiteral("xpm")};
+      QStringLiteral("png"),  QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("jfif"),
+      QStringLiteral("webp"), QStringLiteral("avif"), QStringLiteral("gif"),  QStringLiteral("bmp"),
+      QStringLiteral("ico"),  QStringLiteral("tiff"), QStringLiteral("tif"),  QStringLiteral("tga"),
+      QStringLiteral("ppm"),  QStringLiteral("pgm"),  QStringLiteral("pbm"),  QStringLiteral("pnm"),
+      QStringLiteral("jp2"),  QStringLiteral("j2k"),  QStringLiteral("qoi"),  QStringLiteral("hdr"),
+      QStringLiteral("exr"),  QStringLiteral("heic"), QStringLiteral("heif"), QStringLiteral("hif"),
+      QStringLiteral("livp"), QStringLiteral("pvt"),  QStringLiteral("svg"),  QStringLiteral("dds"),
+      QStringLiteral("pcx"),  QStringLiteral("xbm"),  QStringLiteral("xpm")};
   return imageExts.contains(QFileInfo(filePath).suffix().toLower());
 }
 

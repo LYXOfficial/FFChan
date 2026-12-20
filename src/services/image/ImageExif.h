@@ -102,7 +102,7 @@ bool canLosslesslyWriteExifFormat(const QString &ext);
 
 // Losslessly write or clear EXIF inside an existing encoded image file (or a
 // copy of `sourcePath` written to `targetPath` atomically).
-// Supports: jpg, jpeg, png, webp, tif, tiff.
+// Supports: jpg, jpeg, jfif, png, webp, tif, tiff, heic, heif, hif.
 bool writeExifLosslessToFile(const QString &sourcePath, const QString &targetPath, const QByteArray &tiffBytes,
                              bool clearMetadata, QString *outError = nullptr);
 

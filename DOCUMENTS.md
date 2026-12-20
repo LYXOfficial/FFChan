@@ -202,7 +202,7 @@ FFChan 内置了完整的 OFD 包解析器与页面渲染器（`OFD.xml → DocR
 | 排版分辨率上限 | 限制落入页面的像素密度（默认 300，0 = 不限制），防止大照片把 PDF 撑到几百 MB |
 | 页眉 / 页码 | 可选，显示在每页顶部 / 底部 |
 
-支持格式：PNG / JPG / JPEG / WebP / BMP / GIF（首帧）/ TIFF / ICO / TGA / PPM / AVIF / HEIC / JXL / JP2 / QOI / EXR / HDR / SVG 等；Qt 无法直接解码的格式自动回退到 FFmpeg。
+支持格式：PNG / JPG / JPEG / JFIF / WebP / BMP / GIF（首帧）/ TIFF / ICO / TGA / PPM / AVIF / HEIC / JXL / JP2 / QOI / EXR / HDR / SVG 等；Qt 无法直接解码的格式自动回退到 FFmpeg。
 
 ### 8.2 矩阵讲义
 

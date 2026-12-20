@@ -46,7 +46,7 @@ function loadInputFile(page, path, preserveParams) {
             // Target format & dimensions automatically follow imported image!
             if (!preserveParams) {
                 let ext = sysfetchRef.fileExtension(path)
-                if (ext === "jpeg") ext = "jpg"
+                if (ext === "jpeg" || ext === "jfif") ext = "jpg"
                 else if (ext === "heif" || ext === "hif") ext = "heic"
                 else if (ext === "livp" || ext === "pvt") ext = (imageMeta.innerFormat || "heic")
                 const idx = formatModel.indexOf(ext)

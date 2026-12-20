@@ -139,7 +139,7 @@ bool readExifFromImageFile(const QString &filePath, QByteArray &outTiffBytes, Ex
     kind = ContainerKind::Tiff;
 
   if (kind == ContainerKind::None) {
-    if (ext == QLatin1String("jpg") || ext == QLatin1String("jpeg"))
+    if (ext == QLatin1String("jpg") || ext == QLatin1String("jpeg") || ext == QLatin1String("jfif"))
       kind = ContainerKind::Jpeg;
     else if (ext == QLatin1String("png"))
       kind = ContainerKind::Png;
@@ -211,16 +211,17 @@ int readExifOrientationFromFile(const QString &filePath) {
 
 bool canLosslesslyWriteExifFormat(const QString &ext) {
   const QString lower = ext.toLower();
-  return lower == QLatin1String("jpg") || lower == QLatin1String("jpeg") || lower == QLatin1String("png") ||
-         lower == QLatin1String("webp") || lower == QLatin1String("tif") || lower == QLatin1String("tiff") ||
-         lower == QLatin1String("heic") || lower == QLatin1String("heif") || lower == QLatin1String("hif");
+  return lower == QLatin1String("jpg") || lower == QLatin1String("jpeg") || lower == QLatin1String("jfif") ||
+         lower == QLatin1String("png") || lower == QLatin1String("webp") || lower == QLatin1String("tif") ||
+         lower == QLatin1String("tiff") || lower == QLatin1String("heic") || lower == QLatin1String("heif") ||
+         lower == QLatin1String("hif");
 }
 
 bool injectMetadataIntoBytes(const QByteArray &fileBytes, const QString &ext, const QByteArray &tiffBytes,
                              const AuxiliaryMetadata &aux, bool clearMetadata, QByteArray &outBytes,
                              QString *outError) {
   const QString lower = ext.toLower();
-  if (lower == QLatin1String("jpg") || lower == QLatin1String("jpeg"))
+  if (lower == QLatin1String("jpg") || lower == QLatin1String("jpeg") || lower == QLatin1String("jfif"))
     return injectJpegExif(fileBytes, tiffBytes, aux, clearMetadata, outBytes, outError);
   if (lower == QLatin1String("png"))
     return injectPngExif(fileBytes, tiffBytes, aux, clearMetadata, outBytes, outError);
@@ -291,20 +292,24 @@ bool writeExifLosslessToFile(const QString &sourcePath, const QString &targetPat
 
   const QFileInfo targetInfo(targetPath);
   const QString dir = targetInfo.absolutePath();
-  QTemporaryFile temp(dir + QStringLiteral("/.ffchan_exif_XXXXXX.") + tempOutputSuffix(probe.magicFormat));
-  if (!temp.open()) {
-    if (outError)
-      *outError = localizeText(QStringLiteral("无法在目标目录创建临时文件：%1")).arg(QDir::toNativeSeparators(dir));
-    return false;
+  QString tempPath;
+  {
+    QTemporaryFile temp(dir + QStringLiteral("/.ffchan_exif_XXXXXX.") + tempOutputSuffix(probe.magicFormat));
+    if (!temp.open()) {
+      if (outError)
+        *outError = localizeText(QStringLiteral("无法在目标目录创建临时文件：%1")).arg(QDir::toNativeSeparators(dir));
+      return false;
+    }
+    if (temp.write(outBytes) != outBytes.size() || !temp.flush()) {
+      if (outError)
+        *outError = localizeText(QStringLiteral("写入临时文件失败"));
+      return false;
+    }
+    tempPath = temp.fileName();
+    // Destroy QTemporaryFile before renaming so its Windows OS handle is closed.
+    temp.setAutoRemove(false);
+    temp.close();
   }
-  if (temp.write(outBytes) != outBytes.size() || !temp.flush()) {
-    if (outError)
-      *outError = localizeText(QStringLiteral("写入临时文件失败"));
-    return false;
-  }
-  const QString tempPath = temp.fileName();
-  temp.setAutoRemove(false);
-  temp.close();
 
   const QFile::Permissions preservePerms =
       QFileInfo::exists(targetPath) ? QFile::permissions(targetPath) : QFile::permissions(sourcePath);

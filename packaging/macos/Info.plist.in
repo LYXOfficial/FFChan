@@ -96,6 +96,7 @@
                 <string>png</string>
                 <string>jpg</string>
                 <string>jpeg</string>
+                <string>jfif</string>
                 <string>webp</string>
                 <string>bmp</string>
                 <string>gif</string>

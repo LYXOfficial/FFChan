@@ -48,8 +48,8 @@ constexpr const char *kSupportedExtensions[] = {
     "mp3", "m4a", "m4b", "flac", "wav", "ogg", "oga", "opus", "aac", "ac3", "eac3", "aiff", "aif", "wma", "amr", "wv",
     "mka", "caf", "ape", "mpc", "dts", "alac", "tak", "tta", "dsf", "dff", "m3u", "m3u8",
     // Image
-    "png", "jpg", "jpeg", "webp", "avif", "bmp", "ico", "tiff", "tif", "tga", "ppm", "pgm", "pbm", "pnm", "jp2", "j2k",
-    "qoi", "hdr", "exr", "heic", "heif", "svg", "dds",
+    "png", "jpg", "jpeg", "jfif", "webp", "avif", "bmp", "ico", "tiff", "tif", "tga", "ppm", "pgm", "pbm", "pnm", "jp2",
+    "j2k", "qoi", "hdr", "exr", "heic", "heif", "svg", "dds",
     // Document
     "pdf", "doc", "docx", "docm", "wps", "ofd", "odt", "rtf", "ppt", "pptx", "pptm", "ppsx", "odp", "dps", "xls",
     "xlsx", "xlsm", "xlsb", "ods", "et", "xps", "oxps", "csv", "tsv", "txt", "md", "markdown", "html", "htm", "epub",

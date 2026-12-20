@@ -63,7 +63,7 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
     return {};
   if (format == "png" && opts.value("pngColorMode", "auto").toString() != "indexed8")
     return {};
-  if (format == "jpg" || format == "jpeg") {
+  if (format == "jpg" || format == "jpeg" || format == "jfif") {
     const bool progressive = opts.value("jpgProgressive", false).toBool();
     const QString sub = opts.value("jpgSubsampling", "420").toString();
     if (progressive && (sub == "420" || QStandardPaths::findExecutable(QStringLiteral("jpegtran")).isEmpty()))
@@ -138,7 +138,7 @@ QString ImageService::previewExportCommand(const QVariantMap &opts) const {
                 .arg(bitDepth == 10 ? QStringLiteral("yuv420p10le") : QStringLiteral("yuv420p"))
          << QStringLiteral("-c:v") << QStringLiteral("libx265") << QStringLiteral("-preset") << preset
          << QStringLiteral("-crf") << QString::number(crf) << QStringLiteral("-tag:v") << QStringLiteral("hvc1");
-  } else if (format == "jpg" || format == "jpeg") {
+  } else if (format == "jpg" || format == "jpeg" || format == "jfif") {
     const QString sub = opts.value("jpgSubsampling", "420").toString();
     const QString pixFmt = (sub == "444")   ? QStringLiteral("yuvj444p")
                            : (sub == "422") ? QStringLiteral("yuvj422p")
@@ -252,7 +252,8 @@ QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
 
   const QString pngColorMode = opts.value(QStringLiteral("pngColorMode"), QStringLiteral("auto")).toString();
   const bool nonAlphaFormat =
-      format == QLatin1String("jpg") || format == QLatin1String("jpeg") || format == QLatin1String("bmp") ||
+      format == QLatin1String("jpg") || format == QLatin1String("jpeg") || format == QLatin1String("jfif") ||
+      format == QLatin1String("bmp") ||
       format == QLatin1String("ppm") || format == QLatin1String("hdr") ||
       (format == QLatin1String("gif") && !opts.value(QStringLiteral("gifReserveTransparent"), true).toBool()) ||
       (format == QLatin1String("png") && pngColorMode == QLatin1String("rgb24"));
@@ -301,7 +302,7 @@ QStringList ImageService::buildLargeExportArgs(const QVariantMap &opts) const {
     if (pngColorMode == QLatin1String("rgb24"))
       args << QStringLiteral("-pix_fmt") << QStringLiteral("rgb24");
 
-  } else if (format == QLatin1String("jpg") || format == QLatin1String("jpeg")) {
+  } else if (format == QLatin1String("jpg") || format == QLatin1String("jpeg") || format == QLatin1String("jfif")) {
     const QString sub = opts.value(QStringLiteral("jpgSubsampling"), QStringLiteral("420")).toString();
     const QString pixFmt = (sub == QLatin1String("444"))   ? QStringLiteral("yuvj444p")
                            : (sub == QLatin1String("422")) ? QStringLiteral("yuvj422p")

@@ -10,7 +10,6 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
-#include <QTemporaryFile>
 #include <QtMath>
 
 #include <cmath>
@@ -310,7 +309,7 @@ bool probeLargeSourceHasAlpha(const QString &inputPath) {
 ExportOutcome fallbackEncodeHeic(const QImage &processed, const QString &pngPath, int quality,
                                  const QString &outputPath) {
   QString tempErr;
-  std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(outputPath, QStringLiteral("heic"), &tempErr);
+  TempOutputFile outTemp = makeTempOutput(outputPath, QStringLiteral("heic"), &tempErr);
   if (!outTemp)
     return {false, tempErr};
 
@@ -319,9 +318,9 @@ ExportOutcome fallbackEncodeHeic(const QImage &processed, const QString &pngPath
     QProcess proc;
     QString startErr;
     const QStringList args{QStringLiteral("-q"), QString::number(quality), pngPath, QStringLiteral("-o"),
-                           outTemp->fileName()};
+                           outTemp.path()};
     if (startProcess(proc, heifEncBin, args, &startErr) && proc.waitForFinished(45000) && proc.exitCode() == 0) {
-      const QString publishErr = publishTemp(outTemp->fileName(), outputPath, QStringLiteral("heic"));
+      const QString publishErr = publishTemp(outTemp, outputPath, QStringLiteral("heic"));
       return {publishErr.isEmpty(),
               publishErr.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishErr};
     }
@@ -331,10 +330,14 @@ ExportOutcome fallbackEncodeHeic(const QImage &processed, const QString &pngPath
     const QList<QByteArray> writers = QImageWriter::supportedImageFormats();
     for (const char *fmtName : {"HEIC", "HEIF"}) {
       if (writers.contains(QByteArray(fmtName).toLower()) || writers.contains(fmtName)) {
-        QImageWriter writer(outTemp->fileName(), fmtName);
-        writer.setQuality(quality);
-        if (writer.write(processed)) {
-          const QString publishErr = publishTemp(outTemp->fileName(), outputPath, QStringLiteral("heic"));
+        bool written = false;
+        {
+          QImageWriter writer(outTemp.path(), fmtName);
+          writer.setQuality(quality);
+          written = writer.write(processed);
+        }
+        if (written) {
+          const QString publishErr = publishTemp(outTemp, outputPath, QStringLiteral("heic"));
           return {publishErr.isEmpty(),
                   publishErr.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishErr};
         }
@@ -362,11 +365,11 @@ ExportOutcome finalizeHeicExport(HeicMuxInput &mux, const QVariantMap &opts, con
     return {false, localizeText(QStringLiteral("HEIC 容器封装失败"))};
 
   QString tempErr;
-  std::unique_ptr<QTemporaryFile> outTemp = makeTempOutput(outputPath, QStringLiteral("heic"), &tempErr);
+  TempOutputFile outTemp = makeTempOutput(outputPath, QStringLiteral("heic"), &tempErr);
   if (!outTemp)
     return {false, tempErr};
 
-  QFile outFile(outTemp->fileName());
+  QFile outFile(outTemp.path());
   if (!outFile.open(QIODevice::WriteOnly | QIODevice::Truncate))
     return {false, localizeText(QStringLiteral("无法写入 HEIC 临时文件"))};
   const qint64 written = outFile.write(heicBytes);
@@ -375,7 +378,7 @@ ExportOutcome finalizeHeicExport(HeicMuxInput &mux, const QVariantMap &opts, con
   if (written != heicBytes.size() || !flushed)
     return {false, localizeText(QStringLiteral("写入 HEIC 临时文件失败（磁盘空间可能不足）"))};
 
-  const QString publishErr = publishTemp(outTemp->fileName(), outputPath, QStringLiteral("heic"));
+  const QString publishErr = publishTemp(outTemp, outputPath, QStringLiteral("heic"));
   return {publishErr.isEmpty(),
           publishErr.isEmpty() ? localizeText(QStringLiteral("图片导出成功")) : publishErr};
 }

@@ -414,6 +414,17 @@ void TestCoreUtils::sysfetch_pathHelpers() {
 
   QCOMPARE(sys.urlToLocalPath(QUrl::fromLocalFile(path)), norm(path));
   QCOMPARE(norm(sys.localPathToUrl(path).toLocalFile()), norm(path));
+
+  // Regression for Qt 6.8 QML DropArea.urls -> QVariantList conversion, which
+  // wraps each QUrl inside an outer QVariant(metaType = QMetaType::QVariant).
+  const QVariant innerUrl = QVariant::fromValue(QUrl::fromLocalFile(path));
+  const QVariant wrappedUrl(QMetaType::fromType<QVariant>(), &innerUrl);
+  const QVariant doubleWrapped(QMetaType::fromType<QVariant>(), &wrappedUrl);
+  const QString altPath = QDir(dir.path()).filePath(QStringLiteral("nested.jfif"));
+  const QVariant innerStr = QVariant::fromValue(QUrl::fromLocalFile(altPath).toString());
+  const QVariant wrappedStr(QMetaType::fromType<QVariant>(), &innerStr);
+  const QStringList resolved = sys.localPathsFromUrls({wrappedUrl, doubleWrapped, wrappedStr, QVariant()});
+  QCOMPARE(resolved, QStringList({norm(path), norm(altPath)}));
 }
 
 void TestCoreUtils::sysfetch_deleteFileRefusesDirectory() {

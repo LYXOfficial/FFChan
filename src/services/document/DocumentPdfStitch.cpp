@@ -56,7 +56,7 @@ bool saveImageWithFormat(const QImage &img, const QString &outPath, const QStrin
   if (low == "png" || low == "bmp") {
     return img.save(outPath, low.toUpper().toLatin1().constData());
   }
-  if (low == "jpg" || low == "jpeg") {
+  if (low == "jpg" || low == "jpeg" || low == "jfif") {
     return img.save(outPath, "JPG", 92);
   }
   if (low == "webp") {

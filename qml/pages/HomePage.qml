@@ -126,12 +126,8 @@ Item {
                     id: smartDropArea
                     anchors.fill: parent
                     onDropped: (drop) => {
-                        if (drop.hasUrls && drop.urls.length > 0) {
-                            let paths = []
-                            for (let i = 0; i < drop.urls.length; i++) {
-                                const p = sysfetch.urlToLocalPath(drop.urls[i])
-                                if (p && p.length > 0) paths.push(p)
-                            }
+                        if (drop.hasUrls) {
+                            const paths = sysfetch.localPathsFromUrls(drop.urls)
                             if (paths.length > 0) homePage.openFiles(paths)
                         }
                     }
@@ -141,7 +137,7 @@ Item {
                     anchors.fill: parent
                     onClicked: {
                         const chosen = sysfetch.openFiles(
-                            "All Supported (*.mp4 *.mkv *.mov *.avi *.webm *.mp3 *.mp2 *.m3u *.m3u8 *.flac *.wav *.png *.jpg *.jpeg *.webp *.avif *.gif *.docx *.pptx *.xlsx *.pdf *.csv *.md *.txt *.json *.yaml *.py *.js *.mjs *.ts *.tsx *.jsx *.c *.h *.cc *.cpp *.cxx *.hpp *.hxx *.java *.kt *.cs *.go *.rs *.swift *.php *.rb *.sh *.bash *.zsh *.sql *.css *.scss *.less *.html *.htm *.xml *.toml *.ini *.cfg *.conf *.cmake *.mk *.ps1 *.vue *.svelte *.dart *.scala);;All Files (*)",
+                            "All Supported (*.mp4 *.mkv *.mov *.avi *.webm *.mp3 *.mp2 *.m3u *.m3u8 *.flac *.wav *.png *.jpg *.jpeg *.jfif *.webp *.avif *.gif *.docx *.pptx *.xlsx *.pdf *.csv *.md *.txt *.json *.yaml *.py *.js *.mjs *.ts *.tsx *.jsx *.c *.h *.cc *.cpp *.cxx *.hpp *.hxx *.java *.kt *.cs *.go *.rs *.swift *.php *.rb *.sh *.bash *.zsh *.sql *.css *.scss *.less *.html *.htm *.xml *.toml *.ini *.cfg *.conf *.cmake *.mk *.ps1 *.vue *.svelte *.dart *.scala);;All Files (*)",
                             (i18n.locale, i18n.tr("home.smartDropTitle"))
                         )
                         if (chosen && chosen.length > 0) homePage.openFiles(chosen)

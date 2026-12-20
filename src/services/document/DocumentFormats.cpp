@@ -229,7 +229,7 @@ QStringList DocumentService::supportedInputExtensions() const {
 }
 bool DocumentService::isImageTarget(const QString &targetExt) const {
   const QString e = targetExt.toLower();
-  return e == "png" || e == "jpg" || e == "jpeg" || e == "webp";
+  return e == "png" || e == "jpg" || e == "jpeg" || e == "jfif" || e == "webp";
 }
 QStringList DocumentService::compatibleTargets(const QString &inputPathOrExt) const {
   if (inputPathOrExt.trimmed().isEmpty()) {

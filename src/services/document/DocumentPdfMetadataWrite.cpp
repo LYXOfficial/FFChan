@@ -142,36 +142,35 @@ bool atomicWriteBytes(const QString &targetPath, const QByteArray &bytes, QStrin
   const QFileInfo fi(targetPath);
   const QString dirPath = fi.absolutePath();
   QDir().mkpath(dirPath);
-  QTemporaryFile tmp(dirPath + QStringLiteral("/.ffchan_pdfmeta_XXXXXX.pdf"));
-  tmp.setAutoRemove(false);
-  if (!tmp.open()) {
-    if (outError)
-      *outError = localizeText(QStringLiteral("无法创建临时文件"));
-    return false;
+  QString tmpPath;
+  {
+    QTemporaryFile tmp(dirPath + QStringLiteral("/.ffchan_pdfmeta_XXXXXX.pdf"));
+    if (!tmp.open()) {
+      if (outError)
+        *outError = localizeText(QStringLiteral("无法创建临时文件"));
+      return false;
+    }
+    const qint64 written = tmp.write(bytes);
+    const bool flushed = tmp.flush();
+    if (written != bytes.size() || !flushed) {
+      if (outError)
+        *outError = localizeText(QStringLiteral("写入临时文件失败"));
+      return false;
+    }
+    tmpPath = tmp.fileName();
+    // Destroy QTemporaryFile before renaming so its Windows OS handle is closed.
+    tmp.setAutoRemove(false);
+    tmp.close();
   }
-  const QString tmpPath = tmp.fileName();
-  const qint64 written = tmp.write(bytes);
-  tmp.flush();
-  tmp.close();
-  if (written != bytes.size()) {
-    QFile::remove(tmpPath);
-    if (outError)
-      *outError = localizeText(QStringLiteral("写入临时文件失败"));
-    return false;
-  }
-  if (QFile::exists(targetPath) && !QFile::remove(targetPath)) {
-    QFile::remove(tmpPath);
-    if (outError)
-      *outError = localizeText(QStringLiteral("无法写出目标文件"));
-    return false;
-  }
-  if (!QFile::rename(tmpPath, targetPath)) {
-    QFile::remove(tmpPath);
-    if (outError)
-      *outError = localizeText(QStringLiteral("无法写出目标文件"));
-    return false;
-  }
-  return true;
+  if (QFile::rename(tmpPath, targetPath))
+    return true;
+  const QFileInfo targetInfo(targetPath);
+  if (!targetInfo.isDir() && targetInfo.exists() && QFile::remove(targetPath) && QFile::rename(tmpPath, targetPath))
+    return true;
+  QFile::remove(tmpPath);
+  if (outError)
+    *outError = localizeText(QStringLiteral("无法写出目标文件"));
+  return false;
 }
 
 void appendBE64(QByteArray &out, quint64 v) {

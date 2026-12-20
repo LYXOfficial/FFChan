@@ -58,7 +58,7 @@ QString mimeForImagePath(const QString &path) {
   const QString e = QFileInfo(path).suffix().toLower();
   if (e == "png")
     return QStringLiteral("image/png");
-  if (e == "jpg" || e == "jpeg")
+  if (e == "jpg" || e == "jpeg" || e == "jfif")
     return QStringLiteral("image/jpeg");
   if (e == "gif")
     return QStringLiteral("image/gif");

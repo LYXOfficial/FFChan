@@ -98,14 +98,40 @@ QStringList Sysfetch::localPathsFromUrls(const QVariantList &urls) const {
   QStringList out;
   QSet<QString> seen;
   for (const QVariant &entry : urls) {
+    // Qt 6.8 QML's sequence-to-QVariantList conversion can wrap each element of
+    // DropArea.urls (QList<QUrl>) in an outer QVariant whose metaType is
+    // QMetaType::QVariant. Unwrap nested QVariants before inspecting the value.
+    QVariant unwrapped = entry;
+    for (int depth = 0; depth < 4 && unwrapped.metaType().id() == QMetaType::QVariant; ++depth) {
+      const auto *inner = static_cast<const QVariant *>(unwrapped.constData());
+      if (!inner)
+        break;
+      unwrapped = *inner;
+    }
+
     QString path;
-    if (entry.canConvert<QUrl>()) {
-      const QUrl url = entry.toUrl();
-      if (url.isEmpty() && !entry.canConvert<QString>())
+    if (unwrapped.metaType().id() == QMetaType::QUrl) {
+      const QUrl url = unwrapped.toUrl();
+      if (url.isEmpty())
         continue;
       path = urlToLocalPath(url);
-    } else if (entry.canConvert<QString>()) {
-      path = QDir::fromNativeSeparators(entry.toString());
+    } else if (unwrapped.metaType().id() == QMetaType::QString) {
+      const QString s = unwrapped.toString();
+      if (s.startsWith(QLatin1String("file://"), Qt::CaseInsensitive))
+        path = urlToLocalPath(QUrl(s));
+      else
+        path = QDir::fromNativeSeparators(s);
+    } else if (unwrapped.canConvert<QUrl>()) {
+      const QUrl url = unwrapped.toUrl();
+      if (url.isEmpty() && !unwrapped.canConvert<QString>())
+        continue;
+      path = urlToLocalPath(url);
+    } else if (unwrapped.canConvert<QString>()) {
+      const QString s = unwrapped.toString();
+      if (s.startsWith(QLatin1String("file://"), Qt::CaseInsensitive))
+        path = urlToLocalPath(QUrl(s));
+      else
+        path = QDir::fromNativeSeparators(s);
     }
     path = path.trimmed();
     if (path.isEmpty() || seen.contains(path))

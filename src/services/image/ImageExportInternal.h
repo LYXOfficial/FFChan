@@ -10,12 +10,12 @@
 #include "services/image/ImageExif.h"
 
 #include <QByteArray>
+#include <QFile>
 #include <QImage>
 #include <QString>
-#include <QTemporaryFile>
 #include <QVariantMap>
 
-#include <memory>
+#include <utility>
 
 namespace FFChan {
 namespace image_export_detail {
@@ -59,11 +59,48 @@ ExportOutcome exportLargeHeicImage(const QVariantMap &opts, const QString &input
                                    const QByteArray &snapSourceExifTiff, const QSize &sourceSize,
                                    const QString &outputPath);
 
+// RAII guard for a detached temporary output path.
+// On Windows, QTemporaryFile::close() retains an open OS handle without
+// FILE_SHARE_DELETE until the QTemporaryFile object is destroyed, which makes
+// QFile::rename() fail with ERROR_SHARING_VIOLATION. makeTempOutput() creates
+// the unique file via a scoped QTemporaryFile, detaches and destroys it so the
+// handle is closed immediately, and hands the path to TempOutputFile for
+// automatic cleanup on any failure path.
+class TempOutputFile {
+public:
+  TempOutputFile() = default;
+  explicit TempOutputFile(QString path) : m_path(std::move(path)) {}
+  TempOutputFile(const TempOutputFile &) = delete;
+  TempOutputFile &operator=(const TempOutputFile &) = delete;
+  TempOutputFile(TempOutputFile &&other) noexcept : m_path(std::exchange(other.m_path, QString())) {}
+  TempOutputFile &operator=(TempOutputFile &&other) noexcept {
+    if (this != &other) {
+      removeIfPresent();
+      m_path = std::exchange(other.m_path, QString());
+    }
+    return *this;
+  }
+  ~TempOutputFile() { removeIfPresent(); }
+
+  bool isValid() const { return !m_path.isEmpty(); }
+  explicit operator bool() const { return isValid(); }
+  const QString &path() const { return m_path; }
+  void release() { m_path.clear(); }
+
+private:
+  void removeIfPresent() {
+    if (!m_path.isEmpty()) {
+      QFile::remove(m_path);
+      m_path.clear();
+    }
+  }
+  QString m_path;
+};
+
 // Temporary output file placed next to the target (same filesystem, atomic
 // rename by publishTemp) and atomic publish with a localized error message.
-std::unique_ptr<QTemporaryFile> makeTempOutput(const QString &outputPath, const QString &format,
-                                               QString *errorMessage);
-QString publishTemp(const QString &tempPath, const QString &outputPath, const QString &format);
+TempOutputFile makeTempOutput(const QString &outputPath, const QString &format, QString *errorMessage);
+QString publishTemp(TempOutputFile &temp, const QString &outputPath, const QString &format);
 
 } // namespace image_export_detail
 } // namespace FFChan

@@ -133,7 +133,7 @@ QString processFailureMessage(QProcess &proc, const QString &toolLabel, bool tim
 }
 
 QString tempOutputSuffix(const QString &format) {
-  if (format == QLatin1String("jpg") || format == QLatin1String("jpeg"))
+  if (format == QLatin1String("jpg") || format == QLatin1String("jpeg") || format == QLatin1String("jfif"))
     return QStringLiteral("jpg");
   if (format.isEmpty())
     return QStringLiteral("png");
@@ -391,9 +391,10 @@ double colorDistanceRgb(QRgb a, QRgb b) {
 }
 
 bool isAllowedImageExt(const QString &ext) {
-  static const QStringList exts = {"png", "jpg", "jpeg", "webp", "avif", "gif",  "bmp",  "ico", "tiff", "tif",
-                                   "tga", "ppm", "pgm",  "pbm",  "pnm",  "jp2",  "j2k",  "qoi", "hdr",  "exr",
-                                   "heic", "heif", "hif", "livp", "pvt", "svg",  "dds",  "pcx", "xbm",  "xpm"};
+  static const QStringList exts = {"png", "jpg", "jpeg", "jfif", "webp", "avif", "gif",  "bmp",  "ico", "tiff",
+                                   "tif", "tga", "ppm",  "pgm",  "pbm",  "pnm",  "jp2",  "j2k",  "qoi", "hdr",
+                                   "exr", "heic", "heif", "hif", "livp", "pvt",  "svg",  "dds",  "pcx", "xbm",
+                                   "xpm"};
   return exts.contains(ext.toLower());
 }
 

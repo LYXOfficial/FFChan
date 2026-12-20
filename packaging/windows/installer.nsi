@@ -422,6 +422,7 @@ Section "$(SecOpenWith)" SEC_OPENWITH
   !insertmacro RegisterOpenWithExt "png"
   !insertmacro RegisterOpenWithExt "jpg"
   !insertmacro RegisterOpenWithExt "jpeg"
+  !insertmacro RegisterOpenWithExt "jfif"
   !insertmacro RegisterOpenWithExt "webp"
   !insertmacro RegisterOpenWithExt "avif"
   !insertmacro RegisterOpenWithExt "bmp"
