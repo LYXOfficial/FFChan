@@ -33,6 +33,7 @@ bool g_initialPaletteCaptured = false;
 QColor g_initialSystemAccent;
 QColor g_initialSystemHighlight;
 
+#if !defined(Q_OS_MAC)
 QColor readInitialSystemAccent() {
   if (g_initialPaletteCaptured)
     return g_initialSystemAccent;
@@ -42,6 +43,7 @@ QColor readInitialSystemAccent() {
 #endif
   return QColor();
 }
+#endif
 
 QColor readInitialSystemHighlight() {
   if (g_initialPaletteCaptured)

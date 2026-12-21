@@ -81,6 +81,7 @@ QString findWingetExecutable() {
 }
 #endif
 
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 QStringList buildPandocDownloadUrls(const QString &sourceId, const QString &ver, const QString &assetName) {
   const QString officialUrl =
       QStringLiteral("https://github.com/jgm/pandoc/releases/download/%1/%2").arg(ver, assetName);
@@ -101,6 +102,7 @@ QStringList buildPandocDownloadUrls(const QString &sourceId, const QString &ver,
   // Default / "lzu"
   return {lzuUrl, ghProxyUrl, ghFastUrl, ghProxyNetUrl, githubProxyCcUrl, officialUrl};
 }
+#endif
 
 } // namespace
 
