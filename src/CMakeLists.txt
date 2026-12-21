@@ -410,7 +410,7 @@ set_target_properties(FFChan PROPERTIES
   MACOSX_BUNDLE TRUE
 )
 
-# macOS bundle metadata (best effort; see packaging/macos/README.md).
+# macOS bundle metadata (see packaging/macos/README.md).
 # CFBundleVersion must stay numeric, so it uses the CMake project version
 # (0.2.0) rather than FFCHAN_VERSION, which is "v.dev" for local builds.
 if(APPLE)

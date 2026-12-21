@@ -11,7 +11,7 @@
 
 - 上游：托盘菜单、悬浮控件、Explorer / 文件管理器右键菜单、macOS `QFileOpenEvent`、`--action` 命令行、第二实例投递。
 - 下游：`AppShell::openFiles(paths, action)` → 主窗口 `openExternalFiles()` → 对应页面。
-- 平台：Windows 走 HKCU 注册表 + `FFChanShell.dll`；Linux 走用户级原生菜单文件（KDE / GNOME / Nemo / Thunar / Caja / PCManFM·PCManFM-Qt）；macOS 是尽力而为的降级路径（无 Finder 菜单，开机自启写 LaunchAgent，文件经 `QFileOpenEvent` 投递），见 §3.11。
+- 平台：Windows 走 HKCU 注册表 + `FFChanShell.dll`；Linux 走用户级原生菜单文件（KDE / GNOME / Nemo / Thunar / Caja / PCManFM·PCManFM-Qt）；macOS 无 Finder 菜单，开机自启写 LaunchAgent，文件经 `QFileOpenEvent` 投递，见 §3.11。
 
 最小数据流：
 
@@ -147,7 +147,7 @@ Linux 的 `LinuxContextMenu.{h,cpp}` + `LinuxMenuFiles.{h,cpp}` 共用同一个 
 - 纯装饰、尽力而为：原生接口缺失时静默降级，绝不影响任务执行；D-Bus 不可用时不发消息。
 - 打包：Linux 链接 `Qt6::DBus`，deb 依赖 `libqt6dbus6`，AppImage 由 linuxdeploy 自动收集 `libQt6DBus`。
 
-### 3.11 macOS 集成边界（尽力而为）
+### 3.11 macOS 集成边界
 
 - **重复启动提醒与 Dock 区分**：LaunchServices 不会为正在运行的 bundle 再起一个进程，Finder 双击 `.app` / `open` 与点击 Dock 图标都会向运行中的实例发送 `kAEReopenApplication` AppleEvent（Qt 的 `NSApplicationDelegate` 默认仅激活应用）。`MacWindowTweaks.mm` 的 `installReopenHandler()` 包装当前 `NSApp.delegate` 的 `applicationShouldHandleReopen:hasVisibleWindows:`，通过检查当前 AppleEvent 是否带有 Dock 私有 `'frnt'` 参数或 `keySenderPIDAttr` 来自 `com.apple.dock` 来区分来源：`Loader.cpp` 在下一个事件循环里先调 `AppShell::showMainWindow()`，仅当非 Dock 来源（如 Finder 再次打开 `.app`）时才在主引擎中加载 `SingleInstanceDialog.qml`（`standalone: false` 时按钮 / Esc / Return 只关闭自身，不会 `Qt.quit()` 主应用）；Dock 点击只唤起已有主窗口不弹窗。带文件打开走 `QFileOpenEvent`（`application:openURLs:`），不会触发 reopen 弹窗。
 - **文件投递**：macOS 不走 argv。`main.cpp` 的 `FFChanApplication::event()` 收到 `QFileOpenEvent` 后调 `Loader::dispatchFileOpen()`；引擎起来前到达的路径排队，`initializeAndRunEngine()` 把它们并进启动请求，之后由 `setFileOpenHandler()` 直接交给 `appShell.openFiles()`，`FileOpenHandlerGuard` 保证在 `AppShell` 析构前摘掉回调。

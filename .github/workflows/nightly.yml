@@ -348,8 +348,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # macOS is best effort: the two DMG legs run in parallel with the other
-  # builds, and a failure here does not block the Windows/Linux nightly assets.
+  # The two macOS DMG legs run in parallel with the other builds, and a failure
+  # here does not block the Windows/Linux nightly assets.
   # publish-nightly still downloads any DMG produced by a successful leg.
   build-macos:
     name: macOS DMG (arm64 / x86_64)
@@ -497,7 +497,7 @@ jobs:
               printf '**Linux 安装包：** `.deb`（Debian 13 / Ubuntu 25.04+，x86_64/arm64）、`.rpm`（Fedora，x86_64/arm64）、`.pkg.tar.zst`（Arch，x86_64）；均为原生包，依赖发行版 Qt 6 与 FFmpeg。\n\n'
             fi
             if compgen -G "artifacts/FFChan-macOS-*.dmg" > /dev/null; then
-              printf '**macOS（社区构建，尽力而为）：** `FFChan-macOS-arm64-%s.dmg`（Apple Silicon）与 `FFChan-macOS-x86_64-%s.dmg`（Intel / Rosetta 2）；默认 ad-hoc 签名，首次打开需右键「打开」。本次实际生成的架构见下方产物列表。\n\n' "$vtag" "$vtag"
+              printf '**macOS：** `FFChan-macOS-arm64-%s.dmg`（Apple Silicon）与 `FFChan-macOS-x86_64-%s.dmg`（Intel / Rosetta 2）；默认 ad-hoc 签名，首次打开需右键「打开」。本次实际生成的架构见下方产物列表。\n\n' "$vtag" "$vtag"
             fi
 
             printf '## English\n\n'
@@ -521,7 +521,7 @@ jobs:
               printf '**Linux packages:** `.deb` (Debian 13 / Ubuntu 25.04+, x86_64/arm64), `.rpm` (Fedora, x86_64/arm64) and `.pkg.tar.zst` (Arch, x86_64) are native packages that rely on the distribution Qt 6 and FFmpeg.\n\n'
             fi
             if compgen -G "artifacts/FFChan-macOS-*.dmg" > /dev/null; then
-              printf '**macOS (community, best effort):** `FFChan-macOS-arm64-%s.dmg` (Apple Silicon) and `FFChan-macOS-x86_64-%s.dmg` (Intel / Rosetta 2); ad-hoc signed by default, so the first launch needs a right-click "Open" in Finder. Only the architectures actually produced are listed below.\n\n' "$vtag" "$vtag"
+              printf '**macOS:** `FFChan-macOS-arm64-%s.dmg` (Apple Silicon) and `FFChan-macOS-x86_64-%s.dmg` (Intel / Rosetta 2); ad-hoc signed by default, so the first launch needs a right-click "Open" in Finder. Only the architectures actually produced are listed below.\n\n' "$vtag" "$vtag"
             fi
 
             printf -- '---\n\n'

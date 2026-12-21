@@ -1,6 +1,6 @@
 # 打包与安装程序
 
-> **职责**：把构建产物打成可分发的形态：Windows 便携 ZIP 与 NSIS 安装程序、Linux AppImage 与 deb/rpm/pacman 包，并维护签名与品牌素材；macOS 按架构分别出 `.dmg`（`arm64` / `x86_64`，尽力而为，见 `packaging/macos/`）。
+> **职责**：把构建产物打成可分发的形态：Windows 便携 ZIP 与 NSIS 安装程序、Linux AppImage 与 deb/rpm/pacman 包、macOS 分架构 `.dmg`（`arm64` / `x86_64`，见 `packaging/macos/`），并维护签名与品牌素材。
 > **什么时候读**：改打包脚本、安装器页面、安装/卸载行为、Linux 包依赖或发布产物时。
 > **代码入口**：`packaging/windows/`（`package.ps1` / `installer.nsi` / `build-installer.*`）、`packaging/linux/`（`build-appimage.sh` / `build-packages.sh` / `nfpm.yaml` / `sign-artifacts.sh`）、`packaging/macos/`（`build-bundle.sh` / `build-dmg.sh` / `smoke-launch.sh` / `Info.plist.in` / `FFChan.icns`）；CI 编排在 `.github/workflows/{nightly,packages,macos}.yml`。
 > **权威说明**：从源码构建见 [BUILDING.md](../../BUILDING.md)；构建、测试、CI 与发版门禁见 [BUILD_AND_CI.md](../BUILD_AND_CI.md)。

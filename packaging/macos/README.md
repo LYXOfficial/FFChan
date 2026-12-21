@@ -1,4 +1,4 @@
-# macOS 打包（尽力而为）
+# macOS 打包
 
 > 用户侧构建与运行说明见 [BUILDING.md](../../BUILDING.md) 的 macOS 一节；本文只写这里有什么、怎么打包、为什么这么做。
 

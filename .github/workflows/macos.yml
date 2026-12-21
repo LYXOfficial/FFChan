@@ -1,6 +1,6 @@
 name: macOS DMG
 
-# macOS support is best effort (see packaging/macos/README.md). One job per
+# macOS packaging workflow (see packaging/macos/README.md). One job per
 # architecture builds a single-arch .app, thins the Qt runtime down to that
 # architecture (the official Qt kit ships universal2 frameworks, so without the
 # thinning step a "single-arch" bundle is still ~160 MB) and ships its own .dmg:
@@ -250,6 +250,6 @@ jobs:
           ls -l dist
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --title "$tag" \
-              --notes 'macOS builds (community, best effort): pick `arm64` for Apple Silicon, `x86_64` for Intel / Rosetta. See README.txt inside the image for the first-launch steps.'
+              --notes 'macOS builds: pick `arm64` for Apple Silicon, `x86_64` for Intel / Rosetta. See README.txt inside the image for the first-launch steps.'
           fi
           gh release upload "$tag" dist/*.dmg --clobber

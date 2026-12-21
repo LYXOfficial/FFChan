@@ -1,6 +1,6 @@
 # FFChan 使用手册
 
-> **FFChan（媒体小工坊！）** 是一款运行在本地的跨平台（Windows / Linux，macOS 为社区自建尽力而为）媒体、图片、代码截图与办公文档处理工具。所有文件都在你自己的电脑上完成处理，不上传云端。
+> **FFChan（媒体小工坊！）** 是一款运行在本地的跨平台（Windows / Linux / macOS）媒体、图片、代码截图与办公文档处理工具。所有文件都在你自己的电脑上完成处理，不上传云端。
 >
 > 相关文档：[音视频格式 CODECS.md](./CODECS.md) · [办公文档格式 DOCUMENTS.md](./DOCUMENTS.md) · [配置说明 CONFIG.md](./CONFIG.md) · [构建指南 BUILDING.md](./BUILDING.md)
 

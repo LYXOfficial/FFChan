@@ -1,6 +1,6 @@
 # 构建指南
 
-本文档说明如何在 Linux（x64 / ARM64）和 Windows（x64 / ARM64）上从源码构建 FFChan，以及如何在 macOS 上自建（尽力而为，见文末）。
+本文档说明如何在 Linux（x64 / ARM64）、Windows（x64 / ARM64）和 macOS（arm64 / x86_64）上从源码构建 FFChan。
 只想下载使用请看 [README.md](./README.md)；改代码、跑 CI 与测试体系的说明见 [docs/BUILD_AND_CI.md](./docs/BUILD_AND_CI.md)。
 
 ---
@@ -200,9 +200,9 @@ pwsh -File packaging/windows/build-installer.ps1 `
 
 ---
 
-## macOS（尽力而为）
+## macOS
 
-macOS 支持是**尽力而为**：仓库的 macOS CI（`.github/workflows/macos.yml`）会构建通用包并发布 `.dmg`，但它不在 PR 门禁里，也没有人保证实测覆盖。默认产物是 ad-hoc 签名（未经公证），要过 Gatekeeper 需要用户右键「打开」一次或自己配 Developer ID 密钥。能编译、核心功能（转码 / 预览 / 图片 / 文档 / 队列）可用；系统集成只保留能纯 Qt 实现的部分，清单见 [`packaging/macos/README.md`](packaging/macos/README.md)。
+仓库的 macOS CI（`.github/workflows/macos.yml`）会按架构构建并发布 `.dmg`。默认产物是 ad-hoc 签名（未经公证），要过 Gatekeeper 需要用户右键「打开」一次或自己配 Developer ID 密钥。核心功能（转码 / 预览 / 图片 / 文档 / 队列）与系统集成详情见 [`packaging/macos/README.md`](packaging/macos/README.md)。
 
 ### 1. 准备环境
 

@@ -33,7 +33,7 @@ Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地
 | [音视频格式 CODECS.md](./CODECS.md) | 容器 / 编码器 / 硬件加速 / 字幕 / HLS 支持范围 |
 | [办公文档格式 DOCUMENTS.md](./DOCUMENTS.md) | 文档格式、转换引擎、PDF / OFD、超大文档保护 |
 | [配置说明 CONFIG.md](./CONFIG.md) | 配置文件在哪、怎么手动改、损坏后怎么找回 |
-| [构建指南 BUILDING.md](./BUILDING.md) | 在 Linux / Windows 上从源码构建与打包；macOS 通用包 / dmg（尽力而为） |
+| [构建指南 BUILDING.md](./BUILDING.md) | 在 Linux / Windows / macOS 上从源码构建与打包 |
 | [开发文档](./docs/README.md) | 给改代码的人与 agent 的架构、模块说明与 CI 约定 |
 | [移动端 FFChan-Mobile](https://github.com/LYXOfficial/FFChan-Mobile) | 独立移动端仓库（Android / HarmonyOS / iOS，纯本地零联网、GPL-3.0-or-later） |
 
@@ -42,7 +42,7 @@ Alckan 的继任者喵，采用 C++23 / Qt 6 / Qt Quick 开发的跨平台本地
 - **自动发布（Windows / Linux / macOS）**：有新提交且通过 nightly 质量门后会自动发布带版本号的 Release：
   - **Windows（x64 / ARM64）**：提供安装程序 `FFChan-<版本>-windows-<arch>-setup.exe`（内置 FFmpeg，安装时可取消勾选，并自动处理 Win11 右键菜单证书），以及便携包 `<版本>-windows-<arch>_with_ffmpeg.zip`（完整，内置 FFmpeg）与 `<版本>-windows-<arch>.zip`（精简，不含 FFmpeg）。
   - **Linux（x64 / ARM64）**：提供 `.AppImage`（内含完整 Qt 运行时与 FFmpeg，开箱即用）与精简 `.tar.gz`（依赖系统 Qt/FFmpeg）。
-  - **macOS（社区构建，尽力而为）**：nightly 构建和 `.github/workflows/macos.yml` 的 `v*` tag、手动触发、每周重建都会生成 `FFChan-macOS-arm64-<版本>.dmg`（Apple Silicon）与 `FFChan-macOS-x86_64-<版本>.dmg`（Intel，或 Apple Silicon + Rosetta 2）；默认 ad-hoc 签名，首次打开需在 Finder 里右键「打开」。
+  - **macOS**：nightly 构建和 `.github/workflows/macos.yml` 的 `v*` tag、手动触发、每周重建都会生成 `FFChan-macOS-arm64-<版本>.dmg`（Apple Silicon）与 `FFChan-macOS-x86_64-<版本>.dmg`（Intel，或 Apple Silicon + Rosetta 2）；默认 ad-hoc 签名，首次打开需在 Finder 里右键「打开」。
 - **发行版安装包**：`.github/workflows/packages.yml` 在 Debian / Fedora / Arch 容器里构建 `.deb`、`.rpm`（x86_64 与 arm64）和 pacman 包（x86_64），依赖发行版 Qt/FFmpeg 运行时；构建方式、签名与已知限制见 [packaging/linux/README.md](./packaging/linux/README.md)。
 - **从源码构建**：见 [BUILDING.md](./BUILDING.md)。从源码运行需本机安装 `ffmpeg` / `ffprobe`（也可在设置页手动指定或使用内置引导安装）。
 - **配置与便携布局**：自身配置文件为 `ffchan_config.yaml` 与 `ffchan_history.json`，在可写目录（如便携包 / `.AppImage` 同目录）下随程序存放，安装到只读系统目录时自动回退至用户配置目录（详见 [CONFIG.md](./CONFIG.md)）。

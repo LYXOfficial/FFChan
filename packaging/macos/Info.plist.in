@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Info.plist template for the macOS .app bundle (best effort, see
+  Info.plist template for the macOS .app bundle (see
   packaging/macos/README.md). CMake configures this file with the
   MACOSX_BUNDLE_* target properties set in src/CMakeLists.txt, so keep the
   ${...} placeholders intact.
