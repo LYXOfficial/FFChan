@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
+// lint:allow-long-file: tray, floating widget, and shell integration cards form one residency settings section
 // Background residency: tray icon and menu, close-to-tray, hidden start,
 // autostart, the always-on floating drop widget and the
 // Windows / Linux context menu.

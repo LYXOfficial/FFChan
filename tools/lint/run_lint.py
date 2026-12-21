@@ -149,7 +149,7 @@ def lint_qml(args) -> SectionResult:
         'Member "selectionEnd" not found on type "QQuickItem"',
     )
 
-    def ignored_qmllint_warning(line: str) -> bool:
+    def ignored_qmllint_warning(line: str, block: list[str]) -> bool:
         if "[unqualified]" in line:
             return True
         if "[with]" in line and "qml/pages/convert/" in line:
@@ -165,6 +165,12 @@ def lint_qml(args) -> SectionResult:
         if "[missing-property]" in line:
             if "qml/components/AppContextMenu.qml" in line:
                 return True  # target is a dynamically typed text editor
+            if 'Member "show" not found on type "QObject"' in line and any(
+                "Qt.inputMethod.show()" in src for src in block[1:]
+            ):
+                # Qt.inputMethod is a QInputMethod (show() is a real public
+                # slot), but Qt 6.8 qmllint types it as plain QObject.
+                return True
             return any(pattern in line for pattern in KNOWN_MISSING_PROPERTY)
         return False
 
@@ -183,7 +189,7 @@ def lint_qml(args) -> SectionResult:
                         and "Info:" not in lines[i]:
                     block.append(lines[i])
                     i += 1
-                if ignored_qmllint_warning(line):
+                if ignored_qmllint_warning(line, block):
                     ignored += 1
                 else:
                     kept.extend(block)

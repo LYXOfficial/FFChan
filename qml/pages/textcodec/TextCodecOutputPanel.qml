@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../components"
 
+// lint:allow-long-file: output toolbar, format options, error banner, view stack, and status bar read as one panel
 Rectangle {
     id: root
 

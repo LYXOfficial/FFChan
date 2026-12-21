@@ -811,8 +811,9 @@ Window {
         sourceComponent: Component {
             Window {
                 id: panelWin
-                readonly property real panelImplicitHeight: panelWinHostLoader.item
-                    ? panelWinHostLoader.item.panelImplicitHeight : 260
+                readonly property var panelHostItem: panelWinHostLoader.item
+                readonly property real panelImplicitHeight: panelHostItem
+                    ? panelHostItem.panelImplicitHeight : 260
                 readonly property bool dropActive: panelWinDropArea.containsDrag
 
                 flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint

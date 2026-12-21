@@ -1,3 +1,4 @@
+// lint:allow-long-file: document engine inspection, install, and cancellation share one backend workflow
 #include "core/Localization.h"
 #include "services/DocumentService.h"
 #include "app/Settings.h"

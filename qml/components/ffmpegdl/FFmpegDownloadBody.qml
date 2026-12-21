@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
 
+// lint:allow-long-file: single scrollable download dialog body with header, tracks, progress, result, and log
 ColumnLayout {
     id: contentCol
     required property var page
