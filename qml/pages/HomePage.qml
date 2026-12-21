@@ -152,6 +152,13 @@ Item {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredWidth: 52; Layout.preferredHeight: 52; radius: 26
                         color: theme.accentSoftColor
+                        scale: smartDropArea.containsDrag ? 1.12 : (smartDropHover.hovered ? 1.06 : 1.0)
+                        transform: Translate {
+                            y: smartDropArea.containsDrag ? -4 : (smartDropHover.hovered ? -2 : 0)
+                            Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        }
+                        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
                         FaIcon { anchors.centerIn: parent; name: "cloud-upload-alt"; size: 22; color: theme.accentTextColor }
                     }
 

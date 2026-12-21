@@ -20,6 +20,8 @@ Slider {
             height: parent.height
             radius: 2.5
             color: control.enabled ? theme.color : theme.borderColor
+
+            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
         }
     }
 
@@ -33,7 +35,8 @@ Slider {
         border.width: 2.5
         border.color: control.enabled ? theme.accentTextColor : theme.borderColor
 
-        Behavior on width { NumberAnimation { duration: 100 } }
+        Behavior on width { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
 
         Rectangle {
             anchors.centerIn: parent
@@ -41,6 +44,10 @@ Slider {
             height: 5
             radius: 2.5
             color: control.enabled ? theme.color : theme.borderColor
+            scale: control.pressed ? 1.2 : (control.hovered ? 1.1 : 1.0)
+
+            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
         }
     }
 }

@@ -178,6 +178,25 @@ Item {
                         color: page.activeTheme.background || "#282c34"
                     }
 
+                    TapHandler {
+                        id: codeEditorTap
+                        acceptedButtons: Qt.LeftButton
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
+                        onTapped: (eventPoint) => {
+                            const isTouch = !!(eventPoint.device && eventPoint.device.type === PointerDevice.TouchScreen)
+                            const pt = editorScroll.mapToItem(editor, eventPoint.position.x, eventPoint.position.y)
+                            const outsideEditor = pt.y < 0 || pt.y > editor.height
+                            if (!editor.activeFocus)
+                                editor.forceActiveFocus()
+                            if (outsideEditor)
+                                editor.cursorPosition = editor.length
+                            else if (isTouch && codeEditorTap.tapCount === 1 && editor.selectedText.length === 0)
+                                editor.cursorPosition = editor.positionAt(pt.x, pt.y)
+                            if (isTouch)
+                                Qt.inputMethod.show()
+                        }
+                    }
+
                     TextArea {
                         id: editor
                         objectName: "codeEditor"

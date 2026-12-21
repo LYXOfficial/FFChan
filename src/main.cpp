@@ -3,13 +3,21 @@
 #include "core/shell/ShellCli.h"
 #include <QApplication>
 #include <QByteArray>
+#include <QDir>
 #include <QFileOpenEvent>
 #include <QFont>
 #include <QIcon>
 #include <QLockFile>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSettings>
+#include <QtGlobal>
 #include <cstdlib>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <shobjidl.h>
+#endif
 
 namespace {
 
@@ -49,19 +57,53 @@ int main(int argc, char *argv[]) {
 
   FFChanApplication app(argc, argv);
   QCoreApplication::setApplicationName("FFChan");
+  QGuiApplication::setApplicationDisplayName(QStringLiteral("FFChan"));
   QCoreApplication::setOrganizationName("FFChan");
   QGuiApplication::setDesktopFileName(QStringLiteral("ffchan"));
+
+#ifdef Q_OS_WIN
+  {
+    // Windows Action Center falls back to the executable filename ("FFChan.exe")
+    // for tray notifications unless the process carries an explicit AppUserModelID
+    // with a DisplayName registered under HKCU.
+    constexpr wchar_t kAppUserModelId[] = L"Ariasaka.FFChan";
+    QSettings aumidReg(QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes\\AppUserModelId\\Ariasaka.FFChan"),
+                       QSettings::NativeFormat);
+    aumidReg.setValue(QStringLiteral("DisplayName"), QStringLiteral("FFChan"));
+    aumidReg.setValue(QStringLiteral("IconUri"), QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
+    SetCurrentProcessExplicitAppUserModelID(kAppUserModelId);
+  }
+#endif
 
   // Note: QIcon uses Qt resource path ":/icon.png" (not "qrc:/icon.png")
   app.setWindowIcon(QIcon(QStringLiteral(":/icon.png")));
 
 #ifdef Q_OS_WIN
-  // Qt Quick defaults to SDF (QtTextRendering), which renders blurry/uneven CJK
-  // and small Latin glyphs on Windows displays. Use DirectWrite native rendering.
+  // Qt Quick's default QtTextRendering (SDF) looks blurry on CJK and small
+  // Latin text, while NativeTextRendering snaps stems to integer pixels on
+  // fractional DPR displays (producing uneven thick/thin strokes).
+  // CurveTextRendering (Qt 6.7+) renders glyph outlines cleanly on the GPU.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  QQuickWindow::setTextRenderType(QQuickWindow::CurveTextRendering);
+#else
   QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
-  QFont defaultFont({"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Arial", "sans-serif"});
-  QFont::insertSubstitutions(QStringLiteral("monospace"), {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
-                                                           QStringLiteral("Courier New")});
+#endif
+  // Keep Microsoft YaHei UI first so controls reading only Qt.application.font.family
+  // (dropping the rest of setFamilies()) never fall back to SimSun for CJK text.
+  QFont defaultFont;
+  defaultFont.setFamilies({QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Segoe UI"),
+                           QStringLiteral("Microsoft YaHei"), QStringLiteral("Arial")});
+  defaultFont.setStyleHint(QFont::SansSerif);
+  defaultFont.setHintingPreference(QFont::PreferNoHinting);
+  QFont::insertSubstitutions(QStringLiteral("Segoe UI"),
+                             {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Microsoft YaHei")});
+  QFont::insertSubstitutions(QStringLiteral("sans-serif"),
+                             {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Segoe UI"),
+                              QStringLiteral("Microsoft YaHei"), QStringLiteral("Arial")});
+  QFont::insertSubstitutions(QStringLiteral("monospace"),
+                             {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
+                              QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Microsoft YaHei"),
+                              QStringLiteral("Courier New")});
 #else
   QFont defaultFont(
       {"PingFang SC", "Noto Sans", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", "Arial", "Helvetica", "sans-serif"});

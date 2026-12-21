@@ -447,6 +447,8 @@
   "docs.wizardDiskEst": "预计占用",
   "docs.wizardArch": "系统架构",
   "docs.wizardChinaMirror": "使用国内镜像源",
+  "docs.pandocSourceLzu": "兰大镜像（推荐）",
+  "docs.pandocSourceGithub": "GitHub 官方",
   "docs.wizardBinaryInstall": "便携二进制解压安装",
   "docs.wizardBrowsePath": "选择路径",
   "docs.wizardManualPathPlaceholder": "留空则自动探测，或点击右侧选择可执行文件",

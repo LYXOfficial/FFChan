@@ -22,6 +22,9 @@
 #include <QFileDialog>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QMetaObject>
+#include <QPointer>
+#include <QThreadPool>
 #include <QUrl>
 
 namespace FFChan {
@@ -33,25 +36,22 @@ namespace {
 // keeps directories such as <app>/ffmpeg out of the wizard's path list.
 bool isFfmpegExecutable(const QString &path) {
   const QFileInfo info(path);
-  if (!info.exists() || !info.isFile() || !info.isExecutable())
+  if (!info.exists() || !info.isFile())
     return false;
 #if defined(Q_OS_WIN)
+  // On Windows Qt's isExecutable() is unreliable for WinGet NTFS symlinks /
+  // reparse points under Microsoft/WinGet/Links; existence as a file with an
+  // ffmpeg basename matches SetupDetect and FfmpegPathResolver.
   return info.fileName().compare(QLatin1String("ffmpeg"), Qt::CaseInsensitive) == 0 ||
          info.fileName().compare(QLatin1String("ffmpeg.exe"), Qt::CaseInsensitive) == 0;
 #else
+  if (!info.isExecutable())
+    return false;
   return info.fileName() == QLatin1String("ffmpeg");
 #endif
 }
 
-} // namespace
-QStringList Sysfetch::getFFmpegPath() const {
-  QStringList results;
-  // 0) FFmpeg shipped inside the application directory (portable builds).
-#if defined(Q_OS_WIN)
-  const QString ffName = QStringLiteral("ffmpeg.exe");
-#else
-  const QString ffName = QStringLiteral("ffmpeg");
-#endif
+QStringList collectBundledFfmpegDirs() {
   const QString appDir = QCoreApplication::applicationDirPath();
   QStringList bundledDirs{
       QDir(appDir).filePath(QStringLiteral("ffmpeg")),
@@ -70,6 +70,57 @@ QStringList Sysfetch::getFFmpegPath() const {
   if (!appImageDir.isEmpty()) {
     bundledDirs << QDir(appImageDir).filePath(QStringLiteral("ffmpeg")) << appImageDir;
   }
+  return bundledDirs;
+}
+
+#if defined(Q_OS_WIN)
+void collectWingetFfmpegCandidates(QStringList &results) {
+  QString localApp = qEnvironmentVariable("LOCALAPPDATA").trimmed();
+  if (localApp.isEmpty())
+    localApp = QDir::homePath() + QStringLiteral("/AppData/Local");
+  const QDir base(localApp);
+
+  // 1) WinGet shim link (may be newer than this process's inherited PATH).
+  const QString linkExe = base.filePath(QStringLiteral("Microsoft/WinGet/Links/ffmpeg.exe"));
+  if (isFfmpegExecutable(linkExe))
+    results << linkExe;
+
+  // 2) WinGet package payload directories; filter top-level package folders
+  // containing "ffmpeg" first so unrelated packages are never walked.
+  const QString packagesRoot = base.filePath(QStringLiteral("Microsoft/WinGet/Packages"));
+  const QDir packagesDir(packagesRoot);
+  if (!packagesDir.exists())
+    return;
+
+  const QStringList pkgDirs =
+      packagesDir.entryList(QStringList{QStringLiteral("*ffmpeg*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+  QStringList binHits;
+  QStringList otherHits;
+  for (const QString &pkgName : pkgDirs) {
+    QDirIterator it(packagesDir.filePath(pkgName), QStringList{QStringLiteral("ffmpeg.exe")}, QDir::Files,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+      const QString hit = it.next();
+      if (!isFfmpegExecutable(hit))
+        continue;
+      if (QFileInfo(hit).absolutePath().endsWith(QStringLiteral("/bin"), Qt::CaseInsensitive))
+        binHits << hit;
+      else
+        otherHits << hit;
+    }
+  }
+  results << binHits << otherHits;
+}
+#endif
+
+QStringList discoverFfmpegPaths(const QStringList &bundledDirs) {
+  QStringList results;
+  // 0) FFmpeg shipped inside the application directory (portable builds).
+#if defined(Q_OS_WIN)
+  const QString ffName = QStringLiteral("ffmpeg.exe");
+#else
+  const QString ffName = QStringLiteral("ffmpeg");
+#endif
   for (const QString &dir : bundledDirs) {
     const QString candidate = QDir(dir).filePath(ffName);
     // A *directory* named "ffmpeg" (e.g. <app>/ffmpeg) must never be listed as
@@ -120,8 +171,9 @@ QStringList Sysfetch::getFFmpegPath() const {
       results << ff;
   }
 
-  // 3) Common locations
+  // 3) Common locations (including WinGet on Windows)
 #if defined(Q_OS_WIN)
+  collectWingetFfmpegCandidates(results);
   QStringList commonWin = {QDir::fromNativeSeparators("C:/Program Files/ffmpeg/bin/ffmpeg.exe"),
                            QDir::fromNativeSeparators("C:/Program Files (x86)/ffmpeg/bin/ffmpeg.exe")};
   for (const QString &pth : commonWin)
@@ -155,7 +207,7 @@ QStringList Sysfetch::getFFmpegPath() const {
   return unique;
 }
 
-bool Sysfetch::verifyFFmpeg(const QString &path) const {
+bool verifyFfmpegBinary(const QString &path) {
   if (path.isEmpty())
     return false;
 
@@ -200,6 +252,55 @@ bool Sysfetch::verifyFFmpeg(const QString &path) const {
     cache.insert(cacheKey, CacheEntry{size, mtime, ok});
   }
   return ok;
+}
+
+} // namespace
+
+QStringList Sysfetch::getFFmpegPath() const { return discoverFfmpegPaths(collectBundledFfmpegDirs()); }
+
+void Sysfetch::scanFFmpegAsync(bool verify) {
+  const QStringList bundledDirs = collectBundledFfmpegDirs();
+  const QPointer<Sysfetch> self(this);
+  QThreadPool::globalInstance()->start([self, bundledDirs, verify]() {
+    const QStringList raw = discoverFfmpegPaths(bundledDirs);
+    QStringList out;
+    if (verify) {
+      for (const QString &candidate : raw) {
+        if (verifyFfmpegBinary(candidate))
+          out << candidate;
+      }
+    } else {
+      out = raw;
+    }
+    if (!self)
+      return;
+    QMetaObject::invokeMethod(
+        self,
+        [self, out]() {
+          if (self)
+            emit self->ffmpegScanFinished(out);
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+bool Sysfetch::verifyFFmpeg(const QString &path) const { return verifyFfmpegBinary(path); }
+
+void Sysfetch::verifyFFmpegAsync(const QString &path, int requestId) {
+  const QString trimmed = path.trimmed();
+  const QPointer<Sysfetch> self(this);
+  QThreadPool::globalInstance()->start([self, trimmed, requestId]() {
+    const bool ok = !trimmed.isEmpty() && verifyFfmpegBinary(trimmed);
+    if (!self)
+      return;
+    QMetaObject::invokeMethod(
+        self,
+        [self, trimmed, ok, requestId]() {
+          if (self)
+            emit self->ffmpegVerified(trimmed, ok, requestId);
+        },
+        Qt::QueuedConnection);
+  });
 }
 
 } // namespace FFChan

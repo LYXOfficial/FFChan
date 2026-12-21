@@ -13,9 +13,10 @@ Menu {
     // Same reason as the panel: the QML shadow is what leaves a plate behind the
     // rounded menu on macOS.
     readonly property bool useQmlShadow: windowsHost || (!appShell.compositorShadowSupported && !macHost)
+    readonly property int shadowPad: useQmlShadow ? 14 : 0
 
-    width: useQmlShadow ? 210 : 190
-    padding: useQmlShadow ? 16 : 6
+    width: 190 + shadowPad * 2
+    padding: 6 + shadowPad
     popupType: Popup.Window
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
@@ -31,32 +32,39 @@ Menu {
     }
 
     enter: Transition {
-        NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 90; easing.type: Easing.OutCubic }
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 130; easing.type: Easing.OutCubic }
+        }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 70; easing.type: Easing.InQuad }
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 85; easing.type: Easing.InQuad }
+            NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 85; easing.type: Easing.InQuad }
+        }
     }
 
     background: Item {
-        Rectangle {
-            id: menuBg
-            anchors.fill: parent
-            anchors.margins: widgetMenu.useQmlShadow ? 10 : 0
-            radius: 12
-            color: theme.surfaceColor
-            border.width: 1
-            border.color: theme.borderColor
-        }
         MultiEffect {
             visible: widgetMenu.useQmlShadow
             source: menuBg
             anchors.fill: menuBg
+            autoPaddingEnabled: true
+            blurMax: 12
             shadowEnabled: true
             shadowColor: theme.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.20)
-            shadowBlur: 0.75
-            shadowVerticalOffset: 4
+            shadowBlur: 0.7
+            shadowVerticalOffset: 3
             shadowHorizontalOffset: 0
-            autoPaddingEnabled: false
+        }
+        Rectangle {
+            id: menuBg
+            anchors.fill: parent
+            anchors.margins: widgetMenu.shadowPad
+            radius: 12
+            color: theme.surfaceColor
+            border.width: 1
+            border.color: theme.borderColor
         }
     }
 

@@ -38,6 +38,12 @@ bool contextMenuSupported();
 ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLabels &labels,
                                       bool allowElevation = true);
 bool unregisterContextMenu(QString *error, QString *win11Log = nullptr);
+// Independent controls for Windows classic registry verbs vs Win11 sparse package.
+bool registerClassicContextMenu(const QString &exePath, const ShellMenuLabels &labels, QString *error);
+bool unregisterClassicContextMenu(QString *error);
+bool registerWin11ContextMenu(const QString &exePath, const ShellMenuLabels &labels, bool allowElevation,
+                              QString *error, QString *win11Log = nullptr);
+bool unregisterWin11ContextMenu(QString *error, QString *win11Log = nullptr);
 // True when the classic file verb exists and points at |exePath|.
 bool contextMenuRegisteredFor(const QString &exePath);
 // Windows 11 menu: OS is Windows 11+ / handler DLL + MSIX exist / registered for |exePath|.

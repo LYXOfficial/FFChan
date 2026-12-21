@@ -277,11 +277,14 @@ Popup {
                 anchors.fill: parent
                 anchors.margins: 6
                 clip: true
+                interactive: true
+                flickableDirection: Flickable.VerticalFlick
                 model: picker.filteredFonts
                 spacing: 1
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {
                     policy: fontList.contentHeight > fontList.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                    interactive: true
                 }
 
                 delegate: ItemDelegate {

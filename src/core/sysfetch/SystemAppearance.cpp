@@ -27,6 +27,43 @@
 
 namespace FFChan {
 
+namespace {
+
+bool g_initialPaletteCaptured = false;
+QColor g_initialSystemAccent;
+QColor g_initialSystemHighlight;
+
+QColor readInitialSystemAccent() {
+  if (g_initialPaletteCaptured)
+    return g_initialSystemAccent;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+  if (QGuiApplication::instance())
+    return QGuiApplication::palette().color(QPalette::Accent);
+#endif
+  return QColor();
+}
+
+QColor readInitialSystemHighlight() {
+  if (g_initialPaletteCaptured)
+    return g_initialSystemHighlight;
+  if (QGuiApplication::instance())
+    return QGuiApplication::palette().color(QPalette::Highlight);
+  return QColor();
+}
+
+} // namespace
+
+void Sysfetch::captureInitialSystemAppearance() {
+  if (g_initialPaletteCaptured || !QGuiApplication::instance())
+    return;
+  const QPalette pal = QGuiApplication::palette();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+  g_initialSystemAccent = pal.color(QPalette::Accent);
+#endif
+  g_initialSystemHighlight = pal.color(QPalette::Highlight);
+  g_initialPaletteCaptured = true;
+}
+
 #if !defined(Q_OS_WIN) && !defined(Q_OS_MAC)
 namespace {
 QString runGsettings(const QStringList &args) {
@@ -101,30 +138,38 @@ QColor gnomeAccent() {
 #endif
 QColor Sysfetch::getSystemThemeColor() const {
 #if defined(Q_OS_WIN)
-  // Qt 6.6+ reads the real Windows accent color through the platform theme.
-  if (QGuiApplication::instance()) {
-    const QColor accent = QGuiApplication::palette().color(QPalette::Accent);
-    if (accent.isValid())
-      return accent;
+  // Read the live Windows accent color from HKCU first. Reading
+  // QGuiApplication::palette().color(QPalette::Accent) after ThemeManager calls
+  // QGuiApplication::setPalette() returns the app's own saved theme color
+  // (e.g. pink) instead of the OS accent color.
+  {
+    // Windows 10/11 Explorer accent: stored as 0xAABBGGRR.
+    QSettings reg("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
+                  QSettings::NativeFormat);
+    const QVariant v = reg.value("AccentColorMenu");
+    if (v.isValid()) {
+      const quint32 val = v.toUInt();
+      return QColor(val & 0xFF, (val >> 8) & 0xFF, (val >> 16) & 0xFF);
+    }
   }
-  // Registry fallback: AccentColorMenu is stored as 0xAABBGGRR.
-  QSettings reg("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
-                QSettings::NativeFormat);
-  QVariant v = reg.value("AccentColorMenu");
-  if (v.isValid()) {
-    const quint32 val = v.toUInt();
-    return QColor(val & 0xFF, (val >> 8) & 0xFF, (val >> 16) & 0xFF);
+  {
+    // Windows 10/11 DWM AccentColor is 0xAABBGGRR; legacy ColorizationColor is 0xAARRGGBB.
+    QSettings dwm("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM", QSettings::NativeFormat);
+    const QVariant accentVal = dwm.value("AccentColor");
+    if (accentVal.isValid()) {
+      const quint32 val = accentVal.toUInt();
+      return QColor(val & 0xFF, (val >> 8) & 0xFF, (val >> 16) & 0xFF);
+    }
+    const QVariant colorVal = dwm.value("ColorizationColor");
+    if (colorVal.isValid()) {
+      const quint32 val = colorVal.toUInt();
+      return QColor((val >> 16) & 0xFF, (val >> 8) & 0xFF, val & 0xFF);
+    }
   }
-  // Older Windows (7/8): DWM frame color, stored as 0xAARRGGBB.
-  QSettings dwm("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM", QSettings::NativeFormat);
-  v = dwm.value("ColorizationColor");
-  if (v.isValid()) {
-    const quint32 val = v.toUInt();
-    return QColor((val >> 16) & 0xFF, (val >> 8) & 0xFF, val & 0xFF);
-  }
-  if (QGuiApplication::instance()) {
-    return QGuiApplication::palette().color(QPalette::Highlight);
-  }
+  if (const QColor accent = readInitialSystemAccent(); accent.isValid())
+    return accent;
+  if (const QColor hl = readInitialSystemHighlight(); hl.isValid())
+    return hl;
 #elif defined(Q_OS_MAC)
   // macOS: try to read accent color via `defaults` and map common values; otherwise use palette
   QProcess p;
@@ -153,8 +198,8 @@ QColor Sysfetch::getSystemThemeColor() const {
       }
     }
   }
-  if (QGuiApplication::instance())
-    return QGuiApplication::palette().color(QPalette::Highlight);
+  if (const QColor hl = readInitialSystemHighlight(); hl.isValid())
+    return hl;
 #else
   // Linux and others: Plasma reads kdeglobals first; non-KDE desktops skip
   // stale kdeglobals files so GNOME / GTK accent colors win cleanly.
@@ -175,10 +220,9 @@ QColor Sysfetch::getSystemThemeColor() const {
     if (c.isValid())
       return c;
   }
-  if (QGuiApplication::instance()) {
-    const QColor accent = QGuiApplication::palette().color(QPalette::Accent);
-    if (accent.isValid() && accent.name() != QLatin1String("#308cc6"))
-      return accent;
+  if (const QColor accent = readInitialSystemAccent();
+      accent.isValid() && accent.name() != QLatin1String("#308cc6")) {
+    return accent;
   }
   {
     const QColor c = gnomeAccent();
@@ -201,9 +245,8 @@ QColor Sysfetch::getSystemThemeColor() const {
     if (c.isValid())
       return c;
   }
-  if (QGuiApplication::instance()) {
-    return QGuiApplication::palette().color(QPalette::Highlight);
-  }
+  if (const QColor hl = readInitialSystemHighlight(); hl.isValid())
+    return hl;
 #endif
 
   return QColor("#39c5bb"); // fallback

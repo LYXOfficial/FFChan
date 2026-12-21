@@ -387,11 +387,14 @@ Rectangle {
                 width: control.leftWidth - 12
                 height: control.mainHeight
                 clip: true
+                interactive: true
+                flickableDirection: Flickable.VerticalFlick
                 model: control.mainRows
                 boundsBehavior: Flickable.StopAtBounds
 
                 ScrollBar.vertical: ScrollBar {
                     policy: mainList.contentHeight > mainList.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                    interactive: true
                     width: 8
                 }
 
@@ -410,7 +413,7 @@ Rectangle {
                     }
 
                     onHoveredChanged: {
-                        if (!hovered)
+                        if (!hovered || mainList.moving || mainList.dragging)
                             return
                         if (modelData.kind === "group")
                             control.requestGroup(modelData.key, rowY(), false)
@@ -538,11 +541,14 @@ Rectangle {
                             anchors.fill: parent
                             visible: control.activeGroup === modelData.key
                             clip: true
+                            interactive: true
+                            flickableDirection: Flickable.VerticalFlick
                             model: modelData.items ? modelData.items : []
                             boundsBehavior: Flickable.StopAtBounds
 
                             ScrollBar.vertical: ScrollBar {
                                 policy: groupList.contentHeight > groupList.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                interactive: true
                                 width: 8
                             }
 

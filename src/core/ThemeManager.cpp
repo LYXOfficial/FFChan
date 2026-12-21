@@ -17,7 +17,10 @@ double relativeLuminance(const QColor &c) { return (0.299 * c.redF()) + (0.587 *
 } // namespace
 
 ThemeManager::ThemeManager(QObject *parent) : QObject(parent) {
-  // Capture true system dark/light BEFORE we ever override QGuiApplication::palette()
+  // Capture true system appearance BEFORE we ever override QGuiApplication::palette()
+#ifndef FFCHAN_MOBILE
+  Sysfetch::captureInitialSystemAppearance();
+#endif
   m_systemDark = detectSystemDark();
 }
 
@@ -86,8 +89,11 @@ QColor ThemeManager::accentBorderColor() const {
   return c;
 }
 
-QColor ThemeManager::onAccentColor() const {
-  return relativeLuminance(m_color) > 0.60 ? QColor("#1A1D26") : QColor("#FFFFFF");
+QColor ThemeManager::onAccentColor() const { return contrastOn(m_color); }
+
+QColor ThemeManager::contrastOn(const QColor &c) const {
+  const QColor valid = c.isValid() ? c : m_color;
+  return relativeLuminance(valid) > 0.60 ? QColor("#1A1D26") : QColor("#FFFFFF");
 }
 
 QString ThemeManager::hexNoHash(const QColor &c) const {
@@ -222,7 +228,8 @@ void ThemeManager::applyTheme() {
     });
   }
 
-  if (hints) {
+  if (hints && m_mode != m_appliedMode) {
+    m_appliedMode = m_mode;
     if (m_mode == "dark") {
       hints->setColorScheme(Qt::ColorScheme::Dark);
     } else if (m_mode == "light") {
@@ -241,7 +248,12 @@ void ThemeManager::applyTheme() {
   const bool darkChangedFlag = (effectiveDark != m_dark);
   m_dark = effectiveDark;
 
-  applyPalette(m_dark);
+  if (!m_paletteApplied || m_dark != m_appliedPaletteDark || m_color != m_appliedPaletteColor) {
+    m_paletteApplied = true;
+    m_appliedPaletteDark = m_dark;
+    m_appliedPaletteColor = m_color;
+    applyPalette(m_dark);
+  }
 
   m_applying = false;
 

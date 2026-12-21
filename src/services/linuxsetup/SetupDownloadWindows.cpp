@@ -15,9 +15,12 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QMetaObject>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QSysInfo>
+#include <QThreadPool>
 
 namespace FFChan {
 
@@ -222,48 +225,70 @@ bool LinuxFFmpegSetup::startWindowsBinaryInstallFrom(const QString &source) {
               m_installProc = nullptr;
             }
             removeInstallTempDir();
-            setInstalling(false);
             if (m_cancelRequested) {
+              setInstalling(false);
               setInstallStatus(QStringLiteral("cancelled"));
+              flushLog();
               emit installFinished(false, QStringLiteral("已取消安装"));
               return;
             }
             if (exitStatus != QProcess::NormalExit || exitCode != 0) {
+              setInstalling(false);
               setInstallStatus(QStringLiteral("failed"));
+              flushLog();
               emit installFinished(false, QStringLiteral("便携包下载或解压失败"));
               return;
             }
 
-            // Post-install check: a truncated download/extract must never be
-            // reported as a successful install.
-            const QString ffmpegExe = installedFfmpegPath(m_installTargetDir, true);
-            const QString ffprobeExe = QDir(m_installTargetDir).filePath(QStringLiteral("ffprobe.exe"));
+            // Post-install check runs off the GUI thread so a cold AV scan of
+            // ffmpeg.exe never freezes the dialog.
+            const QString targetDir = m_installTargetDir;
+            const bool portableTarget = m_installPortableTarget;
+            const QString ffmpegExe = installedFfmpegPath(targetDir, true);
+            const QString ffprobeExe = QDir(targetDir).filePath(QStringLiteral("ffprobe.exe"));
             const bool filesPresent = QFileInfo::exists(ffmpegExe) && QFileInfo::exists(ffprobeExe);
-            bool versionOk = false;
-            if (filesPresent) {
-              QProcess verify;
-              verify.start(ffmpegExe, QStringList() << QStringLiteral("-version"));
-              versionOk = verify.waitForFinished(10000) && verify.exitCode() == 0;
-              if (versionOk) {
-                const QString firstLine =
-                    QString::fromUtf8(verify.readAllStandardOutput()).section(QLatin1Char('\n'), 0, 0).trimmed();
-                if (!firstLine.isEmpty())
-                  appendLog(firstLine + QLatin1Char('\n'));
-              }
-            }
-            if (!filesPresent || !versionOk) {
+            if (!filesPresent) {
+              setInstalling(false);
               setInstallStatus(QStringLiteral("failed"));
+              flushLog();
               emit installFinished(false, QStringLiteral("便携 FFmpeg 校验失败（ffmpeg.exe -version 未通过）"));
               return;
             }
-            if (!m_installPortableTarget) {
-              // Not the portable app-dir folder: point the app at this copy and
-              // stop preferring a bundled ffmpeg that is not there.
-              setSetting(QStringLiteral("ffmpeg-path"), ffmpegExe);
-              setSetting(QStringLiteral("ffmpeg/user-choice"), QStringLiteral("true"));
-            }
-            setInstallStatus(QStringLiteral("success"));
-            emit installFinished(true, QStringLiteral("便携 FFmpeg 解压安装完成"));
+            const QPointer<LinuxFFmpegSetup> self(this);
+            QThreadPool::globalInstance()->start([self, ffmpegExe, portableTarget]() {
+              QProcess verify;
+              verify.start(ffmpegExe, QStringList() << QStringLiteral("-version"));
+              const bool versionOk = verify.waitForFinished(10000) && verify.exitCode() == 0;
+              const QString firstLine =
+                  versionOk ? QString::fromUtf8(verify.readAllStandardOutput()).section(QLatin1Char('\n'), 0, 0).trimmed()
+                            : QString();
+              if (!self)
+                return;
+              QMetaObject::invokeMethod(
+                  self,
+                  [self, ffmpegExe, portableTarget, versionOk, firstLine]() {
+                    if (!self || !self->m_installing || self->m_cancelRequested)
+                      return;
+                    self->setInstalling(false);
+                    if (!firstLine.isEmpty())
+                      self->appendLog(firstLine + QLatin1Char('\n'));
+                    self->flushLog();
+                    if (!versionOk) {
+                      self->setInstallStatus(QStringLiteral("failed"));
+                      emit self->installFinished(false, QStringLiteral("便携 FFmpeg 校验失败（ffmpeg.exe -version 未通过）"));
+                      return;
+                    }
+                    if (!portableTarget) {
+                      // Not the portable app-dir folder: point the app at this copy and
+                      // stop preferring a bundled ffmpeg that is not there.
+                      setSetting(QStringLiteral("ffmpeg-path"), ffmpegExe);
+                      setSetting(QStringLiteral("ffmpeg/user-choice"), QStringLiteral("true"));
+                    }
+                    self->setInstallStatus(QStringLiteral("success"));
+                    emit self->installFinished(true, QStringLiteral("便携 FFmpeg 解压安装完成"));
+                  },
+                  Qt::QueuedConnection);
+            });
           });
   connect(m_installProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
     if (err != QProcess::FailedToStart)

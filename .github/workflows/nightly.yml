@@ -28,6 +28,9 @@ jobs:
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       version: ${{ steps.version.outputs.version }}
+      prev_commit: ${{ steps.check.outputs.prev_commit }}
+      prev_time: ${{ steps.check.outputs.prev_time }}
+      prev_tag: ${{ steps.check.outputs.prev_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -42,29 +45,50 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE_BUILD: ${{ github.event.inputs.force }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          repo="${{ github.repository }}"
-          if [ "${{ github.event.inputs.force }}" = "true" ]; then
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-            echo "Forced by workflow_dispatch input."
-            exit 0
-          fi
 
           # `gh api` prints the JSON error body for a 404 (no release yet), so
           # never trust the raw output: parse a timestamp/commit and treat
           # "no release / unparsable" as "build the first release".
-          api_json="$(gh api "repos/${repo}/releases/latest" 2>/dev/null || true)"
+          api_json="$(gh api "repos/${REPO}/releases/latest" 2>/dev/null || true)"
           last="$(printf '%s' "$api_json" | jq -r '.published_at // .created_at // .updated_at // empty' 2>/dev/null || true)"
           target="$(printf '%s' "$api_json" | jq -r '.target_commitish // empty' 2>/dev/null || true)"
+          tag="$(printf '%s' "$api_json" | jq -r '.tag_name // empty' 2>/dev/null || true)"
+
+          prev_commit=""
+          if [[ "$target" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${target}^{commit}" 2>/dev/null; then
+            prev_commit="$target"
+          elif [ -n "$tag" ] && git rev-parse --verify -q "refs/tags/${tag}^{commit}" >/dev/null 2>&1; then
+            prev_commit="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
+          fi
+
+          prev_time=""
+          if [[ "$last" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
+            prev_time="$last"
+          fi
+
+          prev_tag="$(printf '%s' "$tag" | tr -d '\r\n')"
+
+          echo "prev_commit=$prev_commit" >> "$GITHUB_OUTPUT"
+          echo "prev_time=$prev_time" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=$prev_tag" >> "$GITHUB_OUTPUT"
+
+          if [ "$FORCE_BUILD" = "true" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "Forced by workflow_dispatch input (previous release: tag=${prev_tag:-none}, commit=${prev_commit:-none})."
+            exit 0
+          fi
 
           count=""
-          if [[ "$target" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${target}^{commit}" 2>/dev/null; then
-            count="$(git rev-list --count "${target}..HEAD" 2>/dev/null || echo 0)"
-            echo "Last release commit: $target; commits since: $count"
-          elif [[ "$last" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
-            count="$(git rev-list --count --since="$last" HEAD 2>/dev/null || echo 0)"
-            echo "Last release: $last; commits since: $count"
+          if [ -n "$prev_commit" ]; then
+            count="$(git rev-list --count "${prev_commit}..HEAD" 2>/dev/null || echo 0)"
+            echo "Last release commit: $prev_commit (${prev_tag:-no tag}); commits since: $count"
+          elif [ -n "$prev_time" ]; then
+            count="$(git rev-list --count --since="$prev_time" HEAD 2>/dev/null || echo 0)"
+            echo "Last release: $prev_time (${prev_tag:-no tag}); commits since: $count"
           fi
 
           if [ -z "${count:-}" ]; then
@@ -391,22 +415,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Read version and commit message
+      - name: Read version and commit metadata
         id: meta
+        env:
+          VERSION: ${{ needs.check-changes.outputs.version }}
         run: |
           set -euo pipefail
-          version="${{ needs.check-changes.outputs.version }}"
           sha="$(git rev-parse HEAD)"
           short="$(git rev-parse --short=8 HEAD)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "short=$short" >> "$GITHUB_OUTPUT"
-          {
-            echo "message<<EOF"
-            git log -1 --pretty=format:'%s%n%n%b'
-            echo
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
 
       - name: Download all nightly artifacts
         uses: actions/download-artifact@v4
@@ -458,20 +477,85 @@ jobs:
           ls -lh artifacts
 
       - name: Generate release notes
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          PREV_COMMIT: ${{ needs.check-changes.outputs.prev_commit }}
+          PREV_TIME: ${{ needs.check-changes.outputs.prev_time }}
+          PREV_TAG: ${{ needs.check-changes.outputs.prev_tag }}
         run: |
           set -euo pipefail
-          version="${{ steps.meta.outputs.version }}"
+          version="$VERSION"
           sha="$(git rev-parse HEAD)"
           short="$(git rev-parse --short=8 HEAD)"
-          ref="${{ github.ref_name }}"
-          repo="${{ github.repository }}"
+          ref="$REF_NAME"
+          repo="$REPO"
+          prev_commit="$PREV_COMMIT"
+          prev_time="$PREV_TIME"
+          prev_tag="$PREV_TAG"
           vtag="${version#v}"
+          max_commits=200
+
           {
             printf '**Version / 版本:** `%s`\n' "$version"
             printf '**Commit / 提交:** [`%s`](https://github.com/%s/commit/%s)\n\n' "$short" "$repo" "$sha"
-            printf '**Commit message / 提交信息:**\n```\n'
-            git log -1 --pretty=format:'%s%n%n%b'
-            printf '\n```\n\n'
+
+            if [[ "$prev_commit" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${prev_commit}^{commit}" 2>/dev/null; then
+              prev_short="${prev_commit:0:8}"
+              prev_label="${prev_tag:-$prev_short}"
+              compare_url="https://github.com/${repo}/compare/${prev_commit}...${sha}"
+              total_commits="$(git rev-list --count "${prev_commit}..HEAD" 2>/dev/null || echo 0)"
+              if [ "$total_commits" -eq 0 ]; then
+                printf '**Changes since `%s` / 自 `%s` 以来的提交:** (no new commits / 无新提交)\n\n' "$prev_label" "$prev_label"
+                printf '%s\n\n' "$(git log -1 --abbrev=8 --pretty=format:'- %s (`%h`)' HEAD)"
+              else
+                non_merge="$(git rev-list --count --no-merges "${prev_commit}..HEAD" 2>/dev/null || echo 0)"
+                if [ "$non_merge" -gt 0 ]; then
+                  log_args=(--no-merges)
+                  shown_total="$non_merge"
+                else
+                  log_args=()
+                  shown_total="$total_commits"
+                fi
+                printf '**Changes since `%s` / 自 `%s` 以来的提交 (%s):** ([Compare / 对比](%s))\n\n' "$prev_label" "$prev_label" "$shown_total" "$compare_url"
+                git log "${log_args[@]}" -n "$max_commits" --abbrev=8 --pretty=format:'- %s (`%h`)' "${prev_commit}..HEAD"
+                printf '\n'
+                if [ "$shown_total" -gt "$max_commits" ]; then
+                  remaining=$((shown_total - max_commits))
+                  printf -- '- ... and %s more commits / 以及另外 %s 条提交 ([Compare / 对比](%s))\n' "$remaining" "$remaining" "$compare_url"
+                fi
+                printf '\n'
+              fi
+            elif [[ "$prev_time" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
+              non_merge="$(git rev-list --count --no-merges --since="$prev_time" HEAD 2>/dev/null || echo 0)"
+              total_commits="$(git rev-list --count --since="$prev_time" HEAD 2>/dev/null || echo 0)"
+              if [ "$total_commits" -gt 0 ]; then
+                if [ "$non_merge" -gt 0 ]; then
+                  log_args=(--no-merges)
+                  shown_total="$non_merge"
+                else
+                  log_args=()
+                  shown_total="$total_commits"
+                fi
+                printf '**Changes since `%s` / 自 `%s` 以来的提交 (%s):**\n\n' "$prev_time" "$prev_time" "$shown_total"
+                git log "${log_args[@]}" -n "$max_commits" --abbrev=8 --since="$prev_time" --pretty=format:'- %s (`%h`)' HEAD
+                printf '\n'
+                if [ "$shown_total" -gt "$max_commits" ]; then
+                  remaining=$((shown_total - max_commits))
+                  printf -- '- ... and %s more commits / 以及另外 %s 条提交\n' "$remaining" "$remaining"
+                fi
+                printf '\n'
+              else
+                printf '**Commit / 提交:**\n\n'
+                printf '%s\n\n' "$(git log -1 --abbrev=8 --pretty=format:'- %s (`%h`)' HEAD)"
+              fi
+            else
+              printf '**Commit message / 提交信息:**\n```\n'
+              git log -1 --pretty=format:'%s%n%n%b'
+              printf '\n```\n\n'
+            fi
+
             printf -- '---\n\n'
 
             # Release notes are bilingual: Chinese first, then English. Each

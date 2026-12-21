@@ -32,8 +32,10 @@ Item {
         repeat: false
         onTriggered: {
             if (page.pendingFirstFrame) {
-                page.pendingFirstFrame = false
+                // Pause BEFORE clearing pendingFirstFrame so AudioOutput stays
+                // muted until playback stops and never leaks an opening blip.
                 page.mediaPlayer.pause()
+                page.pendingFirstFrame = false
                 // If Qt MediaPlayer produced no video frame for a valid video, transparently build FFmpeg compat proxy!
                 if (page.mediaInfo.hasVideo && !page.videoFrameReady &&
                     !page.compatFallbackTried && !page.showingReversePreview &&
@@ -100,9 +102,14 @@ Item {
                          ? page.videoSpeed
                          : (page.mediaInfo.hasAudio ? page.audioSpeed : 1.0))
         audioOutput: AudioOutput {
-            // Live Master Volume preview when playing dry source; muted when AudioPreviewEngine streams live FX!
-            volume: Math.max(0, Math.min(1.0, (page.previewVolSlider ? page.previewVolSlider.value : 0.8) * (page.bypassVisualFx ? 1.0 : (page.masterVolumeMuted ? 0.0 : Math.pow(10, page.masterVolumeDb / 20.0)))))
-            muted: page.previewMuted || page.pendingFirstFrame || page.audioMixActive
+            // Live Master Volume preview when playing dry source; keep muted
+            // and zero-volume whenever not actively playing or decoding the
+            // initial poster frame so opening media never emits a WASAPI blip.
+            readonly property bool silent: page.previewMuted || page.pendingFirstFrame
+                                           || page.audioMixActive
+                                           || mediaPlayer.playbackState !== MediaPlayer.PlayingState
+            volume: silent ? 0.0 : Math.max(0, Math.min(1.0, (page.previewVolSlider ? page.previewVolSlider.value : 0.8) * (page.bypassVisualFx ? 1.0 : (page.masterVolumeMuted ? 0.0 : Math.pow(10, page.masterVolumeDb / 20.0)))))
+            muted: silent
         }
         onPlaybackStateChanged: {
             if (playbackState === MediaPlayer.PlayingState && !page.pendingFirstFrame) {
@@ -116,9 +123,9 @@ Item {
                 (mediaStatus === MediaPlayer.BufferedMedia || mediaStatus === MediaPlayer.LoadedMedia) &&
                 page.videoSurface && page.videoSurface.sourceRect.width > 0) {
                 page.videoFrameReady = true
-                page.pendingFirstFrame = false
                 page.firstFrameTimer.stop()
                 mediaPlayer.pause()
+                page.pendingFirstFrame = false
             }
             if (mediaStatus === MediaPlayer.InvalidMedia &&
                 !page.compatFallbackTried && !page.showingReversePreview &&
@@ -140,11 +147,11 @@ Item {
         }
         onPositionChanged: (position) => {
             if (page.pendingFirstFrame && position > 0 &&
-                (page.videoSurface && page.page.videoSurface && (page.videoSurface.sourceRect.width > 0 || !page.mediaInfo.hasVideo))) {
+                (page.videoSurface && (page.videoSurface.sourceRect.width > 0 || !page.mediaInfo.hasVideo))) {
                 page.videoFrameReady = page.videoSurface && page.videoSurface.sourceRect.width > 0
-                page.pendingFirstFrame = false
                 page.firstFrameTimer.stop()
                 mediaPlayer.pause()
+                page.pendingFirstFrame = false
                 // Restore the saved playhead (hardware-decode toggle, reverse
                 // preview exit) instead of snapping every reload to 0:00.
                 const resumeMs = page.pendingResumeMs

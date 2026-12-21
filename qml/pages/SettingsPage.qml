@@ -11,7 +11,8 @@ ScrollView {
     clip: true
 
     property string currentFFmpegPath: settings.get("ffmpeg-path", "")
-    property bool ffmpegValid: currentFFmpegPath.length > 0 && sysfetch.verifyFFmpeg(currentFFmpegPath)
+    property bool ffmpegValid: false
+    property int verifySeq: 0
     property var scannedPaths: []
 
     readonly property var accentColors: [
@@ -42,12 +43,57 @@ ScrollView {
     }
 
     Component.onCompleted: {
-        scannedPaths = sysfetch.getFFmpegPath()
         // Always show the binary that will actually be used: bundled copy by
         // default, an explicit user pick otherwise.
         if (settings.get("ffmpeg/user-choice", "false") !== "true" && ffmpeg.bundledFfmpegAvailable) {
             currentFFmpegPath = ffmpeg.ffmpegPath()
-            ffmpegValid = sysfetch.verifyFFmpeg(currentFFmpegPath)
+        }
+        verifyCurrentPath(currentFFmpegPath, false)
+        refreshScannedPaths()
+    }
+
+    function refreshScannedPaths() {
+        if (typeof sysfetch.scanFFmpegAsync === "function")
+            sysfetch.scanFFmpegAsync(true)
+        else
+            scannedPaths = sysfetch.getFFmpegPath()
+    }
+
+    function verifyCurrentPath(path, persistWhenValid) {
+        verifySeq++
+        if (!path || path.length === 0) {
+            ffmpegValid = false
+            return
+        }
+        pendingPersistPath = persistWhenValid ? path : ""
+        if (typeof sysfetch.verifyFFmpegAsync === "function")
+            sysfetch.verifyFFmpegAsync(path, verifySeq)
+        else
+            handleVerifyResult(path, sysfetch.verifyFFmpeg(path), verifySeq)
+    }
+
+    property string pendingPersistPath: ""
+
+    function handleVerifyResult(path, ok, requestId) {
+        if (requestId !== verifySeq) return
+        ffmpegValid = ok
+        if (ok && pendingPersistPath.length > 0 && pendingPersistPath === path) {
+            // Picking a binary here is the single override for the bundled
+            // build: no separate "prefer bundled" switch exists anymore.
+            settings.set("ffmpeg-path", path)
+            settings.set("ffmpeg/user-choice", "true")
+            ffmpeg.refreshVersion()
+        }
+        pendingPersistPath = ""
+    }
+
+    Connections {
+        target: sysfetch
+        function onFfmpegScanFinished(paths) {
+            settingsPage.scannedPaths = paths
+        }
+        function onFfmpegVerified(path, ok, requestId) {
+            settingsPage.handleVerifyResult(path, ok, requestId)
         }
     }
 
@@ -61,14 +107,7 @@ ScrollView {
     function applyFfmpegPath(path) {
         ffmpegCard.pathField.text = path
         currentFFmpegPath = path
-        ffmpegValid = sysfetch.verifyFFmpeg(path)
-        if (ffmpegValid) {
-            // Picking a binary here is the single override for the bundled
-            // build: no separate "prefer bundled" switch exists anymore.
-            settings.set("ffmpeg-path", path)
-            settings.set("ffmpeg/user-choice", "true")
-            ffmpeg.refreshVersion()
-        }
+        verifyCurrentPath(path, true)
     }
 
     ColorPickerPopup {
@@ -97,7 +136,7 @@ ScrollView {
             if (path && path.length > 0) {
                 settingsPage.applyFfmpegPath(path)
             }
-            settingsPage.scannedPaths = sysfetch.getFFmpegPath()
+            settingsPage.refreshScannedPaths()
             ffmpeg.refreshVersion()
         }
     }

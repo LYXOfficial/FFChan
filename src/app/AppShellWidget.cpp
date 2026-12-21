@@ -453,16 +453,19 @@ void AppShell::moveWidgetToNextScreen() {
 
   const QRect curArea = current ? current->availableGeometry() : QRect(0, 0, 1920, 1080);
   const QRect dstArea = next->availableGeometry();
+  const bool separatePanel = m_widget->property("separatePanelWindow").toBool();
   const int w = qMax(kWidgetSize, m_widget->width());
   const int h = qMax(kWidgetSize, m_widget->height());
   const int dstX = scaleCoord(m_widget->x(), curArea.x(), curArea.width(), dstArea.x(), dstArea.width(), w);
   const int dstY = scaleCoord(m_widget->y(), curArea.y(), curArea.height(), dstArea.y(), dstArea.height(), h);
   m_widget->setPosition(dstX, dstY);
   const bool expanded = m_widget->property("panelShown").toBool();
-  const int orbX = expanded ? dstX + m_widget->property("anchorX").toInt() : dstX;
-  const int orbY = expanded ? dstY + m_widget->property("anchorY").toInt() : dstY;
+  const int orbX = (!separatePanel && expanded) ? dstX + m_widget->property("anchorX").toInt() : dstX;
+  const int orbY = (!separatePanel && expanded) ? dstY + m_widget->property("anchorY").toInt() : dstY;
   m_widget->setProperty("orbX", orbX);
   m_widget->setProperty("orbY", orbY);
+  if (separatePanel && expanded)
+    QMetaObject::invokeMethod(m_widget, "syncPanelToOrb", Qt::DirectConnection);
   saveWidgetPosition(orbX, orbY);
 }
 
@@ -501,6 +504,12 @@ void AppShell::setLayerInteractive(bool interactive) {
 #else
   Q_UNUSED(interactive)
 #endif
+}
+
+void AppShell::setWidgetGeometry(int x, int y, int w, int h) {
+  if (!m_widget || m_wayland || m_layerShellActive)
+    return;
+  m_widget->setGeometry(x, y, qMax(kWidgetSize, w), qMax(kWidgetSize, h));
 }
 
 void AppShell::setWidgetInteractive(bool interactive) {

@@ -13,6 +13,7 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
@@ -107,6 +108,19 @@ QStringList scanWindowsFFmpegCandidates() {
   addIfFile(QDir(appDir).filePath(QStringLiteral("ffmpeg/ffmpeg.exe")));
   addIfFile(QDir(appDir).filePath(QStringLiteral("ffmpeg.exe")));
   addIfFile(QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("ffmpeg/ffmpeg.exe")));
+  const QStringList wingetRoots = LinuxFFmpegSetup::wingetFfmpegSearchRoots(qEnvironmentVariable("LOCALAPPDATA"));
+  addIfFile(QDir(wingetRoots.first()).filePath(QStringLiteral("ffmpeg.exe")));
+  const QDir pkgRoot(wingetRoots.at(1));
+  if (pkgRoot.exists()) {
+    const QStringList pkgDirs =
+        pkgRoot.entryList(QStringList{QStringLiteral("*ffmpeg*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &pkgName : pkgDirs) {
+      QDirIterator it(pkgRoot.filePath(pkgName), QStringList{QStringLiteral("ffmpeg.exe")}, QDir::Files,
+                      QDirIterator::Subdirectories);
+      while (it.hasNext())
+        addIfFile(it.next());
+    }
+  }
   return candidates;
 }
 

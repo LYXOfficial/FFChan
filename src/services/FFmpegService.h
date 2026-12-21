@@ -261,6 +261,8 @@ private:
     bool subtitlesFilterAvailable = false;
   };
   QHash<QString, CapabilitySnapshot> m_capabilitySnapshots;
+  QString m_activeProbeKey;
+  quint64 m_probeGeneration = 0;
   static QString capabilityKey(const QString &path);
   void applyCapabilitySnapshot(const CapabilitySnapshot &snapshot);
   QSet<QString> m_availableEncoders;

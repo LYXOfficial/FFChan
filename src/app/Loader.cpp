@@ -1,5 +1,6 @@
 #include "app/Loader.h"
 #include "app/AppShell.h"
+#include "app/FaIconRegistry.h"
 #include "app/Settings.h"
 #include "app/SettingsBridge.h"
 #include "core/Sysfetch.h"
@@ -319,6 +320,10 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
   ShellCli::Request startupRequest = request;
   startupRequest.files += takePendingFileOpens();
 
+  // Snapshot untouched OS palette accent/highlight before settings or
+  // ThemeManager ever override QGuiApplication::palette().
+  Sysfetch::captureInitialSystemAppearance();
+
   const QString cfgPath = AppPaths::configFilePath();
   const bool configExisted = prepareSettings(cfgPath);
 
@@ -349,8 +354,9 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
     // the window paints first and the capability lists fill in behind it.
     QTimer::singleShot(250, &ffmpegService, [&ffmpegService] {
       ffmpegService.refreshVersion();
-      ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable());
     });
+    QObject::connect(&ffmpegService, &FFmpegService::hwEncodersChanged, &ffmpegService,
+                     [&ffmpegService] { ffmpegService.applyPlaybackHwDecode(ffmpegService.hwAccelAvailable()); });
 
     ImageService imageService;
     CodeShotService codeShotService;
@@ -391,9 +397,12 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
     engine.rootContext()->setContextProperty("taskQueue", &taskQueue);
     engine.rootContext()->setContextProperty("appShell", &appShell);
 
-    // FontAwesome icon provider
+    // FontAwesome icon provider + GPU glyph registry (FaIcon renders directly
+    // as distance-field Text glyphs so theme switches never re-rasterize pixmaps).
     fa::QtAwesome *awesome = new fa::QtAwesome(qApp);
     awesome->initFontAwesome();
+    auto *faIcons = new FaIconRegistry(awesome, qApp);
+    engine.rootContext()->setContextProperty("faIcons", faIcons);
     engine.addImageProvider("fa", new QtAwesomeQuickImageProvider(awesome));
 
     QObject::connect(
@@ -510,6 +519,10 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
 }
 
 int runSingleInstanceDialog() {
+  // Snapshot untouched OS palette accent/highlight before settings or
+  // ThemeManager ever override QGuiApplication::palette().
+  Sysfetch::captureInitialSystemAppearance();
+
   const QString cfgPath = AppPaths::configFilePath();
   prepareSettings(cfgPath);
 

@@ -279,9 +279,13 @@ ComboBox {
             // Do not bind currentIndex to control.highlightedIndex: ListView
             // auto-scrolls whenever currentIndex changes, which makes the list
             // jump under the cursor when hovering a clipped top/bottom row.
+            // Keep interactive: true so touchscreens can drag-scroll directly;
+            // hoverEnabled: false on delegates + currentIndex: -1 above already
+            // prevent mouse hover from auto-scrolling clipped rows.
             currentIndex: -1
             highlightFollowsCurrentItem: false
-            interactive: false
+            interactive: true
+            flickableDirection: Flickable.VerticalFlick
             boundsBehavior: Flickable.StopAtBounds
             spacing: 2
             ScrollBar.vertical: ScrollBar {

@@ -6,6 +6,8 @@
 #include <QStringList>
 #include <QVariantMap>
 
+class QTimer;
+
 namespace FFChan {
 
 /**
@@ -23,6 +25,8 @@ class LinuxFFmpegSetup : public QObject {
   Q_PROPERTY(bool installing READ installing NOTIFY installingChanged)
   Q_PROPERTY(QString installStatus READ installStatus NOTIFY installStatusChanged)
   Q_PROPERTY(QString installLog READ installLog NOTIFY installLogChanged)
+  Q_PROPERTY(bool wingetAvailable READ wingetAvailable NOTIFY wingetProbeChanged)
+  Q_PROPERTY(bool wingetProbed READ wingetProbed NOTIFY wingetProbeChanged)
 
 public:
   explicit LinuxFFmpegSetup(QObject *parent = nullptr);
@@ -43,6 +47,8 @@ public:
   //  startBinaryInstall(bool) maps to github/ghproxy for compatibility.
   Q_INVOKABLE QStringList binarySources() const;
   Q_INVOKABLE bool wingetAvailable() const;
+  bool wingetProbed() const { return m_wingetProbed; }
+  Q_INVOKABLE void probeWingetAsync();
   Q_INVOKABLE bool startBinaryInstallFrom(const QString &source, bool useChinaMirror = false);
   Q_INVOKABLE bool startWingetInstall();
 
@@ -110,10 +116,13 @@ signals:
   void installStatusChanged();
   void installLogChanged();
   void installFinished(bool success, const QString &message);
+  void wingetProbeChanged();
 
 private:
   bool startWindowsBinaryInstallFrom(const QString &source);
   bool startWingetInstallForPackage(const QString &packageId, bool retried);
+  void stopInstallProcess(bool wait);
+  void flushLog();
   QString locateWingetFfmpeg() const;
   void removeInstallTempDir();
   void setInstalling(bool installing);
@@ -121,8 +130,12 @@ private:
   void appendLog(const QString &chunk);
 
   QProcess *m_installProc = nullptr;
+  QTimer *m_logEmitTimer = nullptr;
+  bool m_logDirty = false;
   mutable bool m_wingetAvailable = false;
   mutable bool m_wingetProbed = false;
+  mutable bool m_wingetProbeRunning = false;
+  mutable QString m_wingetExePath;
   QString m_installSource;
   QString m_installTempDir;
   QString m_installTargetDir;

@@ -22,7 +22,7 @@ function losslessCopyStreamChanged(page) {
             }
             if (inputPath.length > 0) {
                 let ext = sysfetchRef.fileExtension(inputPath).toLowerCase()
-                if (ext === "jpeg" || ext === "jfif") ext = "jpg"
+                if (ext === "jpeg") ext = "jpg"
                 else if (ext === "tif") ext = "tiff"
                 else if (ext === "heif" || ext === "hif") ext = "heic"
                 const idx = formatModel.indexOf(ext)

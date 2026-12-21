@@ -81,9 +81,14 @@ onTextEdited: ...
 ### 3.7 参数说明 tooltip
 
 - 普通用户不理解的参数（码率 / CRF / 预设 / 像素格式 / 线程 / HLS / 调色 / 压缩等）在 label 旁放 `HelpTip { text: i18n.tr("...help.*") }`。
-- 链路：`qml/components/HelpTip.qml` → `HelpToolTip.qml`（主题化圆角卡片，问号图标 + 悬浮说明），文案必须用大白话。
+- 链路：`qml/components/HelpTip.qml` → `HelpToolTip.qml`（主题化圆角卡片，问号图标 + 悬浮说明），文案必须用大白话。`HelpTip` 同时支持桌面悬浮（350 ms 延迟）与触摸屏点击（`TapHandler` `margin: 8` 扩到 32×32 热区、0 ms 立即弹出、点击外部自动关闭，且通过 `open()`/`close()` 驱动避免 `Popup.close()` 破坏声明式 `visible` 绑定）。
 - 所有 ToolTip 统一用 `HelpToolTip`，不要直接裸 `ToolTip`。
 - `ConvertPage` / `PicturesPage` / `CodeShotPage` / `DocumentsPage` / `TextCodecPage` / `SettingsPage` 均已覆盖主要参数；新增参数时同步补 `*.help.*` 键。
+
+### 3.7.1 触摸屏文本编辑区点击聚焦
+
+- `Flickable { TextArea.flickable: TextArea }`（如 `TextCodecInputPanel`）在文本为空或只有几行时，`TextArea` 自身高度仅有一两行，点下方大片空白区域不会命中编辑器；同时 `Flickable.interactive` 常开会吞掉带轻微抖动的触摸点击。
+- 做法：内容未超出视口时关闭 `interactive`（`contentHeight > height || contentWidth > width`），并在外层 `Flickable` / `ScrollView` 上挂 `TapHandler`，点击空白区聚焦并把光标移到末尾、触摸设备额外调用 `Qt.inputMethod.show()` 唤起虚拟键盘，且不影响鼠标双击选词和长文本滚动。
 
 ### 3.8 「不推荐」原因
 

@@ -103,7 +103,11 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 112
             radius: 12
-            color: panel.dragActive ? theme.accentSoftColor : "transparent"
+            color: panel.dragActive
+                   ? theme.accentSoftColor
+                   : Qt.rgba(theme.accentSoftColor.r, theme.accentSoftColor.g, theme.accentSoftColor.b, 0.0)
+
+            Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
             DashedFrame {
                 objectName: "panelDropDashedFrame"
@@ -122,6 +126,12 @@ Rectangle {
                     name: "cloud-upload-alt"
                     size: 26
                     color: theme.color
+                    scale: panel.dragActive ? 1.12 : 1.0
+                    transform: Translate {
+                        y: panel.dragActive ? -4 : 0
+                        Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    }
+                    Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                 }
                 Label {
                     Layout.alignment: Qt.AlignHCenter

@@ -131,6 +131,7 @@ ColumnLayout {
             }
             onActivated: (idx) => {
                 if (idx >= 0 && idx < model.length) {
+                    downloadDialog.userPickedSource = true
                     downloadDialog.sourceId = model[idx].id
                 }
             }

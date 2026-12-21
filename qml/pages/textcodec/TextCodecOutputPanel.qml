@@ -249,14 +249,52 @@ Rectangle {
         }
 
         StackLayout {
+            id: outputStack
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: root.page.mode === "hash" ? 1 : 0
+
+            transform: Translate {
+                id: modeSlideTx
+                y: 0
+            }
+
+            ParallelAnimation {
+                id: modeEnterAnim
+                NumberAnimation {
+                    target: modeSlideTx
+                    property: "y"
+                    from: 18
+                    to: 0
+                    duration: 220
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: [0.1, 0.9, 0.2, 1.0, 1.0, 1.0]
+                }
+                NumberAnimation {
+                    target: outputStack
+                    property: "opacity"
+                    from: 0.0
+                    to: 1.0
+                    duration: 180
+                    easing.type: Easing.OutCubic
+                }
+            }
+
+            Connections {
+                target: root.page
+                function onModeChanged() {
+                    modeEnterAnim.stop()
+                    outputStack.opacity = 0.0
+                    modeSlideTx.y = 18
+                    modeEnterAnim.restart()
+                }
+            }
 
             Flickable {
                 id: outputScroll
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                interactive: contentHeight > height || contentWidth > width
 
                 ScrollBar.vertical: ScrollBar {
                     policy: ScrollBar.AsNeeded

@@ -87,8 +87,10 @@ SettingsCard {
             }
             onActivated: (idx) => {
                 const sources = card.downloadDialog.platformSources
-                if (idx >= 0 && idx < sources.length)
+                if (idx >= 0 && idx < sources.length) {
+                    card.downloadDialog.userPickedSource = true
                     card.downloadDialog.sourceId = sources[idx].id
+                }
             }
         }
     }

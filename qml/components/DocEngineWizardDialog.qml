@@ -9,8 +9,17 @@ Popup {
     property var envInfo: ({})
     property string copiedTag: ""
     property bool useChinaMirror: i18n.locale === "zh_CN"
+    property string pandocSourceId: i18n.locale === "zh_CN" ? "lzu" : "github"
+    readonly property var pandocSources: [
+        { id: "lzu",     label: (i18n.locale, i18n.tr("docs.pandocSourceLzu")) },
+        { id: "ghproxy", label: (i18n.locale, i18n.tr("ffmpegSource.ghproxy")) },
+        { id: "ghfast",  label: (i18n.locale, i18n.tr("ffmpegSource.ghfast")) },
+        { id: "github",  label: (i18n.locale, i18n.tr("docs.pandocSourceGithub")) }
+    ]
     readonly property bool mirrorApplicable: docWizard.envInfo.canAutoInstall !== true
+                                             || docWizard.envInfo.canBinaryInstallPandoc === true
                                              || (docService.hasLinuxWpsBinary && !docService.hasLinuxWps)
+                                             || String(docWizard.envInfo.libreOfficeWebsite || "").length > 0
     property string installStatusText: ""
     property bool installStatusOk: true
 
@@ -135,7 +144,10 @@ Popup {
                     AppSwitch {
                         enabled: docWizard.mirrorApplicable
                         checked: docWizard.useChinaMirror
-                        onToggled: docWizard.useChinaMirror = checked
+                        onToggled: {
+                            docWizard.useChinaMirror = checked
+                            docWizard.pandocSourceId = checked ? "lzu" : "github"
+                        }
                     }
                 }
                 Label {
@@ -263,6 +275,13 @@ Popup {
                 }
             }
             Item { Layout.fillWidth: true }
+            PillButton {
+                visible: docService.installing
+                iconName: "times"
+                text: (i18n.locale, i18n.tr("ffmpegDownload.cancel"))
+                horizontalPadding: 14
+                onClicked: docService.cancelInstall()
+            }
             PillButton {
                 primary: true
                 enabled: !docService.installing

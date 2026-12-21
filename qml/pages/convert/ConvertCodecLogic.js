@@ -348,6 +348,9 @@ function presetIndexForSize(page, w, h) {
             for (let i = 0; i < resPresets.length; i++) {
                 if (resPresets[i].w === w && resPresets[i].h === h) return i
             }
+            for (let i = 0; i < resPresets.length; i++) {
+                if (resPresets[i].w > 0 && resPresets[i].h > 0 && resPresets[i].w === h && resPresets[i].h === w) return i
+            }
             return -1
 
     }

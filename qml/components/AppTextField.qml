@@ -44,6 +44,16 @@ TextField {
         contextMenu: controlMenu
     }
 
+    TapHandler {
+        acceptedDevices: PointerDevice.TouchScreen
+        onTapped: {
+            if (!control.activeFocus)
+                control.forceActiveFocus()
+            if (!control.readOnly)
+                Qt.inputMethod.show()
+        }
+    }
+
     AppContextMenu {
         id: controlMenu
         editor: control

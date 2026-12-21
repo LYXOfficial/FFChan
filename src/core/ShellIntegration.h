@@ -75,6 +75,8 @@ public:
   // Register / unregister and persist the resulting state. Returns false when
   // the platform refused; the reason is then in contextMenuError().
   Q_INVOKABLE bool setContextMenuEnabled(bool enabled);
+  Q_INVOKABLE bool setClassicContextMenuEnabled(bool enabled);
+  Q_INVOKABLE bool setWin11ContextMenuEnabled(bool enabled);
   Q_INVOKABLE bool setOpenWithEnabled(bool enabled);
   Q_INVOKABLE bool setDesktopShortcutEnabled(bool enabled);
   Q_INVOKABLE bool setAutostartEnabled(bool enabled);

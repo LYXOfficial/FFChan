@@ -10,9 +10,11 @@ Rectangle {
 
     radius: 14
     color: theme.surfaceColor
-    border.width: 1
-    border.color: theme.borderColor
+    border.width: editor.activeFocus ? 1.5 : 1
+    border.color: editor.activeFocus ? theme.accentTextColor : theme.borderColor
     clip: true
+
+    Behavior on border.color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
     ColumnLayout {
         anchors.fill: parent
@@ -109,6 +111,38 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            // Keep touch flicking disabled while everything fits on screen so
+            // minor finger jitter on a tap never steals focus from the editor.
+            interactive: contentHeight > height || contentWidth > width
+
+            HoverHandler {
+                cursorShape: root.page.rawInput ? Qt.ArrowCursor : Qt.IBeamCursor
+            }
+
+            // TextArea.flickable shrinks to the current text height when empty
+            // or short; tapping anywhere in the open canvas below must still
+            // focus the editor and bring up the touch keyboard.
+            TapHandler {
+                id: inputTap
+                acceptedButtons: Qt.LeftButton
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                onTapped: (eventPoint) => {
+                    const isTouch = !!(eventPoint.device && eventPoint.device.type === PointerDevice.TouchScreen)
+                    const pt = inputScroll.mapToItem(editor, eventPoint.position.x, eventPoint.position.y)
+                    const outsideEditor = pt.y < 0 || pt.y > editor.height
+                    if (!editor.activeFocus)
+                        editor.forceActiveFocus()
+                    if (!editor.readOnly) {
+                        if (outsideEditor) {
+                            editor.cursorPosition = editor.length
+                        } else if (isTouch && inputTap.tapCount === 1 && editor.selectedText.length === 0) {
+                            editor.cursorPosition = editor.positionAt(pt.x, pt.y)
+                        }
+                        if (isTouch)
+                            Qt.inputMethod.show()
+                    }
+                }
+            }
 
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded

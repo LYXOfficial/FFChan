@@ -24,11 +24,23 @@ Rectangle {
         color: theme.surfaceColor
         border.width: 2
         border.color: theme.accentTextColor
+        scale: root.dragActive ? 1.0 : 0.94
+
+        Behavior on scale { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
         ColumnLayout {
             anchors.centerIn: parent
             spacing: 10
-            FaIcon { Layout.alignment: Qt.AlignHCenter; name: "cloud-upload-alt"; size: 28; color: theme.accentTextColor }
+            FaIcon {
+                Layout.alignment: Qt.AlignHCenter
+                name: "cloud-upload-alt"
+                size: 28
+                color: theme.accentTextColor
+                transform: Translate {
+                    y: root.dragActive ? 0 : 6
+                    Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                }
+            }
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 text: (i18n.locale, i18n.tr("drop.globalHint"))

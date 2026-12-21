@@ -96,6 +96,8 @@ Rectangle {
                          : clearHover
 
                 Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                scale: navTap.pressed ? 0.97 : 1.0
+                Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
                 Rectangle {
                     width: 3
@@ -118,6 +120,10 @@ Rectangle {
                         name: modelData.icon
                         size: 15
                         color: navItem.selected ? theme.accentTextColor : theme.mutedTextColor
+                        scale: (navItem.selected || navHover.hovered) ? 1.06 : 1.0
+
+                        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                     }
 
                     Label {
@@ -127,6 +133,8 @@ Rectangle {
                         font.pixelSize: 13
                         font.weight: navItem.selected ? Font.DemiBold : Font.Medium
                         elide: Text.ElideRight
+
+                        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
                     }
                 }
 
@@ -141,7 +149,7 @@ Rectangle {
                 Keys.onEnterPressed: (event) => { root.tabSelected(index); event.accepted = true }
 
                 HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.tabSelected(index) }
+                TapHandler { id: navTap; onTapped: root.tabSelected(index) }
             }
         }
 
@@ -157,6 +165,8 @@ Rectangle {
             border.color: theme.borderColor
 
             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            scale: themeToggleTap.pressed ? 0.97 : 1.0
+            Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
             RowLayout {
                 anchors.fill: parent
@@ -169,6 +179,9 @@ Rectangle {
                           : "adjust"
                     size: 13
                     color: theme.accentTextColor
+                    rotation: themeToggleHover.hovered ? 24 : 0
+
+                    Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 }
 
                 Label {
@@ -182,7 +195,7 @@ Rectangle {
             }
 
             HoverHandler { id: themeToggleHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: settings.set("theme/mode", theme.nextMode()) }
+            TapHandler { id: themeToggleTap; onTapped: settings.set("theme/mode", theme.nextMode()) }
         }
 
         // Engine Status Footer

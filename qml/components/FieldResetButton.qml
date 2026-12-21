@@ -21,12 +21,22 @@ Rectangle {
     border.width: 1
     border.color: rstBtn.active ? theme.accentBorderColor : theme.borderColor
     opacity: rstBtn.active ? 1.0 : 0.65
+    scale: (rstBtn.active && rstMa.pressed) ? 0.90 : (rstBtn.active && rstMa.containsMouse ? 1.06 : 1.0)
+
+    Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+    Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+    Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
     FaIcon {
         anchors.centerIn: parent
         name: "undo"
         size: 10
         color: rstBtn.active ? theme.accentTextColor : theme.mutedTextColor
+        rotation: (rstBtn.active && rstMa.containsMouse) ? -22 : 0
+
+        Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+        Behavior on rotation { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
     }
 
     MouseArea {

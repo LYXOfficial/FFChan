@@ -105,14 +105,14 @@ Item {
                          : (page.aspectMode === "crop"
                             ? VideoOutput.PreserveAspectCrop
                             : VideoOutput.Stretch))
-                      : VideoOutput.Stretch
+                      : VideoOutput.PreserveAspectFit
             onSourceRectChanged: {
                 if (sourceRect.width > 0 && sourceRect.height > 0) {
                     page.videoFrameReady = true
                     if (page.pendingFirstFrame) {
-                        page.pendingFirstFrame = false
                         page.firstFrameTimer.stop()
                         page.mediaPlayer.pause()
+                        page.pendingFirstFrame = false
                     }
                 }
             }
@@ -129,7 +129,7 @@ Item {
                          : (page.aspectMode === "crop"
                             ? Image.PreserveAspectCrop
                             : Image.Stretch))
-                      : Image.Stretch
+                      : Image.PreserveAspectFit
             smooth: true
             cache: false
         }

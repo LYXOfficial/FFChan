@@ -18,7 +18,7 @@ ColumnLayout {
     // hidden so the outer tab spacing stays identical to the inline layout.
     visible: page.currentFormat() === "ico"
              || (page.currentFormat() !== "ico" && !page.batchMode)
-             || ((["webp", "jpg", "avif", "heic"].indexOf(page.currentFormat()) !== -1
+             || ((["webp", "jpg", "jfif", "avif", "heic"].indexOf(page.currentFormat()) !== -1
                   && !(page.currentFormat() === "webp" && page.webpLossless))
                  || (page.currentFormat() === "jp2" && !page.jp2Lossless))
 
@@ -56,7 +56,7 @@ ColumnLayout {
     }
 
     ColumnLayout {
-        visible: (["webp", "jpg", "avif", "heic"].indexOf(page.currentFormat()) !== -1 && !(page.currentFormat() === "webp" && page.webpLossless))
+        visible: (["webp", "jpg", "jfif", "avif", "heic"].indexOf(page.currentFormat()) !== -1 && !(page.currentFormat() === "webp" && page.webpLossless))
                  || (page.currentFormat() === "jp2" && !page.jp2Lossless)
         Layout.fillWidth: true; spacing: 4
         RowLayout {

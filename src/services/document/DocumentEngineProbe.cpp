@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -84,6 +85,37 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
     return QString();
   };
 
+#if defined(Q_OS_WIN)
+  auto findWingetExe = [](const QString &exeName, const QString &pkgPattern) -> QString {
+    QString localApp = qEnvironmentVariable("LOCALAPPDATA").trimmed();
+    if (localApp.isEmpty())
+      localApp = QDir::homePath() + QStringLiteral("/AppData/Local");
+    const QDir base(localApp);
+    const QString linkExe = base.filePath(QStringLiteral("Microsoft/WinGet/Links/") + exeName);
+    if (isExecutableFile(linkExe))
+      return linkExe;
+    const QDir pkgRoot(base.filePath(QStringLiteral("Microsoft/WinGet/Packages")));
+    if (!pkgRoot.exists())
+      return {};
+    const QStringList pkgDirs = pkgRoot.entryList(QStringList{pkgPattern}, QDir::Dirs | QDir::NoDotAndDotDot);
+    QString fallback;
+    for (const QString &pkgName : pkgDirs) {
+      QDirIterator it(pkgRoot.filePath(pkgName), QStringList{exeName}, QDir::Files, QDirIterator::Subdirectories);
+      while (it.hasNext()) {
+        const QString hit = it.next();
+        if (!isExecutableFile(hit))
+          continue;
+        if (QFileInfo(hit).absolutePath().endsWith(QStringLiteral("/bin"), Qt::CaseInsensitive) ||
+            QFileInfo(hit).absolutePath().endsWith(QStringLiteral("/program"), Qt::CaseInsensitive))
+          return hit;
+        if (fallback.isEmpty())
+          fallback = hit;
+      }
+    }
+    return fallback;
+  };
+#endif
+
   // 1. LibreOffice: manual path -> portable bundle -> PATH / system locations
   QString lo;
   const QString manualLo = getSetting("doc/libreoffice-path").trimmed();
@@ -113,10 +145,16 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
     lo = QStandardPaths::findExecutable(QStringLiteral("libreoffice"));
 #if defined(Q_OS_WIN)
   if (lo.isEmpty()) {
+    QString localApp = qEnvironmentVariable("LOCALAPPDATA").trimmed();
+    if (localApp.isEmpty())
+      localApp = QDir::homePath() + QStringLiteral("/AppData/Local");
     const QStringList winCandidates = {QStringLiteral("C:/Program Files/LibreOffice/program/soffice.exe"),
-                                       QStringLiteral("C:/Program Files (x86)/LibreOffice/program/soffice.exe")};
+                                       QStringLiteral("C:/Program Files (x86)/LibreOffice/program/soffice.exe"),
+                                       localApp + QStringLiteral("/Programs/LibreOffice/program/soffice.exe")};
     lo = findFirstExisting(winCandidates);
   }
+  if (lo.isEmpty())
+    lo = findWingetExe(QStringLiteral("soffice.exe"), QStringLiteral("*libreoffice*"));
 #elif defined(Q_OS_MAC)
   if (lo.isEmpty()) {
     // Finder installs land in /Applications, but a per-user install (and the
@@ -164,6 +202,8 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
                                    QStringLiteral("C:/Program Files/Pandoc/pandoc.exe")};
     pd = findFirstExisting(winPandoc);
   }
+  if (pd.isEmpty())
+    pd = findWingetExe(QStringLiteral("pandoc.exe"), QStringLiteral("*pandoc*"));
 #elif defined(Q_OS_MAC)
   if (pd.isEmpty()) {
     // Finder-launched apps inherit a minimal PATH, so a Homebrew pandoc in
@@ -175,6 +215,10 @@ void DocumentService::detectEnginesInternal(bool heavyProbe) {
 #endif
 
   QString ppm = QStandardPaths::findExecutable(QStringLiteral("pdftoppm"));
+#if defined(Q_OS_WIN)
+  if (ppm.isEmpty())
+    ppm = findWingetExe(QStringLiteral("pdftoppm.exe"), QStringLiteral("*poppler*"));
+#endif
 
   QString officeName;
   bool hasWord = false;

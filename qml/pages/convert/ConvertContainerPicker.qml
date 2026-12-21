@@ -142,7 +142,8 @@ ColumnLayout {
                         id: videoContList
                         Layout.fillWidth: true; Layout.fillHeight: true
                         clip: true
-                        interactive: false
+                        interactive: true
+                        flickableDirection: Flickable.VerticalFlick
                         boundsBehavior: Flickable.StopAtBounds
                         spacing: 2
                         model: page.videoContainers
@@ -246,7 +247,8 @@ ColumnLayout {
                         id: audioContList
                         Layout.fillWidth: true; Layout.fillHeight: true
                         clip: true
-                        interactive: false
+                        interactive: true
+                        flickableDirection: Flickable.VerticalFlick
                         boundsBehavior: Flickable.StopAtBounds
                         spacing: 2
                         model: page.audioContainers

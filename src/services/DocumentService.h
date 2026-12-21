@@ -11,6 +11,7 @@
 
 class QThreadPool;
 class QTemporaryDir;
+class QTimer;
 
 namespace FFChan {
 
@@ -138,6 +139,8 @@ public:
   Q_INVOKABLE QVariantMap inspectInstallOptions() const;
   Q_INVOKABLE void installEngine(const QString &engineId, bool useChinaMirror = false);
   Q_INVOKABLE void installBinaryEngine(const QString &engineId, bool useChinaMirror = false);
+  Q_INVOKABLE void installBinaryEngineFrom(const QString &engineId, const QString &source);
+  Q_INVOKABLE void cancelInstall();
   Q_INVOKABLE void clearInstallLog();
   Q_INVOKABLE void copyToClipboard(const QString &text) const;
   Q_INVOKABLE void openUrl(const QString &url) const;
@@ -218,6 +221,8 @@ private:
   void detectEnginesInternal(bool heavyProbe);
   QString pandocPathSnapshot() const;
   QString libreOfficePathSnapshot() const;
+  void appendInstallLog(const QString &chunk);
+  void flushInstallLog();
 
   // Polls in 100 ms slices and kills the child when the app is shutting down or
   // the current conversion was cancelled; false means "did not finish".
@@ -287,6 +292,9 @@ private:
   std::atomic<quint64> m_composeMatrixPreviewReqId{0};
   QStringList m_previewTempPdfs;
   QProcess *m_installProc = nullptr;
+  bool m_cancelInstallRequested = false;
+  QTimer *m_installLogTimer = nullptr;
+  bool m_installLogDirty = false;
   QString m_installLog;
   QString m_enginePriority = QStringLiteral("auto");
   // Guards every engine-path member: convertDocument() runs on worker threads while

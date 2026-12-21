@@ -88,8 +88,45 @@ Rectangle {
             clip: true
 
             ColumnLayout {
+                id: inspectorBody
                 width: parent.width
                 spacing: 14
+
+                transform: Translate {
+                    id: picTabSlideTx
+                    y: 0
+                }
+
+                ParallelAnimation {
+                    id: picTabEnterAnim
+                    NumberAnimation {
+                        target: picTabSlideTx
+                        property: "y"
+                        from: 22
+                        to: 0
+                        duration: 240
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.1, 0.9, 0.2, 1.0, 1.0, 1.0]
+                    }
+                    NumberAnimation {
+                        target: inspectorBody
+                        property: "opacity"
+                        from: 0.0
+                        to: 1.0
+                        duration: 200
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                Connections {
+                    target: inspector.page
+                    function onInspectorTabChanged() {
+                        picTabEnterAnim.stop()
+                        inspectorBody.opacity = 0.0
+                        picTabSlideTx.y = 22
+                        picTabEnterAnim.restart()
+                    }
+                }
 
                 Item { Layout.preferredHeight: 2 }
 

@@ -115,7 +115,10 @@ ColumnLayout {
                         selected: page.sourceId === modelData.id
                         rowEnabled: modelData.selectable === true
                         busy: page.busy
-                        onTriggered: page.sourceId = modelData.id
+                        onTriggered: {
+                            page.userPickedSource = true
+                            page.sourceId = modelData.id
+                        }
                     }
                 }
 
@@ -223,7 +226,10 @@ ColumnLayout {
                         selected: page.sourceId === modelData.id
                         rowEnabled: true
                         busy: page.busy
-                        onTriggered: page.sourceId = modelData.id
+                        onTriggered: {
+                            page.userPickedSource = true
+                            page.sourceId = modelData.id
+                        }
                     }
                 }
             }

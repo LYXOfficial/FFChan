@@ -9,7 +9,7 @@ Window {
     id: trayPopup
 
     readonly property bool windowsHost: Qt.platform.os === "windows"
-    readonly property int pad: windowsHost ? 10 : 0
+    readonly property int pad: windowsHost ? 14 : 0
     readonly property int menuWidth: 196
 
     flags: Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
@@ -21,9 +21,18 @@ Window {
     function openAt(globalX, globalY) {
         trayPopup.x = globalX - pad
         trayPopup.y = globalY - pad
+        rootItem.opacity = 0.0
+        rootItem.scale = 0.96
         trayPopup.show()
         trayPopup.raise()
         trayPopup.requestActivate()
+        openAnim.restart()
+    }
+
+    ParallelAnimation {
+        id: openAnim
+        NumberAnimation { target: rootItem; property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+        NumberAnimation { target: rootItem; property: "scale"; from: 0.96; to: 1.0; duration: 130; easing.type: Easing.OutCubic }
     }
 
     onActiveChanged: {
@@ -41,12 +50,13 @@ Window {
             visible: trayPopup.windowsHost
             source: menuCard
             anchors.fill: menuCard
+            autoPaddingEnabled: true
+            blurMax: 12
             shadowEnabled: true
             shadowColor: theme.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.20)
-            shadowBlur: 0.75
-            shadowVerticalOffset: 4
+            shadowBlur: 0.7
+            shadowVerticalOffset: 3
             shadowHorizontalOffset: 0
-            autoPaddingEnabled: false
         }
 
         Rectangle {

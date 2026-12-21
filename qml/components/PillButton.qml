@@ -97,6 +97,8 @@ Rectangle {
             name: root.iconName
             size: 13
             color: root.fgColor
+
+            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
         }
 
         Label {
@@ -105,6 +107,8 @@ Rectangle {
             color: root.fgColor
             font.pixelSize: 13
             font.weight: (root.primary || (root.active && root.boldWhenActive)) ? Font.DemiBold : Font.Medium
+
+            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
         }
     }
 }

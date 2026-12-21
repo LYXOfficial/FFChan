@@ -32,7 +32,10 @@ Popup {
         }
     }
     exit: Transition {
-        NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 110; easing.type: Easing.InQuad }
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 110; easing.type: Easing.InQuad }
+            NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 110; easing.type: Easing.InQuad }
+        }
     }
 
     background: Rectangle {
@@ -98,16 +101,25 @@ Popup {
                 Layout.preferredWidth: 16
                 Layout.preferredHeight: 16
                 radius: 4
-                color: dialog.rememberMinimize ? theme.color : "transparent"
+                color: dialog.rememberMinimize
+                       ? theme.color
+                       : Qt.rgba(theme.color.r, theme.color.g, theme.color.b, 0.0)
                 border.width: dialog.rememberMinimize ? 0 : 1.5
                 border.color: theme.borderColor
 
+                Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+
                 FaIcon {
                     anchors.centerIn: parent
-                    visible: dialog.rememberMinimize
+                    opacity: dialog.rememberMinimize ? 1.0 : 0.0
+                    scale: dialog.rememberMinimize ? 1.0 : 0.55
                     name: "check"
                     size: 10
                     color: theme.onAccentColor
+
+                    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
                 }
             }
 

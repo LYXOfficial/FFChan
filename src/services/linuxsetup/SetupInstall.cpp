@@ -12,8 +12,10 @@
 #include <QClipboard>
 #include <QDir>
 #include <QGuiApplication>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTimer>
 
 namespace FFChan {
 
@@ -104,17 +106,33 @@ bool LinuxFFmpegSetup::startPackageInstall() {
 #endif
 }
 
-void LinuxFFmpegSetup::cancelInstall() {
+void LinuxFFmpegSetup::cancelInstall() { stopInstallProcess(false); }
+
+void LinuxFFmpegSetup::stopInstallProcess(bool wait) {
+  m_cancelRequested = true;
   if (!m_installProc) {
     removeInstallTempDir();
+    if (m_installing && !wait) {
+      setInstalling(false);
+      setInstallStatus(QStringLiteral("cancelled"));
+      flushLog();
+      emit installFinished(false, QStringLiteral("已取消安装"));
+    }
     return;
   }
-  m_cancelRequested = true;
   if (m_installProc->state() != QProcess::NotRunning) {
     m_installProc->terminate();
-    if (!m_installProc->waitForFinished(1200)) {
-      m_installProc->kill();
-      m_installProc->waitForFinished(400);
+    if (wait) {
+      if (!m_installProc->waitForFinished(1200)) {
+        m_installProc->kill();
+        m_installProc->waitForFinished(400);
+      }
+    } else {
+      const QPointer<QProcess> proc(m_installProc);
+      QTimer::singleShot(1200, this, [proc]() {
+        if (proc && proc->state() != QProcess::NotRunning)
+          proc->kill();
+      });
     }
   }
 }
@@ -155,12 +173,24 @@ void LinuxFFmpegSetup::copyToClipboard(const QString &text) const {
 }
 
 void LinuxFFmpegSetup::clearLog() {
+  if (m_logEmitTimer)
+    m_logEmitTimer->stop();
+  m_logDirty = false;
   if (!m_installLog.isEmpty()) {
     m_installLog.clear();
     emit installLogChanged();
   }
   if (!m_installing && m_installStatus != QLatin1String("idle")) {
     setInstallStatus(QStringLiteral("idle"));
+  }
+}
+
+void LinuxFFmpegSetup::flushLog() {
+  if (m_logEmitTimer)
+    m_logEmitTimer->stop();
+  if (m_logDirty) {
+    m_logDirty = false;
+    emit installLogChanged();
   }
 }
 
@@ -185,7 +215,14 @@ void LinuxFFmpegSetup::appendLog(const QString &chunk) {
   if (m_installLog.size() > 32768) {
     m_installLog = m_installLog.right(32768);
   }
-  emit installLogChanged();
+  m_logDirty = true;
+  if (m_logEmitTimer) {
+    if (!m_logEmitTimer->isActive())
+      m_logEmitTimer->start();
+  } else {
+    m_logDirty = false;
+    emit installLogChanged();
+  }
 }
 
 } // namespace FFChan

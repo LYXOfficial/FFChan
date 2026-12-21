@@ -541,6 +541,8 @@ QVariantMap ImageService::exportImageWithSnapshot(const QVariantMap &opts, const
       }
     }
     args << "-c:v" << "mjpeg" << "-pix_fmt" << pixFmt << "-q:v" << QString::number(qscale);
+    if (format == "jfif")
+      args << "-f" << "image2" << "-update" << "1";
   } else if (format == "jp2") {
     const bool lossless = effectiveOpts.value("jp2Lossless", false).toBool();
     args << "-c:v" << "jpeg2000";

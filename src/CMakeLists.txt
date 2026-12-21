@@ -4,6 +4,8 @@ set(FFCHAN_CORE_SOURCES
   app/AppShellLayerWidget.cpp
   app/AppShellWidget.cpp
   app/AppShellWidgetInternal.h
+  app/FaIconRegistry.cpp
+  app/FaIconRegistry.h
   app/Loader.cpp
   app/Loader.h
   app/Settings.cpp

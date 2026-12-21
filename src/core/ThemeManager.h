@@ -55,6 +55,7 @@ public:
   QColor onAccentColor() const;
 
   Q_INVOKABLE QString hexNoHash(const QColor &c) const;
+  Q_INVOKABLE QColor contrastOn(const QColor &c) const;
   Q_INVOKABLE QString nextMode() const;
 
   void applyTheme();
@@ -72,6 +73,10 @@ private:
 
   QColor m_color = QColor("#f5b1c3");
   QString m_mode = QStringLiteral("auto");
+  QString m_appliedMode;
+  bool m_paletteApplied = false;
+  bool m_appliedPaletteDark = false;
+  QColor m_appliedPaletteColor;
   bool m_dark = false;
   bool m_systemDark = false;
   bool m_listeningToSystemScheme = false;

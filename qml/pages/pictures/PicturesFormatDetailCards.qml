@@ -52,7 +52,7 @@ ColumnLayout {
     spacing: 14
     // A nested layout must not add an empty spacing slot when every card is
     // hidden (format without detailed options).
-    visible: ["gif", "png", "webp", "jpg", "avif", "heic", "tiff", "tga", "jp2", "exr"].indexOf(page.currentFormat()) !== -1
+    visible: ["gif", "png", "webp", "jpg", "jfif", "avif", "heic", "tiff", "tga", "jp2", "exr"].indexOf(page.currentFormat()) !== -1
 
     // ==================== PER-FORMAT DETAILED PARAMETERS ====================
 
@@ -206,9 +206,9 @@ ColumnLayout {
         }
     }
 
-    // 4. JPG Detailed Options
+    // 4. JPG / JFIF Detailed Options
     Card {
-        visible: page.currentFormat() === "jpg"
+        visible: page.currentFormat() === "jpg" || page.currentFormat() === "jfif"
         Layout.fillWidth: true
         subtle: true; contentPadding: 11; contentSpacing: 9
 

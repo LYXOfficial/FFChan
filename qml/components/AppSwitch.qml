@@ -33,7 +33,7 @@ Switch {
         Rectangle {
             x: control.checked ? parent.width - width - 3 : 3
             y: (parent.height - height) / 2
-            width: 18
+            width: (control.enabled && control.down) ? 21 : 18
             height: 18
             radius: 9
             color: !control.enabled
@@ -44,7 +44,10 @@ Switch {
                           ? (theme.dark ? "#76809C" : "#909AB0")
                           : theme.borderColor
 
-            Behavior on x { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+            Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
         }
     }
 

@@ -30,20 +30,14 @@ Popup {
         return Math.max(0, Math.min(100, parseInt(match[1])))
     }
 
-    property bool wingetProbed: false
-    property bool wingetAvailableCache: false
-    readonly property bool wingetReady: wingetProbed && wingetAvailableCache
+    readonly property bool wingetProbed: Qt.platform.os !== "windows" || linuxFFmpegSetup.wingetProbed === true
+    readonly property bool wingetReady: Qt.platform.os === "windows" && linuxFFmpegSetup.wingetAvailable === true
+    property bool userPickedSource: false
 
     function probeWinget() {
-        if (wingetProbed) return
-        wingetProbed = true
         if (Qt.platform.os !== "windows") return
-        if (typeof linuxFFmpegSetup.wingetAvailable !== "function") return
-        try {
-            wingetAvailableCache = linuxFFmpegSetup.wingetAvailable() === true
-        } catch (error) {
-            wingetAvailableCache = false
-        }
+        if (typeof linuxFFmpegSetup.probeWingetAsync === "function")
+            linuxFFmpegSetup.probeWingetAsync()
     }
 
     function refreshEnv() {
@@ -261,6 +255,13 @@ Popup {
 
     Connections {
         target: linuxFFmpegSetup
+        function onWingetProbeChanged() {
+            if (!dlg.userPickedSource && dlg.wingetReady) {
+                dlg.sourceId = "winget"
+            } else if (dlg.sourceId.length === 0 || !dlg.isSourceSelectable(dlg.sourceId)) {
+                dlg.sourceId = dlg.defaultSource()
+            }
+        }
         function onInstallFinished(success, message) {
             const msg = String(message || "")
             if (success) {

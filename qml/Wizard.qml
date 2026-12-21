@@ -9,8 +9,10 @@ ApplicationWindow {
 
     property int step: 0
     property var scannedPaths: []
+    property bool scanningFFmpeg: false
     property string selectedFFmpeg: ""
     property bool ffmpegOk: false
+    property int verifySeq: 0
     property var mainWin: null
     readonly property int lastStep: 5
     readonly property int stepCount: lastStep + 1
@@ -30,12 +32,9 @@ ApplicationWindow {
     color: theme.canvasColor
 
     Component.onCompleted: {
-        refreshCandidates()
         selectedFFmpeg = settings.get("ffmpeg-path", "")
-        if (selectedFFmpeg.length === 0 && scannedPaths.length > 0) {
-            selectedFFmpeg = scannedPaths[0]
-        }
         verifyCurrent()
+        refreshCandidates()
         docService.detectEngines()
     }
 
@@ -48,36 +47,61 @@ ApplicationWindow {
     }
 
     function verifyCurrent() {
-        ffmpegOk = selectedFFmpeg.length > 0 && sysfetch.verifyFFmpeg(selectedFFmpeg)
+        verifySeq++
+        if (!selectedFFmpeg || selectedFFmpeg.length === 0) {
+            ffmpegOk = false
+            return
+        }
+        if (typeof sysfetch.verifyFFmpegAsync === "function")
+            sysfetch.verifyFFmpegAsync(selectedFFmpeg, verifySeq)
+        else
+            ffmpegOk = sysfetch.verifyFFmpeg(selectedFFmpeg)
     }
 
     function normalizeCandidatePath(path) {
         return String(path || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
     }
 
-    // Only show real, runnable ffmpeg binaries. Directory hits named `ffmpeg`
-    // (and duplicated PATH entries) were previously offered as candidates.
-    // verifyFFmpeg() rejects directories and non-executables via QFileInfo::isFile().
-    function isUsableCandidate(path) {
-        if (!path || String(path).length === 0 || !sysfetch.pathExists(path)) return false
-        const base = sysfetch.fileName(path).toLowerCase()
-        if (base !== "ffmpeg" && base !== "ffmpeg.exe") return false
-        return sysfetch.verifyFFmpeg(path)
+    function refreshCandidates() {
+        if (scanningFFmpeg) return
+        scanningFFmpeg = true
+        if (typeof sysfetch.scanFFmpegAsync === "function") {
+            sysfetch.scanFFmpegAsync(true)
+        } else {
+            applyScannedCandidates(sysfetch.getFFmpegPath())
+        }
     }
 
-    function refreshCandidates() {
-        const raw = sysfetch.getFFmpegPath()
+    function applyScannedCandidates(raw) {
+        scanningFFmpeg = false
         let list = []
         let seen = ({})
         for (let i = 0; i < raw.length; i++) {
             const candidate = String(raw[i] || "").replace(/\\/g, "/")
-            if (!isUsableCandidate(candidate)) continue
+            if (candidate.length === 0) continue
+            const base = sysfetch.fileName(candidate).toLowerCase()
+            if (base !== "ffmpeg" && base !== "ffmpeg.exe") continue
             const key = normalizeCandidatePath(candidate)
             if (seen[key]) continue
             seen[key] = true
             list.push(candidate)
         }
         scannedPaths = list
+        if (scannedPaths.length > 0 && (selectedFFmpeg.length === 0 || !ffmpegOk)) {
+            selectedFFmpeg = scannedPaths[0]
+            verifyCurrent()
+        }
+    }
+
+    Connections {
+        target: sysfetch
+        function onFfmpegScanFinished(paths) {
+            wizardWindow.applyScannedCandidates(paths)
+        }
+        function onFfmpegVerified(path, ok, requestId) {
+            if (requestId !== wizardWindow.verifySeq) return
+            wizardWindow.ffmpegOk = ok
+        }
     }
 
     function stepTitle(index) {
@@ -227,15 +251,10 @@ ApplicationWindow {
 
             PillButton {
                 visible: wizardWindow.step === 2
+                enabled: !wizardWindow.scanningFFmpeg
                 iconName: "sync"
                 text: (i18n.locale, i18n.tr("wizard.rescan"))
-                onClicked: {
-                    wizardWindow.refreshCandidates()
-                    if (wizardWindow.scannedPaths.length > 0 && !wizardWindow.ffmpegOk) {
-                        wizardWindow.selectedFFmpeg = wizardWindow.scannedPaths[0]
-                    }
-                    wizardWindow.verifyCurrent()
-                }
+                onClicked: wizardWindow.refreshCandidates()
             }
 
             PillButton {

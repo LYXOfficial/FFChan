@@ -447,6 +447,8 @@
   "docs.wizardDiskEst": "Est. Disk",
   "docs.wizardArch": "Arch",
   "docs.wizardChinaMirror": "Use China Mirror",
+  "docs.pandocSourceLzu": "LZU Mirror (recommended)",
+  "docs.pandocSourceGithub": "GitHub Official",
   "docs.wizardBinaryInstall": "Extract Portable Binary",
   "docs.wizardBrowsePath": "Browse",
   "docs.wizardManualPathPlaceholder": "Leave empty for auto-detect, or browse executable",

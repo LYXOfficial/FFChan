@@ -23,15 +23,29 @@ Window {
     // rounded card (the white corners), and a transparent NSWindow cannot carry
     // a system shadow either, so the widget is drawn without any shadow there.
     readonly property bool useQmlPanelShadow: windowsHost || (!appShell.compositorShadowSupported && !macHost)
+    // On Windows/X11, hosting the expanded panel in its own Window keeps the
+    // 78 px orb window at a fixed size/position so expand/collapse never
+    // flashes the old swapchain frame at the panel's top-left or toggles
+    // WindowDoesNotAcceptFocus on a visible HWND. Wayland (LayerShell or
+    // regular) and macOS (AppKit NSPanel) keep the single-window path.
+    readonly property bool separatePanelWindow: !layerShell && !wayland && !macHost
     // 14 matches the padding the QML orb shadow needs inside the surface.
+    // 20 gives the panel MultiEffect (blurMax 16 + 5 px vertical offset) room
+    // on all sides so the shadow is never cropped at the window boundary.
     readonly property int orbMargin: 14
-    readonly property int panelPad: useQmlPanelShadow ? 14 : 0
+    readonly property int panelPad: useQmlPanelShadow ? 20 : 0
     readonly property int orbSize: 50 + orbMargin * 2
     readonly property int panelWidth: 320
     readonly property int dragThreshold: 6
     readonly property bool wayland: appShell.waylandSession
     readonly property bool layerShell: appShell.layerShellActive
     readonly property bool dragging: layerDragging || windowDragging
+    readonly property var panelWindowItem: panelWindowLoader.item
+    readonly property real panelImplicitHeight: separatePanelWindow
+        ? (panelWindowItem ? panelWindowItem.panelImplicitHeight : 260)
+        : (inlinePanelHostLoader.item ? inlinePanelHostLoader.item.panelImplicitHeight : 260)
+    readonly property bool anyDragActive: dropArea.containsDrag
+        || (panelWindowItem ? panelWindowItem.dropActive : false)
     // True while the surface actually covers the panel rect. Keyed on the real
     // surface size, not on panelShown: during a compositor round trip the flags
     // are already flipped while the old geometry is still on screen.
@@ -59,8 +73,8 @@ Window {
     width: orbSize
     height: orbSize
 
-    Binding { target: widget; property: "width"; when: !widget.layerShell; value: widget.panelShown ? widget.panelWidth + widget.panelPad * 2 : widget.orbSize }
-    Binding { target: widget; property: "height"; when: !widget.layerShell; value: widget.panelShown ? Math.round(panel.implicitHeight) + widget.panelPad * 2 : widget.orbSize }
+    Binding { target: widget; property: "width"; when: !widget.layerShell && !widget.separatePanelWindow; value: widget.panelShown ? widget.panelWidth + widget.panelPad * 2 : widget.orbSize }
+    Binding { target: widget; property: "height"; when: !widget.layerShell && !widget.separatePanelWindow; value: widget.panelShown ? Math.round(widget.panelImplicitHeight) + widget.panelPad * 2 : widget.orbSize }
 
     property bool expanded: false
     property bool panelShown: false
@@ -135,6 +149,8 @@ Window {
                 panelShown = false
                 panelProgress = 0.0
             }
+            if (widget.panelWindowItem)
+                widget.panelWindowItem.visible = false
         } else if (widget.layerShell) {
             surfaceX = Math.max(0, appShell.layerX)
             surfaceY = Math.max(0, appShell.layerY)
@@ -154,11 +170,13 @@ Window {
         checkPendingExpand()
         checkPendingCollapse()
         checkLayerSurfaceSize()
-        if (!layerShell && panelShown && !windowDragging)
+        if (!layerShell && !separatePanelWindow && panelShown && !windowDragging)
             clampIntoScreen()
         syncLinuxShadow()
     }
     onActiveChanged: {
+        if (widget.separatePanelWindow)
+            return
         if (active) {
             sawActive = true
             return
@@ -167,8 +185,15 @@ Window {
             collapseIfUnpinned()
     }
 
+    function isActiveAnywhere() {
+        return widget.separatePanelWindow
+               ? (widget.panelWindowItem ? widget.panelWindowItem.active : false)
+               : widget.active
+    }
+
     function collapseIfUnpinned() {
-        if (widget.expanded && !widgetMenu.opened && !widget.dragging && !dropArea.containsDrag)
+        if (widget.expanded && !widgetMenu.visible && !widgetMenu.opened
+                && !widget.dragging && !widget.anyDragActive)
             widget.setExpanded(false)
     }
 
@@ -178,6 +203,9 @@ Window {
     function syncLinuxShadow() {
         if (widget.useQmlPanelShadow)
             return
+        const shadowTarget = widget.separatePanelWindow ? widget.panelWindowItem : widget
+        if (!shadowTarget)
+            return
         // Only the panel card uses the compositor shadow, and only when the
         // surface is really panel sized and no resize/drag transition is active.
         // The orb paints its own shadow in QML.
@@ -185,7 +213,7 @@ Window {
             : (!widget.dragSurfaceOn && !widget.dragSurfaceArmed && !widget.dragShrinking
                && !widget.pendingExpand && !widget.pendingCollapse && widget.panelSurface
                && widget.expanded && widget.panelShown && widget.panelProgress >= 0.999)
-        appShell.updateWindowShadow(widget, 16, 0, panelReady)
+        appShell.updateWindowShadow(shadowTarget, 16, 0, panelReady)
     }
 
     Timer {
@@ -245,13 +273,19 @@ Window {
         onFinished: {
             if (widget.expanded || widget.panelProgress > 0.001)
                 return
-            widget.panelShown = false
-            if (widget.layerShell) {
+            if (widget.separatePanelWindow) {
+                widget.panelShown = false
+                if (widget.panelWindowItem)
+                    widget.panelWindowItem.visible = false
+            } else if (widget.layerShell) {
+                widget.panelShown = false
                 widget.startLayerCollapse()
             } else if (!widget.wayland) {
-                widget.x = widget.orbX
-                widget.y = widget.orbY
+                appShell.setWidgetGeometry(widget.orbX, widget.orbY, widget.orbSize, widget.orbSize)
+                widget.panelShown = false
                 appShell.setWidgetInteractive(false)
+            } else {
+                widget.panelShown = false
             }
         }
     }
@@ -341,12 +375,12 @@ Window {
         widget.dragSurfaceArmed = false
         widget.dragShrinking = true
         widget.dragShrinkW = widget.panelShown ? widget.panelWidth + widget.panelPad * 2 : widget.orbSize
-        widget.dragShrinkH = widget.panelShown ? Math.round(panel.implicitHeight) + widget.panelPad * 2 : widget.orbSize
+        widget.dragShrinkH = widget.panelShown ? Math.round(widget.panelImplicitHeight) + widget.panelPad * 2 : widget.orbSize
         widget.syncLinuxShadow()
         appShell.endLayerDrag(widget.orbX, widget.orbY, widget.panelShown,
                               widget.panelPosX, widget.panelPosY,
                               widget.panelWidth + widget.panelPad * 2,
-                              Math.round(panel.implicitHeight) + widget.panelPad * 2)
+                              Math.round(widget.panelImplicitHeight) + widget.panelPad * 2)
         if (!wasArmed && widget.width <= widget.dragShrinkW + 2 && widget.height <= widget.dragShrinkH + 2)
             widget.finishLayerDragSurface()
         else
@@ -442,7 +476,7 @@ Window {
             widget.surfaceY = widget.panelPosY
             appShell.setLayerWidgetRect(widget.panelPosX, widget.panelPosY,
                                         widget.panelWidth + widget.panelPad * 2,
-                                        Math.round(panel.implicitHeight) + widget.panelPad * 2)
+                                        Math.round(widget.panelImplicitHeight) + widget.panelPad * 2)
         }
         widget.panelShown = true
         widget.sawActive = widget.active
@@ -460,7 +494,34 @@ Window {
             if (widget.dragShrinking)
                 widget.finishLayerDragSurface()
             const panelW = widget.panelWidth + widget.panelPad * 2
-            const panelH = Math.round(panel.implicitHeight) + widget.panelPad * 2
+            const panelH = Math.round(widget.panelImplicitHeight) + widget.panelPad * 2
+            if (widget.separatePanelWindow) {
+                const pw = widget.panelWindowItem
+                if (!pw)
+                    return
+                if (!widget.panelShown) {
+                    widget.orbX = widget.x
+                    widget.orbY = widget.y
+                    const rect = Logic.computePanelRect(widget, appShell, widget.orbX, widget.orbY, panelW, panelH)
+                    widget.panelPosX = rect.x
+                    widget.panelPosY = rect.y
+                    widget.anchorX = Math.max(0, Math.min(widget.orbX - rect.x, panelW - widget.orbSize))
+                    widget.anchorY = Math.max(0, Math.min(widget.orbY - rect.y, panelH - widget.orbSize))
+                    widget.panelProgress = 0.0
+                    pw.x = rect.x
+                    pw.y = rect.y
+                    pw.width = panelW
+                    pw.height = panelH
+                    widget.panelShown = true
+                    pw.show()
+                }
+                widget.expanded = true
+                pw.raise()
+                pw.requestActivate()
+                widget.sawActive = pw.active
+                expandAnim.start()
+                return
+            }
             if (!widget.panelShown) {
                 if (widget.layerShell) {
                     widget.orbX = appShell.layerX >= 0 ? appShell.layerX : 8
@@ -493,8 +554,7 @@ Window {
                     const rect = Logic.computePanelRect(widget, appShell, widget.orbX, widget.orbY, panelW, panelH)
                     widget.anchorX = Math.max(0, Math.min(widget.orbX - rect.x, panelW - widget.orbSize))
                     widget.anchorY = Math.max(0, Math.min(widget.orbY - rect.y, panelH - widget.orbSize))
-                    widget.x = rect.x
-                    widget.y = rect.y
+                    appShell.setWidgetGeometry(rect.x, rect.y, panelW, panelH)
                 }
                 widget.panelShown = true
             }
@@ -517,17 +577,40 @@ Window {
             else if (widget.layerShell && (wasPendingExpand
                      || widget.width > widget.orbSize + 1 || widget.height > widget.orbSize + 1))
                 widget.startLayerCollapse()
-            else if (!widget.wayland)
+            else if (!widget.wayland && !widget.separatePanelWindow)
                 appShell.setWidgetInteractive(false)
         }
     }
 
-    function clampIntoScreen(dragging) {
-        if (widget.wayland)
+    function clampWindowIntoScreen(win, dragging) {
+        if (widget.wayland || !win)
             return
-        const p = appShell.clampWidgetPos(widget.x, widget.y, widget.width, widget.height, !!dragging)
-        widget.x = p.x
-        widget.y = p.y
+        const p = appShell.clampWidgetPos(win.x, win.y, win.width, win.height, !!dragging)
+        win.x = p.x
+        win.y = p.y
+    }
+
+    function clampIntoScreen(dragging) {
+        clampWindowIntoScreen(widget, dragging)
+    }
+
+    function syncPanelToOrb() {
+        if (!widget.separatePanelWindow || !widget.panelShown || !widget.panelWindowItem)
+            return
+        const pw = widget.panelWindowItem
+        const panelW = widget.panelWidth + widget.panelPad * 2
+        const panelH = Math.round(widget.panelImplicitHeight) + widget.panelPad * 2
+        const rect = Logic.computePanelRect(widget, appShell, widget.x, widget.y, panelW, panelH)
+        widget.orbX = widget.x
+        widget.orbY = widget.y
+        widget.panelPosX = rect.x
+        widget.panelPosY = rect.y
+        widget.anchorX = Math.max(0, Math.min(widget.orbX - rect.x, panelW - widget.orbSize))
+        widget.anchorY = Math.max(0, Math.min(widget.orbY - rect.y, panelH - widget.orbSize))
+        pw.x = rect.x
+        pw.y = rect.y
+        pw.width = panelW
+        pw.height = panelH
     }
 
     function takeDrop(drop) {
@@ -580,9 +663,9 @@ Window {
         FloatingWidgetOrb {
             id: orb
             x: widget.layerShell ? (widget.orbAbsX - widget.surfaceOriginX)
-                                 : (widget.panelShown ? widget.anchorX : 0)
+                                 : (widget.separatePanelWindow ? 0 : (widget.panelShown ? widget.anchorX : 0))
             y: widget.layerShell ? (widget.orbAbsY - widget.surfaceOriginY)
-                                 : (widget.panelShown ? widget.anchorY : 0)
+                                 : (widget.separatePanelWindow ? 0 : (widget.panelShown ? widget.anchorY : 0))
             width: widget.orbSize
             height: widget.orbSize
             visible: !widget.panelShown || widget.panelProgress < 0.55
@@ -590,7 +673,7 @@ Window {
             scale: 0.84 + 0.16 * widget.smoothStep((0.55 - widget.panelProgress) / 0.55)
             orbMargin: widget.orbMargin
             windowsHost: widget.windowsHost
-            dragActive: dropArea.containsDrag
+            dragActive: widget.anyDragActive
             interactionEnabled: !widget.expanded
 
             onMenuRequested: widgetMenu.popup()
@@ -645,8 +728,28 @@ Window {
             }
         }
 
+        Loader {
+            id: inlinePanelHostLoader
+            active: !widget.separatePanelWindow
+            sourceComponent: panelHostComponent
+            onLoaded: item.windowRootItem = rootItem
+        }
+
+        DropArea {
+            id: dropArea
+            anchors.fill: parent
+            onDropped: (drop) => widget.takeDrop(drop)
+        }
+    }
+
+    Component {
+        id: panelHostComponent
+
         Item {
             id: panelHost
+            property Item windowRootItem: null
+            readonly property real panelImplicitHeight: panel.implicitHeight
+
             x: widget.layerShell ? (widget.panelAbsX - widget.surfaceOriginX + widget.panelPad) : widget.panelPad
             y: widget.layerShell ? (widget.panelAbsY - widget.surfaceOriginY + widget.panelPad) : widget.panelPad
             width: widget.panelWidth
@@ -665,19 +768,20 @@ Window {
                 visible: widget.useQmlPanelShadow
                 source: panel
                 anchors.fill: panel
+                autoPaddingEnabled: true
+                blurMax: 16
                 shadowEnabled: true
-                shadowColor: theme.dark ? Qt.rgba(0, 0, 0, 0.58) : Qt.rgba(0, 0, 0, 0.18)
-                shadowBlur: 0.85
-                shadowVerticalOffset: 6
+                shadowColor: theme.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.20)
+                shadowBlur: 0.75
+                shadowVerticalOffset: 5
                 shadowHorizontalOffset: 0
-                autoPaddingEnabled: false
             }
 
             FloatingWidgetPanel {
                 id: panel
                 anchors.fill: parent
-                windowRoot: rootItem
-                dragActive: dropArea.containsDrag
+                windowRoot: panelHost.windowRootItem
+                dragActive: widget.anyDragActive
                 recentFiles: appShell.recentFiles
 
                 onImplicitHeightChanged: {
@@ -699,18 +803,67 @@ Window {
                 onDragEnded: Logic.handlePanelDragEnd(widget, appShell, panel)
             }
         }
+    }
 
-        DropArea {
-            id: dropArea
-            anchors.fill: parent
-            onDropped: (drop) => widget.takeDrop(drop)
+    Loader {
+        id: panelWindowLoader
+        active: widget.separatePanelWindow
+        sourceComponent: Component {
+            Window {
+                id: panelWin
+                readonly property real panelImplicitHeight: panelWinHostLoader.item
+                    ? panelWinHostLoader.item.panelImplicitHeight : 260
+                readonly property bool dropActive: panelWinDropArea.containsDrag
+
+                flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+                color: "transparent"
+                title: "FFChanWidgetPanel"
+                visible: false
+                width: widget.panelWidth + widget.panelPad * 2
+                height: Math.round(panelImplicitHeight) + widget.panelPad * 2
+
+                onClosing: (close) => { close.accepted = false; widget.setExpanded(false) }
+                onHeightChanged: {
+                    if (visible && !widget.windowDragging)
+                        widget.clampWindowIntoScreen(panelWin, false)
+                    widget.syncLinuxShadow()
+                }
+                onActiveChanged: {
+                    if (active) {
+                        widget.sawActive = true
+                        return
+                    }
+                    if (widget.sawActive)
+                        widget.collapseIfUnpinned()
+                }
+
+                Item {
+                    id: panelWinRoot
+                    anchors.fill: parent
+                    focus: true
+                    Keys.onEscapePressed: if (widget.expanded) widget.setExpanded(false)
+
+                    Loader {
+                        id: panelWinHostLoader
+                        sourceComponent: panelHostComponent
+                        onLoaded: item.windowRootItem = panelWinRoot
+                    }
+
+                    DropArea {
+                        id: panelWinDropArea
+                        anchors.fill: parent
+                        onDropped: (drop) => widget.takeDrop(drop)
+                    }
+                }
+            }
         }
     }
 
     FloatingWidgetMenu {
         id: widgetMenu
-        ownerWindow: widget
-        onClosed: Qt.callLater(function() { if (!widget.active && !widget.macHost) widget.collapseIfUnpinned() })
+        ownerWindow: widget.separatePanelWindow && widget.panelShown && widget.panelWindowItem
+                     ? widget.panelWindowItem : widget
+        onClosed: Qt.callLater(function() { if (!widget.isActiveAnywhere() && !widget.macHost) widget.collapseIfUnpinned() })
     }
 
     HelpToolTip {

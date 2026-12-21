@@ -27,7 +27,12 @@ Rectangle {
     border.color: theme.borderColor
     visible: opacity > 0.01
     opacity: message.length > 0 ? 1.0 : 0.0
-    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+    transform: Translate {
+        y: dropToast.message.length > 0 ? 0 : 12
+        Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    }
 
     Label {
         id: dropToastLabel

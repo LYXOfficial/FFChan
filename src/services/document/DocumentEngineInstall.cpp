@@ -63,6 +63,46 @@ QString shellSingleQuote(const QString &value) {
 
 } // namespace document
 
+namespace {
+
+#if defined(Q_OS_WIN)
+QString findWingetExecutable() {
+  QString exe = QStandardPaths::findExecutable(QStringLiteral("winget"));
+  if (!exe.isEmpty())
+    return exe;
+  QString localApp = qEnvironmentVariable("LOCALAPPDATA").trimmed();
+  if (localApp.isEmpty())
+    localApp = QDir::homePath() + QStringLiteral("/AppData/Local");
+  const QString aliasExe = QDir(localApp).filePath(QStringLiteral("Microsoft/WindowsApps/winget.exe"));
+  if (QFileInfo::exists(aliasExe))
+    return aliasExe;
+  return {};
+}
+#endif
+
+QStringList buildPandocDownloadUrls(const QString &sourceId, const QString &ver, const QString &assetName) {
+  const QString officialUrl =
+      QStringLiteral("https://github.com/jgm/pandoc/releases/download/%1/%2").arg(ver, assetName);
+  const QString lzuUrl =
+      QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/pandoc%20%1/%2").arg(ver, assetName);
+  const QString ghProxyUrl = QStringLiteral("https://gh-proxy.org/") + officialUrl;
+  const QString ghFastUrl = QStringLiteral("https://ghfast.top/") + officialUrl;
+  const QString ghProxyNetUrl = QStringLiteral("https://ghproxy.net/") + officialUrl;
+  const QString githubProxyCcUrl = QStringLiteral("https://githubproxy.cc/") + officialUrl;
+
+  const QString src = sourceId.trimmed().toLower();
+  if (src == QLatin1String("github") || src == QLatin1String("official"))
+    return {officialUrl};
+  if (src == QLatin1String("ghproxy"))
+    return {ghProxyUrl, ghFastUrl, lzuUrl, ghProxyNetUrl, githubProxyCcUrl, officialUrl};
+  if (src == QLatin1String("ghfast"))
+    return {ghFastUrl, ghProxyUrl, lzuUrl, ghProxyNetUrl, githubProxyCcUrl, officialUrl};
+  // Default / "lzu"
+  return {lzuUrl, ghProxyUrl, ghFastUrl, ghProxyNetUrl, githubProxyCcUrl, officialUrl};
+}
+
+} // namespace
+
 QVariantMap DocumentService::inspectInstallOptions() const {
   const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
   const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
@@ -127,7 +167,12 @@ QVariantMap DocumentService::inspectInstallOptions() const {
   // Direct users to the China mirrors instead of the upstream project pages;
   // these are the same downloads, just cached locally.
   info[QStringLiteral("libreOfficeWebsite")] = QStringLiteral("https://mirrors.tuna.tsinghua.edu.cn/libreoffice/");
+  info[QStringLiteral("libreOfficeWebsiteOfficial")] =
+      QStringLiteral("https://www.libreoffice.org/download/download-libreoffice/");
   info[QStringLiteral("pandocWebsite")] = QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/");
+  info[QStringLiteral("pandocWebsiteOfficial")] = QStringLiteral("https://github.com/jgm/pandoc/releases/latest");
+  info[QStringLiteral("pandocSources")] =
+      QStringList{QStringLiteral("lzu"), QStringLiteral("ghproxy"), QStringLiteral("ghfast"), QStringLiteral("github")};
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
   info[QStringLiteral("canBinaryInstallPandoc")] = true;
 #else
@@ -145,11 +190,13 @@ QVariantMap DocumentService::inspectInstallOptions() const {
   bool canInstallPoppler = false;
 
 #if defined(Q_OS_WIN)
-  if (!QStandardPaths::findExecutable(QStringLiteral("winget")).isEmpty()) {
+  if (!findWingetExecutable().isEmpty()) {
     pmName = QStringLiteral("winget");
     loCmd = QStringLiteral("winget install -e --id TheDocumentFoundation.LibreOffice");
     pdCmd = QStringLiteral("winget install -e --id JohnMacFarlane.Pandoc");
+    popplerCmd = QStringLiteral("winget install -e --id oschwartz10612.Poppler");
     canAutoInstall = true;
+    canInstallPoppler = true;
   }
 #elif defined(Q_OS_LINUX)
   const bool hasPkexec = !QStandardPaths::findExecutable(QStringLiteral("pkexec")).isEmpty();
@@ -214,11 +261,15 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
   QStringList args;
 #if defined(Q_OS_WIN)
   Q_UNUSED(useChinaMirror);
-  if (pm == QLatin1String("winget") && (isLo || isPd)) {
-    program = QStringLiteral("winget");
-    args << QStringLiteral("install") << QStringLiteral("-e") << QStringLiteral("--id")
-         << (isLo ? QStringLiteral("TheDocumentFoundation.LibreOffice") : QStringLiteral("JohnMacFarlane.Pandoc"))
-         << QStringLiteral("--accept-package-agreements") << QStringLiteral("--accept-source-agreements");
+  if (pm == QLatin1String("winget") && (isLo || isPd || isPoppler)) {
+    const QString wingetExe = findWingetExecutable();
+    program = wingetExe.isEmpty() ? QStringLiteral("winget") : wingetExe;
+    const QString pkgId = isLo ? QStringLiteral("TheDocumentFoundation.LibreOffice")
+                               : (isPd ? QStringLiteral("JohnMacFarlane.Pandoc")
+                                       : QStringLiteral("oschwartz10612.Poppler"));
+    args << QStringLiteral("install") << QStringLiteral("-e") << QStringLiteral("--id") << pkgId
+         << QStringLiteral("--accept-package-agreements") << QStringLiteral("--accept-source-agreements")
+         << QStringLiteral("--disable-interactivity");
   }
 #elif defined(Q_OS_LINUX)
   if (isPyWpsRpc) {
@@ -322,6 +373,7 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
     return;
   }
 
+  m_cancelInstallRequested = false;
   m_installLog = QStringLiteral("> %1 %2\n").arg(program, args.join(QLatin1Char(' ')));
   emit installLogChanged();
 
@@ -330,10 +382,7 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
   connect(m_installProc, &QProcess::readyReadStandardOutput, this, [this]() {
     if (!m_installProc)
       return;
-    m_installLog += QString::fromUtf8(m_installProc->readAllStandardOutput());
-    if (m_installLog.size() > 32768)
-      m_installLog = m_installLog.right(32768);
-    emit installLogChanged();
+    appendInstallLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
   });
   // A failed start (pkexec/winget removed, policy denied, ...) never emits finished(), which
   // used to leave installing() stuck true forever (docs review D7/R3-P1-08).
@@ -342,36 +391,56 @@ void DocumentService::installEngine(const QString &engineId, bool useChinaMirror
       return;
     if (error == QProcess::FailedToStart) {
       const QString message = localizeText(QStringLiteral("无法启动安装进程: %1")).arg(m_installProc->errorString());
-      m_installLog += message + QLatin1Char('\n');
+      appendInstallLog(message + QLatin1Char('\n'));
+      flushInstallLog();
       m_installProc->deleteLater();
       m_installProc = nullptr;
-      emit installLogChanged();
       emit installingChanged();
       emit installFinished(false, message);
-    } else if (error != QProcess::UnknownError) {
-      m_installLog += localizeText(QStringLiteral("安装进程错误: %1\n")).arg(m_installProc->errorString());
-      emit installLogChanged();
+    } else if (error != QProcess::UnknownError && !m_cancelInstallRequested) {
+      appendInstallLog(localizeText(QStringLiteral("安装进程错误: %1\n")).arg(m_installProc->errorString()));
     }
   });
   connect(m_installProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
           [this](int code, QProcess::ExitStatus st) {
             if (m_installProc) {
-              m_installLog += QString::fromUtf8(m_installProc->readAllStandardOutput());
+              appendInstallLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
               m_installProc->deleteLater();
               m_installProc = nullptr;
             }
-            emit installLogChanged();
+            flushInstallLog();
             emit installingChanged();
-            const bool ok = (st == QProcess::NormalExit && code == 0);
+            const bool cancelled = m_cancelInstallRequested;
+            m_cancelInstallRequested = false;
+            const bool ok = !cancelled && (st == QProcess::NormalExit && code == 0);
             if (ok)
               detectEngines();
-            emit installFinished(ok, ok ? localizeText(QStringLiteral("安装完成"))
-                                        : localizeText(QStringLiteral("安装未完成或已取消")));
+            emit installFinished(ok, cancelled ? localizeText(QStringLiteral("已取消安装"))
+                                               : (ok ? localizeText(QStringLiteral("安装完成"))
+                                                     : localizeText(QStringLiteral("安装未完成或已取消"))));
           });
   emit installingChanged();
   m_installProc->start(program, args);
 }
+void DocumentService::cancelInstall() {
+  if (!m_installProc)
+    return;
+  m_cancelInstallRequested = true;
+  appendInstallLog(localizeText(QStringLiteral("\n正在取消安装...\n")));
+  flushInstallLog();
+  if (m_installProc->state() != QProcess::NotRunning) {
+    m_installProc->terminate();
+    const QPointer<QProcess> proc(m_installProc);
+    QTimer::singleShot(1200, this, [proc]() {
+      if (proc && proc->state() != QProcess::NotRunning)
+        proc->kill();
+    });
+  }
+}
 void DocumentService::installBinaryEngine(const QString &engineId, bool useChinaMirror) {
+  installBinaryEngineFrom(engineId, useChinaMirror ? QStringLiteral("lzu") : QStringLiteral("github"));
+}
+void DocumentService::installBinaryEngineFrom(const QString &engineId, const QString &source) {
   if (m_installProc)
     return;
   if (engineId == QLatin1String("libreoffice")) {
@@ -387,6 +456,7 @@ void DocumentService::installBinaryEngine(const QString &engineId, bool useChina
   const QString rawArch = QSysInfo::currentCpuArchitecture().toLower();
   const bool isArm64 = rawArch.contains(QStringLiteral("arm64")) || rawArch.contains(QStringLiteral("aarch64"));
 #endif
+  const QString sourceId = source.trimmed().isEmpty() ? QStringLiteral("lzu") : source.trimmed().toLower();
   const QString targetDir = QDir(AppPaths::dataDirectory()).filePath(QStringLiteral("pandoc"));
   QString program;
   QStringList args;
@@ -396,17 +466,7 @@ void DocumentService::installBinaryEngine(const QString &engineId, bool useChina
   const QString ver = QStringLiteral("3.14");
 #if defined(Q_OS_WIN)
   const QString assetName = QStringLiteral("pandoc-%1-windows-x86_64.zip").arg(ver);
-  const QString officialUrl =
-      QStringLiteral("https://github.com/jgm/pandoc/releases/download/%1/%2").arg(ver, assetName);
-  const QString lzuUrl =
-      QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/pandoc%20%1/%2").arg(ver, assetName);
-  QStringList urls;
-  if (useChinaMirror) {
-    urls << lzuUrl << QStringLiteral("https://gh-proxy.org/") + officialUrl
-         << QStringLiteral("https://ghfast.top/") + officialUrl << QStringLiteral("https://ghproxy.net/") + officialUrl
-         << QStringLiteral("https://githubproxy.cc/") + officialUrl;
-  }
-  urls << officialUrl;
+  const QStringList urls = buildPandocDownloadUrls(sourceId, ver, assetName);
 
   const auto psQuote = [](QString value) {
     value.replace(QLatin1Char('\''), QStringLiteral("''"));
@@ -468,22 +528,11 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
   args << QStringLiteral("-NoProfile") << QStringLiteral("-NonInteractive") << QStringLiteral("-ExecutionPolicy")
        << QStringLiteral("Bypass") << QStringLiteral("-Command") << QStringLiteral("-");
   logHeader = QStringLiteral("Windows · portable Pandoc %1 (%2, %3)")
-                  .arg(ver, isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"),
-                       useChinaMirror ? QStringLiteral("CN mirror + fallback") : QStringLiteral("GitHub"));
+                  .arg(ver, isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"), sourceId);
 #elif defined(Q_OS_LINUX)
   const QString archSuffix = isArm64 ? QStringLiteral("arm64") : QStringLiteral("amd64");
   const QString assetName = QStringLiteral("pandoc-%1-linux-%2.tar.gz").arg(ver, archSuffix);
-  const QString officialUrl =
-      QStringLiteral("https://github.com/jgm/pandoc/releases/download/%1/%2").arg(ver, assetName);
-  const QString lzuUrl =
-      QStringLiteral("https://mirror.lzu.edu.cn/github-release/jgm/pandoc/pandoc%20%1/%2").arg(ver, assetName);
-  QStringList urls;
-  if (useChinaMirror) {
-    urls << lzuUrl << QStringLiteral("https://gh-proxy.org/") + officialUrl
-         << QStringLiteral("https://ghfast.top/") + officialUrl << QStringLiteral("https://ghproxy.net/") + officialUrl
-         << QStringLiteral("https://githubproxy.cc/") + officialUrl;
-  }
-  urls << officialUrl;
+  const QStringList urls = buildPandocDownloadUrls(sourceId, ver, assetName);
 
   QString downloadChain;
   for (const QString &candidate : urls) {
@@ -523,14 +572,14 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
   program = QStringLiteral("/bin/sh");
   args << QStringLiteral("-c") << script;
   logHeader = QStringLiteral("Linux · portable Pandoc %1 (%2, %3)")
-                  .arg(ver, isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"),
-                       useChinaMirror ? QStringLiteral("CN mirror + fallback") : QStringLiteral("GitHub"));
+                  .arg(ver, isArm64 ? QStringLiteral("arm64") : QStringLiteral("x64"), sourceId);
 #else
-  Q_UNUSED(useChinaMirror);
+  Q_UNUSED(sourceId);
   emit installFinished(false, localizeText(QStringLiteral("当前系统不支持便携安装，请使用包管理器")));
   return;
 #endif
 
+  m_cancelInstallRequested = false;
   m_installLog = QStringLiteral("> Portable binary install: %1\n").arg(logHeader);
   emit installLogChanged();
 
@@ -539,10 +588,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
   connect(m_installProc, &QProcess::readyReadStandardOutput, this, [this]() {
     if (!m_installProc)
       return;
-    m_installLog += QString::fromUtf8(m_installProc->readAllStandardOutput());
-    if (m_installLog.size() > 32768)
-      m_installLog = m_installLog.right(32768);
-    emit installLogChanged();
+    appendInstallLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
   });
   // A failed start (pkexec/winget removed, policy denied, ...) never emits finished(), which
   // used to leave installing() stuck true forever (docs review D7/R3-P1-08).
@@ -551,31 +597,33 @@ Remove-Item -Force -ErrorAction SilentlyContinue $zip
       return;
     if (error == QProcess::FailedToStart) {
       const QString message = localizeText(QStringLiteral("无法启动安装进程: %1")).arg(m_installProc->errorString());
-      m_installLog += message + QLatin1Char('\n');
+      appendInstallLog(message + QLatin1Char('\n'));
+      flushInstallLog();
       m_installProc->deleteLater();
       m_installProc = nullptr;
-      emit installLogChanged();
       emit installingChanged();
       emit installFinished(false, message);
-    } else if (error != QProcess::UnknownError) {
-      m_installLog += localizeText(QStringLiteral("安装进程错误: %1\n")).arg(m_installProc->errorString());
-      emit installLogChanged();
+    } else if (error != QProcess::UnknownError && !m_cancelInstallRequested) {
+      appendInstallLog(localizeText(QStringLiteral("安装进程错误: %1\n")).arg(m_installProc->errorString()));
     }
   });
   connect(m_installProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
           [this](int code, QProcess::ExitStatus st) {
             if (m_installProc) {
-              m_installLog += QString::fromUtf8(m_installProc->readAllStandardOutput());
+              appendInstallLog(QString::fromUtf8(m_installProc->readAllStandardOutput()));
               m_installProc->deleteLater();
               m_installProc = nullptr;
             }
-            emit installLogChanged();
+            flushInstallLog();
             emit installingChanged();
-            const bool ok = (st == QProcess::NormalExit && code == 0);
+            const bool cancelled = m_cancelInstallRequested;
+            m_cancelInstallRequested = false;
+            const bool ok = !cancelled && (st == QProcess::NormalExit && code == 0);
             if (ok)
               detectEngines();
-            emit installFinished(ok, ok ? localizeText(QStringLiteral("便携包解压安装完成"))
-                                        : localizeText(QStringLiteral("下载或解压失败")));
+            emit installFinished(ok, cancelled ? localizeText(QStringLiteral("已取消安装"))
+                                               : (ok ? localizeText(QStringLiteral("便携包解压安装完成"))
+                                                     : localizeText(QStringLiteral("下载或解压失败"))));
           });
   if (!stdinScript.isEmpty()) {
     connect(m_installProc, &QProcess::started, this, [this, stdinScript]() {

@@ -115,11 +115,14 @@ function handlePanelDragStart(widget, shell, localX, localY) {
         widget.pressLocalX = localX
         widget.pressLocalY = localY
     } else if (!widget.wayland) {
+        var targetWin = widget.separatePanelWindow ? widget.panelWindowItem : widget
+        if (!targetWin)
+            return
         var gp = shell.cursorPos()
         widget.pressGlobalX = gp.x
         widget.pressGlobalY = gp.y
-        widget.dragOriginX = widget.x
-        widget.dragOriginY = widget.y
+        widget.dragOriginX = targetWin.x
+        widget.dragOriginY = targetWin.y
         widget.windowDragging = true
     }
 }
@@ -175,12 +178,21 @@ function handlePanelDragMove(widget, shell, panel, localX, localY) {
                 widget.dragRawPointerX, widget.dragRawPointerY)
         }
     } else if (widget.windowDragging) {
+        var targetWin = widget.separatePanelWindow ? widget.panelWindowItem : widget
+        if (!targetWin)
+            return
         var gp = shell.cursorPos()
-        widget.x = widget.dragOriginX + (gp.x - widget.pressGlobalX)
-        widget.y = widget.dragOriginY + (gp.y - widget.pressGlobalY)
-        widget.clampIntoScreen(true)
-        widget.orbX = widget.x + widget.anchorX
-        widget.orbY = widget.y + widget.anchorY
+        targetWin.x = widget.dragOriginX + (gp.x - widget.pressGlobalX)
+        targetWin.y = widget.dragOriginY + (gp.y - widget.pressGlobalY)
+        widget.clampWindowIntoScreen(targetWin, true)
+        widget.panelPosX = targetWin.x
+        widget.panelPosY = targetWin.y
+        widget.orbX = targetWin.x + widget.anchorX
+        widget.orbY = targetWin.y + widget.anchorY
+        if (widget.separatePanelWindow) {
+            widget.x = widget.orbX
+            widget.y = widget.orbY
+        }
     }
 }
 
@@ -208,9 +220,18 @@ function handlePanelDragEnd(widget, shell, panel) {
         }
     } else if (widget.windowDragging) {
         widget.windowDragging = false
-        widget.clampIntoScreen(false)
-        widget.orbX = widget.x + widget.anchorX
-        widget.orbY = widget.y + widget.anchorY
+        var targetWin = widget.separatePanelWindow ? widget.panelWindowItem : widget
+        if (!targetWin)
+            return
+        widget.clampWindowIntoScreen(targetWin, false)
+        widget.panelPosX = targetWin.x
+        widget.panelPosY = targetWin.y
+        widget.orbX = targetWin.x + widget.anchorX
+        widget.orbY = targetWin.y + widget.anchorY
+        if (widget.separatePanelWindow) {
+            widget.x = widget.orbX
+            widget.y = widget.orbY
+        }
         shell.saveWidgetPosition(widget.orbX, widget.orbY)
     }
 }

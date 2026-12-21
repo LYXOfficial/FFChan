@@ -49,14 +49,19 @@ ColumnLayout {
             }
             delegate: Rectangle {
                 readonly property bool selected: theme.color.toString().toLowerCase() === modelData
+                readonly property color iconContrast: theme.contrastOn(modelData)
                 width: 28; height: 28; radius: 14
                 color: modelData
                 border.width: selected ? 2 : 1
                 border.color: selected ? theme.textColor : theme.borderColor
-                FaIcon { visible: parent.selected; anchors.centerIn: parent; name: "check"; size: 11; color: theme.onAccentColor }
-                FaIcon { visible: index === 0 && !parent.selected; anchors.centerIn: parent; name: "desktop"; size: 11; color: theme.onAccentColor }
+                scale: swatchMouse.pressed ? 0.88 : (swatchMouse.containsMouse ? 1.12 : 1.0)
+                Behavior on border.color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                FaIcon { visible: parent.selected; anchors.centerIn: parent; name: "check"; size: 11; color: parent.iconContrast }
+                FaIcon { visible: index === 0 && !parent.selected; anchors.centerIn: parent; name: "desktop"; size: 11; color: parent.iconContrast }
                 MouseArea {
-                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    id: swatchMouse
+                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: settings.set("theme/color", modelData)
                 }
             }

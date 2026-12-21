@@ -1,31 +1,75 @@
 import QtQuick
 
-// Small "?" icon that explains a non-obvious parameter on hover. Use it next to
-// labels of encoder/format options that ordinary users cannot be expected to
-// know. The tooltip text should be plain language, not encoder jargon.
+// Small "?" icon that explains a non-obvious parameter on hover (desktop) or
+// tap (touchscreens). Use it next to labels of encoder/format options that
+// ordinary users cannot be expected to know. The tooltip text should be plain
+// language, not encoder jargon.
 Item {
     id: root
 
     property string text: ""
+    property bool tappedOpen: false
+    readonly property bool activeVisual: hover.hovered || tappedOpen
+
     implicitWidth: visible ? 16 : 0
     implicitHeight: visible ? 16 : 0
     visible: text.length > 0
+
+    onVisibleChanged: {
+        if (!visible) {
+            tappedOpen = false
+            tip.close()
+        }
+    }
 
     FaIcon {
         anchors.centerIn: parent
         name: "question-circle"
         size: 12
-        color: hover.hovered ? theme.accentTextColor : theme.mutedTextColor
-        opacity: hover.hovered ? 1.0 : 0.72
+        color: root.activeVisual ? theme.accentTextColor : theme.mutedTextColor
+        opacity: root.activeVisual ? 1.0 : 0.72
+        scale: tap.pressed ? 0.88 : (root.activeVisual ? 1.12 : 1.0)
 
-        Behavior on color { ColorAnimation { duration: 120 } }
-        Behavior on opacity { NumberAnimation { duration: 120 } }
+        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
     }
 
     HoverHandler {
         id: hover
         cursorShape: Qt.WhatsThisCursor
+        onHoveredChanged: {
+            if (hovered) {
+                if (!tip.visible)
+                    tip.open()
+            } else if (!root.tappedOpen) {
+                tip.close()
+            }
+        }
     }
 
-    HelpToolTip { visible: hover.hovered; text: root.text }
+    TapHandler {
+        id: tap
+        // Expand hit area to 32x32 px for touchscreens without affecting layout.
+        margin: 8
+        onTapped: {
+            if (root.tappedOpen) {
+                root.tappedOpen = false
+                tip.close()
+            } else {
+                root.tappedOpen = true
+                tip.open()
+            }
+        }
+    }
+
+    HelpToolTip {
+        id: tip
+        text: root.text
+        delay: root.tappedOpen ? 0 : 350
+        closePolicy: root.tappedOpen
+                     ? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+                     : Popup.NoAutoClose
+        onClosed: root.tappedOpen = false
+    }
 }

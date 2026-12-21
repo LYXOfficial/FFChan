@@ -107,6 +107,7 @@ public:
   Q_INVOKABLE void moveWidgetToNextScreen();
   Q_INVOKABLE void setLayerWidgetRect(int x, int y, int w, int h);
   Q_INVOKABLE void setLayerInteractive(bool interactive);
+  Q_INVOKABLE void setWidgetGeometry(int x, int y, int w, int h);
   Q_INVOKABLE void setWidgetInteractive(bool interactive);
   Q_INVOKABLE void showTrayContextMenu(const QPoint &globalPos);
   Q_INVOKABLE void updateWindowShadow(QObject *window, int radius, int innerMargin, bool enabled);

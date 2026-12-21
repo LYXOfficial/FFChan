@@ -56,6 +56,7 @@ Rectangle {
 
     Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
     Behavior on border.color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
 
     function normalize(raw) {
         const step = effectiveStep
@@ -95,18 +96,24 @@ Rectangle {
 
         Rectangle {
             id: minusButton
+            readonly property color clearHover: Qt.rgba(
+                theme.surfaceHoverColor.r, theme.surfaceHoverColor.g, theme.surfaceHoverColor.b, 0.0)
             Layout.preferredWidth: control.compact ? 20 : 26
             Layout.fillHeight: true
             Layout.topMargin: control.compact ? 2 : 3
             Layout.bottomMargin: control.compact ? 2 : 3
             radius: control.compact ? 5 : 7
             color: (!control.enabled || control.atMin)
-                   ? "transparent"
+                   ? clearHover
                    : minusClick.pressed
                      ? theme.accentSoftColor
                      : minusArea.hovered
                        ? theme.surfaceHoverColor
-                       : "transparent"
+                       : clearHover
+            scale: (control.enabled && !control.atMin && minusClick.pressed) ? 0.90 : 1.0
+
+            Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
             HoverHandler {
                 id: minusArea
@@ -124,6 +131,8 @@ Rectangle {
                 name: "minus"
                 size: control.compact ? 9 : 10
                 color: (control.enabled && !control.atMin) ? theme.textColor : theme.mutedTextColor
+
+                Behavior on color { ColorAnimation { duration: 120 } }
             }
         }
 
@@ -193,18 +202,24 @@ Rectangle {
 
         Rectangle {
             id: plusButton
+            readonly property color clearHover: Qt.rgba(
+                theme.surfaceHoverColor.r, theme.surfaceHoverColor.g, theme.surfaceHoverColor.b, 0.0)
             Layout.preferredWidth: control.compact ? 20 : 26
             Layout.fillHeight: true
             Layout.topMargin: control.compact ? 2 : 3
             Layout.bottomMargin: control.compact ? 2 : 3
             radius: control.compact ? 5 : 7
             color: (!control.enabled || control.atMax)
-                   ? "transparent"
+                   ? clearHover
                    : plusClick.pressed
                      ? theme.accentSoftColor
                      : plusArea.hovered
                        ? theme.surfaceHoverColor
-                       : "transparent"
+                       : clearHover
+            scale: (control.enabled && !control.atMax && plusClick.pressed) ? 0.90 : 1.0
+
+            Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
 
             HoverHandler {
                 id: plusArea
@@ -222,6 +237,8 @@ Rectangle {
                 name: "plus"
                 size: control.compact ? 9 : 10
                 color: (control.enabled && !control.atMax) ? theme.textColor : theme.mutedTextColor
+
+                Behavior on color { ColorAnimation { duration: 120 } }
             }
         }
     }

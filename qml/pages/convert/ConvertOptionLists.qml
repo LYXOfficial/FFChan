@@ -49,16 +49,23 @@ QtObject {
         with (page) {
                     const w = Number(mediaInfo.displayWidth || mediaInfo.width || 0)
                     const h = Number(mediaInfo.displayHeight || mediaInfo.height || 0)
+                    const swapped = !bypassVisualFx && (Math.abs(vRotateDeg) % 180) === 90
+                    const effW = swapped ? h : w
+                    const effH = swapped ? w : h
+                    const isPortrait = mediaInfo.hasVideo && effW > 0 && effH > 0 && effH > effW
                     const origLbl = (mediaInfo.hasVideo && w > 0 && h > 0)
                                     ? ((i18n.locale, i18n.tr("convert.res.keepOriginal")) + " · " + w + "×" + h)
                                     : (i18n.locale, i18n.tr("convert.res.keepOriginal"))
+                    const preset = (tag, longEdge, shortEdge) => isPortrait
+                        ? { label: tag + " · " + shortEdge + "×" + longEdge, w: shortEdge, h: longEdge }
+                        : { label: tag + " · " + longEdge + "×" + shortEdge, w: longEdge, h: shortEdge }
                     return [
                         { label: origLbl, w: 0, h: 0 },
-                        { label: "4K · 3840×2160", w: 3840, h: 2160 },
-                        { label: "2K · 2560×1440", w: 2560, h: 1440 },
-                        { label: "1080p · 1920×1080", w: 1920, h: 1080 },
-                        { label: "720p · 1280×720", w: 1280, h: 720 },
-                        { label: "480p · 854×480", w: 854, h: 480 },
+                        preset("4K", 3840, 2160),
+                        preset("2K", 2560, 1440),
+                        preset("1080p", 1920, 1080),
+                        preset("720p", 1280, 720),
+                        preset("480p", 854, 480),
                         { label: (i18n.locale, i18n.tr("convert.res.custom")), w: -1, h: -1 }
                     ]
         }

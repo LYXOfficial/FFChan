@@ -10,13 +10,50 @@ ColumnLayout {
 
     spacing: 14
 
+    transform: Translate {
+        id: tabSlideTx
+        y: 0
+    }
+
+    ParallelAnimation {
+        id: tabEnterAnim
+        NumberAnimation {
+            target: tabSlideTx
+            property: "y"
+            from: 22
+            to: 0
+            duration: 240
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.1, 0.9, 0.2, 1.0, 1.0, 1.0]
+        }
+        NumberAnimation {
+            target: inspectorContent
+            property: "opacity"
+            from: 0.0
+            to: 1.0
+            duration: 200
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    function playTabEntrance() {
+        tabEnterAnim.stop()
+        opacity = 0.0
+        tabSlideTx.y = 22
+        tabEnterAnim.restart()
+    }
+
+    Connections {
+        target: inspectorContent.page
+        function onInspectorTabChanged() { inspectorContent.playTabEntrance() }
+        function onStudioModeChanged() { inspectorContent.playTabEntrance() }
+    }
+
     Item { Layout.preferredHeight: 2 }
 
     // ================= MODE 0: TRANSCODE =================
     ColumnLayout {
         visible: page.studioMode === 0
-        opacity: visible ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
         Layout.fillWidth: true; Layout.leftMargin: 16; Layout.rightMargin: 16
         spacing: 14
 

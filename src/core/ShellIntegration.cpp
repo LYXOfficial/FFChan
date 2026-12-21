@@ -17,6 +17,7 @@ namespace FFChan {
 namespace {
 
 constexpr auto kContextMenuSetting = "shell/context-menu";
+constexpr auto kContextMenuWin11Setting = "shell/context-menu-win11";
 constexpr auto kOpenWithSetting = "shell/open-with";
 constexpr auto kAutostartSetting = "tray/autostart";
 
@@ -182,6 +183,7 @@ bool ShellIntegration::setContextMenuEnabled(bool enabled) {
             if (!result.win11Log.isEmpty())
               self->m_win11Log = result.win11Log;
             setSetting(QLatin1String(kContextMenuSetting), self->contextMenuRegistered());
+            setSetting(QLatin1String(kContextMenuWin11Setting), self->contextMenuWin11Registered());
             emit self->stateChanged();
           },
           Qt::QueuedConnection);
@@ -201,6 +203,7 @@ bool ShellIntegration::setContextMenuEnabled(bool enabled) {
             if (!log.isEmpty())
               self->m_win11Log = log;
             setSetting(QLatin1String(kContextMenuSetting), self->contextMenuRegistered());
+            setSetting(QLatin1String(kContextMenuWin11Setting), self->contextMenuWin11Registered());
             emit self->stateChanged();
           },
           Qt::QueuedConnection);
@@ -209,6 +212,73 @@ bool ShellIntegration::setContextMenuEnabled(bool enabled) {
   connect(worker, &QThread::finished, worker, &QObject::deleteLater);
   worker->start();
   return true;
+#endif
+}
+
+bool ShellIntegration::setClassicContextMenuEnabled(bool enabled) {
+#ifdef Q_OS_WIN
+  if (m_contextMenuBusy)
+    return false;
+  m_contextMenuError.clear();
+  const QString exe = executablePath();
+  const bool ok = enabled ? ShellRegistry::registerClassicContextMenu(exe, labels(), &m_contextMenuError)
+                          : ShellRegistry::unregisterClassicContextMenu(&m_contextMenuError);
+  // Persist the Win11 preference explicitly before toggling classic so turning
+  // classic off does not silently drop an existing Win11 menu on next launch.
+  if (getSetting(QLatin1String(kContextMenuWin11Setting)).isEmpty())
+    setSetting(QLatin1String(kContextMenuWin11Setting), contextMenuWin11Registered());
+  setSetting(QLatin1String(kContextMenuSetting), contextMenuRegistered());
+  emit stateChanged();
+  return ok;
+#else
+  return setContextMenuEnabled(enabled);
+#endif
+}
+
+bool ShellIntegration::setWin11ContextMenuEnabled(bool enabled) {
+#ifdef Q_OS_WIN
+  if (m_contextMenuBusy)
+    return false;
+  const QString exe = executablePath();
+  const ShellMenuLabels menuLabels = labels();
+  m_contextMenuBusy = true;
+  m_win11Error.clear();
+  if (contextMenuWin11Supported() && contextMenuWin11Available())
+    m_win11Log = QStringLiteral("$ ") + ShellRegistry::win11CommandFor(exe, enabled) + QStringLiteral("\n...");
+  else
+    m_win11Log.clear();
+  emit stateChanged();
+
+  QPointer<ShellIntegration> self(this);
+  QThread *worker = QThread::create([self, enabled, exe, menuLabels]() {
+    QString err;
+    QString log;
+    if (enabled)
+      ShellRegistry::registerWin11ContextMenu(exe, menuLabels, /*allowElevation=*/true, &err, &log);
+    else
+      ShellRegistry::unregisterWin11ContextMenu(&err, &log);
+    if (!self)
+      return;
+    QMetaObject::invokeMethod(
+        self,
+        [self, err, log]() {
+          if (!self)
+            return;
+          self->m_contextMenuBusy = false;
+          self->m_win11Error = err;
+          if (!log.isEmpty())
+            self->m_win11Log = log;
+          setSetting(QLatin1String(kContextMenuWin11Setting), self->contextMenuWin11Registered());
+          emit self->stateChanged();
+        },
+        Qt::QueuedConnection);
+  });
+  connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+  worker->start();
+  return true;
+#else
+  Q_UNUSED(enabled);
+  return false;
 #endif
 }
 
@@ -266,25 +336,25 @@ void ShellIntegration::syncWithSettings() {
     LinuxContextMenu::uninstall(&m_contextMenuError);
   }
 #else
-  if (getSettingBool(QLatin1String(kContextMenuSetting), false)) {
-    // The portable copy moved, the entry was removed by hand or the sparse
-    // package was added since the last run: refresh silently without prompting
-    // UAC at startup.
-    const bool stale =
-        !ShellRegistry::contextMenuRegisteredFor(exe) ||
-        (ShellRegistry::win11MenuSupported() && ShellRegistry::win11MenuAvailable(exe) &&
-         !ShellRegistry::win11MenuRegisteredFor(exe));
-    if (stale) {
-      const ShellRegistry::ContextMenuResult result =
-          ShellRegistry::registerContextMenu(exe, labels(), /*allowElevation=*/false);
-      m_contextMenuError = result.error;
-      m_win11Error = result.win11Error;
-      if (!result.win11Log.isEmpty())
-        m_win11Log = result.win11Log;
-    } else if (ShellRegistry::win11MenuRegisteredFor(exe)) {
-      // Keep the localized Win11 label synced on language switches without
-      // redeploying the sparse package.
-      ShellRegistry::ensureWin11Title(labels().open);
+  const bool wantClassic = getSettingBool(QLatin1String(kContextMenuSetting), false);
+  // Existing configs predating the split have no shell/context-menu-win11 key;
+  // preserve their previous combined behavior until toggled independently.
+  const QString rawWin11 = getSetting(QLatin1String(kContextMenuWin11Setting));
+  const bool wantWin11 = rawWin11.isEmpty() ? wantClassic : getSettingBool(QLatin1String(kContextMenuWin11Setting), false);
+
+  if (wantClassic && !ShellRegistry::contextMenuRegisteredFor(exe)) {
+    ShellRegistry::registerClassicContextMenu(exe, labels(), &m_contextMenuError);
+  }
+  if (ShellRegistry::win11MenuSupported() && ShellRegistry::win11MenuAvailable(exe)) {
+    if (wantWin11) {
+      if (!ShellRegistry::win11MenuRegisteredFor(exe)) {
+        // Refresh silently without prompting UAC at startup.
+        ShellRegistry::registerWin11ContextMenu(exe, labels(), /*allowElevation=*/false, &m_win11Error, &m_win11Log);
+      } else {
+        // Keep the localized Win11 label synced on language switches without
+        // redeploying the sparse package.
+        ShellRegistry::ensureWin11Title(labels().open);
+      }
     }
   }
 #endif

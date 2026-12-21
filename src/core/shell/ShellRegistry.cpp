@@ -182,35 +182,85 @@ bool contextMenuSupported() {
 #endif
 }
 
-ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLabels &labels, bool allowElevation) {
-  ContextMenuResult result;
+bool registerClassicContextMenu(const QString &exePath, const ShellMenuLabels &labels, QString *error) {
 #ifdef Q_OS_WIN
   if (exePath.isEmpty()) {
-    result.error = QStringLiteral("empty executable path");
-    return result;
+    setError(error, QStringLiteral("empty executable path"));
+    return false;
   }
   // Drop stale classic verbs first so a moved portable copy or a language
-  // switch never leaves old labels behind, while keeping an already-valid
-  // Win11 sparse package intact across language switches.
+  // switch never leaves old labels behind.
   removeClassicVerbs(nullptr);
 
   const QString label = labels.open.isEmpty() ? QStringLiteral("Open with FFChan") : labels.open;
   const QString iconValue = nativeExePath(exePath) + QStringLiteral(",0");
   for (const Scope &scope : kScopes) {
     if (!writeKey(verbKeyPath(scope.key),
-                  {{QStringLiteral("MUIVerb"), label}, {QStringLiteral("Icon"), iconValue}}, &result.error)) {
-      return result;
+                  {{QStringLiteral("MUIVerb"), label}, {QStringLiteral("Icon"), iconValue}}, error)) {
+      return false;
     }
     if (!writeKey(verbKeyPath(scope.key) + QStringLiteral("\\command"),
-                  {{kUnnamedValue, entryCommand(exePath, scope.placeholder)}}, &result.error)) {
-      return result;
+                  {{kUnnamedValue, entryCommand(exePath, scope.placeholder)}}, error)) {
+      return false;
     }
   }
+  return true;
+#else
+  Q_UNUSED(exePath);
+  Q_UNUSED(labels);
+  setError(error, QStringLiteral("context menu integration is only available on Windows"));
+  return false;
+#endif
+}
+
+bool unregisterClassicContextMenu(QString *error) {
+#ifdef Q_OS_WIN
+  return removeClassicVerbs(error);
+#else
+  setError(error, QStringLiteral("context menu integration is only available on Windows"));
+  return false;
+#endif
+}
+
+bool registerWin11ContextMenu(const QString &exePath, const ShellMenuLabels &labels, bool allowElevation,
+                              QString *error, QString *win11Log) {
+#ifdef Q_OS_WIN
+  if (exePath.isEmpty()) {
+    setError(error, QStringLiteral("empty executable path"));
+    return false;
+  }
+  const QString label = labels.open.isEmpty() ? QStringLiteral("Open with FFChan") : labels.open;
+  return registerWin11Handler(exePath, label, allowElevation, error, win11Log);
+#else
+  Q_UNUSED(exePath);
+  Q_UNUSED(labels);
+  Q_UNUSED(allowElevation);
+  Q_UNUSED(win11Log);
+  setError(error, QStringLiteral("context menu integration is only available on Windows"));
+  return false;
+#endif
+}
+
+bool unregisterWin11ContextMenu(QString *error, QString *win11Log) {
+#ifdef Q_OS_WIN
+  return removeWin11Handler(error, win11Log);
+#else
+  Q_UNUSED(win11Log);
+  setError(error, QStringLiteral("context menu integration is only available on Windows"));
+  return false;
+#endif
+}
+
+ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLabels &labels, bool allowElevation) {
+  ContextMenuResult result;
+#ifdef Q_OS_WIN
+  if (!registerClassicContextMenu(exePath, labels, &result.error))
+    return result;
   result.classic = true;
 
   // The Windows 11 menu is best effort: if the sparse package files are absent
   // or cert trust was declined, the classic menu still works.
-  if (!registerWin11Handler(exePath, label, allowElevation, &result.win11Error, &result.win11Log)) {
+  if (!registerWin11ContextMenu(exePath, labels, allowElevation, &result.win11Error, &result.win11Log)) {
     if (!result.win11Error.isEmpty())
       qWarning() << "ShellRegistry: Windows 11 context menu not registered:" << result.win11Error;
   } else {
@@ -228,8 +278,8 @@ ContextMenuResult registerContextMenu(const QString &exePath, const ShellMenuLab
 
 bool unregisterContextMenu(QString *error, QString *win11Log) {
 #ifdef Q_OS_WIN
-  const bool classicOk = removeClassicVerbs(error);
-  const bool win11Ok = removeWin11Handler(error, win11Log);
+  const bool classicOk = unregisterClassicContextMenu(error);
+  const bool win11Ok = unregisterWin11ContextMenu(error, win11Log);
   return classicOk && win11Ok;
 #else
   Q_UNUSED(win11Log);

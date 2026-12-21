@@ -11,7 +11,7 @@ Card {
     Layout.fillWidth: true
     subtle: true
     contentPadding: 11
-    contentSpacing: 6
+    contentSpacing: 0
 
     RowLayout {
         Layout.fillWidth: true
@@ -30,9 +30,11 @@ Card {
                 spacing: 6
 
                 FaIcon {
-                    name: tab.showAllTags ? "chevron-down" : "chevron-right"
+                    name: "chevron-right"
                     size: 11
                     color: theme.mutedTextColor
+                    rotation: tab.showAllTags ? 90 : 0
+                    Behavior on rotation { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                 }
                 Label {
                     Layout.fillWidth: true
@@ -51,20 +53,37 @@ Card {
         }
     }
 
-    AppTextField {
-        visible: tab.showAllTags && tab.allTags.length > 8
+    Item {
+        id: exifBodyClip
         Layout.fillWidth: true
-        implicitHeight: 30
-        font.pixelSize: 11
-        text: tab.tagFilter
-        placeholderText: (i18n.locale, i18n.tr("pictures.exif.searchPlaceholder"))
-        onTextEdited: tab.tagFilter = text
-    }
+        Layout.topMargin: tab.showAllTags ? 6 : 0
+        Layout.preferredHeight: tab.showAllTags ? exifBodyCol.implicitHeight : 0
+        clip: true
+        visible: height > 0.5 || tab.showAllTags
+        opacity: tab.showAllTags ? 1.0 : 0.0
 
-    ColumnLayout {
-        visible: tab.showAllTags
-        Layout.fillWidth: true
-        spacing: 4
+        Behavior on Layout.topMargin { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on Layout.preferredHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+
+        ColumnLayout {
+            id: exifBodyCol
+            width: parent.width
+            spacing: 6
+
+            AppTextField {
+                visible: tab.allTags.length > 8
+                Layout.fillWidth: true
+                implicitHeight: 30
+                font.pixelSize: 11
+                text: tab.tagFilter
+                placeholderText: (i18n.locale, i18n.tr("pictures.exif.searchPlaceholder"))
+                onTextEdited: tab.tagFilter = text
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
 
         Repeater {
             model: tab.allTags
@@ -281,6 +300,8 @@ Card {
                         }
                     }
                 }
+            }
+        }
             }
         }
     }

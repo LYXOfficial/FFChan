@@ -157,13 +157,12 @@ ColumnLayout {
                         : (i18n.locale, i18n.tr("settings.shellUnsupported")))
 
         SettingsRow {
-            // macOS has no context-menu integration; the row is hidden there
-            // instead of being shown disabled.
-            visible: !shellCard.macHost
+            // Windows exposes independent switches for the classic verb and the
+            // Win11 sparse package below (StartAllBack merges both into one menu).
+            // macOS has no context-menu integration.
+            visible: shellCard.linuxHost
             title: (i18n.locale, i18n.tr("settings.shellEnableTitle"))
-            description: (i18n.locale, i18n.tr(shellCard.windowsHost
-                                               ? "settings.shellEnableDesc"
-                                               : "settings.shellEnableDescLinux"))
+            description: (i18n.locale, i18n.tr("settings.shellEnableDescLinux"))
 
             AppSwitch {
                 enabled: root.shell.contextMenuSupported && !root.shell.contextMenuBusy
@@ -212,7 +211,7 @@ ColumnLayout {
             }
         }
 
-        // Windows: classic verbs and the Windows 11 sparse package handler.
+        // Windows: independent switches for classic verbs and the Windows 11 sparse package handler.
         SettingsRow {
             visible: shellCard.windowsHost && root.shell.contextMenuSupported
             title: (i18n.locale, i18n.tr("settings.shellClassic"))
@@ -220,10 +219,13 @@ ColumnLayout {
                          ? (i18n.locale, i18n.tr("settings.shellFailed")).replace("%1", root.shell.contextMenuError)
                          : (i18n.locale, i18n.tr("settings.shellClassicDesc"))
 
-            SettingsChip {
-                text: (i18n.locale, i18n.tr(root.shell.contextMenuRegistered ? "settings.shellStatusOn"
-                                                                             : "settings.shellStatusOff"))
-                tone: root.shell.contextMenuRegistered ? "ok" : "muted"
+            AppSwitch {
+                enabled: root.shell.contextMenuSupported && !root.shell.contextMenuBusy
+                checked: root.shell.contextMenuRegistered
+                onClicked: {
+                    root.shell.setClassicContextMenuEnabled(checked)
+                    checked = Qt.binding(function() { return root.shell.contextMenuRegistered })
+                }
             }
         }
 
@@ -237,11 +239,19 @@ ColumnLayout {
                             : (i18n.locale, i18n.tr("settings.shellWin11Desc")))
 
             SettingsChip {
-                text: !root.shell.contextMenuWin11Available
-                      ? (i18n.locale, i18n.tr("settings.shellWin11Unavailable"))
-                      : (i18n.locale, i18n.tr(root.shell.contextMenuWin11Registered ? "settings.shellStatusOn"
-                                                                                   : "settings.shellStatusOff"))
-                tone: root.shell.contextMenuWin11Available && root.shell.contextMenuWin11Registered ? "ok" : "muted"
+                visible: !root.shell.contextMenuWin11Available
+                text: (i18n.locale, i18n.tr("settings.shellWin11Unavailable"))
+                tone: "muted"
+            }
+
+            AppSwitch {
+                visible: root.shell.contextMenuWin11Available
+                enabled: root.shell.contextMenuWin11Available && !root.shell.contextMenuBusy
+                checked: root.shell.contextMenuWin11Registered
+                onClicked: {
+                    root.shell.setWin11ContextMenuEnabled(checked)
+                    checked = Qt.binding(function() { return root.shell.contextMenuWin11Registered })
+                }
             }
         }
 

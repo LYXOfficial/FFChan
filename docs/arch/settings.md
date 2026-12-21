@@ -70,7 +70,9 @@
   4. `~/.config/gtk-{4,3}.0/gtk.css` 的 `@define-color`；
   5. `Colors:Selection/BackgroundNormal`；
   6. `Highlight`。
-- Windows 取色顺序：`QPalette::Accent` → `Explorer\Accent\AccentColorMenu`（`0xAABBGGRR`）→ `DWM\ColorizationColor`（`0xAARRGGBB`，仅旧系统）→ `Highlight`。
+- 启动时 `Sysfetch::captureInitialSystemAppearance()` 必须在 `ThemeManager::applyPalette()` 调用 `QGuiApplication::setPalette()` 之前快照一次未覆盖的系统 `QPalette::Accent` / `Highlight`，避免设置页后续读取系统色时读回软件自己写进去的当前主题色。
+- Windows 取色顺序：优先直读注册表 `Explorer\Accent\AccentColorMenu`（`0xAABBGGRR`）→ `DWM\AccentColor`（`0xAABBGGRR`）→ `DWM\ColorizationColor`（`0xAARRGGBB`，仅旧系统）→ 启动快照的 `QPalette::Accent` / `Highlight`。
+- `FaIcon.qml` 通过 `FaIconRegistry`（`faIcons`）直接以 GPU 距离场 `Text` 渲染 FontAwesome 字形，切明暗模式或主题色时只改 GPU uniform，避免经 `image://fa/` 在主线程同步重绘上百张 `QPixmap` 导致卡顿。
 - 明暗识别：优先 `QStyleHints::colorScheme()`；未知时依次尝试：
   1. GNOME `color-scheme`；
   2. `GTK_THEME`；

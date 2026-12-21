@@ -14,11 +14,17 @@ class Sysfetch : public QObject {
 public:
   explicit Sysfetch(QObject *parent = nullptr) : QObject(parent) {}
 
+  // Snapshots the OS palette accent/highlight before ThemeManager overrides
+  // QGuiApplication::palette() with the user's chosen app theme color.
+  static void captureInitialSystemAppearance();
+
   Q_INVOKABLE QColor getSystemThemeColor() const;
   Q_INVOKABLE QString getSystemLanguage() const;
   Q_INVOKABLE QStringList getFFmpegPath() const;
+  Q_INVOKABLE void scanFFmpegAsync(bool verify = true);
   Q_INVOKABLE QString getSystemThemeMode() const;
   Q_INVOKABLE bool verifyFFmpeg(const QString &path) const;
+  Q_INVOKABLE void verifyFFmpegAsync(const QString &path, int requestId = 0);
 
   // File & folder dialogs
   Q_INVOKABLE QString openFile(const QString &filter) const;
@@ -87,6 +93,10 @@ public:
   // Open exported file or highlight it in native OS file manager
   Q_INVOKABLE bool openInDefaultApp(const QString &path) const;
   Q_INVOKABLE bool revealInFileManager(const QString &path) const;
+
+signals:
+  void ffmpegScanFinished(const QStringList &paths);
+  void ffmpegVerified(const QString &path, bool ok, int requestId);
 };
 
 } // namespace FFChan

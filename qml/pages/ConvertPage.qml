@@ -118,12 +118,16 @@ ColumnLayout {
     readonly property string activePlaybackPath: showingReversePreview
                                                  ? reversePreviewPath
                                                  : (compatProxyPath.length > 0 ? compatProxyPath : inputPath)
-    readonly property real sourceDispW: videoSurface && videoSurface.sourceRect.width > 0
-                                        ? videoSurface.sourceRect.width
-                                        : Number(mediaInfo.displayWidth || mediaInfo.width || 0)
-    readonly property real sourceDispH: videoSurface && videoSurface.sourceRect.height > 0
-                                        ? videoSurface.sourceRect.height
-                                        : Number(mediaInfo.displayHeight || mediaInfo.height || 0)
+    // Prefer ffprobe's rotation-adjusted displayWidth/displayHeight over
+    // VideoOutput.sourceRect: on Windows/FFmpeg backends sourceRect can report
+    // the raw unrotated coded dimensions (e.g. 1920x1080 for a rotated portrait
+    // phone clip), which turns the stage landscape and stretches the video.
+    readonly property real sourceDispW: (mediaInfo.hasVideo === true && Number(mediaInfo.displayWidth || mediaInfo.width || 0) > 0)
+                                        ? Number(mediaInfo.displayWidth || mediaInfo.width)
+                                        : (videoSurface && videoSurface.sourceRect.width > 0 ? videoSurface.sourceRect.width : 0)
+    readonly property real sourceDispH: (mediaInfo.hasVideo === true && Number(mediaInfo.displayHeight || mediaInfo.height || 0) > 0)
+                                        ? Number(mediaInfo.displayHeight || mediaInfo.height)
+                                        : (videoSurface && videoSurface.sourceRect.height > 0 ? videoSurface.sourceRect.height : 0)
     readonly property var previewSizeInfo: derivedState.previewSizeInfo; readonly property bool audioMixActive: studioMode === 0 && inputPath.length > 0 && mediaInfo.hasAudio === true &&
                                            !showingReversePreview && !showOriginalVideo &&
                                            (hasActiveMixingFx() ||

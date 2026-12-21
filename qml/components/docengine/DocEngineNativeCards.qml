@@ -215,7 +215,9 @@ ColumnLayout {
                 iconName: "external-link-alt"
                 text: (i18n.locale, i18n.tr("docs.wizardWebsite"))
                 verticalPadding: 5; horizontalPadding: 10
-                onClicked: docService.openUrl(String(page.envInfo.libreOfficeWebsite || ""))
+                onClicked: docService.openUrl(String(page.useChinaMirror
+                                                     ? (page.envInfo.libreOfficeWebsite || "")
+                                                     : (page.envInfo.libreOfficeWebsiteOfficial || page.envInfo.libreOfficeWebsite || "")))
             }
         }
     }
@@ -287,6 +289,38 @@ ColumnLayout {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            visible: page.envInfo.canBinaryInstallPandoc === true
+
+            Label {
+                text: (i18n.locale, i18n.tr("ffmpegSource.label"))
+                color: theme.mutedTextColor
+                font.pixelSize: 11
+            }
+
+            AppComboBox {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 120
+                enabled: !docService.installing
+                model: page.pandocSources
+                textRole: "label"
+                currentIndex: {
+                    const list = page.pandocSources
+                    for (let i = 0; i < list.length; i++) {
+                        if (list[i].id === page.pandocSourceId) return i
+                    }
+                    return 0
+                }
+                onActivated: (idx) => {
+                    if (idx >= 0 && idx < model.length) {
+                        page.pandocSourceId = model[idx].id
+                    }
+                }
+            }
+        }
+
         Flow {
             Layout.fillWidth: true
             spacing: 8
@@ -308,7 +342,12 @@ ColumnLayout {
                 iconName: "archive"
                 text: (i18n.locale, i18n.tr("docs.wizardBinaryInstall"))
                 verticalPadding: 5; horizontalPadding: 10
-                onClicked: docService.installBinaryEngine("pandoc", page.useChinaMirror)
+                onClicked: {
+                    if (typeof docService.installBinaryEngineFrom === "function")
+                        docService.installBinaryEngineFrom("pandoc", page.pandocSourceId)
+                    else
+                        docService.installBinaryEngine("pandoc", page.pandocSourceId !== "github")
+                }
             }
             PillButton {
                 visible: String(page.envInfo.pandocCmd || "").length > 0
@@ -323,7 +362,9 @@ ColumnLayout {
                 iconName: "external-link-alt"
                 text: (i18n.locale, i18n.tr("docs.wizardWebsite"))
                 verticalPadding: 5; horizontalPadding: 10
-                onClicked: docService.openUrl(String(page.envInfo.pandocWebsite || ""))
+                onClicked: docService.openUrl(String(page.pandocSourceId === "github"
+                                                     ? (page.envInfo.pandocWebsiteOfficial || page.envInfo.pandocWebsite || "")
+                                                     : (page.envInfo.pandocWebsite || "")))
             }
         }
     }

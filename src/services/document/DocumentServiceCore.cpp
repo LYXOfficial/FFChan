@@ -70,6 +70,15 @@ DocumentService::DocumentService(QObject *parent) : QObject(parent) {
   m_previewPool = new QThreadPool(this);
   m_previewPool->setMaxThreadCount(1);
   m_previewPool->setObjectName(QStringLiteral("ffchan-doc-preview"));
+  m_installLogTimer = new QTimer(this);
+  m_installLogTimer->setSingleShot(true);
+  m_installLogTimer->setInterval(100);
+  connect(m_installLogTimer, &QTimer::timeout, this, [this]() {
+    if (!m_installLogDirty)
+      return;
+    m_installLogDirty = false;
+    emit installLogChanged();
+  });
   // Keep startup light: only LibreOffice/Pandoc are probed synchronously; the expensive Wine
   // prefix / pywpsrpc scans run on the next event-loop turn (docs review D18).
   detectEnginesInternal(false);
@@ -181,8 +190,48 @@ QString DocumentService::libreOfficePathSnapshot() const {
   return m_libreOfficePath;
 }
 void DocumentService::clearInstallLog() {
+  if (m_installLogTimer)
+    m_installLogTimer->stop();
+  m_installLogDirty = false;
   if (!m_installLog.isEmpty()) {
     m_installLog.clear();
+    emit installLogChanged();
+  }
+}
+
+void DocumentService::appendInstallLog(const QString &chunk) {
+  if (chunk.isEmpty())
+    return;
+  QString text = chunk;
+  text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+  if (text.contains(QLatin1Char('\r'))) {
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    QStringList cleaned;
+    cleaned.reserve(lines.size());
+    for (const QString &line : lines) {
+      const int lastCr = line.lastIndexOf(QLatin1Char('\r'));
+      cleaned << (lastCr >= 0 ? line.mid(lastCr + 1) : line);
+    }
+    text = cleaned.join(QLatin1Char('\n'));
+  }
+  m_installLog += text;
+  if (m_installLog.size() > 32768)
+    m_installLog = m_installLog.right(32768);
+  m_installLogDirty = true;
+  if (m_installLogTimer) {
+    if (!m_installLogTimer->isActive())
+      m_installLogTimer->start();
+  } else {
+    m_installLogDirty = false;
+    emit installLogChanged();
+  }
+}
+
+void DocumentService::flushInstallLog() {
+  if (m_installLogTimer)
+    m_installLogTimer->stop();
+  if (m_installLogDirty) {
+    m_installLogDirty = false;
     emit installLogChanged();
   }
 }

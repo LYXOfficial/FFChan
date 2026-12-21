@@ -55,6 +55,8 @@
 ### 3.3 悬浮控件
 
 - `FloatingDropWidget.qml`：78 px 窗口（50 px 圆形 orb + 两侧各 14 px 阴影留白）→ 点击展开 `FloatingWidgetPanel.qml`，右键 `FloatingWidgetMenu.qml`，拖放虚线框 `DashedFrame.qml`。
+- Windows / X11（`separatePanelWindow: !layerShell && !wayland && !macHost`）下，展开面板托管在独立的 `Window`（`FFChanWidgetPanel`，自带焦点能力、预留 20 px 阴影留白），78 px 的 orb 窗口永不改尺寸、不移位、不切换 `WindowDoesNotAcceptFocus`，从而彻底消除 Win32 DWM 在展开/收起瞬间把旧 78 px 帧闪现到面板左上角或因 `setFlag` 闪烁的问题；macOS 保持单窗口 `NSPanel` 路径并通过 `AppShell::setWidgetGeometry()` 原子更新几何，Wayland / LayerShell 保持原有四步状态机。
+- QML `MultiEffect` 阴影（`FloatingWidgetOrb`、`FloatingDropWidget` 面板、`FloatingWidgetMenu`、`TrayContextMenu`）一律启用 `autoPaddingEnabled: true` 并显式设 `blurMax`（orb / 菜单 `12` 配 14 px 留白，面板 `16` 配 20 px 留白），避免 `autoPaddingEnabled: false` 把阴影硬裁在源矩形边界内。
 - 窗口标题固定 `FFChanWidget`；非 LayerShell 时用 `Qt.Tool | FramelessWindowHint | WindowStaysOnTopHint | WindowDoesNotAcceptFocus`，LayerShell 时只保留 `FramelessWindowHint`，摆放完全交给合成器。GNOME / Cinnamon / Budgie / Weston 等不支持 `zwlr_layer_shell_v1` 的 Wayland 桌面即使编译了 `LayerShellQt`，`m_layerShellActive` 也会保持 `false` 退回常规窗口模式，避免卡死在 LayerShell 配置状态机里；非 KDE 桌面或未启用 `KWindowShadow` 时通过 `compositorShadowSupported` 自动退回 QML `MultiEffect` 阴影。
 
 ### 3.4 LayerShell 几何纪律（KDE Wayland 拖拽 / 展开 / 收起）
