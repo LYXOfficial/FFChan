@@ -11,8 +11,8 @@ namespace image_export_detail {
 namespace {
 
 void appendU16BE(QByteArray &out, quint16 v) {
-  out.append(static_cast<char>((v >> 8u) & 0xFFu));
-  out.append(static_cast<char>(v & 0xFFu));
+  out.append(static_cast<char>((static_cast<quint32>(v) >> 8u) & 0xFFu));
+  out.append(static_cast<char>(static_cast<quint32>(v) & 0xFFu));
 }
 
 void appendU32BE(QByteArray &out, quint32 v) {
@@ -432,17 +432,24 @@ QByteArray buildHeicBytes(const HeicMuxInput &in) {
     addRefs("cdsc", xmpId, {colorId});
   const QByteArray iref = irefPayload.isEmpty() ? QByteArray() : makeFullBox("iref", 0, 0, irefPayload);
 
+  const bool use32BitGrid = isGrid && (in.origW > 65535 || in.origH > 65535);
+  const quint32 gridPayloadSize = use32BitGrid ? 12u : 8u;
   QByteArray idatPayload;
   QByteArray idat;
   if (isGrid) {
     auto makeImageGrid = [&]() {
       QByteArray g;
-      g.append(static_cast<char>(0)); // version
-      g.append(static_cast<char>(0)); // flags
+      g.append(static_cast<char>(0));                         // version
+      g.append(static_cast<char>(use32BitGrid ? 1 : 0));      // flags: bit 0 = 32-bit output dimensions
       g.append(static_cast<char>(in.gridRows - 1));
       g.append(static_cast<char>(in.gridCols - 1));
-      appendU16BE(g, static_cast<quint16>(in.origW));
-      appendU16BE(g, static_cast<quint16>(in.origH));
+      if (use32BitGrid) {
+        appendU32BE(g, static_cast<quint32>(in.origW));
+        appendU32BE(g, static_cast<quint32>(in.origH));
+      } else {
+        appendU16BE(g, static_cast<quint16>(in.origW));
+        appendU16BE(g, static_cast<quint16>(in.origH));
+      }
       return g;
     };
     idatPayload.append(makeImageGrid());
@@ -491,11 +498,11 @@ QByteArray buildHeicBytes(const HeicMuxInput &in) {
     mdatPayload.append(bytes);
   };
   if (isGrid) {
-    items.append({colorId, 1, 0, 8});
+    items.append({colorId, 1, 0, gridPayloadSize});
     for (qsizetype i = 0; i < colorTileIds.size(); ++i)
       pushMdatItem(colorTileIds[i], in.colorSamples[i]);
     if (alphaId != 0) {
-      items.append({alphaId, 1, 8, 8});
+      items.append({alphaId, 1, gridPayloadSize, gridPayloadSize});
       for (qsizetype i = 0; i < alphaTileIds.size(); ++i)
         pushMdatItem(alphaTileIds[i], in.alphaSamples[i]);
     }

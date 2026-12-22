@@ -61,15 +61,17 @@ ScrollView {
 
     function verifyCurrentPath(path, persistWhenValid) {
         verifySeq++
-        if (!path || path.length === 0) {
+        const trimmed = String(path || "").trim()
+        if (trimmed.length === 0) {
             ffmpegValid = false
+            pendingPersistPath = ""
             return
         }
-        pendingPersistPath = persistWhenValid ? path : ""
+        pendingPersistPath = persistWhenValid ? trimmed : ""
         if (typeof sysfetch.verifyFFmpegAsync === "function")
-            sysfetch.verifyFFmpegAsync(path, verifySeq)
+            sysfetch.verifyFFmpegAsync(trimmed, verifySeq)
         else
-            handleVerifyResult(path, sysfetch.verifyFFmpeg(path), verifySeq)
+            handleVerifyResult(trimmed, sysfetch.verifyFFmpeg(trimmed), verifySeq)
     }
 
     property string pendingPersistPath: ""
@@ -105,9 +107,10 @@ ScrollView {
     }
 
     function applyFfmpegPath(path) {
-        ffmpegCard.pathField.text = path
-        currentFFmpegPath = path
-        verifyCurrentPath(path, true)
+        const trimmed = String(path || "").trim()
+        ffmpegCard.pathField.text = trimmed
+        currentFFmpegPath = trimmed
+        verifyCurrentPath(trimmed, true)
     }
 
     ColorPickerPopup {

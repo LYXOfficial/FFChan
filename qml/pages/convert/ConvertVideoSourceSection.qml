@@ -38,7 +38,7 @@ ColumnLayout {
                 Label {
                     readonly property string activeApi: ffmpeg.activeHwApi()
                     text: !ffmpeg.hwAccelAvailable
-                          ? (i18n.locale, i18n.tr("settings.hwNone"))
+                          ? (i18n.locale, i18n.tr("convert.hwDecodeNone"))
                           : page.useHwDecode
                             ? (activeApi.toUpperCase() + " · " + (i18n.locale, i18n.tr("convert.hwDecodeActive")))
                             : (i18n.locale, i18n.tr("convert.swDecodeActive"))

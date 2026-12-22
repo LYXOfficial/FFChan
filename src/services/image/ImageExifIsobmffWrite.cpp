@@ -14,8 +14,8 @@ namespace image_detail {
 namespace {
 
 void appendU16BE(QByteArray &out, quint16 v) {
-  out.append(static_cast<char>((v >> 8u) & 0xFFu));
-  out.append(static_cast<char>(v & 0xFFu));
+  out.append(static_cast<char>((static_cast<quint32>(v) >> 8u) & 0xFFu));
+  out.append(static_cast<char>(static_cast<quint32>(v) & 0xFFu));
 }
 
 void appendU64BE(QByteArray &out, quint64 v) {
@@ -51,8 +51,12 @@ QByteArray makeIsoFullBox(const char type[4], quint8 version, quint32 flags, con
 QByteArray serializeIlocBox(quint8 ver, int offsetSize, int lengthSize, int baseOffsetSize, int indexSize,
                             const QVector<IlocItemRec> &items) {
   QByteArray p;
-  p.append(static_cast<char>(((offsetSize & 0x0F) << 4) | (lengthSize & 0x0F)));
-  p.append(static_cast<char>(((baseOffsetSize & 0x0F) << 4) | ((ver >= 1 ? indexSize : 0) & 0x0F)));
+  const unsigned uOff = static_cast<unsigned>(offsetSize) & 0x0Fu;
+  const unsigned uLen = static_cast<unsigned>(lengthSize) & 0x0Fu;
+  const unsigned uBase = static_cast<unsigned>(baseOffsetSize) & 0x0Fu;
+  const unsigned uIdx = static_cast<unsigned>(ver >= 1 ? indexSize : 0) & 0x0Fu;
+  p.append(static_cast<char>((uOff << 4u) | uLen));
+  p.append(static_cast<char>((uBase << 4u) | uIdx));
   if (ver < 2)
     appendU16BE(p, static_cast<quint16>(items.size()));
   else

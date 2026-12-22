@@ -142,6 +142,7 @@ void FFmpegService::refreshVersion() {
   const QString probePath = ffmpegPath();
   const QString probeKey = capabilityKey(probePath);
   if (const auto it = m_capabilitySnapshots.constFind(probeKey); it != m_capabilitySnapshots.constEnd()) {
+    ++m_probeGeneration;
     m_activeProbeKey.clear();
     applyCapabilitySnapshot(*it);
     return;

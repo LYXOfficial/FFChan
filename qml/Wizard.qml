@@ -12,6 +12,8 @@ ApplicationWindow {
     property bool scanningFFmpeg: false
     property string selectedFFmpeg: ""
     property bool ffmpegOk: false
+    property bool verifyingFFmpeg: false
+    property bool userSelectedFFmpeg: false
     property int verifySeq: 0
     property var mainWin: null
     readonly property int lastStep: 5
@@ -46,16 +48,28 @@ ApplicationWindow {
             docService.detectEngines()
     }
 
+    function selectFfmpegPath(path, fromUser) {
+        selectedFFmpeg = String(path || "").trim()
+        if (fromUser)
+            userSelectedFFmpeg = selectedFFmpeg.length > 0
+        verifyCurrent()
+    }
+
     function verifyCurrent() {
         verifySeq++
-        if (!selectedFFmpeg || selectedFFmpeg.length === 0) {
+        const trimmed = String(selectedFFmpeg || "").trim()
+        if (trimmed.length === 0) {
             ffmpegOk = false
+            verifyingFFmpeg = false
             return
         }
-        if (typeof sysfetch.verifyFFmpegAsync === "function")
-            sysfetch.verifyFFmpegAsync(selectedFFmpeg, verifySeq)
-        else
-            ffmpegOk = sysfetch.verifyFFmpeg(selectedFFmpeg)
+        if (typeof sysfetch.verifyFFmpegAsync === "function") {
+            verifyingFFmpeg = true
+            sysfetch.verifyFFmpegAsync(trimmed, verifySeq)
+        } else {
+            verifyingFFmpeg = false
+            ffmpegOk = sysfetch.verifyFFmpeg(trimmed)
+        }
     }
 
     function normalizeCandidatePath(path) {
@@ -87,7 +101,8 @@ ApplicationWindow {
             list.push(candidate)
         }
         scannedPaths = list
-        if (scannedPaths.length > 0 && (selectedFFmpeg.length === 0 || !ffmpegOk)) {
+        const trimmedSelected = String(selectedFFmpeg || "").trim()
+        if (scannedPaths.length > 0 && (trimmedSelected.length === 0 || (!verifyingFFmpeg && !ffmpegOk && !userSelectedFFmpeg))) {
             selectedFFmpeg = scannedPaths[0]
             verifyCurrent()
         }
@@ -100,7 +115,13 @@ ApplicationWindow {
         }
         function onFfmpegVerified(path, ok, requestId) {
             if (requestId !== wizardWindow.verifySeq) return
+            wizardWindow.verifyingFFmpeg = false
             wizardWindow.ffmpegOk = ok
+            if (!ok && !wizardWindow.userSelectedFFmpeg && wizardWindow.scannedPaths.length > 0
+                    && wizardWindow.selectedFFmpeg !== wizardWindow.scannedPaths[0]) {
+                wizardWindow.selectedFFmpeg = wizardWindow.scannedPaths[0]
+                wizardWindow.verifyCurrent()
+            }
         }
     }
 
@@ -116,9 +137,11 @@ ApplicationWindow {
     FFmpegDownloadDialog {
         id: ffmpegDownloadDialog
         onInstalled: (path) => {
+            if (path && path.length > 0)
+                wizardWindow.selectFfmpegPath(path, true)
+            else
+                wizardWindow.verifyCurrent()
             wizardWindow.refreshCandidates()
-            if (path && path.length > 0) wizardWindow.selectedFFmpeg = path
-            wizardWindow.verifyCurrent()
             ffmpeg.refreshVersion()
         }
     }

@@ -291,7 +291,7 @@ bool extractIsobmffAuxiliary(const QByteArray &data, AuxiliaryMetadata &outAux) 
             }
           }
           if (!assembled.isEmpty()) {
-            outAux.xmpPacket = assembled;
+            outAux.xmpPacket = std::move(assembled);
             break;
           }
         }

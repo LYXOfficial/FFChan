@@ -148,6 +148,38 @@ QVariantList FFmpegService::validateCombinationItems(const QVariantMap &opts) co
     pushIssue(QStringLiteral("apvUnavailable"), {},
               QStringLiteral("APV output is not available in this FFmpeg build or on this GPU"));
 
+  const QString hdrMode = opts.value(QStringLiteral("hdrMode"), QStringLiteral("auto")).toString().trimmed().toLower();
+  if (keepVideo && videoCodec != QStringLiteral("copy") &&
+      (hdrMode == QStringLiteral("hdr10") || hdrMode == QStringLiteral("hlg"))) {
+    const QString pixFmt = opts.value(QStringLiteral("pixFmt")).toString().trimmed().toLower();
+    const bool explicitPixFmt = !pixFmt.isEmpty() && pixFmt != QStringLiteral("auto");
+    const bool pixFmtIsHighBitDepth = pixFmt.contains(QStringLiteral("10")) || pixFmt.contains(QStringLiteral("12")) ||
+                                      pixFmt.contains(QStringLiteral("16")) || pixFmt.contains(QStringLiteral("p010"));
+    if (explicitPixFmt && !pixFmtIsHighBitDepth) {
+      pushIssue(QStringLiteral("hdrNeeds10BitPixFmt"), {pixFmt},
+                QStringLiteral("HDR10/HLG requires a 10-bit pixel format, not 8-bit '%1'; use Auto or a 10-bit format")
+                    .arg(pixFmt));
+    }
+    const bool supports10BitHdr =
+        videoCodec == QStringLiteral("libx265") || videoCodec == QStringLiteral("libsvtav1") ||
+        videoCodec == QStringLiteral("libaom-av1") || videoCodec == QStringLiteral("librav1e") ||
+        videoCodec == QStringLiteral("libvpx-vp9") || videoCodec == QStringLiteral("prores_ks") ||
+        videoCodec == QStringLiteral("ffv1") || videoCodec == QStringLiteral("dnxhd") ||
+        videoCodec == QStringLiteral("libvvenc") || videoCodec == QStringLiteral("hevc_vaapi") ||
+        videoCodec == QStringLiteral("av1_vaapi") || videoCodec == QStringLiteral("vp9_vaapi") ||
+        videoCodec == QStringLiteral("hevc_nvenc") || videoCodec == QStringLiteral("av1_nvenc") ||
+        videoCodec == QStringLiteral("hevc_qsv") || videoCodec == QStringLiteral("av1_qsv") ||
+        videoCodec == QStringLiteral("vp9_qsv") || videoCodec == QStringLiteral("hevc_amf") ||
+        videoCodec == QStringLiteral("av1_amf") || videoCodec == QStringLiteral("hevc_videotoolbox") ||
+        videoCodec == QStringLiteral("apv_vulkan");
+    if (!supports10BitHdr) {
+      pushIssue(
+          QStringLiteral("hdrNeeds10BitCodec"), {videoCodec},
+          QStringLiteral("encoder '%1' does not support 10-bit HDR10/HLG output; choose a 10-bit encoder such as HEVC, AV1, or VP9")
+              .arg(videoCodec));
+    }
+  }
+
   return items;
 }
 

@@ -186,7 +186,16 @@ QStringList FFmpegService::buildVideoFilters(const QVariantMap &opts, bool forPr
   }
 
   if (appendVaapiUpload) {
-    vfilters << QStringLiteral("format=nv12") << QStringLiteral("hwupload");
+    const QString hdrMode = opts.value(QStringLiteral("hdrMode"), QStringLiteral("auto")).toString();
+    const QString videoCodec = opts.value(QStringLiteral("videoCodec")).toString().trimmed().toLower();
+    const QString pixFmt = opts.value(QStringLiteral("pixFmt")).toString().trimmed().toLower();
+    const bool wants10Bit = (hdrMode == QLatin1String("hdr10") || hdrMode == QLatin1String("hlg")) ||
+                            pixFmt.contains(QStringLiteral("10")) || pixFmt.contains(QStringLiteral("p010"));
+    const bool vaapiSupports10Bit = videoCodec == QLatin1String("hevc_vaapi") ||
+                                    videoCodec == QLatin1String("av1_vaapi") ||
+                                    videoCodec == QLatin1String("vp9_vaapi");
+    vfilters << (wants10Bit && vaapiSupports10Bit ? QStringLiteral("format=p010") : QStringLiteral("format=nv12"))
+             << QStringLiteral("hwupload");
   }
 
   return vfilters;

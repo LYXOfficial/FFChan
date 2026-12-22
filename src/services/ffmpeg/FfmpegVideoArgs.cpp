@@ -77,10 +77,15 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
         // instead of always forcing dnxhr_hq (which aborts with
         // "pixel format is incompatible with DNxHR LB/SQ/HQ profile").
         const QString dnxPixFmt = opts.value("pixFmt").toString().toLower();
+        const QString dnxHdrMode = opts.value(QStringLiteral("hdrMode"), QStringLiteral("auto")).toString();
+        const bool dnxWantsHdr10Bit =
+            (dnxPixFmt.isEmpty() || dnxPixFmt == QLatin1String("auto")) &&
+            (dnxHdrMode == QLatin1String("hdr10") || dnxHdrMode == QLatin1String("hlg"));
         QString dnxProfile = QStringLiteral("dnxhr_hq");
         if (dnxPixFmt.contains(QStringLiteral("444"))) {
           dnxProfile = QStringLiteral("dnxhr_444");
-        } else if (dnxPixFmt.contains(QStringLiteral("10le")) || dnxPixFmt.contains(QStringLiteral("10be"))) {
+        } else if (dnxWantsHdr10Bit || dnxPixFmt.contains(QStringLiteral("10le")) ||
+                   dnxPixFmt.contains(QStringLiteral("10be"))) {
           dnxProfile = QStringLiteral("dnxhr_hqx");
         }
         args << QStringLiteral("-profile:v") << dnxProfile;
@@ -321,7 +326,9 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
       vfilters << retroFilters;
       const auto hwUploadInsertPos = [&vfilters]() {
         int at = vfilters.size();
-        if (at >= 2 && vfilters.at(at - 2) == QStringLiteral("format=nv12") &&
+        if (at >= 2 &&
+            (vfilters.at(at - 2) == QStringLiteral("format=nv12") ||
+             vfilters.at(at - 2) == QStringLiteral("format=p010")) &&
             vfilters.at(at - 1) == QStringLiteral("hwupload")) {
           at -= 2;
         }
@@ -383,10 +390,16 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
           algo = QStringLiteral("mobius");
         else if (hdrMode == QLatin1String("tonemap_reinhard"))
           algo = QStringLiteral("reinhard");
-        vfilters << QStringLiteral("format=gbrpf32le")
-                 << QStringLiteral("tonemap=%1:desat=0:peak=100").arg(algo)
-                 << QStringLiteral("colorspace=all=bt709:iall=bt2020:fast=1")
-                 << QStringLiteral("format=yuv420p");
+        // Linearize PQ/HLG input before tonemapping so highlights and midtones
+        // map accurately, and insert before any trailing VAAPI/Vulkan hwupload.
+        int insertAt = hwUploadInsertPos();
+        vfilters.insert(insertAt++, QStringLiteral("zscale=t=linear:npl=100"));
+        vfilters.insert(insertAt++, QStringLiteral("format=gbrpf32le"));
+        vfilters.insert(insertAt++, QStringLiteral("zscale=p=bt709"));
+        vfilters.insert(insertAt++, QStringLiteral("tonemap=%1:desat=0").arg(algo));
+        vfilters.insert(insertAt++, QStringLiteral("zscale=t=bt709:m=bt709:r=tv"));
+        if (!usingVaapiEnc && !usingVulkanEnc)
+          vfilters.insert(insertAt++, QStringLiteral("format=yuv420p"));
       }
       if (usingVulkanEnc) {
         // APV (the only verified Vulkan encoder) requires 4:2:2 10-bit, not nv12.
@@ -429,13 +442,21 @@ void appendVideoArguments(QStringList &args, const TranscodeContext &ctx) {
         const QString probedFmt = ctx.service->hwEncoderPixFmt(videoCodec);
         args << QStringLiteral("-pix_fmt") << (probedFmt.isEmpty() ? QStringLiteral("nv12") : probedFmt);
       } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc && videoCodec == "dnxhd") {
-        args << QStringLiteral("-pix_fmt") << QStringLiteral("yuv422p");
+        const bool dnxHdr = (hdrMode == QLatin1String("hdr10") || hdrMode == QLatin1String("hlg"));
+        args << QStringLiteral("-pix_fmt") << (dnxHdr ? QStringLiteral("yuv422p10le") : QStringLiteral("yuv422p"));
       } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc &&
-                 (hdrMode == QLatin1String("hdr10") || hdrMode == QLatin1String("hlg")) &&
-                 (videoCodec == QLatin1String("libx265") || videoCodec == QLatin1String("libsvtav1") ||
-                  videoCodec == QLatin1String("libvpx-vp9") || videoCodec == QLatin1String("prores_ks") ||
-                  videoCodec == QLatin1String("ffv1"))) {
-        args << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p10le");
+                 (hdrMode == QLatin1String("hdr10") || hdrMode == QLatin1String("hlg"))) {
+        if (videoCodec == QLatin1String("libx265") || videoCodec == QLatin1String("libsvtav1") ||
+            videoCodec == QLatin1String("libaom-av1") || videoCodec == QLatin1String("librav1e") ||
+            videoCodec == QLatin1String("libvpx-vp9") || videoCodec == QLatin1String("prores_ks") ||
+            videoCodec == QLatin1String("ffv1") || videoCodec == QLatin1String("libvvenc")) {
+          args << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p10le");
+        } else if (videoCodec == QLatin1String("hevc_nvenc") || videoCodec == QLatin1String("av1_nvenc") ||
+                   videoCodec == QLatin1String("hevc_qsv") || videoCodec == QLatin1String("av1_qsv") ||
+                   videoCodec == QLatin1String("vp9_qsv") || videoCodec == QLatin1String("hevc_amf") ||
+                   videoCodec == QLatin1String("av1_amf") || videoCodec == QLatin1String("hevc_videotoolbox")) {
+          args << QStringLiteral("-pix_fmt") << QStringLiteral("p010le");
+        }
       } else if ((pixFmt.isEmpty() || pixFmt == "auto") && !usingVaapiEnc && !usingVulkanEnc &&
                  videoCodec != "prores_ks" && videoCodec != "cfhd" && videoCodec != "ffv1" && videoCodec != "utvideo" &&
                  videoCodec != "magicyuv" && videoCodec != "huffyuv") {

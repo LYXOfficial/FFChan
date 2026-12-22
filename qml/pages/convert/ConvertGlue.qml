@@ -68,6 +68,9 @@ Item {
                                 : (i18n.locale, i18n.tr("convert.liveMixFailed"))
             page.liveMixErrorTimer.restart()
         }
+        function onHwEncodersChanged() {
+            page.syncCodecsForContainer(page.hasUnsavedChanges)
+        }
         function onCompatProxyReady(proxyPath, success, error) {
             if (page.inputPath.length === 0) return
             if (success && proxyPath.length > 0) {

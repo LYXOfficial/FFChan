@@ -1,8 +1,8 @@
 # FFChan 未决问题台账（OPEN_ISSUES）
 
 > **定位**：FFChan 唯一「活状态」台账。旧报告与截图已删除（git 历史可查），不要再新建轮次报告。
-> **最后核对**：2026-12-14 23:35（Asia/Shanghai），基于 `66ea2a9` + 工作树未提交修正（R11-EXIF 二次验收；EXIF 专项）。
-> **核对方式**：`CCACHE_DIR=/tmp/ccache cmake --build build -j4` + 离屏冒烟 + 独立 C++ harness 直连 `ffchan_core` + 隔离 Xvfb GUI（`tools/test/run-isolated.sh` + `xdotool` + `fuzz6.sh`/`diag.sh`）+ i18n 键集核对；Windows / macOS / 真机项只做代码核对，**不能算已验证**。
+> **最后核对**：2026-12-22 01:46（Asia/Shanghai），基于 `96a7efd`（官方 nightly v26.12.21.3）；`66ea2a9..HEAD` 回归专项（重点 `07f8708`/`96a7efd`，并覆盖 HDR / HEIC / JFIF 新功能）。本地 HEAD `dbf59e5` 仅多 2 行 lint 守卫，未进该 nightly。
+> **核对方式**：构建 + 离屏冒烟 + 隔离 Xvfb 真 GUI（xcb/OpenGL 与 software 双后端）+ `ctest`（6/6）+ 真实 `ffmpeg/ffprobe` + 独立 QML harness + 官方 Windows nightly v26.12.21.3（MSVC）在默认 `~/.wine` 下用 builtin D3D 实跑（见 §0）。Windows / macOS / 真机其余项只做代码核对，**不能算已验证**。
 > **合并状态**：2026-12-12 已并入 `origin/main` `d2529b0`（合并提交 parents 为 `7dd07c0` + `d2529b0`）；验证结论仍只对应 `7dd07c0`。
 > **台账是备忘，不是债务**：不追求清零。
 
@@ -10,6 +10,29 @@
 
 
 
+
+## 0. 本轮核对（2026-12-21 22:20–2026-12-22 01:46，HEAD `96a7efd` = nightly v26.12.21.3，`07f8708`/`96a7efd` 回归专项）
+
+**范围**：`66ea2a9..HEAD`，重点 `07f8708`（悬浮控件独立面板、GPU 图标、主题、触摸、动画、异步探测/安装）与 `96a7efd`；并覆盖同期新功能 HDR / HEIC / JFIF；Windows 侧以官方 nightly v26.12.21.3（MSVC，= `96a7efd`）为准。
+**方法**：`cmake --build build -j2`（无工作）；离屏冒烟 `EXIT=124`；`ctest` 5 个单测 + 1 个 fixture 共 6/6；i18n 键集（1433）与 QML 引用核对；隔离 Xvfb 真 GUI（`run-isolated.sh` + xdotool；xcb/OpenGL 窗口截图与 software 交叉，规避 software 下 Shader/VideoOutput 假黑屏）；真实 `ffmpeg/ffprobe` 执行 HDR 滤镜与 VAAPI；独立 Qt 6.12/PySide6 QML harness 验证 Flickable 坐标；Windows 官方 nightly v26.12.21.3（MSVC，= `96a7efd`）在默认 `~/.wine` 下用 Wine builtin D3D 实跑；MinGW 交叉构建（Qt 6.8.3 + host Qt + winmain stub）只作编译检查。
+
+| 项目 | 结论 | 证据 |
+|---|---|---|
+| 构建 / 离屏冒烟 | 通过（真实 GUI 另有告警） | Linux 构建无工作；离屏 `EXIT=124`、0 QML。隔离 Xvfb 进入「音视频」后 stderr 出现 183 条 `HelpTip.qml:72 ReferenceError: Popup is not defined`（R12-UI-01） |
+| 单测 / i18n | 通过 | `ctest` 6/6（8.78 s）；zh/en 各 1433 键相等、QML 引用 0 缺失 |
+| 页面 / 主题 / 双后端 | 通过 | 7 页导航切换、明暗主题、转换检查器 6 个 tab、图片 EXIF 与原始标签折叠、视频元数据 tab、队列；已访问页面 0 条其它 QML 告警 |
+| 转码 / 编码器列表 | 部分失败 | 载入视频后音频编码器仅「直接复制 / 无流」，等待 10 s 不变；改选 MKV 后列表恢复 AAC/Opus/MP3/FLAC 等（R12-UI-02）。官方 Windows nightly 上同样在 12 s 内复现，切 MKV 后恢复 |
+| 悬浮控件（X11） | 通过（无 WM，仅结构） | 独立 `FFChanWidgetPanel` 窗口展开/收起、orb 拖动、右键菜单、面板拖动后收起；orb 位置保持。焦点/置顶/真实托盘留真机 |
+| 图片 / HEIC / JFIF | 部分失败 | 带 EXIF 的 640×480 JPG → HEIC（合法、EXIF/Software 正确）与 JPG → JFIF（JFIF 1.02）通过；8×8 → HEIC 任务失败（R12-HEIC-02）；100000×16 grid 由当前 muxer harness 复现宽高截断（R12-HEIC-01） |
+| HDR 滤镜链 | 失败 | HDR→SDR 输出偏暗（Hable 平均亮度 41.2 vs 参考链 94.7，R12-HDR-01）；HDR→SDR+VAAPI exit 218（R12-HDR-02）；HDR10/HLG + VAAPI 输出 8-bit yuv420p 却带 PQ 标签（R12-HDR-03） |
+| 触摸 / 帮助提示 | 失败 | Flickable `contentY=120`、视口点 y=40 时 TapHandler 给出 y=160，再 `Flickable.mapToItem` 变 280（R12-UI-03）；`HelpTip` 见上 |
+| Windows / Wine（官方 nightly v26.12.21.3，MSVC） | 部分通过 | 默认 `~/.wine` + Wine 11.23 + builtin D3D：3–4 s 出主窗；主页/音视频页、视频加载与预览、HelpTip、独立悬浮面板展开/收起/拖动（Win32 命中测试与 hover 验证）通过；R12-UI-02 在 Windows 侧复现（12 s 仍仅复制/无流，切 MKV 后恢复）。Wine 的 X11 画面/窗口坐标与 Win32 矩形不同步（黑块、位置不刷新），属环境假象。 |
+
+> **Wine 环境判定**：官方 nightly / 旧包 v26.12.03.3（MSVC）在默认 DXVK + Xvfb 无 EDID 下都会 `Unhandled division by zero`，属 Wine/显示环境；本机 MinGW 交叉构建在 Wine 下不出现主窗（约 95% CPU），但官方 Windows 构建链是 MSVC，本环境无法判定其真机行为，未计入产品回归。官方 MSVC nightly 改用 Wine builtin `d3d11/dxgi` 后稳定运行。独立悬浮面板的点击/收起/拖动经 Win32 `WindowFromPoint`、hover 与窗口矩形验证生效；Wine 下 X11 窗口映射/画面黑块、坐标不同步是 Xvfb/Wine 的假象（Linux 原生下 0.5 s 内正常 IsUnMapped），未计为产品缺陷。
+
+**未验证（不混入通过率）**：真实触摸屏手写/点按、真实声卡首帧消音（WASAPI）、真实 GPU/HDR 显示、真实托盘/无 WM 焦点语义、中英切换实点（无 WM 下设置页下拉未弹出）、首次向导 6 步逐项、Windows AMF/QSV/NVENC/MF 与 COM/注册表、HEIC 100000×16 的 GUI 导出（仅 muxer harness）、Live Photo HEIC 的 moov 布局、macOS。
+
+---
 
 ## 0. 本轮核对（2026-12-14 23:15–23:35，`66ea2a9` + 工作树修正，R11-EXIF 二次验收）
 
@@ -249,17 +272,22 @@
 
 | 编号 | 标题 | 级别 | 状态 | 来源 | 源码位置（原报告原样） | 说明 |
 |---|---|---|---|---|---|---|
-| R7-SHELL-01 | 托盘通知批处理计数在取消/入队拒绝时错位 | P3 | 未验证（仅真机） | 2026-12-09 代码复核 + 队列实测 | `src/app/AppShell.cpp`、`src/core/TaskQueueManager.cpp`、`src/core/queue/QueueOutput.cpp` | 已修复代码：运行中取消末项时先冲刷前序汇总、排队/冲突取消与批量跳过补发 `taskCompleted`、并绑定 `tasksChanged`（QueuedConnection）兜底。队列事件已实测通过；真实托盘弹窗输出仍需真机宿主验证。 |
-| R11-EXIF-07 | 任意 EXIF 编辑都会移动 MakerNote，厂商内部偏移可能失效 | P2 | 存疑（待真实样张） | 2026-12-14 代码核对 | `ImageExif.cpp:parseIfdBlock`（0x927C 原样保留）、`serializeInternal`/`writeIfdSorted`（重新分配偏移） | 无损/重编码路径都会把 MakerNote 搬到新偏移；Nikon/Canon 等厂商 MakerNote 内的偏移常相对 TIFF 头或条目自身，搬迁后可能损坏。需真实相机 JPEG + exiftool 复核；本环境无法判定。 |
-| R10-TEXT-01 | 超大结果下快速切换目标/选项后，转换预览偶发空白（输入/输出两栏） | P2 | 未验证（仅真机） | 2026-12-11 复现 / 2026-12-13 修复复测 | `qml/pages/textcodec/TextCodecOutputPanel.qml`、`TextCodecInputPanel.qml` | 定位到触发链为滚动偏移后切换无换行长块文本或切页/切模式导致 `QQuickTextEdit` 跳过 SG text-node 重绘；已改用 `Flickable` + `TextArea.flickable` 并在 `onTextChanged`/`onVisibleChanged` 后 50 ms 保位轻推光标/选区。隔离 Xvfb 复测 `diag.sh` 40/40 无持久空白、`fuzz6.sh` 120 步由 3–5 降为 1（瞬态窗口）；仍待真机 GPU 复测确认。 |
+| （无） | 当前无未修缺陷 | — | — | — | — | 2026-12-22 本轮已清空 §2（R12 全部 12 项 + R11-EXIF-07 修复；R7-SHELL-01 / R10-TEXT-01 用户真机确认关闭）。 |
 
+> 2026-12-22 已修复并移入 §6：`R12-UI-01`–`06`、`R12-FFMPEG-01`、`R12-HDR-01`–`03`、`R12-HEIC-01`–`02`（共 12 项）。
+>
 > 2026-12-13 已修复并移入 §6：`R9-SHELL-01`、`R9-TEXT-01`–`06`、`R9-TEXT-08`–`16`（共 16 项）。Windows / 真机类未验证项见 §4、§4b。
 >
 > 2026-12-14 已修复并移入 §6：`R11-EXIF-01`–`06`、`R11-EXIF-08`–`22`（共 21 项；`R11-EXIF-07` 仍存疑，留在 §2）。
 
 ## 3. 待用户拍板 / 权衡
 
-**暂无。** 原七条（DEC-03/04/07、R6-09、R6-20/21/22）已于 2026-12-05 全部拍板：六条已关闭 / 已实现，`R6-DEC-04` 转为 §2 的实现任务。
+**2026-12-21 本轮新增：**
+
+- **JFIF 输入默认格式**：`.jfif` 载入后当前选中 JFIF 输出（建议 `.jfif`），`ImageContainer` 内部规范为 JPG；若期望像 `.jpeg` 一样统一为 JPG，需要改 `PicturesFiles.js` / `PicturesPageActions.js`。本轮未按缺陷计。
+- **HDR「SDR · BT.709」语义**：当前只改写色彩元数据、不做像素转换；若要作为真正的 HDR→SDR 转换，需与 tone map 使用同一转换链或调整选项文案。本轮未按缺陷计。
+
+原七条（DEC-03/04/07、R6-09、R6-20/21/22）已于 2026-12-05 全部拍板：六条已关闭 / 已实现，`R6-DEC-04` 转为 §2 的实现任务。
 
 ## 4. Linux 环境无法验证（Windows 专项）
 
@@ -276,6 +304,7 @@
 | WIN-10 | 桌面快捷方式 / 打开方式（DesktopShortcut 拆分后）的 Windows COM 实现 | P3 | 仅 Windows 可验证 | HEAD `5e46233` | `src/core/shell/DesktopShortcut.cpp`、`OpenWithRegistry.cpp`、`OpenWithRegistryInternal.h` | Linux 隔离路径已实测创建/删除/匹配与含空格、中文的 `Exec` 引号；`IShellLink`/注册表路径仅在 Linux 编译通过，未真机验证。 |
 | WIN-11 | 老 Intel 核显（Gen7 及更早，如 HD 4000 / Ivy Bridge）QSV 硬编不可用；MediaFoundation 兜底已接入候选 | P3 | 真机已验证（结论：救不了核显） | 2026-12-10 用户反馈（朋友机：Intel HD 4000 + AMD 独显，FFmpeg gyan 8.1.1 full） | `src/services/ffmpeg/FfmpegCapabilityProbe.cpp`、`FfmpegVideoArgs.cpp` | `h264_qsv` 已在 `-encoders` 里但空编码必失败：现代构建走 oneVPL，媒体运行时最低第 5 代 Broadwell；AMF 正常。`h264_mf` / `hevc_mf` / `av1_mf` 已接入 Windows 候选（探测与转码都带 `-hw_encoding 1`，输入像素格式按 MFT 实测选择）。朋友机实测 `h264_mf -pix_fmt nv12 -hw_encoding 1` 空编码成功，MFT 为 `AMDh264Encoder`（AMD 独显驱动）——mf 落到独显、不是 Intel 核显；核显 QSV 在本机无解，libmfx 老 FFmpeg 是否再试由用户决定。 |
 | WIN-12 | 文字编码 Windows 代码页分支与 macOS iconv 构建 | P2 | 仅 Windows / macOS 可验证 | 2026-12-11 验证 | `src/services/textcodec/TextCodecCharset.cpp`（`windowsCodePage` / `MultiByteToWideChar` / `WideCharToMultiByte` 分支）、`CMakeLists.txt`（`find_package(Iconv)`） | Linux 已实测 glibc iconv 路径；Windows 代码页的严格 / permissive 重试、`WC_NO_BEST_FIT_CHARS` 与代理对，以及 macOS iconv 构建均未编译验证。最低复测：Windows 上 GBK / GB18030 / Big5 / Shift_JIS / EUC-KR 往返 + ASCII 有损另存各一次。 |
+| WIN-13 | Windows 系统强调色改为优先读 Explorer\Accent\AccentColorMenu | P3 | 仅 Windows 可验证 | 2026-12-21 代码复核 | `src/core/sysfetch/SystemAppearance.cpp`（getSystemThemeColor 的 Windows 分支） | 优先级改为 `Explorer\Accent\AccentColorMenu` → `DWM\AccentColor` → 初始调色板；需真机核对键缺失/为 0/与 DWM 不一致时设置页色板与首启默认主题色，Wine 下未覆盖。 |
 
 ### 4b. 其他真机 / 真实桌面无法验证（非 Windows 专项）
 
@@ -307,6 +336,21 @@
 
 | 编号 | 一句话 | 轮次 / 提交 |
 |---|---|---|
+| R11-EXIF-07 | `ExifDocument` 记录原 TIFF 字节序与 `MakerNote(0x927C)` 偏移，`serializeInternal` 保留字节序并以避让保留槽把 `MakerNote` 钉回原偏移（超限时降级紧凑/剥离） | 2026-12-22 工作树 |
+| R7-SHELL-01 | 托盘批处理通知在取消/跳过/入队拒绝时的汇总与计数修复，用户真机确认关闭 | 2026-12-22 用户确认 |
+| R10-TEXT-01 | 文字编码页改为 `Flickable` + `TextArea.flickable` 并在更新后保位轻推重绘，用户真机确认关闭 | 2026-12-22 用户确认 |
+| R12-UI-01 | `HelpTip.qml` 补 `import QtQuick.Controls` 并改用 `Popup.CloseOnPressOutsideParent`，消除 `Popup` 未定义告警且避免二次点按先关后开 | 2026-12-22 工作树 |
+| R12-UI-02 | `ConvertGlue.qml` 监听 `ffmpeg.onHwEncodersChanged()` 重新同步编解码器列表（未改动参数时重选默认，已改动时保留当前选择） | 2026-12-22 工作树 |
+| R12-UI-03 | `TextCodecInputPanel.qml` 与 `CodeShotEditorPane.qml` 改为从 `TapHandler.parent` 映射到 `editor`，消除滚动偏移二次叠加 | 2026-12-22 工作树 |
+| R12-UI-04 | `FloatingDropWidget.qml` 移除对 `panelWin.width/height` 的命令式赋值以保留高度绑定，并在 `onHeightChanged` 夹紧后同步 `panelPosX/Y` 与 `anchorX/Y` | 2026-12-22 工作树 |
+| R12-UI-05 | `SettingsPage.qml` 在 `applyFfmpegPath`/`verifyCurrentPath` 统一 `trim()`，首尾空白路径验证通过后正常落盘 | 2026-12-22 工作树 |
+| R12-UI-06 | `Wizard.qml` 增加 `verifyingFFmpeg`/`userSelectedFFmpeg` 状态与 `selectFfmpegPath()`，后台扫描不再覆盖在途校验或用户刚选/刚装的路径 | 2026-12-22 工作树 |
+| R12-FFMPEG-01 | `FfmpegCapabilityProbe.cpp` 缓存命中分支递增 `m_probeGeneration`，作废切回前的在途探测回调 | 2026-12-22 工作树 |
+| R12-HDR-01 | `FfmpegVideoArgs.cpp` HDR→SDR 改用 `zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=...,zscale=t=bt709:m=bt709:r=tv`，HDR10/HLG 实测亮度正常 | 2026-12-22 工作树 |
+| R12-HDR-02 | `FfmpegVideoArgs.cpp` 将 tonemap 滤镜链插入 `hwUploadInsertPos()` 之前（VAAPI 下不冗余追加 `yuv420p`），实测 `h264_vaapi` 通过 | 2026-12-22 工作树 |
+| R12-HDR-03 | `FfmpegFilters.cpp` 10-bit VAAPI HDR 上传 `format=p010`（实测 `hevc_vaapi` 输出 `yuv420p10le`+PQ），`FfmpegValidation.cpp` 与 UI 拦截 8-bit 编码器/显式 8-bit `pixFmt` 搭配 HDR10/HLG | 2026-12-22 工作树 |
+| R12-HEIC-01 | `ImageHeicMux.cpp` 对宽或高 >65535 的 grid 设 `flags=1` 并以 32 位写入宽高（`iloc` 同步改为 12 字节） | 2026-12-22 工作树 |
+| R12-HEIC-02 | `ImageHeic.cpp` 将 `padImageForHevc`/大图路径编码尺寸下限提升至 16×16（复用 `clap` 盒裁回原始尺寸），解决 <16 px 图片导出失败 | 2026-12-22 工作树 |
 | R11-EXIF-01 | 批量 EXIF 改为差量映射 + 切图重同步；UI 实测只发 `artist`，第二张相机/无 GPS 字段不被克隆 | 2026-12-14 复验（`66ea2a9`） |
 | R11-EXIF-02 | FFmpeg 图片编码加 `-fflags +bitexact`，clear 走容器清洗；JPEG（Qt/mjpeg/jpegtran）与 TIFF clear 均无 `Lavc`/COM/Software | 2026-12-14 复验（`66ea2a9`） |
 | R11-EXIF-03 | 超 64 KB EXIF 导出 JPG 改为返回错误并中止，无半成品；直接注入同样报错 | 2026-12-14 复验（`66ea2a9`） |

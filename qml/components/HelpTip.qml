@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // Small "?" icon that explains a non-obvious parameter on hover (desktop) or
 // tap (touchscreens). Use it next to labels of encoder/format options that
@@ -68,7 +69,7 @@ Item {
         text: root.text
         delay: root.tappedOpen ? 0 : 350
         closePolicy: root.tappedOpen
-                     ? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+                     ? (Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent)
                      : Popup.NoAutoClose
         onClosed: root.tappedOpen = false
     }

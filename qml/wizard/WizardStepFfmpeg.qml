@@ -33,14 +33,14 @@ ColumnLayout {
             Layout.minimumWidth: 120
             text: page.selectedFFmpeg
             placeholderText: Qt.platform.os === "windows" ? "C:/ffmpeg/bin/ffmpeg.exe" : "/usr/bin/ffmpeg"
-            onTextEdited: { page.selectedFFmpeg = text; page.verifyCurrent() }
+            onTextEdited: { page.selectFfmpegPath(text, true) }
         }
         PillButton {
             iconName: "folder-open"
             text: (i18n.locale, i18n.tr("common.browse"))
             onClicked: {
                 const p = sysfetch.openFile(Qt.platform.os === "windows" ? "ffmpeg.exe (ffmpeg.exe);;All (*)" : "ffmpeg*", (i18n.locale, i18n.tr("wizard.ffmpegPath.browse")))
-                if (p && p.length > 0) { page.selectedFFmpeg = p; page.verifyCurrent() }
+                if (p && p.length > 0) { page.selectFfmpegPath(p, true) }
             }
         }
     }
@@ -91,8 +91,7 @@ ColumnLayout {
                     HoverHandler { id: candidateHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
-                            page.selectedFFmpeg = modelData
-                            page.verifyCurrent()
+                            page.selectFfmpegPath(modelData, true)
                         }
                     }
                 }

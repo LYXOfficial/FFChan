@@ -645,6 +645,7 @@ function combinationValidationOpts(page) {
                 channels: channelOptions[channelsBox.currentIndex] ? channelOptions[channelsBox.currentIndex].val : 0,
                 pixFmt: (pixFmtBox.currentIndex >= 0 && pixFmtBox.currentIndex < pixFmtOptions.length)
                         ? String(pixFmtOptions[pixFmtBox.currentIndex].id || "auto") : "auto",
+                hdrMode: hdrMode,
                 startTime: startSec,
                 endTime: endSec,
                 videoSpeed: videoSpeed,

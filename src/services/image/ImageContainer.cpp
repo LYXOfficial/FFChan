@@ -270,7 +270,7 @@ bool extractLivePhotoStillImage(const QString &livePhotoPath, QByteArray &outByt
       return false;
     }
     outBytes = f.readAll();
-    outInnerFormat = bestFmt;
+    outInnerFormat = std::move(bestFmt);
     return !outBytes.isEmpty();
   }
 
@@ -307,7 +307,7 @@ bool extractLivePhotoStillImage(const QString &livePhotoPath, QByteArray &outByt
     return false;
   }
   outBytes = entries.value(bestKey);
-  outInnerFormat = bestFmt;
+  outInnerFormat = std::move(bestFmt);
   return !outBytes.isEmpty();
 }
 
@@ -328,7 +328,7 @@ ImageContainerInfo probeImageContainer(const QString &filePath) {
       QByteArray dummy;
       QString inner;
       if (extractLivePhotoStillImage(filePath, dummy, inner))
-        info.innerFormat = inner;
+        info.innerFormat = std::move(inner);
     }
     return info;
   }
@@ -346,7 +346,7 @@ ImageContainerInfo probeImageContainer(const QString &filePath) {
       info.magicFormat = QStringLiteral("livp");
       info.isLivePhotoArchive = true;
       info.hasEmbeddedVideo = true;
-      info.innerFormat = inner;
+      info.innerFormat = std::move(inner);
       info.mismatch = !info.extFormat.isEmpty() && info.extFormat != QLatin1String("livp");
       info.losslessSupported = false;
       return info;
@@ -396,7 +396,7 @@ QString resolveImageInputFile(const QString &filePath, std::unique_ptr<QTemporar
   }
   tmp->close();
   if (outInnerFormat)
-    *outInnerFormat = innerFmt;
+    *outInnerFormat = std::move(innerFmt);
   QString path = tmp->fileName();
   outTemp = std::move(tmp);
   return path;

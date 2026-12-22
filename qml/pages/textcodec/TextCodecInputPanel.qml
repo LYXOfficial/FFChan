@@ -128,7 +128,7 @@ Rectangle {
                 gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: (eventPoint) => {
                     const isTouch = !!(eventPoint.device && eventPoint.device.type === PointerDevice.TouchScreen)
-                    const pt = inputScroll.mapToItem(editor, eventPoint.position.x, eventPoint.position.y)
+                    const pt = inputTap.parent.mapToItem(editor, eventPoint.position.x, eventPoint.position.y)
                     const outsideEditor = pt.y < 0 || pt.y > editor.height
                     if (!editor.activeFocus)
                         editor.forceActiveFocus()

@@ -161,6 +161,8 @@ QtObject {
                 if (code === "vc2Mp4Mov")
                     return (i18n.locale, i18n.tr("convert.comboError.vc2Mp4Mov"))
                 if (code === "apvUnavailable") return (i18n.locale, i18n.tr("convert.comboError.apvUnavailable"))
+                if (code === "hdrNeeds10BitCodec") return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.hdrNeeds10BitCodec")), args)
+                if (code === "hdrNeeds10BitPixFmt") return formatComboMessage((i18n.locale, i18n.tr("convert.comboError.hdrNeeds10BitPixFmt")), args)
                 if (code === "videoSpeedCopy") return (i18n.locale, i18n.tr("convert.comboError.videoSpeedCopy"))
                 if (code === "audioSpeedCopy") return (i18n.locale, i18n.tr("convert.comboError.audioSpeedCopy"))
                 return String(item.message || "")

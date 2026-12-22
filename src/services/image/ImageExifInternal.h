@@ -10,6 +10,7 @@
 #include "services/image/ImageExif.h"
 
 #include <QByteArray>
+#include <QMap>
 #include <QSet>
 #include <QString>
 #include <QtGlobal>
@@ -113,7 +114,8 @@ double decodeGpsDms(const QByteArray &data);
 
 // Parse one big-/little-endian TIFF IFD block into canonical Little-Endian entries.
 bool parseIfdBlock(const QByteArray &tiff, quint32 offset, bool be, QSet<quint32> &visited,
-                   QVector<ExifEntry> &outEntries, quint32 &outNextIfd);
+                   QVector<ExifEntry> &outEntries, quint32 &outNextIfd,
+                   QMap<quint16, quint32> *outValueOffsets = nullptr);
 
 // --- Tag formatting ---
 QString tagNameFor(const QString &ifd, quint16 tag);

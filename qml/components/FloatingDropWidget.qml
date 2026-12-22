@@ -510,8 +510,6 @@ Window {
                     widget.panelProgress = 0.0
                     pw.x = rect.x
                     pw.y = rect.y
-                    pw.width = panelW
-                    pw.height = panelH
                     widget.panelShown = true
                     pw.show()
                 }
@@ -609,8 +607,6 @@ Window {
         widget.anchorY = Math.max(0, Math.min(widget.orbY - rect.y, panelH - widget.orbSize))
         pw.x = rect.x
         pw.y = rect.y
-        pw.width = panelW
-        pw.height = panelH
     }
 
     function takeDrop(drop) {
@@ -825,8 +821,13 @@ Window {
 
                 onClosing: (close) => { close.accepted = false; widget.setExpanded(false) }
                 onHeightChanged: {
-                    if (visible && !widget.windowDragging)
+                    if (visible && !widget.windowDragging) {
                         widget.clampWindowIntoScreen(panelWin, false)
+                        widget.panelPosX = panelWin.x
+                        widget.panelPosY = panelWin.y
+                        widget.anchorX = Math.max(0, Math.min(widget.orbX - panelWin.x, panelWin.width - widget.orbSize))
+                        widget.anchorY = Math.max(0, Math.min(widget.orbY - panelWin.y, panelWin.height - widget.orbSize))
+                    }
                     widget.syncLinuxShadow()
                 }
                 onActiveChanged: {

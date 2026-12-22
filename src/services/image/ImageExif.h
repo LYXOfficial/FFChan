@@ -26,6 +26,8 @@ struct ExifDocument {
   QVector<ExifEntry> interopIfd;
   QVector<ExifEntry> ifd1;
   QByteArray thumbnailBytes;
+  bool sourceBigEndian = false;
+  quint32 makerNoteOffset = 0;
 
   bool isEmpty() const {
     return ifd0.isEmpty() && exifIfd.isEmpty() && gpsIfd.isEmpty() && interopIfd.isEmpty() && ifd1.isEmpty();
@@ -37,6 +39,8 @@ struct ExifDocument {
     interopIfd.clear();
     ifd1.clear();
     thumbnailBytes.clear();
+    sourceBigEndian = false;
+    makerNoteOffset = 0;
   }
 };
 

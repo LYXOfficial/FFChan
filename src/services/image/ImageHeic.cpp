@@ -219,11 +219,13 @@ QStringList buildHevcGridAlphaArgs(const QString &inputPath, const QStringList &
           outMp4Path};
 }
 
-QImage padImageToEven(const QImage &src) {
+QImage padImageForHevc(const QImage &src) {
   const int w = src.width();
   const int h = src.height();
-  const int cw = (w + 1) & ~1;
-  const int ch = (h + 1) & ~1;
+  // libx265 requires both dimensions to be at least 16 px (and even for 4:2:0).
+  // The container records a `clap` clean-aperture box to crop back to (w, h).
+  const int cw = qMax(16, (w % 2 == 0) ? w : (w + 1));
+  const int ch = qMax(16, (h % 2 == 0) ? h : (h + 1));
   if (cw == w && ch == h)
     return src;
   QImage out(cw, ch, src.format());
@@ -231,11 +233,11 @@ QImage padImageToEven(const QImage &src) {
   p.setCompositionMode(QPainter::CompositionMode_Source);
   p.drawImage(0, 0, src);
   if (cw > w)
-    p.drawImage(QRect(w, 0, 1, h), src, QRect(w - 1, 0, 1, h));
+    p.drawImage(QRect(w, 0, cw - w, h), src, QRect(w - 1, 0, 1, h));
   if (ch > h)
-    p.drawImage(QRect(0, h, w, 1), src, QRect(0, h - 1, w, 1));
+    p.drawImage(QRect(0, h, w, ch - h), src, QRect(0, h - 1, w, 1));
   if (cw > w && ch > h)
-    p.drawImage(QRect(w, h, 1, 1), src, QRect(w - 1, h - 1, 1, 1));
+    p.drawImage(QRect(w, h, cw - w, ch - h), src, QRect(w - 1, h - 1, 1, 1));
   p.end();
   return out;
 }
@@ -255,7 +257,7 @@ bool encodeHevcSamplesMp4(const QStringList &args, int timeoutMs, int expectedCo
   QProcess proc;
   QString startErr;
   if (!startProcess(proc, resolvedFFmpegPath(), args, &startErr)) {
-    outError = startErr;
+    outError = std::move(startErr);
     return false;
   }
   if (!proc.waitForFinished(timeoutMs)) {
@@ -396,7 +398,7 @@ ExportOutcome exportHeicImage(const QImage &processed, const QVariantMap &opts, 
     return {false, localizeText(QStringLiteral("无法创建临时目录"))};
 
   const HeicEncodeParams params = parseHeicParams(opts);
-  const QImage padded = padImageToEven(processed);
+  const QImage padded = padImageForHevc(processed);
   const QString srcPngPath = tmpDir.filePath(QStringLiteral("src.png"));
   if (!padded.save(srcPngPath, "PNG"))
     return {false, localizeText(QStringLiteral("临时图像写入失败"))};
@@ -479,8 +481,8 @@ ExportOutcome exportLargeHeicImage(const QVariantMap &opts, const QString &input
   const QSize targetSize = estimateExportSize(orientedSize, scaleOpts);
   const int origW = targetSize.width();
   const int origH = targetSize.height();
-  const int codedW = (origW + 1) & ~1;
-  const int codedH = (origH + 1) & ~1;
+  const int codedW = qMax(16, (origW % 2 == 0) ? origW : (origW + 1));
+  const int codedH = qMax(16, (origH % 2 == 0) ? origH : (origH + 1));
 
   QStringList baseFilters;
   if (flipH)
