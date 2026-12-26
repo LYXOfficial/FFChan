@@ -46,6 +46,8 @@ public:
 } // namespace
 
 int main(int argc, char *argv[]) {
+  if (qEnvironmentVariableIsEmpty("QT_QUICK_FLICKABLE_WHEEL_DECELERATION"))
+    qputenv("QT_QUICK_FLICKABLE_WHEEL_DECELERATION", "7500");
 #ifdef Q_OS_LINUX
   // Hook up the desktop platform theme so system accent color / dark mode are readable.
   if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORMTHEME")) {
@@ -56,6 +58,8 @@ int main(int argc, char *argv[]) {
   QQuickStyle::setStyle(QStringLiteral("Basic"));
 
   FFChanApplication app(argc, argv);
+  if (QApplication::wheelScrollLines() < 4)
+    QApplication::setWheelScrollLines(4);
   QCoreApplication::setApplicationName("FFChan");
   QGuiApplication::setApplicationDisplayName(QStringLiteral("FFChan"));
   QCoreApplication::setOrganizationName("FFChan");

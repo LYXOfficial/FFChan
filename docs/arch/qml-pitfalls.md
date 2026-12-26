@@ -57,7 +57,8 @@ onTextEdited: ...
 - 页面 / 弹窗主体直接用原生 `ScrollView`，**不要再包一层自定义 `WheelHandler`**。
 - Qt 的 `WheelHandler` 默认 `blocking: true`，会先把事件标记为已接受再发 `onWheel`，触控板 / 像素级滚轮会被吞掉。
 - 若在 `onWheel` 里直接改 `contentY`，又会绕过 `Flickable` 原生的 300 ms 缓动，表现成「瞬间跳一大段、没有动画」。
-- 滚轮速度交给系统 / Qt 原生；确实要调，先改系统滚轮行数，别在 QML 里重写滚动。
+- 滚轮速度交给系统 / Qt 原生，不要在 QML 里包自定义 `WheelHandler` 重写滚动。
+- 桌面端在 `src/main.cpp` 中通过 `QT_QUICK_FLICKABLE_WHEEL_DECELERATION=7500`（较默认 15000 px/s² 更顺滑但不过滑）与 `QApplication::setWheelScrollLines(4)` 微调原生离散滚轮的步进与阻尼（高精度 `pixelDelta` 触控板仍保持 100% 原生）；并在 `src/app/Loader.cpp` 安装只读不拦截的 `FlickableWheelTuner` 事件过滤器，将 `QQuickFlickable` 的 `pixelAligned` 置为 `true`、并将 `maximumFlickVelocity` 下限抬到 `4000`（消除默认 2500 px/s 封顶导致的连续滚轮卡顿感，同时避免过快失控）。
 - 同类坑：`DocTextPreview` 的只读文本 `ListView` 曾用 `interactive: false` + 自定义 `WheelHandler` 兜底滚轮：
   - 每格 `flick(0, ±1200)` 约跳 13 行，约为原生每格 3 行的 4 倍；
   - 公式里的残留速度在反向滚动时还会叠加。

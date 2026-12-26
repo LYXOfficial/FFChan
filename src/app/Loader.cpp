@@ -34,6 +34,7 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <QUrl>
+#include <QWheelEvent>
 
 #ifdef Q_OS_MAC
 #include "app/MacWindowTweaks.h"
@@ -49,6 +50,54 @@
 namespace FFChan {
 
 namespace {
+
+QQuickItem *deepestVisibleItemAt(QQuickItem *root, const QPointF &scenePos) {
+  if (!root || !root->isVisible() || !root->isEnabled())
+    return nullptr;
+  const QList<QQuickItem *> children = root->childItems();
+  for (qsizetype i = children.size() - 1; i >= 0; --i) {
+    QQuickItem *child = children.at(i);
+    if (!child || !child->isVisible() || child->opacity() <= 0.0)
+      continue;
+    const QPointF childPos = child->mapFromScene(scenePos);
+    if (!child->contains(childPos))
+      continue;
+    if (QQuickItem *nested = deepestVisibleItemAt(child, scenePos))
+      return nested;
+    return child;
+  }
+  return root;
+}
+
+// Raises Qt Quick Flickable's default maximumFlickVelocity (2500 px/s) on the
+// first wheel event over any scrollable container so rapid desktop wheel spins
+// glide smoothly down long pages without intercepting or blocking events.
+class FlickableWheelTuner final : public QObject {
+public:
+  explicit FlickableWheelTuner(QObject *parent) : QObject(parent) {}
+
+protected:
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    if (event->type() != QEvent::Wheel)
+      return false;
+    auto *window = qobject_cast<QQuickWindow *>(watched);
+    if (!window || !window->contentItem())
+      return false;
+    const auto *wheel = static_cast<QWheelEvent *>(event);
+    QQuickItem *item = deepestVisibleItemAt(window->contentItem(), wheel->position());
+    while (item) {
+      if (item->inherits("QQuickFlickable") && item->property("interactive").toBool() &&
+          !item->property("_ffchanWheelTuned").toBool()) {
+        item->setProperty("_ffchanWheelTuned", true);
+        item->setProperty("pixelAligned", true);
+        if (item->property("maximumFlickVelocity").toDouble() < 3800.0)
+          item->setProperty("maximumFlickVelocity", 4000.0);
+      }
+      item = item->parentItem();
+    }
+    return false;
+  }
+};
 
 // Clicking anywhere outside a text editor must end its editing session. Qt Quick
 // Controls only moves focus when the click lands on another focusable control,
@@ -432,6 +481,8 @@ int initializeAndRunEngine(const ShellCli::Request &request) {
 
     // Dismiss text-editing focus when the user clicks outside an editor.
     qApp->installEventFilter(new TextFocusDismisser(qApp));
+    // Smooth native mouse-wheel flick ceiling without blocking WheelHandlers.
+    qApp->installEventFilter(new FlickableWheelTuner(qApp));
 
     // Tray / floating widget / command-line files. Started before the QML is
     // loaded so MainWindow can attach itself and consume the startup request.

@@ -34,7 +34,8 @@ Popup {
     // Alias signal kept for callers that wire the chooser as a fontFamily source.
     signal fontFamily(string family)
 
-    readonly property var allFonts: codeShot.fontFamilies()
+    property var allFonts: []
+    property bool fontsLoaded: false
     readonly property var filteredFonts: {
         const needle = searchField.text.trim().toLowerCase()
         const out = []
@@ -102,6 +103,10 @@ Popup {
     function openWithFont(family) {
         currentFont = family || ""
         searchField.text = ""
+        if (!fontsLoaded) {
+            fontsLoaded = true
+            allFonts = codeShot.fontFamilies()
+        }
         loadRecent()
         loadCommonFonts()
         open()
